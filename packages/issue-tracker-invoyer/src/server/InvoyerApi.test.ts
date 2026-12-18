@@ -60,7 +60,7 @@ describe("InvoyerApi", () => {
       const invoyer = yield* api;
       assert.strictEqual(yield* reasonOf(invoyer.getTask("INVR-1/../../projects")), "failed");
       assert.strictEqual(yield* reasonOf(invoyer.getTask("not a code")), "failed");
-      assert.strictEqual(yield* reasonOf(invoyer.getComments("INVR-1?x=1")), "failed");
+      assert.strictEqual(yield* reasonOf(invoyer.getComments("INVR-1?x=1", 1)), "failed");
       assert.strictEqual(requests.length, 0);
     }),
   );

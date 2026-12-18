@@ -62,13 +62,24 @@ const Schedule = Schema.Struct({
 });
 
 const Comment = Schema.Struct({
-  id: Schema.Union([Schema.Number, Schema.String]),
-  body: Text,
-  is_internal: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  id: Schema.Number,
+  body: Schema.String,
+  author: Schema.Struct({ id: Schema.Number, name: Schema.String }),
   created_at: Schema.String,
-  user: Schema.optional(Schema.NullOr(Schema.Struct({ name: Text }))),
+  is_internal: Schema.Boolean,
+  author_type: Schema.String,
 });
 export type InvoyerComment = typeof Comment.Type;
+
+const CommentsPage = Schema.Struct({
+  data: Schema.Array(Comment),
+  meta: Schema.Struct({
+    current_page: Schema.Number,
+    last_page: Schema.Number,
+    per_page: Schema.Number,
+    total: Schema.Number,
+  }),
+});
 
 const fail = (
   operation: string,
@@ -110,9 +121,18 @@ export class InvoyerApi extends Context.Service<
   InvoyerApi,
   {
     readonly getTask: (code: string) => Effect.Effect<InvoyerTicket, IssueTrackerError>;
+    /** One page, oldest first; `nextPage` is null on the last. */
     readonly getComments: (
       code: string,
-    ) => Effect.Effect<ReadonlyArray<InvoyerComment>, IssueTrackerError>;
+      page: number,
+    ) => Effect.Effect<
+      {
+        readonly comments: ReadonlyArray<InvoyerComment>;
+        readonly nextPage: number | null;
+        readonly total: number;
+      },
+      IssueTrackerError
+    >;
     /** The owner's plan for a day, `YYYY-MM-DD`. */
     readonly listSchedule: (
       date: string,
@@ -157,16 +177,22 @@ export const make = Effect.gen(function* () {
     return yield* fail(operation, "failed", `Invoyer returned HTTP ${response.status}.`);
   });
 
-  /** One GET of `{ data }`; an empty `data` is not-found. A 401 is final: nothing retries it. */
-  const get = Effect.fn("InvoyerApi.get")(function* <S extends Schema.Top>(
+  /** One GET, decoded whole. A 401 is final: nothing retries it. */
+  const fetchJson = Effect.fn("InvoyerApi.fetchJson")(function* <S extends Schema.Top>(
     operation: string,
     schema: S,
     path: string,
-    credential?: IssueTrackerCredential,
+    options: {
+      readonly credential?: IssueTrackerCredential | undefined;
+      readonly page?: number | undefined;
+    } = {},
   ): Effect.fn.Return<S["Type"], IssueTrackerError, S["DecodingServices"]> {
     yield* Effect.annotateCurrentSpan({ "invoyer.operation": operation });
-    const token = credential === undefined ? yield* storedToken(operation) : credential.token;
-    const request = HttpClientRequest.get(`${INVOYER_ORIGIN}${path}`).pipe(
+    const token =
+      options.credential === undefined ? yield* storedToken(operation) : options.credential.token;
+    const request = HttpClientRequest.get(`${INVOYER_ORIGIN}${path}`, {
+      urlParams: options.page === undefined ? [] : [["page", String(options.page)]],
+    }).pipe(
       HttpClientRequest.acceptJson,
       HttpClientRequest.bearerToken(token),
       HttpClientRequest.setHeader("User-Agent", "Harness"),
@@ -179,19 +205,17 @@ export const make = Effect.gen(function* () {
       if (response.status < 200 || response.status >= 300) {
         return yield* refusal(operation, response);
       }
-      const body = yield* HttpClientResponse.schemaBodyJson(
-        Schema.Struct({ data: Schema.Unknown }),
-      )(response).pipe(
+      // A maintenance page is HTML: a parse failure, never a defect.
+      return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
         Effect.mapError((cause) =>
-          fail(operation, "failed", "Invoyer answered with something that is not JSON.", { cause }),
-        ),
-      );
-      if (isEmpty(body.data)) {
-        return yield* fail(operation, "not-found", "Invoyer has nothing at that address.");
-      }
-      return yield* Schema.decodeUnknownEffect(schema)(body.data).pipe(
-        Effect.mapError((cause) =>
-          fail(operation, "failed", "Invoyer returned an unexpected body.", { cause }),
+          fail(
+            operation,
+            "failed",
+            "Invoyer answered with something this app does not understand.",
+            {
+              cause,
+            },
+          ),
         ),
       );
     }).pipe(
@@ -200,20 +224,42 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** The `data` of a `{ data }` answer; an empty one is not-found. */
+  const get = Effect.fn("InvoyerApi.get")(function* <S extends Schema.Top>(
+    operation: string,
+    schema: S,
+    path: string,
+    credential?: IssueTrackerCredential,
+  ): Effect.fn.Return<S["Type"], IssueTrackerError, S["DecodingServices"]> {
+    const body = yield* fetchJson(operation, Schema.Struct({ data: Schema.Unknown }), path, {
+      credential,
+    });
+    if (isEmpty(body.data)) {
+      return yield* fail(operation, "not-found", "Invoyer has nothing at that address.");
+    }
+    return yield* Schema.decodeUnknownEffect(schema)(body.data).pipe(
+      Effect.mapError((cause) =>
+        fail(operation, "failed", "Invoyer returned an unexpected body.", { cause }),
+      ),
+    );
+  });
+
   return InvoyerApi.of({
     getTask: Effect.fn("InvoyerApi.getTask")(function* (code) {
       const task = yield* normalizeTaskCode(code);
       return yield* get("getTask", Ticket, `/api/tasks/${task}`);
     }),
-    getComments: Effect.fn("InvoyerApi.getComments")(function* (code) {
+    getComments: Effect.fn("InvoyerApi.getComments")(function* (code, page) {
       const task = yield* normalizeTaskCode(code);
-      return yield* get("getComments", Schema.Array(Comment), `/api/tasks/${task}/comments`).pipe(
-        // A task nobody has commented on answers with an empty list.
-        Effect.catchIf(
-          (error) => error.reason === "not-found",
-          () => Effect.succeed([]),
-        ),
-      );
+      const answer = yield* fetchJson("getComments", CommentsPage, `/api/tasks/${task}/comments`, {
+        page,
+      });
+      const { current_page, last_page, total } = answer.meta;
+      return {
+        comments: answer.data,
+        nextPage: current_page < last_page ? current_page + 1 : null,
+        total,
+      };
     }),
     listSchedule: Effect.fn("InvoyerApi.listSchedule")(function* (date) {
       if (!/^\d{4}-\d{2}-\d{2}$/u.test(date)) {

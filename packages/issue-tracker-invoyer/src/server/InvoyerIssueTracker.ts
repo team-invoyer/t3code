@@ -114,16 +114,17 @@ function toActor(name: string | null | undefined): IssueActor | null {
 
 const toComment = (comment: InvoyerApi.InvoyerComment): IssueComment => ({
   id: String(comment.id),
-  author: toActor(comment.user?.name),
-  body: comment.body ?? "",
+  author: toActor(comment.author.name),
+  body: comment.body,
   createdAt: comment.created_at,
   url: null,
-  ...(comment.is_internal === true ? { internal: true } : {}),
+  ...(comment.is_internal ? { internal: true } : {}),
 });
 
-const COMMENTS_PAGE = 50;
 const offset = (cursor: string | undefined) =>
   cursor !== undefined && /^\d+$/u.test(cursor) ? Number(cursor) : 0;
+/** A comments cursor is the next Invoyer page number. */
+const pageOf = (cursor: string) => (/^[1-9]\d{0,5}$/u.test(cursor) ? Number(cursor) : 1);
 
 /** The owner's day: Invoyer plans by local date, not UTC. */
 const today = DateTime.now.pipe(
@@ -133,14 +134,6 @@ const today = DateTime.now.pipe(
 export const make: Effect.Effect<StandaloneIssueTrackerApi, never, InvoyerApi.InvoyerApi> =
   Effect.gen(function* () {
     const invoyer = yield* InvoyerApi.InvoyerApi;
-
-    const commentsPage = (comments: ReadonlyArray<InvoyerApi.InvoyerComment>, start: number) => {
-      const read = start + COMMENTS_PAGE;
-      return {
-        comments: comments.slice(start, read).map(toComment),
-        nextCursor: read < comments.length ? String(read) : null,
-      };
-    };
 
     const api: StandaloneIssueTrackerApi = {
       kind: InvoyerApi.KIND,
@@ -193,26 +186,28 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, InvoyerApi.In
       getIssue: Effect.fn("InvoyerIssueTracker.getIssue")(function* (input) {
         const code = yield* InvoyerApi.normalizeTaskCode(input.key);
         const [ticket, comments] = yield* Effect.all(
-          [invoyer.getTask(code), invoyer.getComments(code)],
+          [invoyer.getTask(code), invoyer.getComments(code, 1)],
           { concurrency: 2 },
         );
-        const page = commentsPage(comments, 0);
         return {
-          ...toSummary(code, ticket, comments.length),
+          ...toSummary(code, ticket, comments.total),
           body: ticket.scope ?? "",
           viewer: null,
           viewerPermissions: READ_ONLY,
           states: STATES,
-          comments: page.comments,
-          commentsCursor: page.nextCursor,
+          comments: comments.comments.map(toComment),
+          commentsCursor: comments.nextPage === null ? null : String(comments.nextPage),
           events: [],
           linkedPullRequests: [],
         };
       }),
 
       getComments: Effect.fn("InvoyerIssueTracker.getComments")(function* (input) {
-        const comments = yield* invoyer.getComments(input.key);
-        return commentsPage(comments, offset(input.cursor));
+        const page = yield* invoyer.getComments(input.key, pageOf(input.cursor));
+        return {
+          comments: page.comments.map(toComment),
+          nextCursor: page.nextPage === null ? null : String(page.nextPage),
+        };
       }),
     };
     return api;

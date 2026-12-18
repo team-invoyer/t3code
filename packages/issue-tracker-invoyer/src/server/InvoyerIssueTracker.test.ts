@@ -6,10 +6,11 @@ import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrac
 
 import * as InvoyerApi from "./InvoyerApi.ts";
 import * as InvoyerIssueTracker from "./InvoyerIssueTracker.ts";
+import COMMENTS from "./fixtures/comments.json" with { type: "json" };
 import SCHEDULE from "./fixtures/schedule.json" with { type: "json" };
 import TASK from "./fixtures/task-INVR-595.json" with { type: "json" };
 
-/** Answers each request by its path; anything else is a 404. */
+/** Answers each request by its path; anything else is a 404. `paths` keep the query. */
 function fakeInvoyer(answers: Record<string, () => Response>) {
   const paths: string[] = [];
   const http = Layer.succeed(
@@ -17,7 +18,12 @@ function fakeInvoyer(answers: Record<string, () => Response>) {
     HttpClient.make((request) =>
       Effect.sync(() => {
         const path = new URL(request.url).pathname;
-        paths.push(path);
+        const query = new URLSearchParams(
+          request.urlParams.params.flatMap(([key, value]) =>
+            typeof value === "string" ? [[key, value]] : [],
+          ),
+        ).toString();
+        paths.push(query === "" ? path : `${path}?${query}`);
         const answer =
           answers[path.replace(/\d{4}-\d{2}-\d{2}$/u, "<date>")] ??
           answers[path] ??
@@ -81,7 +87,10 @@ describe("InvoyerIssueTracker", () => {
           headers: { "content-type": "text/html" },
         });
       for (const status of [503, 200]) {
-        const tracker = yield* fakeInvoyer({ "/api/tasks/INVR-595": html(status) }).tracker;
+        const tracker = yield* fakeInvoyer({
+          "/api/tasks/INVR-595": html(status),
+          "/api/tasks/INVR-595/comments": html(status),
+        }).tracker;
         // A defect would escape `flip` and fail the test.
         const error = yield* Effect.flip(tracker.getIssue(target));
         assert.strictEqual(error.reason, "failed", `HTTP ${status}`);
@@ -106,18 +115,7 @@ describe("InvoyerIssueTracker", () => {
     Effect.gen(function* () {
       const { tracker, paths } = fakeInvoyer({
         "/api/tasks/INVR-595": () => Response.json(TASK),
-        "/api/tasks/INVR-595/comments": () =>
-          Response.json({
-            data: [
-              {
-                id: 7,
-                body: "<p>Looks good</p>",
-                is_internal: true,
-                created_at: "2026-12-18T21:20:00+02:00",
-                user: { name: "Karolis" },
-              },
-            ],
-          }),
+        "/api/tasks/INVR-595/comments": () => Response.json(COMMENTS),
       });
       const issue = yield* (yield* tracker).getIssue({ ...target, key: " invr-595 " });
       const names = issue.states.map((state) => state.name);
@@ -137,9 +135,16 @@ describe("InvoyerIssueTracker", () => {
       });
       assert.deepStrictEqual(
         issue.comments.map((comment) => [comment.id, comment.author?.login, comment.internal]),
-        [["7", "Karolis", true]],
+        [
+          ["9101", "Demo Client", undefined],
+          ["9102", "Karolis", undefined],
+        ],
       );
-      assert.sameMembers(paths, ["/api/tasks/INVR-595", "/api/tasks/INVR-595/comments"]);
+      assert.strictEqual(issue.comments[0]?.body, "<p>Pricing looks right on staging, thanks.</p>");
+      assert.strictEqual(issue.comments[0]?.createdAt, "2026-12-04T09:15:00.000000Z");
+      assert.strictEqual(issue.commentCount, 2);
+      assert.isNull(issue.commentsCursor);
+      assert.sameMembers(paths, ["/api/tasks/INVR-595", "/api/tasks/INVR-595/comments?page=1"]);
     }),
   );
 
@@ -162,6 +167,46 @@ describe("InvoyerIssueTracker", () => {
 
       const otherProject = yield* invoyer.listIssues({ ...listInput, scope: "15" });
       assert.deepStrictEqual(otherProject.items, []);
+    }),
+  );
+
+  it.effect("pages comments with meta", () =>
+    Effect.gen(function* () {
+      const page = (current: number, data: ReadonlyArray<unknown>) => () =>
+        Response.json({
+          ...COMMENTS,
+          data,
+          meta: { current_page: current, last_page: 2, per_page: 1, total: 2 },
+        });
+      const first = fakeInvoyer({
+        "/api/tasks/INVR-595": () => Response.json(TASK),
+        "/api/tasks/INVR-595/comments": page(1, [{ ...COMMENTS.data[0], is_internal: true }]),
+      });
+      const issue = yield* (yield* first.tracker).getIssue(target);
+      assert.strictEqual(issue.commentsCursor, "2");
+      assert.isTrue(issue.comments[0]?.internal);
+
+      const second = fakeInvoyer({
+        "/api/tasks/INVR-595/comments": page(2, [COMMENTS.data[1]]),
+      });
+      const rest = yield* (yield* second.tracker).getComments({ ...target, cursor: "2" });
+      assert.deepStrictEqual(
+        rest.comments.map((comment) => comment.id),
+        ["9102"],
+      );
+      assert.isNull(rest.nextCursor);
+      assert.deepStrictEqual(second.paths, ["/api/tasks/INVR-595/comments?page=2"]);
+    }),
+  );
+
+  it.effect("a comment off the confirmed shape is failed", () =>
+    Effect.gen(function* () {
+      const tracker = yield* fakeInvoyer({
+        "/api/tasks/INVR-595/comments": () =>
+          Response.json({ ...COMMENTS, data: [{ ...COMMENTS.data[0], author: null }] }),
+      }).tracker;
+      const error = yield* Effect.flip(tracker.getComments({ ...target, cursor: "1" }));
+      assert.strictEqual(error.reason, "failed");
     }),
   );
 });
