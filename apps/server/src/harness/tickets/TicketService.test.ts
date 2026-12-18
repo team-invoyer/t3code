@@ -3,6 +3,7 @@ import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import { mintOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
@@ -43,9 +44,9 @@ function fakeInvoyer(answer: (seen: Seen) => Response) {
       credentials: { get: () => Effect.succeedSome({ token: "inv_secret", fields: {} }) },
     }),
   );
-  const service = Effect.gen(function* () {
-    return yield* TicketService.TicketService;
-  }).pipe(Effect.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))));
+  const service = TicketService.make.pipe(
+    Effect.provide(InvoyerApi.layer.pipe(Layer.provideMerge(Layer.merge(http, host)))),
+  );
   return { service, requests };
 }
 
