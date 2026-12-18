@@ -1,0 +1,14 @@
+{
+  "name": "@t3tools/harness-chrome-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:host": "node host/install.js",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "playwright": "1.64.1",
+    "vite-plus": "catalog:"
+  }
+}
