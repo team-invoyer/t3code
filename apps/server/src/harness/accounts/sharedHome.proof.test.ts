@@ -21,6 +21,10 @@ import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts"
 const PROOF_ENABLED = process.env.HARNESS_PROOF === "1";
 const CLAUDE_HOME = NodePath.join(NodeOS.homedir(), ".claude");
 const QUESTION = "pick";
+// The workspace strips the SDK's bundled binaries, so the proof starts the owner's claude.
+const ownerClaudeExecutable = () =>
+  process.env.HARNESS_CLAUDE_BIN ??
+  NodeChildProcess.execFileSync("which", ["claude"], { encoding: "utf8" }).trim();
 
 type TranscriptLine = Record<string, unknown> & {
   readonly type?: string;
@@ -79,6 +83,7 @@ it.live.skipIf(!PROOF_ENABLED)(
       const base: Options = {
         cwd,
         env,
+        pathToClaudeCodeExecutable: ownerClaudeExecutable(),
         settingSources: ["user", "project", "local"],
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
