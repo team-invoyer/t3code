@@ -1,0 +1,187 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import { ServerConfig } from "../../config.ts";
+import { layer as foldersLayer, ProjectFolders } from "./ProjectFolders.ts";
+import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
+import { pickFolderName, projectSlug } from "./slug.ts";
+
+describe("projectSlug", () => {
+  it("makes lowercase kebab-case and folds Lithuanian letters", () => {
+    assert.strictEqual(projectSlug("Kasdar"), "kasdar");
+    assert.strictEqual(projectSlug("  Garden Booking  "), "garden-booking");
+    assert.strictEqual(
+      projectSlug("Ąžuolų Čiužinių Šėtra – Įėjimas Ūkis"),
+      "azuolu-ciuziniu-setra-iejimas-ukis",
+    );
+    assert.strictEqual(projectSlug("ĄČĘĖĮŠŲŪŽ ąčęėįšųūž"), "aceeisuuz-aceeisuuz");
+    assert.strictEqual(projectSlug("A/B testing & v2.0"), "a-b-testing-v2-0");
+    assert.strictEqual(projectSlug("../../etc"), "etc");
+    assert.strictEqual(projectSlug("..."), "");
+  });
+
+  it("adds -2, -3 on a clash", () => {
+    const taken = new Set(["kasdar", "kasdar-2"]);
+    assert.strictEqual(
+      pickFolderName("kasdar", (name) => taken.has(name)),
+      "kasdar-3",
+    );
+    assert.strictEqual(
+      pickFolderName("brc", (name) => taken.has(name)),
+      "brc",
+    );
+  });
+});
+
+const fakeWorkspaces = () => {
+  const running = new Map<string, number>();
+  const ensured: Array<{ folder: string; title: string }> = [];
+  const stopped: Array<string> = [];
+  const service = ProjectWorkspaces.of({
+    ensureProject: (input) => Effect.sync(() => void ensured.push(input)),
+    runningSessions: (folder) => Effect.sync(() => running.get(folder) ?? 0),
+    stopSessions: (folder) =>
+      Effect.sync(() => {
+        stopped.push(folder);
+        const count = running.get(folder) ?? 0;
+        running.delete(folder);
+        return count;
+      }),
+  });
+  return { running, ensured, stopped, service };
+};
+
+const setup = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "harness-projects-home-" });
+  const workspaces = fakeWorkspaces();
+  const folders = yield* ProjectFolders.pipe(
+    Effect.provide(
+      foldersLayer.pipe(
+        Layer.provide(Layer.succeed(ProjectWorkspaces, workspaces.service)),
+        Layer.provide(Layer.succeed(HostProcess.HomeDirectory, home)),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "harness-projects-" })),
+      ),
+    ),
+  );
+  return { fileSystem, path, home, root: path.join(home, "Code"), workspaces, folders };
+});
+
+const it_ = it.layer(NodeServices.layer);
+
+it_("ProjectFolders", (it) => {
+  it.effect("defaults the root to ~/Code and creates a missing folder on link", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders, workspaces } = yield* setup;
+      assert.strictEqual(yield* folders.root(), root);
+      const row = yield* folders.link({ id: 1, name: "Kasdar" });
+      assert.strictEqual(row.folder, path.join(root, "kasdar"));
+      assert.isTrue(yield* fileSystem.exists(row.folder));
+      assert.strictEqual(yield* folders.folderFor(1), row.folder);
+      assert.deepStrictEqual(workspaces.ensured, [{ folder: row.folder, title: "Kasdar" }]);
+      assert.strictEqual(yield* folders.folderFor(2), null);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives a clashing name -2 and never another project's folder", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      yield* fileSystem.makeDirectory(path.join(root, "Webstrum-Site"), { recursive: true });
+      const first = yield* folders.link({ id: 1, name: "Kasdar" });
+      const second = yield* folders.link({ id: 2, name: "kasdar" });
+      const site = yield* folders.link({ id: 3, name: "Webstrum site" });
+      assert.strictEqual(first.folder, path.join(root, "kasdar"));
+      assert.strictEqual(second.folder, path.join(root, "kasdar-2"));
+      assert.strictEqual(site.folder, path.join(root, "webstrum-site-2"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reuses the project's own folder on a second link, recreating it if deleted", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      const first = yield* folders.link({ id: 1, name: "Kasdar" });
+      yield* fileSystem.writeFileString(path.join(first.folder, "keep.txt"), "work");
+      const again = yield* folders.link({ id: 1, name: "Kasdar" });
+      assert.strictEqual(again.folder, first.folder);
+      assert.strictEqual(
+        yield* fileSystem.readFileString(path.join(first.folder, "keep.txt")),
+        "work",
+      );
+      yield* fileSystem.remove(first.folder, { recursive: true });
+      const recreated = yield* folders.link({ id: 1, name: "Kasdar" });
+      assert.strictEqual(recreated.folder, path.join(root, "kasdar"));
+      assert.isTrue(yield* fileSystem.exists(recreated.folder));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("unlink stops the folder's sessions and keeps the folder; relink reuses it", () =>
+    Effect.gen(function* () {
+      const { fileSystem, folders, workspaces } = yield* setup;
+      const row = yield* folders.link({ id: 1, name: "BRC" });
+      workspaces.running.set(row.folder, 2);
+      const listed = yield* folders.list([{ id: 1, name: "BRC" }]);
+      assert.strictEqual(listed.projects[0]!.runningSessions, 2);
+
+      assert.deepStrictEqual(yield* folders.unlink(1), { stoppedSessions: 2 });
+      assert.deepStrictEqual(workspaces.stopped, [row.folder]);
+      assert.isTrue(yield* fileSystem.exists(row.folder));
+      assert.strictEqual(yield* folders.folderFor(1), null);
+      const error = yield* Effect.flip(folders.unlink(1));
+      assert.strictEqual(error.reason, "not-linked");
+
+      assert.strictEqual((yield* folders.link({ id: 1, name: "BRC" })).folder, row.folder);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("changing the root moves no folder; new links go under the new root", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, folders } = yield* setup;
+      const old = yield* folders.link({ id: 1, name: "Kasdar" });
+      const newRoot = yield* folders.setRoot("~/Projects");
+      assert.strictEqual(newRoot, path.join(home, "Projects"));
+      assert.strictEqual(yield* folders.folderFor(1), old.folder);
+      assert.isTrue(yield* fileSystem.exists(old.folder));
+      const next = yield* folders.link({ id: 2, name: "Invoyer" });
+      assert.strictEqual(next.folder, path.join(newRoot, "invoyer"));
+      const listed = yield* folders.list([
+        { id: 1, name: "Kasdar" },
+        { id: 2, name: "Invoyer" },
+        { id: 3, name: "Garden Booking" },
+      ]);
+      assert.deepStrictEqual(
+        listed.projects.map((row) => [row.folder, row.linked]),
+        [
+          [old.folder, true],
+          [next.folder, true],
+          [path.join(newRoot, "garden-booking"), false],
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses relative or / roots and names with no folder name; traversal stays inside the root",
+    () =>
+      Effect.gen(function* () {
+        const { path, root, folders } = yield* setup;
+        for (const bad of ["Code", "../Code", "/", ""]) {
+          assert.strictEqual((yield* Effect.flip(folders.setRoot(bad))).reason, "invalid");
+        }
+        assert.strictEqual(
+          (yield* Effect.flip(folders.link({ id: 9, name: "../.." }))).reason,
+          "invalid",
+        );
+        assert.strictEqual(yield* folders.folderFor(9), null);
+        const escaped = yield* folders.link({ id: 10, name: "../../etc" });
+        const absolute = yield* folders.link({ id: 11, name: "/etc/passwd" });
+        assert.strictEqual(escaped.folder, path.join(root, "etc"));
+        assert.strictEqual(absolute.folder, path.join(root, "etc-passwd"));
+      }).pipe(Effect.scoped),
+  );
+});

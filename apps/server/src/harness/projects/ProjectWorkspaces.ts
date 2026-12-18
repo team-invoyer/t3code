@@ -1,0 +1,28 @@
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+// The T3 side of project folders: a linked folder is a T3 project's workspace root. The
+// coordinator implements this with the orchestration dispatch and thread services when wiring.
+
+export class ProjectWorkspacesError extends Schema.TaggedError<ProjectWorkspacesError>()(
+  "ProjectWorkspacesError",
+  { operation: Schema.String, detail: Schema.String },
+) {
+  override get message(): string {
+    return `Project workspace ${this.operation} failed: ${this.detail}.`;
+  }
+}
+
+type Run<A = void> = Effect.Effect<A, ProjectWorkspacesError>;
+
+export class ProjectWorkspaces extends Context.Service<
+  ProjectWorkspaces,
+  {
+    /** The T3 project rooted at `folder`, created with `title` if there is none. */
+    readonly ensureProject: (input: { readonly folder: string; readonly title: string }) => Run;
+    readonly runningSessions: (folder: string) => Run<number>;
+    /** Stops every running session in `folder`; returns how many it stopped. */
+    readonly stopSessions: (folder: string) => Run<number>;
+  }
+>()("t3/harness/projects/ProjectWorkspaces") {}
