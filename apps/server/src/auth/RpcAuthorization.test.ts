@@ -32,7 +32,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
+import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
+
+import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
+import * as TicketService from "../harness/tickets/TicketService.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -947,4 +953,67 @@ it.effect("requires provider management to send /logout through chat", () =>
       "manager",
     ]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "refuses an Invoyer comment without access:write before it reaches the ticket service",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, `tickets.${string}`> =>
+            !tag.startsWith("tickets."),
+        ),
+      );
+      const posted: unknown[] = [];
+      const http = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            if (request.method === "POST" && request.body._tag === "Uint8Array") {
+              posted.push(JSON.parse(new TextDecoder().decode(request.body.body)));
+            }
+            return HttpClientResponse.fromWeb(
+              request,
+              request.method === "POST"
+                ? Response.json({ success: true, data: { id: 42 } })
+                : Response.json({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } }),
+            );
+          }),
+        ),
+      );
+      const host = Layer.succeed(
+        IssueTrackerHost.IssueTrackerHost,
+        IssueTrackerHost.IssueTrackerHost.of({
+          credentials: { get: () => Effect.succeedSome({ token: "inv_test", fields: {} }) },
+        }),
+      );
+      const handlers = ticketRpcHandlers({
+        sessionId: "owner",
+        scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope],
+      }).pipe(Layer.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))));
+      const comment = { code: "INVR-595", text: "Ready for review." };
+
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      );
+      expect(
+        yield* reader[TICKET_WS_METHODS.ticketsPostComment](comment).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+      expect(posted).toEqual([]);
+
+      const owner = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthAccessWriteScope]),
+          ),
+        ),
+      );
+      yield* owner[TICKET_WS_METHODS.ticketsPostComment](comment);
+      expect(posted).toEqual([{ body: TicketService.commentHtml("Ready for review.") }]);
+    }).pipe(Effect.scoped),
 );
