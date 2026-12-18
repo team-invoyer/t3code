@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Harness Credentials",
+  "version": "0.1.0",
+  "description": "Fills test logins from the Harness 1Password vault into the page Harness asks for. Never submits.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyO7fH+3hWnMdviI0mdBMEuOjecsm5b/Mzm/l/R2vWvO+aldWjqoTqYAmVn5OHPwBzYmx4c0yxZL3KDII0gxYuuotR7DEUtfT9dnE1uxGxOxL+2MWzRHJTfn0phSg4+mEt140bfRvePBZYe/3dH5uQQgR43z2ZVmIrESm8dl1at4tQJC3H/GwVCVcXUXIRwjtMNEIh4C70B/TWNbrTp6a+0zMYKdZpud3Axfxig6f/zYiioBFZ1mCYmSwETopScFKNaZuSkUoFivyq6dYLxmPvDpE/F486H3n5RFenwqXriDyAn99qP4TiHGRuyFgHdR3GN+/R43IYwrdthUMmW5HkwIDAQAB",
+  "minimum_chrome_version": "116",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["nativeMessaging", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*"]
+}
