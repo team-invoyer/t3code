@@ -263,6 +263,16 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  CLAUDE_DRIVER,
+  HarnessSessionRule,
+  HarnessSessionRuleError,
+  instanceDriver,
+  invoyerIssueLink,
+  sessionTicketCode,
+  ticketCodeOf,
+  unlinkDropsTicketCode,
+} from "../harness/tickets/sessionRule.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -4671,6 +4681,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const harnessRules = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
+  const harnessRefusal = (
+    command: { readonly commandId: CommandId; readonly type: string },
+    cause: HarnessSessionRuleError,
+  ) =>
+    new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause,
+    });
+
+  // Harness runs Claude only, even when another provider is configured.
+  const assertClaudeInstance = Effect.fn("orchestrationV2.assertClaudeInstance")(function* (
+    command: { readonly commandId: CommandId; readonly type: string },
+    instanceId: ProviderInstanceId,
+  ) {
+    if (!harnessRules) return;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (instanceDriver(settings, instanceId) !== CLAUDE_DRIVER) {
+      return yield* harnessRefusal(
+        command,
+        new HarnessSessionRuleError({ reason: "provider_not_allowed" }),
+      );
+    }
+  });
+
+  /** The code a new session runs under: its own, else its sender's. A free session is refused. */
+  const harnessTicketCode = Effect.fn("orchestrationV2.harnessTicketCode")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
+  ) {
+    const senderThreadId = command.initialMessage?.senderThreadId;
+    const sender = senderThreadId === undefined ? null : yield* findThread(senderThreadId);
+    const code = sessionTicketCode({
+      ticketCode: command.ticketCode,
+      senderCode: sender === null ? null : ticketCodeOf(sender),
+    });
+    return typeof code === "string" ? code : yield* harnessRefusal(command, code);
+  });
+
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -4690,6 +4739,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
+
+    // Harness: every session runs on Claude, under an Invoyer task code.
+    yield* assertClaudeInstance(command, command.modelSelection.instanceId);
+    const ticketCode = harnessRules ? yield* harnessTicketCode(command) : null;
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -4716,6 +4769,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests: [],
+      ...(ticketCode === null
+        ? {}
+        : {
+            issues: [
+              invoyerIssueLink({
+                code: ticketCode,
+                projectId: command.projectId,
+                createdBy: command.createdBy,
+                linkedAt: DateTime.formatIso(now),
+              }),
+            ],
+          }),
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
       // Only stamped work names a remote parent, so a client cannot claim one.
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
@@ -5116,6 +5181,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
       });
+    }
+    if (
+      harnessRules &&
+      command.type === "thread.issue.unlink" &&
+      unlinkDropsTicketCode(thread, command, threadIssueKeysEqual)
+    ) {
+      return yield* harnessRefusal(
+        command,
+        new HarnessSessionRuleError({ reason: "ticket_code_required" }),
+      );
+    }
+    if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+      yield* assertClaudeInstance(command, command.modelSelection.instanceId);
     }
     if (
       command.type === "thread.pull-request.watch" &&

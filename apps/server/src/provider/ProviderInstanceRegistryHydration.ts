@@ -13,6 +13,7 @@ import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -20,6 +21,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ManagedProviders from "../policy/managedProviders.ts";
+import { CLAUDE_DRIVER, HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
@@ -86,6 +88,12 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
+/** Harness runs Claude only: no other provider is built, listed or usable, even when configured. */
+export const claudeOnlyConfigMap = (map: ProviderInstanceConfigMap): ProviderInstanceConfigMap =>
+  Object.fromEntries(
+    Object.entries(map).filter(([, instance]) => instance.driver === CLAUDE_DRIVER),
+  ) as ProviderInstanceConfigMap;
+
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
 /**
@@ -138,6 +146,9 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  configMapOf: (
+    settings: ServerSettings,
+  ) => ProviderInstanceConfigMap = deriveProviderInstanceConfigMap,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -151,7 +162,7 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(configMapOf(current));
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -187,10 +198,15 @@ export const layer: Layer.Layer<
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
       Effect.orElseSucceed(() => undefined),
     );
+    const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
+    const configMapOf = (settings: ServerSettings) =>
+      harness
+        ? claudeOnlyConfigMap(deriveProviderInstanceConfigMap(settings))
+        : deriveProviderInstanceConfigMap(settings);
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : configMapOf(initialSettings);
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
@@ -212,7 +228,7 @@ export const layer: Layer.Layer<
       Layer.provide(SecretResolver.layer),
     );
 
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
+    return layerSettingsWatcher(settingsChanges, initialSettings, configMapOf).pipe(
       Layer.provideMerge(layerMutable),
     );
   }),

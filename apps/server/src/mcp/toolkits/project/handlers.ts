@@ -55,6 +55,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { ticketCodeOf } from "../../../harness/tickets/sessionRule.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
   launchCommandId,
@@ -612,10 +613,13 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // An agent's new session runs under its caller's task code.
+      const callerTicketCode = caller === undefined ? null : ticketCodeOf(caller);
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
         projectId,
+        ...(callerTicketCode === null ? {} : { ticketCode: callerTicketCode }),
         title: firstLineTitle(input.title) ?? input.title,
         ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
         ...(input.generateTitle === true ? {} : { titleRenamed: true }),
