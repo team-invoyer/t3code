@@ -67,6 +67,8 @@ function withFakeClaudeEnv<A, E, R>(
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
+    envMustLack?: string;
+    extraEnv?: Record<string, string>;
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
@@ -93,6 +95,7 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
+      T3_FAKE_CLAUDE_ENV_MUST_LACK: input.envMustLack,
     };
     const environment: NodeJS.ProcessEnv = {
       ...Object.fromEntries(
@@ -102,6 +105,7 @@ function withFakeClaudeEnv<A, E, R>(
         Object.entries(fakeClaudeEnv).filter(([, value]) => value !== undefined),
       ),
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
+      ...input.extraEnv,
     };
 
     const config = decodeClaudeSettings(input.claudeConfig ?? {});
@@ -287,6 +291,28 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           }),
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the server's own secrets out of the claude it spawns", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { title: "No secrets" } }),
+        envMustLack: "INVOYER_API_TOKEN",
+        extraEnv: { INVOYER_API_TOKEN: "server-only-token" },
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "thread title",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(generated.title).toBe(sanitizeThreadTitle("No secrets"));
+        }),
+    ),
   );
 
   it.effect("runs Claude text generation with the configured CLAUDE_CONFIG_DIR", () =>
