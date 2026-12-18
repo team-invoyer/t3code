@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.invoyer.harness</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Harness</name>
+  <summary>Ticket-driven coding agent sessions</summary>
+  <developer id="com.invoyer">
+    <name>Invoyer</name>
+  </developer>
+  <description>
+    <p>
+      Harness runs ticket-driven coding agent sessions. An unofficial fork
+      based on the Harness source code.
+    </p>
+  </description>
+  <launchable type="desktop-id">harness.desktop</launchable>
+  <icon type="stock">harness</icon>
+  <provides>
+    <binary>harness</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="homepage">https://invoyer.cloud</url>
+</component>
