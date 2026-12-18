@@ -7,11 +7,12 @@ import * as NodePath from "node:path";
 import {
   query,
   type CanUseTool,
+  type McpServerStatus,
   type Options,
   type SDKMessage,
   type SDKSystemMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts";
@@ -21,6 +22,8 @@ import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts"
 const PROOF_ENABLED = process.env.HARNESS_PROOF === "1";
 // SDK prompts are not recorded as human turns; the owner decides, so the chat-turn check can be skipped.
 const SKIP_CHAT_TURN = process.env.HARNESS_PROOF_SKIP_CHAT_TURN === "1";
+// The desktop app injects the 1Password tools into its own sessions; the owner decides whether SDK sessions need them.
+const EXPECT_1PASSWORD = process.env.HARNESS_PROOF_EXPECT_1PASSWORD === "1";
 const CLAUDE_HOME = NodePath.join(NodeOS.homedir(), ".claude");
 const QUESTION = "pick";
 // The workspace strips the SDK's bundled binaries, so the proof starts the owner's claude.
@@ -39,13 +42,49 @@ const contentBlocks = (line: TranscriptLine): ReadonlyArray<Record<string, unkno
     : [];
 
 const OWNER_MCP_SERVERS = ["paper", "playwright", "context7", "lerd"];
-const CHROME_TOOLS = ["request_credentials", "autofill_credential"];
+const CHROME_TOOLS = ["navigate", "read_page", "computer", "tabs_context_mcp"];
+const ONEPASSWORD_TOOLS = ["request_credentials", "autofill_credential"];
 
 const initOf = (messages: ReadonlyArray<SDKMessage>): SDKSystemMessage | undefined =>
   messages.find(
     (message): message is SDKSystemMessage =>
       message.type === "system" && message.subtype === "init",
   );
+
+// MCP servers can still be pending at system/init, so poll a turn-less session until they connect.
+const pollMcpStatus = (options: Options) =>
+  Effect.promise(async () => {
+    let release = () => {};
+    const idle = new Promise<void>((resolve) => (release = resolve));
+    const session = query({
+      prompt: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => idle.then(() => ({ done: true as const, value: undefined })),
+        }),
+      },
+      options,
+    });
+    let last: Array<McpServerStatus> = [];
+    const connected = (name: string) =>
+      last.find((entry) => entry.name === name)?.status === "connected";
+    try {
+      // The caller asserts on the last status, which names the server that never connected.
+      await expect
+        .poll(
+          async () => {
+            last = await session.mcpServerStatus();
+            return OWNER_MCP_SERVERS.every(connected);
+          },
+          { interval: 500, timeout: 20_000 },
+        )
+        .toBe(true)
+        .catch(() => undefined);
+    } finally {
+      release();
+      session.close();
+    }
+    return last;
+  });
 
 const runTurn = (prompt: string, options: Options) =>
   Effect.promise(async () => {
@@ -102,9 +141,15 @@ it.live.skipIf(!PROOF_ENABLED)(
       assert.notStrictEqual(sessionId, "", "query() reported no session id");
       const init = initOf(first);
       assert.isDefined(init, "query() emitted no system/init");
+      const statuses = yield* pollMcpStatus(base);
+      const lastStatus = JSON.stringify(statuses.map((entry) => [entry.name, entry.status]));
       for (const name of OWNER_MCP_SERVERS) {
-        const server = init?.mcp_servers.find((entry) => entry.name === name);
-        assert.strictEqual(server?.status, "connected", `user-scope MCP server ${name}`);
+        const server = statuses.find((entry) => entry.name === name);
+        assert.strictEqual(
+          server?.status,
+          "connected",
+          `user-scope MCP server ${name} after 20 s: ${lastStatus}`,
+        );
       }
       assert.isTrue(
         init?.skills.some((skill) => skill.startsWith("superpowers:")),
@@ -189,7 +234,7 @@ it.live.skipIf(!PROOF_ENABLED)(
       yield* assertSharedHomeQuery(chromeOptions);
       const chromeInit = initOf(yield* runTurn("Reply with OK.", chromeOptions));
       assert.isDefined(chromeInit, "the --chrome query emitted no system/init");
-      for (const tool of CHROME_TOOLS) {
+      for (const tool of [...CHROME_TOOLS, ...(EXPECT_1PASSWORD ? ONEPASSWORD_TOOLS : [])]) {
         assert.include(chromeInit?.tools ?? [], `mcp__claude-in-chrome__${tool}`);
       }
     }),
