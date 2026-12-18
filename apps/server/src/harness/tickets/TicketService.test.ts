@@ -1,0 +1,264 @@
+import { assert, describe, it } from "@effect/vitest";
+import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+
+import { mintOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
+import * as TicketService from "./TicketService.ts";
+
+interface Seen {
+  readonly method: string;
+  readonly url: string;
+  readonly body: unknown;
+}
+
+const TASK = {
+  ticket_id: "INVR-595",
+  title: "Harness on T3",
+  internal_stage: 6,
+  internal_stage_label: "In development",
+  project: { id: 15, name: "invoyer admin" },
+  internal_description: "<h2>CURRENT STATE</h2><p>NEXT ACTION: merge U3</p>",
+};
+
+function fakeInvoyer(answer: (seen: Seen) => Response) {
+  const requests: Seen[] = [];
+  const http = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) => {
+      const body =
+        request.body._tag === "Uint8Array"
+          ? JSON.parse(new TextDecoder().decode(request.body.body))
+          : undefined;
+      const seen = { method: request.method, url: request.url, body };
+      requests.push(seen);
+      return Effect.sync(() => HttpClientResponse.fromWeb(request, answer(seen)));
+    }),
+  );
+  const host = Layer.succeed(
+    IssueTrackerHost.IssueTrackerHost,
+    IssueTrackerHost.IssueTrackerHost.of({
+      credentials: { get: () => Effect.succeedSome({ token: "inv_secret", fields: {} }) },
+    }),
+  );
+  const service = Effect.gen(function* () {
+    return yield* TicketService.TicketService;
+  }).pipe(
+    Effect.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))),
+  );
+  return { service, requests };
+}
+
+const owner = mintOwnerConfirmation({ sessionId: "owner-phone", scopes: AuthStandardClientScopes });
+if (owner === null) throw new Error("the owner's scopes must mint a confirmation");
+
+const reasonOf = <A>(effect: Effect.Effect<A, { readonly reason: string }>) =>
+  Effect.flip(effect).pipe(Effect.map((error) => error.reason));
+
+/** A PUT that Invoyer answers 200 and then reads back with `held` merged over the task. */
+const putThenRead = (held: Record<string, unknown>) => (seen: Seen) =>
+  seen.method === "PUT"
+    ? Response.json({ success: true, data: {} })
+    : Response.json({ data: { ...TASK, ...held } });
+
+describe("TicketService", () => {
+  it.effect("the agent cannot set stage 12", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(putThenRead({ internal_stage: 12 }));
+      const tickets = yield* service;
+      assert.strictEqual(
+        yield* reasonOf(tickets.updateTicket({ code: "INVR-595", stage: 12 })),
+        "invalid",
+      );
+      assert.strictEqual(requests.length, 0);
+    }),
+  );
+
+  it.effect("stage 13 needs a blocked reason, for the agent and the owner", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(putThenRead({}));
+      const tickets = yield* service;
+      assert.strictEqual(
+        yield* reasonOf(tickets.updateTicket({ code: "INVR-595", stage: 13, blockedReason: " " })),
+        "invalid",
+      );
+      assert.strictEqual(
+        yield* reasonOf(tickets.setStage(owner, "INVR-595", 13)),
+        "invalid",
+      );
+      assert.strictEqual(requests.length, 0);
+    }),
+  );
+
+  it.effect("stage 13 with a reason is written and read back", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(
+        putThenRead({ internal_stage: 13, internal_stage_blocked_reason: "2 parked questions" }),
+      );
+      const result = yield* (yield* service).updateTicket({
+        code: "INVR-595",
+        stage: 13,
+        blockedReason: "2 parked questions",
+      });
+      assert.strictEqual(result.outcome, "confirmed");
+      assert.deepStrictEqual(requests[0]?.body, {
+        internal_stage_blocked_reason: "2 parked questions",
+        internal_stage: 13,
+      });
+    }),
+  );
+
+  it.effect("a write the read-back does not show is not_confirmed", () =>
+    Effect.gen(function* () {
+      const { service } = fakeInvoyer(putThenRead({ internal_stage: 6 }));
+      const result = yield* (yield* service).setStage(owner, "INVR-595", 7);
+      assert.strictEqual(result.outcome, "not_confirmed");
+      const kept = fakeInvoyer(putThenRead({ internal_stage: 7 }));
+      assert.strictEqual((yield* (yield* kept.service).setStage(owner, "INVR-595", 7)).outcome, "confirmed");
+    }),
+  );
+
+  it.effect("owner writes refuse anything the RPC layer did not mint", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(() => Response.json({ success: true, data: { id: 1 } }));
+      const tickets = yield* service;
+      const forged = { _tag: "OwnerConfirmation", sessionId: "agent" } as OwnerConfirmation;
+      assert.strictEqual(
+        yield* reasonOf(tickets.postComment(forged, "INVR-595", "<p>hi</p>")),
+        "owner-confirmation-required",
+      );
+      assert.strictEqual(requests.length, 0);
+      assert.isNull(
+        mintOwnerConfirmation({ sessionId: "agent", scopes: mcpClientScopes("full-access") }),
+      );
+    }),
+  );
+
+  it.effect("401 is unauthenticated, one attempt", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(() => new Response("", { status: 401 }));
+      const tickets = yield* service;
+      assert.strictEqual(yield* reasonOf(tickets.setStage(owner, "INVR-595", 7)), "unauthenticated");
+      assert.strictEqual(yield* reasonOf(tickets.get("INVR-595")), "unauthenticated");
+      assert.strictEqual(requests.length, 2);
+    }),
+  );
+
+  it.effect("malformed codes never reach a request", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(putThenRead({}));
+      const tickets = yield* service;
+      assert.strictEqual(yield* reasonOf(tickets.get("INVR-1/../../projects")), "invalid");
+      assert.strictEqual(
+        yield* reasonOf(tickets.updateTicket({ code: "INVR-1?x=1", stage: 6 })),
+        "invalid",
+      );
+      assert.strictEqual(
+        yield* reasonOf(
+          tickets.createSubtask(owner, { parentCode: "../tasks", title: "t", type: 1, scope: "" }),
+        ),
+        "invalid",
+      );
+      assert.strictEqual(requests.length, 0);
+    }),
+  );
+
+  it.effect("a time entry sends the code as task_id and every value as a string", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(() => Response.json({ success: true, data: { id: 7 } }));
+      const result = yield* (yield* service).addTimeEntry(owner, {
+        code: " invr-595 ",
+        hours: 1.505,
+        description: " Delivered the ticket service. ",
+      });
+      assert.strictEqual(result.outcome, "confirmed");
+      assert.strictEqual(requests[0]?.url, "https://invoyer.cloud/api/time-entries");
+      assert.deepStrictEqual(requests[0]?.body, {
+        task_id: "INVR-595",
+        time: "1.51",
+        description: "Delivered the ticket service.",
+      });
+    }),
+  );
+
+  it.effect("a 200 that does not say it worked is not_confirmed", () =>
+    Effect.gen(function* () {
+      const { service } = fakeInvoyer(() => Response.json({}));
+      const result = yield* (yield* service).addTimeEntry(owner, {
+        code: "INVR-595",
+        hours: 1,
+        description: "x",
+      });
+      assert.strictEqual(result.outcome, "not_confirmed");
+    }),
+  );
+
+  it.effect("a subtask Invoyer filed at top level is not_confirmed", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer((seen) =>
+        seen.method === "POST"
+          ? Response.json({ success: true, data: { ticket_id: "INVR-700", title: "Sub" } })
+          : Response.json({ data: { ...TASK, ticket_id: "INVR-700", title: "Sub", parent: null } }),
+      );
+      const result = yield* (yield* service).createSubtask(owner, {
+        parentCode: "INVR-595",
+        title: "Sub",
+        type: 1,
+        scope: "",
+      });
+      assert.strictEqual(result.outcome, "not_confirmed");
+      assert.strictEqual(requests[0]?.url, "https://invoyer.cloud/api/tasks/INVR-595/subtasks");
+    }),
+  );
+
+  it.effect("a posted comment counts once the thread shows it", () =>
+    Effect.gen(function* () {
+      const comment = (id: number) => ({
+        id,
+        body: "<p>x</p>",
+        author: { id: 1, name: "Karolis" },
+        created_at: "2026-12-18T10:00:00Z",
+        is_internal: false,
+        author_type: "user",
+      });
+      const page = (ids: number[]) =>
+        Response.json({
+          data: ids.map(comment),
+          meta: { current_page: 1, last_page: 1, per_page: 50, total: ids.length },
+        });
+      const posted = (shown: number[]) =>
+        fakeInvoyer((seen) =>
+          seen.method === "POST" ? Response.json({ success: true, data: { id: 42 } }) : page(shown),
+        );
+      const kept = posted([41, 42]);
+      assert.strictEqual(
+        (yield* (yield* kept.service).postComment(owner, "INVR-595", "<p>x</p>")).outcome,
+        "confirmed",
+      );
+      const lost = posted([41]);
+      assert.strictEqual(
+        (yield* (yield* lost.service).postComment(owner, "INVR-595", "<p>x</p>")).outcome,
+        "not_confirmed",
+      );
+    }),
+  );
+
+  it.effect("get parses the handoff", () =>
+    Effect.gen(function* () {
+      const { service } = fakeInvoyer(() => Response.json({ data: TASK }));
+      const detail = yield* (yield* service).get("INVR-595");
+      assert.strictEqual(detail.handoff.nextAction, "merge U3");
+    }),
+  );
+});
+
+describe("commentHtml", () => {
+  it("escapes markup and makes one paragraph per line", () => {
+    assert.strictEqual(
+      TicketService.commentHtml("Sveiki,\n\n  <b>viskas</b> & \"gerai\" "),
+      "<p>Sveiki,</p><p>&lt;b&gt;viskas&lt;/b&gt; &amp; &quot;gerai&quot;</p>",
+    );
+  });
+});
