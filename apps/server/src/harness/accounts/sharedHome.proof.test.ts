@@ -1,0 +1,155 @@
+// oxlint-disable effecttsgo/node-builtin-import -- owner-run proof against the real ~/.claude home: reads the Keychain and the SDK transcript directly
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import {
+  query,
+  type CanUseTool,
+  type Options,
+  type SDKMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts";
+
+// Owner-run proof before U4: HARNESS_PROOF=1 with the account token stored in the
+// Keychain item "harness-proof". It spends real model turns.
+const PROOF_ENABLED = process.env.HARNESS_PROOF === "1";
+const CLAUDE_HOME = NodePath.join(NodeOS.homedir(), ".claude");
+const QUESTION = "pick";
+
+type TranscriptLine = Record<string, unknown> & {
+  readonly type?: string;
+  readonly message?: { readonly content?: unknown };
+};
+
+const contentBlocks = (line: TranscriptLine): ReadonlyArray<Record<string, unknown>> =>
+  Array.isArray(line.message?.content)
+    ? (line.message.content as Array<Record<string, unknown>>)
+    : [];
+
+const runTurn = (prompt: string, options: Options) =>
+  Effect.promise(async () => {
+    const messages: Array<SDKMessage> = [];
+    for await (const message of query({ prompt, options })) messages.push(message);
+    return messages;
+  });
+
+it.live.skipIf(!PROOF_ENABLED)(
+  "a shared claude home keeps the owner's hooks, transcripts, clicks and chat turns",
+  () =>
+    Effect.gen(function* () {
+      const token = NodeChildProcess.execFileSync(
+        "security",
+        ["find-generic-password", "-s", "harness-proof", "-w"],
+        { encoding: "utf8" },
+      ).trim();
+      const cwd = NodeFS.realpathSync(
+        NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "harness-proof-")),
+      );
+      NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd });
+
+      const env = yield* buildAccountEnvironment({ token, base: { ...process.env } });
+      let askedQuestion = false;
+      const canUseTool: CanUseTool = async (toolName, input) => {
+        if (toolName !== "AskUserQuestion") return { behavior: "allow", updatedInput: input };
+        askedQuestion = true;
+        const questions = (input.questions ?? []) as Array<{ readonly question: string }>;
+        return {
+          behavior: "allow",
+          updatedInput: {
+            questions,
+            answers: Object.fromEntries(questions.map((entry) => [entry.question, "A"])),
+          },
+        };
+      };
+      const base: Options = {
+        cwd,
+        env,
+        settingSources: ["user", "project", "local"],
+        permissionMode: "bypassPermissions",
+        allowDangerouslySkipPermissions: true,
+        canUseTool,
+        model: "claude-haiku-4-5",
+      };
+      yield* assertSharedHomeQuery(base);
+
+      const first = yield* runTurn(
+        "Run exactly this Bash command once and report its output verbatim: cat ~/.claude/smoke-gate/no-prod-server.json",
+        base,
+      );
+      const sessionId = first.find((message) => message.type === "system")?.session_id ?? "";
+      assert.notStrictEqual(sessionId, "", "query() reported no session id");
+      const toolResults = JSON.stringify(first.filter((message) => message.type === "user"));
+      assert.include(toolResults, "SIGN-OFF GATE", "the owner's PreToolUse smoke gate did not run");
+
+      yield* runTurn(
+        `Ask me one question with AskUserQuestion: question "${QUESTION}", options A and B. Then stop.`,
+        { ...base, resume: sessionId },
+      );
+      assert.isTrue(askedQuestion, "canUseTool never saw AskUserQuestion");
+      yield* runTurn("approve deadbeef", { ...base, resume: sessionId });
+
+      const transcriptDir = NodePath.join(
+        CLAUDE_HOME,
+        "projects",
+        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+      );
+      const transcriptPath = NodePath.join(transcriptDir, `${sessionId}.jsonl`);
+      assert.isTrue(NodeFS.existsSync(transcriptPath), `no transcript at ${transcriptPath}`);
+      const lines = NodeFS.readFileSync(transcriptPath, "utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => JSON.parse(line) as TranscriptLine);
+      assert.isTrue(lines.some((line) => line.sessionId === sessionId));
+
+      // Mirrors clicked_answers() in the owner's smoke_gate.py.
+      const askedBy = new Map<unknown, unknown>();
+      for (const line of lines) {
+        if (line.isSidechain || line.type !== "assistant") continue;
+        for (const block of contentBlocks(line)) {
+          const input = (block.input ?? {}) as Record<string, unknown>;
+          if (block.type === "tool_use" && block.name === "AskUserQuestion" && !input.answers) {
+            askedBy.set(block.id, line.uuid);
+          }
+        }
+      }
+      const click = lines.find(
+        (line) =>
+          line.type === "user" &&
+          !line.isSidechain &&
+          contentBlocks(line).some(
+            (block) =>
+              block.type === "tool_result" &&
+              askedBy.has(block.tool_use_id) &&
+              line.sourceToolAssistantUUID === askedBy.get(block.tool_use_id),
+          ),
+      );
+      assert.isDefined(click, "no AskUserQuestion answer line the smoke gate can read");
+      assert.isFalse(Number.isNaN(Date.parse(String(click?.timestamp))));
+      const answers = ((click?.toolUseResult ?? {}) as { answers?: Record<string, string> })
+        .answers;
+      assert.deepStrictEqual(answers, { [QUESTION]: "A" });
+
+      // Mirrors human_texts() in the owner's smoke_gate.py.
+      const chat = lines.find((line) => {
+        if (line.type !== "user" || line.isSidechain || line.isMeta) return false;
+        const origin = line.origin as { kind?: string } | undefined;
+        if (origin?.kind !== "human" || line.turnOrigin !== "human") return false;
+        const content = line.message?.content;
+        const text =
+          typeof content === "string"
+            ? content
+            : contentBlocks(line)
+                .filter((block) => block.type === "text")
+                .map((block) => String(block.text ?? ""))
+                .join("\n");
+        return text.includes("approve deadbeef");
+      });
+      assert.isDefined(chat, "the chat turn is not recorded as a human turn");
+    }),
+  10 * 60 * 1000,
+);
