@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-export const DEFAULT_TAILSCALE_SERVE_PORT = 443;
+export const DEFAULT_TAILSCALE_SERVE_PORT = 8873;
 /**
  * Bounds `tailscale status` and `tailscale debug prefs`. Allows the 1.8-2.6 s
  * `tailscale status` has been measured at when Harness spawns it on Windows.
@@ -389,10 +389,8 @@ export function buildTailscaleHttpsBaseUrl(input: {
   readonly servePort?: number;
 }): string {
   const url = new URL(`https://${input.magicDnsName}`);
-  const servePort = input.servePort ?? DEFAULT_TAILSCALE_SERVE_PORT;
-  if (servePort !== DEFAULT_TAILSCALE_SERVE_PORT) {
-    url.port = String(servePort);
-  }
+  // URL drops the https default (443) itself.
+  url.port = String(input.servePort ?? DEFAULT_TAILSCALE_SERVE_PORT);
   url.pathname = "/";
   return url.toString();
 }
