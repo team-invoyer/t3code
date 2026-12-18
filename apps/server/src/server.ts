@@ -82,6 +82,7 @@ import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
 import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
 import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
+import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
@@ -1496,6 +1497,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(AgentScopeLive.layer),
       // Every Claude session's account, token and launch rules; read by the Claude adapter.
       Layer.provideMerge(AccountRouter.layer),
+      // Harness session rules: an Invoyer task code on every session, Claude only.
+      Layer.provideMerge(HarnessSessionRule.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
