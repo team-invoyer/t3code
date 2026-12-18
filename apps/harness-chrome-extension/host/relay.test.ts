@@ -7,6 +7,7 @@ import { createFrameDecoder, encodeFrame } from "./framing.js";
 import { MAX_LINE_BYTES, runHost } from "./relay.js";
 
 const SENTINEL = "s3ntinel-Pa55-do-not-leak";
+const SECRET = "install-secret-0123456789abcdef0123456789";
 const cleanups: Array<() => void> = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
@@ -114,11 +115,18 @@ describe("native host relay", () => {
       input: extension.input,
       output: extension.output,
       socketPath: path,
+      secret: SECRET,
       log: (line: string) => log.push(line),
     });
 
     const peer = await server.nextPeer();
-    expect(JSON.parse((await peer.lines.next()).value)).toEqual({ type: "hello", version: 1 });
+    expect(JSON.parse((await peer.lines.next()).value)).toEqual({
+      type: "hello",
+      version: 1,
+      secret: SECRET,
+    });
+
+    peer.socket.write(`${JSON.stringify({ type: "ready" })}\n`);
 
     peer.socket.write("not json\n");
     peer.socket.write(`${JSON.stringify({ type: "debug", value: SENTINEL })}\n`);
@@ -144,6 +152,11 @@ describe("native host relay", () => {
     expect(extension.received).toEqual([]);
     expect(log.join("\n")).not.toContain(SENTINEL);
     expect(log.join("\n")).not.toContain("tester");
+    expect(log.join("\n")).not.toContain(SECRET);
+    expect(log).toContain("server accepted the host");
+    expect(
+      log.filter((line) => line.startsWith("dropped unknown message from server")),
+    ).toHaveLength(1);
   });
 
   it("keeps retrying until the server listens", async () => {
@@ -155,6 +168,7 @@ describe("native host relay", () => {
       input: extension.input,
       output: extension.output,
       socketPath: path,
+      secret: SECRET,
       log: (line: string) => log.push(line),
       retryMs: 10,
     });
@@ -177,6 +191,7 @@ describe("native host relay", () => {
       input: extension.input,
       output: extension.output,
       socketPath: path,
+      secret: SECRET,
       log: () => {},
       retryMs: 10,
     });
@@ -201,6 +216,7 @@ describe("native host relay", () => {
       input: extension.input,
       output: extension.output,
       socketPath: path,
+      secret: SECRET,
       log: (line: string) => log.push(line),
       retryMs: 10,
     });
@@ -226,6 +242,7 @@ describe("native host relay", () => {
       input: extension.input,
       output: extension.output,
       socketPath: path,
+      secret: SECRET,
       log: (line: string) => log.push(line),
     });
     await (await server.nextPeer()).lines.next();

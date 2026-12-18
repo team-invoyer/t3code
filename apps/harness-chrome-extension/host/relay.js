@@ -1,15 +1,16 @@
 import * as NodeNet from "node:net";
 import { createFrameDecoder, encodeFrame } from "./framing.js";
 
-// Contract: U22-contract.md v1. The host is a dumb relay: it forwards `fill`
-// (server → extension) and `fill_result` (extension → server) and nothing else.
-// It never logs, stores or inspects message contents beyond the `type` word.
+// Contract: U22-contract.md v2. The host proves itself with the install secret in
+// `hello`, then is a dumb relay: it forwards `fill` (server → extension) and
+// `fill_result` (extension → server) and nothing else. It never logs, stores or
+// inspects message contents beyond the `type` word.
 export const MAX_LINE_BYTES = 64 * 1024;
 
 const typeOf = (message) =>
   typeof message === "object" && message !== null ? message.type : undefined;
 
-export function runHost({ input, output, socketPath, log, retryMs = 2000 }) {
+export function runHost({ input, output, socketPath, secret, log, retryMs = 2000 }) {
   const decode = createFrameDecoder();
   let socket = null;
   let connected = false;
@@ -35,6 +36,10 @@ export function runHost({ input, output, socketPath, log, retryMs = 2000 }) {
         log("dropped non-JSON line from server");
         return;
       }
+      if (typeOf(message) === "ready") {
+        log("server accepted the host");
+        return;
+      }
       if (typeOf(message) !== "fill") {
         log("dropped unknown message from server");
         return;
@@ -51,7 +56,7 @@ export function runHost({ input, output, socketPath, log, retryMs = 2000 }) {
       current.on("connect", () => {
         connected = true;
         log("connected to harness server");
-        current.write(`${JSON.stringify({ type: "hello", version: 1 })}\n`);
+        current.write(`${JSON.stringify({ type: "hello", version: 1, secret })}\n`);
       });
       current.on("data", (chunk) => {
         buffered += chunk;

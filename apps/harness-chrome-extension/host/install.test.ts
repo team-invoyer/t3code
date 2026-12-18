@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import manifest from "../extension/manifest.json" with { type: "json" };
 import { extensionIdFromKey, HOST_NAME, planInstall } from "./install.js";
 
+const mainPath = decodeURIComponent(new URL("./main.js", import.meta.url).pathname);
+
 describe("installer", () => {
   it("derives the pinned extension id from the manifest key", () => {
     expect(extensionIdFromKey(manifest.key)).toBe("cihpnhpehhfadcmmpbaghkmajafbidje");
@@ -32,7 +34,26 @@ describe("installer", () => {
       allowed_origins: ["chrome-extension://cihpnhpehhfadcmmpbaghkmajafbidje/"],
     });
     expect(wrapper.mode).toBe(0o700);
-    expect(wrapper.content).toContain(`exec '/opt/node'\\''s/bin/node' `);
-    expect(wrapper.content).toContain(`--socket '/Users/o/.harness/run/credentials.sock' "$@"`);
+    expect(wrapper.content).toBe(
+      [
+        "#!/bin/sh",
+        `exec '/opt/node'\\''s/bin/node' '${mainPath}' '--socket' '/Users/o/.harness/run/credentials.sock' '--secret-file' '/Users/o/Library/Application Support/Harness/native-host/host.secret' '--allowed-origin' 'chrome-extension://cihpnhpehhfadcmmpbaghkmajafbidje/' "$@"`,
+        "",
+      ].join("\n"),
+    );
+    expect(plan.secretPath).toBe(
+      "/Users/o/Library/Application Support/Harness/native-host/host.secret",
+    );
+  });
+
+  it("passes an overridden secret file to the host", () => {
+    const plan = planInstall({
+      home: "/Users/o",
+      harnessHome: "/Users/o/.harness",
+      nodePath: "/n",
+      secretFile: "/Users/o/.secrets/h.secret",
+    });
+    expect(plan.secretPath).toBe("/Users/o/.secrets/h.secret");
+    expect(plan.files[0]?.content).toContain(`'--secret-file' '/Users/o/.secrets/h.secret'`);
   });
 });
