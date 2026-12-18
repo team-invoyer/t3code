@@ -61,7 +61,7 @@ const runStep = Effect.fn("browserSetup.runStep")(function* (
   }
 });
 
-/** Under sudo, an unspecified home uses the invoking user's ~/.t3. */
+/** Under sudo, an unspecified home uses the invoking user's ~/.harness. */
 const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Option.Option<string>) {
   const env = yield* HostProcess.Environment;
   const raw = Option.getOrUndefined(explicit) ?? env.T3CODE_HOME;
@@ -74,7 +74,7 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
     .pipe(Effect.orElseSucceed(() => ""));
   const home = entry.trim().split(":")[5];
   const path = yield* Path.Path;
-  return home ? path.join(home, ".t3") : yield* resolveBaseDir(undefined);
+  return home ? path.join(home, ".harness") : yield* resolveBaseDir(undefined);
 });
 
 const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {
@@ -309,7 +309,7 @@ export const openBrowserUrl = Effect.fn("cli.browser.open")(function* <E1, R1, E
     const opened = yield* Effect.exit(input.openInThread(ThreadId.make(threadId), input.url));
     if (Exit.isSuccess(opened) && opened.value === "app") {
       return yield* Console.error(
-        `Opened in T3 Code's browser. If the page does not load, use this URL: ${input.url}`,
+        `Opened in Harness's browser. If the page does not load, use this URL: ${input.url}`,
       );
     }
   }
