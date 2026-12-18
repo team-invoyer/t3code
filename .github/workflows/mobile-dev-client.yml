@@ -62,7 +62,7 @@ on:
         required: false
         default: expo
         type: choice
-        options: [expo, nitro]
+        options: [expo]
 
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
       matrix:
         # Pool emulators are x86_64; a dispatch builds the ABI it asks for.
         abi: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.abi)) || fromJSON('["x86_64"]') }}
-        app: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.app)) || fromJSON('["expo","nitro"]') }}
+        app: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.app)) || fromJSON('["expo"]') }}
     concurrency:
       # One run per client: a second request for the same fingerprint waits and finds it
       # in the cache. A shared group would drop every waiting run but the newest.
@@ -226,7 +226,7 @@ jobs:
         if: github.event_name == 'pull_request' || steps.login.outputs.ready == 'true'
         shell: bash # pipefail: a failed build fails the step through tee
         run: |
-          node scripts/mobile-native-client.ts ensure android --prepare --app "$APP" --abi "$ABI" ${EXPECTED_FINGERPRINT:+--expect-fingerprint "$EXPECTED_FINGERPRINT"} | tee "$RUNNER_TEMP/dev-client.log"
+          node scripts/mobile-native-client.ts ensure android --prepare --abi "$ABI" ${EXPECTED_FINGERPRINT:+--expect-fingerprint "$EXPECTED_FINGERPRINT"} | tee "$RUNNER_TEMP/dev-client.log"
           result="$(tail -n 1 "$RUNNER_TEMP/dev-client.log")"
           echo "### $APP android dev client: \`$(jq -r '.source' <<<"$result")\` for fingerprint \`$(jq -r '.fingerprint' <<<"$result")\`" >> "$GITHUB_STEP_SUMMARY"
 
@@ -248,7 +248,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.app)) || fromJSON('["expo","nitro"]') }}
+        app: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.app)) || fromJSON('["expo"]') }}
     concurrency:
       group: mobile-dev-client-ios-${{ matrix.app == 'nitro' && 'nitro-' || '' }}${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.fingerprint || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -358,6 +358,6 @@ jobs:
         if: github.event_name == 'pull_request' || steps.login.outputs.ready == 'true'
         shell: bash # pipefail: a failed build fails the step through tee
         run: |
-          node scripts/mobile-native-client.ts ensure ios --prepare --app "$APP" ${EXPECTED_FINGERPRINT:+--expect-fingerprint "$EXPECTED_FINGERPRINT"} | tee "$RUNNER_TEMP/dev-client.log"
+          node scripts/mobile-native-client.ts ensure ios --prepare ${EXPECTED_FINGERPRINT:+--expect-fingerprint "$EXPECTED_FINGERPRINT"} | tee "$RUNNER_TEMP/dev-client.log"
           result="$(tail -n 1 "$RUNNER_TEMP/dev-client.log")"
           echo "### $APP ios dev client: \`$(jq -r '.source' <<<"$result")\` for fingerprint \`$(jq -r '.fingerprint' <<<"$result")\`" >> "$GITHUB_STEP_SUMMARY"

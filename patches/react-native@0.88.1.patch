@@ -1,0 +1,26 @@
+diff --git a/scripts/cocoapods/helpers.rb b/scripts/cocoapods/helpers.rb
+index cdb1e14..fbd2539 100644
+--- a/scripts/cocoapods/helpers.rb
++++ b/scripts/cocoapods/helpers.rb
+@@ -31,7 +31,7 @@ class Finder
+     def self.find_codegen_file(path)
+         js_files = '-name "Native*.js" -or -name "*NativeComponent.js"'
+         ts_files = '-name "Native*.ts" -or -name "*NativeComponent.ts"'
+-        return `find #{path} -type f \\( #{js_files} -or #{ts_files} \\)`.split("\n").sort()
++        return `find "#{path}" -type f \\( #{js_files} -or #{ts_files} \\)`.split("\n").sort()
+     end
+ end
+ 
+diff --git a/scripts/cocoapods/new_architecture.rb b/scripts/cocoapods/new_architecture.rb
+index 98f9c74..133163f 100644
+--- a/scripts/cocoapods/new_architecture.rb
++++ b/scripts/cocoapods/new_architecture.rb
+@@ -176,7 +176,7 @@ class NewArchitectureHelper
+         excluded_info_plist = ["/Pods", "Tests", "metainternal", ".bundle", "build/", "DerivedData/", ".xcframework", ".framework", "watchkitapp", "today-extention"]
+         projectPaths.each do |projectPath|
+             projectFolderPath = File.dirname(projectPath)
+-            infoPlistFiles = `find #{projectFolderPath} -name "Info.plist"`
++            infoPlistFiles = `find "#{projectFolderPath}" -name "Info.plist"`
+             infoPlistFiles = infoPlistFiles.split("\n").map { |f| f.strip }
+ 
+             infoPlistFiles.each do |infoPlistFile|
