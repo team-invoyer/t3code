@@ -1,0 +1,133 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the fake native host is a plain Node socket client, as the real host is.
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+
+import * as ExtensionBridge from "./extensionBridge.ts";
+
+const SENTINEL = "SENTINEL-pw-7f3a9c";
+
+interface FakeHost {
+  readonly seen: Array<Record<string, unknown>>;
+  readonly socket: NodeNet.Socket;
+  /** Resolves when the host has received the next `fill` line. */
+  readonly nextFill: () => Promise<void>;
+}
+
+/**
+ * A fake native host: says hello, waits for the server's `ready`, then answers every `fill` with
+ * `answer(message)` (null = never answer).
+ */
+const connectHost = (
+  socketPath: string,
+  answer: (message: Record<string, unknown>) => object | null,
+) =>
+  Effect.callback<FakeHost>((resume) => {
+    const seen: Array<Record<string, unknown>> = [];
+    let onFill: (() => void) | null = null;
+    const socket = NodeNet.createConnection(socketPath, () =>
+      socket.write(`${JSON.stringify({ type: "hello", version: 1 })}\n`),
+    );
+    const host: FakeHost = {
+      seen,
+      socket,
+      nextFill: () => new Promise((resolve) => (onFill = resolve)),
+    };
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const message = JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>;
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+        if (message.type === "ready") {
+          resume(Effect.succeed(host));
+          continue;
+        }
+        seen.push(message);
+        onFill?.();
+        const reply = answer(message);
+        if (reply !== null) socket.write(`${JSON.stringify({ id: message.id, ...reply })}\n`);
+      }
+    });
+  });
+
+const request: ExtensionBridge.FillRequest = {
+  tabId: 7,
+  expectedOrigin: "http://shop.test",
+  fields: [{ kind: "password", value: Redacted.make(SENTINEL) }],
+};
+
+const withBridge = <A, E>(
+  body: (
+    socketPath: string,
+    bridge: ExtensionBridge.ExtensionBridge["Service"],
+  ) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "u22-"));
+    const socketPath = NodePath.join(dir, "run", "credentials.sock");
+    const result = yield* Effect.gen(function* () {
+      const bridge = yield* ExtensionBridge.ExtensionBridge;
+      assert.strictEqual(NodeFS.statSync(socketPath).mode & 0o777, 0o600);
+      assert.strictEqual(NodeFS.statSync(NodePath.dirname(socketPath)).mode & 0o777, 0o700);
+      return yield* body(socketPath, bridge);
+    }).pipe(Effect.provide(Layer.fresh(ExtensionBridge.layerUnixSocket(socketPath))));
+    assert.isFalse(NodeFS.existsSync(socketPath), "socket removed on stop");
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+    return result;
+  });
+
+describe("ExtensionBridge (unix socket)", () => {
+  it.live("round-trips a fill through the host and keeps the reply value-free", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "extension_unavailable" });
+
+        const host = yield* connectHost(socketPath, () => ({
+          type: "fill_result",
+          status: "filled",
+          filled: ["password"],
+        }));
+        const reply = yield* bridge.send(request);
+        assert.deepStrictEqual(reply, { status: "filled", filled: ["password"] });
+        const sent = host.seen[0]!;
+        assert.strictEqual(sent.type, "fill");
+        assert.deepStrictEqual(sent.fields, [{ kind: "password", value: SENTINEL }]);
+        assert.strictEqual(sent.tabId, 7);
+        assert.strictEqual(sent.expectedOrigin, "http://shop.test");
+        assert.notInclude(JSON.stringify(reply), SENTINEL);
+        host.socket.destroy();
+      }),
+    ),
+  );
+
+  it.live("maps the extension's statuses and a vanished host", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const statuses = ["origin_mismatch", "tab_not_found", "field_not_found"];
+        const host = yield* connectHost(socketPath, (message) =>
+          message.tabId === 99 ? null : { type: "fill_result", status: statuses.shift() },
+        );
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "origin_mismatch" });
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "origin_mismatch" });
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "field_not_found" });
+
+        // A host that dies mid-fill answers extension_unavailable, not a hang.
+        const received = host.nextFill();
+        const pending = yield* Effect.forkChild(bridge.send({ ...request, tabId: 99 }));
+        yield* Effect.promise(() => received);
+        host.socket.destroy();
+        assert.deepStrictEqual(yield* Fiber.join(pending), { status: "extension_unavailable" });
+      }),
+    ),
+  );
+});

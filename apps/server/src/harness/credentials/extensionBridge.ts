@@ -1,0 +1,171 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a Unix socket server with a 0600 socket file has no Effect platform API; setup runs once inside listen().
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
+
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+
+// Server half of the U22 contract: the Chrome native host connects to a Unix socket and speaks
+// newline-delimited JSON. Values leave the server only inside a `fill` line to that host.
+
+export type FieldKind = "username" | "password" | "otp";
+
+export interface FillRequest {
+  readonly tabId: number;
+  readonly expectedOrigin: string;
+  readonly fields: ReadonlyArray<{ readonly kind: FieldKind; readonly value: Redacted.Redacted }>;
+}
+
+export type FillReply =
+  | { readonly status: "filled"; readonly filled: ReadonlyArray<FieldKind> }
+  | { readonly status: "origin_mismatch" | "field_not_found" | "extension_unavailable" };
+
+export class ExtensionBridge extends Context.Service<
+  ExtensionBridge,
+  { readonly send: (request: FillRequest) => Effect.Effect<FillReply> }
+>()("t3/harness/credentials/extensionBridge") {}
+
+const UNAVAILABLE: FillReply = { status: "extension_unavailable" };
+
+/** Until the host is wired, every fill answers `extension_unavailable`. */
+export const layerUnavailable = Layer.succeed(
+  ExtensionBridge,
+  ExtensionBridge.of({
+    send: Effect.fn("ExtensionBridge.sendUnavailable")(() => Effect.succeed(UNAVAILABLE)),
+  }),
+);
+
+const MAX_LINE = 64 * 1024;
+const REPLY_TIMEOUT = "15 seconds";
+
+const Kind = Schema.Literals(["username", "password", "otp"]);
+const HostMessage = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("hello"), version: Schema.Literal(1) }),
+  Schema.Struct({
+    type: Schema.Literal("fill_result"),
+    id: Schema.String,
+    status: Schema.Literals(["filled", "origin_mismatch", "field_not_found", "tab_not_found"]),
+    filled: Schema.optional(Schema.Array(Kind)),
+  }),
+]);
+const decodeHostMessage = Schema.decodeUnknownOption(Schema.fromJsonString(HostMessage));
+const FillLine = Schema.Struct({
+  type: Schema.Literal("fill"),
+  id: Schema.String,
+  tabId: Schema.Number,
+  expectedOrigin: Schema.String,
+  fields: Schema.Array(Schema.Struct({ kind: Kind, value: Schema.String })),
+});
+const encodeFillLine = Schema.encodeEffect(Schema.fromJsonString(FillLine));
+const READY_LINE = '{"type":"ready"}\n';
+
+const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result" }>): FillReply =>
+  message.status === "filled"
+    ? { status: "filled", filled: message.filled ?? [] }
+    : message.status === "tab_not_found"
+      ? { status: "origin_mismatch" }
+      : { status: message.status };
+
+export const layerUnixSocket = (socketPath: string) =>
+  Layer.effect(
+    ExtensionBridge,
+    Effect.gen(function* () {
+      let host: NodeNet.Socket | null = null;
+      const pending = new Map<string, (reply: FillReply) => void>();
+
+      const dropHost = (socket: NodeNet.Socket) => {
+        if (host !== socket) return;
+        host = null;
+        for (const resolve of pending.values()) resolve(UNAVAILABLE);
+        pending.clear();
+      };
+
+      const onConnection = (socket: NodeNet.Socket) => {
+        let buffer = "";
+        socket.setEncoding("utf8");
+        socket.on("data", (chunk: string) => {
+          buffer += chunk;
+          if (buffer.length > MAX_LINE && !buffer.includes("\n")) {
+            socket.destroy();
+            return;
+          }
+          let newline = buffer.indexOf("\n");
+          while (newline !== -1) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            newline = buffer.indexOf("\n");
+            const message = decodeHostMessage(line);
+            if (Option.isNone(message)) continue;
+            if (message.value.type === "hello") {
+              if (host !== null && host !== socket) host.destroy();
+              host = socket;
+              socket.write(READY_LINE);
+              continue;
+            }
+            if (host !== socket) continue;
+            const resolve = pending.get(message.value.id);
+            if (resolve === undefined) continue;
+            pending.delete(message.value.id);
+            resolve(toReply(message.value));
+          }
+        });
+        socket.on("close", () => dropHost(socket));
+        socket.on("error", () => socket.destroy());
+      };
+
+      yield* Effect.acquireRelease(
+        Effect.callback<NodeNet.Server>((resume) => {
+          NodeFS.mkdirSync(NodePath.dirname(socketPath), { recursive: true, mode: 0o700 });
+          NodeFS.chmodSync(NodePath.dirname(socketPath), 0o700);
+          NodeFS.rmSync(socketPath, { force: true });
+          const server = NodeNet.createServer(onConnection);
+          server.listen(socketPath, () => {
+            NodeFS.chmodSync(socketPath, 0o600);
+            resume(Effect.succeed(server));
+          });
+          server.on("error", (cause) => resume(Effect.die(cause)));
+        }),
+        (server) =>
+          Effect.callback<void>((resume) => {
+            host?.destroy();
+            server.close(() => {
+              NodeFS.rmSync(socketPath, { force: true });
+              resume(Effect.void);
+            });
+          }),
+      );
+
+      const send = Effect.fn("ExtensionBridge.send")(function* (request: FillRequest) {
+        const socket = host;
+        if (socket === null) return UNAVAILABLE;
+        const id = NodeCrypto.randomUUID();
+        const json = yield* encodeFillLine({
+          type: "fill",
+          id,
+          tabId: request.tabId,
+          expectedOrigin: request.expectedOrigin,
+          fields: request.fields.map((field) => ({
+            kind: field.kind,
+            value: Redacted.value(field.value),
+          })),
+        }).pipe(Effect.option);
+        // A schema error would quote the values, so it is dropped, never logged.
+        if (Option.isNone(json)) return UNAVAILABLE;
+        const line = `${json.value}\n`;
+        const reply = yield* Effect.callback<FillReply>((resume) => {
+          pending.set(id, (answer) => resume(Effect.succeed(answer)));
+          socket.write(line);
+          return Effect.sync(() => pending.delete(id));
+        }).pipe(Effect.timeoutOption(REPLY_TIMEOUT));
+        return Option.getOrElse(reply, () => UNAVAILABLE);
+      });
+
+      return ExtensionBridge.of({ send });
+    }),
+  );
