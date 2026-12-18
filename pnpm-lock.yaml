@@ -422,7 +422,6 @@ overrides:
   vite-plus: 1.9.0
   yaml: ^2.9.0
   '@vercel/routing-utils>path-to-regexp': 6.3.0
-  '@vercel/config>zod': 4.6.7
 
 packageExtensionsChecksum: sha256-/aTpW48kFr3+BpwP90JCGT6W9cSLEJW36slUpshdY/Y=
 
