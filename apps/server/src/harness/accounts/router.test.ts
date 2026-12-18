@@ -1,0 +1,350 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import {
+  applyRateLimit,
+  applyUsageSnapshot,
+  availableAt,
+  earliestReset,
+  EMPTY_METER,
+  headroom,
+  standing,
+  type AccountStatus,
+  type Meter,
+} from "./meter.ts";
+import {
+  canRelocate,
+  choose,
+  pick,
+  planTurnEnd,
+  switchTarget,
+  type Account,
+  type Candidate,
+} from "./router.ts";
+
+const NOW = 1_000;
+const LATER = 5_000;
+
+const meter = (five: number | null, seven: number | null, status: AccountStatus): Meter => ({
+  fiveHour: five === null ? null : { utilization: five, resetsAt: LATER },
+  sevenDay: seven === null ? null : { utilization: seven, resetsAt: LATER },
+  status,
+  updatedAt: NOW,
+});
+
+const candidate = (
+  id: string,
+  five: number | null,
+  seven: number | null,
+  status: AccountStatus,
+): Candidate => {
+  const m = meter(five, seven, status);
+  return { id, standing: standing(m, NOW, 0.98), headroom: headroom(m, NOW), running: 0 };
+};
+
+const account = (
+  id: string,
+  m: Meter,
+  extra: Partial<Pick<Account, "kind" | "reservedFor">> = {},
+): Account => ({
+  id,
+  label: id,
+  kind: extra.kind ?? "token",
+  reservedFor: extra.reservedFor ?? null,
+  meter: m,
+});
+
+const NO_NEEDS = { ticketCode: "INVR-1", chrome: false };
+const NONE = new Map<string, number>();
+
+describe("ported from router.rs", () => {
+  it("headroom is what is left in the fuller window", () => {
+    assert.strictEqual(
+      pick([candidate("1", 0.5, 0.2, "usable"), candidate("2", 0.1, 0.6, "usable")]),
+      "1",
+    );
+    assert.strictEqual(
+      pick([candidate("1", 0.5, null, "usable"), candidate("2", 0.1, 0.6, "usable")]),
+      "1",
+    );
+  });
+
+  it("an account with nothing measured has all its room", () => {
+    assert.strictEqual(
+      pick([candidate("1", 0.5, null, "usable"), candidate("2", null, null, "usable")]),
+      "2",
+    );
+  });
+
+  it("an expired window counts as empty", () => {
+    const stale: Meter = {
+      fiveHour: { utilization: 0.99, resetsAt: NOW - 1 },
+      sevenDay: { utilization: 0.3, resetsAt: LATER },
+      status: "dry",
+      updatedAt: 0,
+    };
+    assert.strictEqual(standing(stale, NOW, 0.98), "usable");
+    assert.closeTo(headroom(stale, NOW), 0.7, 1e-9);
+  });
+
+  it("a tie goes to the fewest running sessions, then the oldest", () => {
+    const busy = { ...candidate("1", 0.5, null, "usable"), running: 2 };
+    assert.strictEqual(
+      pick([busy, { ...busy, id: "3", running: 1 }, { ...busy, id: "2", running: 1 }]),
+      "2",
+    );
+  });
+
+  it("dry and signed-out accounts are skipped", () => {
+    const dry = candidate("1", 1, 0.2, "dry");
+    const signedOut = candidate("2", null, null, "needsSignIn");
+    const low = candidate("3", 0.99, null, "low");
+    assert.strictEqual(pick([dry, signedOut]), null);
+    assert.strictEqual(pick([dry, signedOut, low]), "3");
+  });
+
+  it("dry with nothing measured is not room", () => {
+    assert.strictEqual(candidate("1", null, null, "dry").standing, "out");
+    assert.strictEqual(candidate("1", null, null, "dry").headroom, 0);
+  });
+
+  it("a warning below the threshold is strained and a full window is out", () => {
+    assert.strictEqual(candidate("1", 0.75, null, "low").standing, "strained");
+    assert.strictEqual(candidate("1", 0.985, null, "usable").standing, "strained");
+    assert.strictEqual(candidate("1", 1, null, "usable").standing, "out");
+    assert.strictEqual(candidate("1", 0.97, null, "usable").standing, "usable");
+  });
+
+  it("the threshold is a setting", () => {
+    const m = meter(0.6, null, "usable");
+    assert.strictEqual(standing(m, NOW, 0.98), "usable");
+    assert.strictEqual(standing(m, NOW, 0.5), "strained");
+  });
+
+  it("a session moves only to an account with more room that is not in trouble", () => {
+    const strained = candidate("1", 0.99, null, "low");
+    const roomy = candidate("2", 0.2, null, "usable");
+    const tight = candidate("3", 0.995, null, "low");
+    assert.strictEqual(switchTarget(strained, [roomy, tight]), "2");
+    assert.strictEqual(switchTarget(strained, [tight]), null);
+    assert.strictEqual(switchTarget(roomy, [strained]), null, "an account that is fine stays");
+  });
+
+  it("a session on a dry account takes even a strained one", () => {
+    assert.strictEqual(
+      switchTarget(candidate("1", 1, null, "dry"), [candidate("2", 0.75, null, "low")]),
+      "2",
+    );
+  });
+
+  it("two strained accounts do not trade a session back and forth", () => {
+    const a = candidate("1", 0.99, null, "low");
+    const b = candidate("2", 0.985, null, "low");
+    assert.strictEqual(switchTarget(a, [b]), null);
+    assert.strictEqual(switchTarget(b, [a]), null);
+  });
+
+  it("waiting ends when the full windows reset", () => {
+    const bothFull: Meter = {
+      fiveHour: { utilization: 1, resetsAt: 2_000 },
+      sevenDay: { utilization: 1, resetsAt: 9_000 },
+      status: "dry",
+      updatedAt: NOW,
+    };
+    const fiveFull = meter(1, 0.3, "dry");
+    const signedOut = meter(null, null, "needsSignIn");
+    assert.strictEqual(availableAt(bothFull, NOW), 9_000);
+    assert.strictEqual(availableAt(fiveFull, NOW), LATER);
+    assert.strictEqual(availableAt(signedOut, NOW), null);
+    assert.strictEqual(earliestReset([bothFull, fiveFull, signedOut], NOW), LATER);
+    assert.strictEqual(earliestReset([signedOut], NOW), null);
+  });
+
+  it("a session is moved only when nothing is in flight", () => {
+    const idle = { idle: true, openPrompts: false, backgroundWork: false, busy: false };
+    assert.isTrue(canRelocate(idle));
+    assert.isFalse(canRelocate({ ...idle, idle: false }));
+    assert.isFalse(canRelocate({ ...idle, openPrompts: true }));
+    assert.isFalse(canRelocate({ ...idle, backgroundWork: true }));
+    assert.isFalse(canRelocate({ ...idle, busy: true }));
+  });
+});
+
+describe("meter updates", () => {
+  it("a rate-limit event sets its window and the status follows the fill", () => {
+    const low = applyRateLimit(
+      EMPTY_METER,
+      { status: "allowed", rateLimitType: "five_hour", utilization: 0.985, resetsAt: LATER },
+      NOW,
+    );
+    assert.deepStrictEqual(low.fiveHour, { utilization: 0.985, resetsAt: LATER });
+    assert.strictEqual(low.status, "low");
+    const refused = applyRateLimit(low, { status: "rejected", rateLimitType: "seven_day" }, NOW);
+    assert.strictEqual(refused.status, "dry");
+    assert.deepStrictEqual(refused.fiveHour, low.fiveHour, "an event without a window keeps it");
+    const warned = applyRateLimit(EMPTY_METER, { status: "allowed_warning" }, NOW);
+    assert.strictEqual(warned.status, "low");
+  });
+
+  it("a needs-sign-in account stays so until signed in again", () => {
+    const signedOut = { ...EMPTY_METER, status: "needsSignIn" as const };
+    assert.strictEqual(applyRateLimit(signedOut, { status: "allowed" }, NOW).status, "needsSignIn");
+  });
+
+  it("a usage snapshot reads percent and ISO resets", () => {
+    const resets = "1970-01-01T01:23:20.000Z";
+    const next = applyUsageSnapshot(
+      EMPTY_METER,
+      { five_hour: { utilization: 99, resets_at: resets }, seven_day: null },
+      NOW,
+    );
+    assert.deepStrictEqual(next.fiveHour, { utilization: 0.99, resetsAt: LATER });
+    assert.strictEqual(next.status, "low");
+  });
+});
+
+describe("account choice", () => {
+  const main = account("main", meter(0.1, null, "usable"), { kind: "signedIn" });
+  const second = account("second", meter(0.05, null, "usable"));
+  const brc = account("brc", meter(0, null, "usable"), { reservedFor: "BRC" });
+
+  it("picks the account with most headroom", () => {
+    assert.deepStrictEqual(choose([main, second], NO_NEEDS, NONE, NOW), {
+      _tag: "Account",
+      id: "second",
+    });
+  });
+
+  it("chrome sessions stay on the signed-in account", () => {
+    assert.deepStrictEqual(choose([main, second], { ...NO_NEEDS, chrome: true }, NONE, NOW), {
+      _tag: "Account",
+      id: "main",
+    });
+    const dryMain = { ...main, meter: meter(1, null, "dry") };
+    assert.strictEqual(
+      choose([dryMain, second], { ...NO_NEEDS, chrome: true }, NONE, NOW)._tag,
+      "Wait",
+      "a dry main account makes a chrome session wait, never move to a token",
+    );
+  });
+
+  it("BRC tickets run only on the BRC account and nothing else runs there", () => {
+    assert.deepStrictEqual(
+      choose([main, second, brc], { ticketCode: " brc-42 ", chrome: false }, NONE, NOW),
+      { _tag: "Account", id: "brc" },
+    );
+    assert.deepStrictEqual(choose([main, brc], NO_NEEDS, NONE, NOW), {
+      _tag: "Account",
+      id: "main",
+    });
+    const dryBrc = { ...brc, meter: meter(1, null, "dry") };
+    assert.deepStrictEqual(
+      choose([main, second, dryBrc], { ticketCode: "BRC-42", chrome: false }, NONE, NOW),
+      { _tag: "Wait", until: LATER },
+    );
+  });
+
+  it("a BRC ticket with no BRC account is refused, not run elsewhere", () => {
+    assert.strictEqual(
+      choose([main, second], { ticketCode: "BRC-42", chrome: false }, NONE, NOW)._tag,
+      "NoEligibleAccount",
+    );
+  });
+
+  it("waits when every account is dry", () => {
+    const dry = (id: string) => account(id, meter(1, null, "dry"));
+    assert.deepStrictEqual(choose([dry("a"), dry("b")], NO_NEEDS, NONE, NOW), {
+      _tag: "Wait",
+      until: LATER,
+    });
+  });
+});
+
+describe("turn end", () => {
+  const strained = account("a", meter(0.985, null, "low"));
+  const roomy = account("b", meter(0.2, null, "usable"));
+  const base = {
+    accounts: [strained, roomy],
+    current: "a",
+    needs: NO_NEEDS,
+    pinned: false,
+    limitHit: false,
+    fill: null,
+    running: NONE,
+    now: NOW,
+  };
+
+  it("moves at 98% to the roomier account, without a continuation", () => {
+    assert.deepStrictEqual(planTurnEnd(base).relocation, {
+      _tag: "Move",
+      to: "b",
+      reason: "accountLow",
+      continuation: false,
+    });
+    assert.isNull(
+      planTurnEnd({ ...base, accounts: [account("a", meter(0.97, null, "usable")), roomy] })
+        .relocation,
+    );
+  });
+
+  it("98% is the default threshold, before any warning status", () => {
+    const filling = account("a", meter(0.985, null, "usable"));
+    assert.strictEqual(
+      planTurnEnd({ ...base, accounts: [filling, roomy] }).relocation?._tag,
+      "Move",
+    );
+  });
+
+  it("continues on another account after a limit hit mid-turn", () => {
+    assert.deepStrictEqual(planTurnEnd({ ...base, limitHit: true }).relocation, {
+      _tag: "Move",
+      to: "b",
+      reason: "limitRefused",
+      continuation: true,
+    });
+  });
+
+  it("a limit hit with nowhere to go waits for the earliest reset", () => {
+    assert.deepStrictEqual(
+      planTurnEnd({ ...base, accounts: [strained], limitHit: true }).relocation,
+      { _tag: "Wait", until: LATER },
+    );
+  });
+
+  it("rolls over to a fresh session at 80% context", () => {
+    assert.strictEqual(planTurnEnd({ ...base, fill: 0.8 }).rollover, 0.8);
+    assert.isNull(planTurnEnd({ ...base, fill: 0.79 }).rollover);
+  });
+
+  it("a pinned session never moves", () => {
+    assert.isNull(planTurnEnd({ ...base, pinned: true }).relocation);
+    assert.isNull(planTurnEnd({ ...base, pinned: true, limitHit: true }).relocation);
+  });
+
+  it("a move never breaks the Chrome or BRC rules", () => {
+    const main = account("main", meter(0.985, null, "low"), { kind: "signedIn" });
+    assert.isNull(
+      planTurnEnd({
+        ...base,
+        accounts: [main, roomy],
+        current: "main",
+        needs: { ...NO_NEEDS, chrome: true },
+      }).relocation,
+    );
+    const brc = account("brc", meter(0.985, null, "low"), { reservedFor: "BRC" });
+    assert.isNull(
+      planTurnEnd({
+        ...base,
+        accounts: [brc, roomy],
+        current: "brc",
+        needs: { ticketCode: "BRC-1", chrome: false },
+      }).relocation,
+    );
+    assert.isNull(
+      planTurnEnd({
+        ...base,
+        accounts: [strained, account("brc", meter(0, null, "usable"), { reservedFor: "BRC" })],
+      }).relocation,
+      "a non-BRC ticket never moves onto the BRC account",
+    );
+  });
+});
