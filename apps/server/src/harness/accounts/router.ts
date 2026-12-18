@@ -15,7 +15,44 @@ export interface Account {
   readonly kind: "signedIn" | "token";
   /** A ticket prefix such as "BRC": the account takes only that prefix's tickets, and they only it. */
   readonly reservedFor: string | null;
+  /**
+   * Who the account signs in as. For a reserved account it is how the signed-in Chrome
+   * login is recognised as the same account; for the signed-in account it is read live.
+   */
+  readonly identity: Identity | null;
   readonly meter: Meter;
+}
+
+export interface Identity {
+  readonly email: string | null;
+  readonly organizationId: string | null;
+}
+
+const sameIdentity = (a: Identity | null, b: Identity | null) =>
+  a !== null &&
+  b !== null &&
+  ((a.email !== null &&
+    b.email !== null &&
+    a.email.trim().toLowerCase() === b.email.trim().toLowerCase()) ||
+    (a.organizationId !== null &&
+      b.organizationId !== null &&
+      a.organizationId === b.organizationId));
+
+/**
+ * The signed-in account is reserved like the account it is signed in as: when Chrome is
+ * signed into the BRC account, it runs BRC main sessions and nothing else.
+ */
+export function resolveReservations(accounts: ReadonlyArray<Account>): ReadonlyArray<Account> {
+  return accounts.map((account) => {
+    if (account.kind !== "signedIn" || account.reservedFor !== null) return account;
+    const twin = accounts.find(
+      (other) =>
+        other.kind === "token" &&
+        other.reservedFor !== null &&
+        sameIdentity(other.identity, account.identity),
+    );
+    return twin === undefined ? account : { ...account, reservedFor: twin.reservedFor };
+  });
 }
 
 export interface Candidate {
@@ -92,10 +129,8 @@ export function refusal(account: Account, needs: SessionNeeds): string | null {
 }
 
 /** The accounts a session may run on. A reserved prefix's tickets run only on its accounts. */
-export function eligible(
-  accounts: ReadonlyArray<Account>,
-  needs: SessionNeeds,
-): ReadonlyArray<Account> {
+export function eligible(all: ReadonlyArray<Account>, needs: SessionNeeds): ReadonlyArray<Account> {
+  const accounts = resolveReservations(all);
   const prefix = ticketPrefix(needs.ticketCode);
   const reserved =
     prefix !== null &&
@@ -134,8 +169,12 @@ export function choose(
       _tag: "NoEligibleAccount",
       reason:
         prefix !== null && RESERVED_TICKET_PREFIXES.includes(prefix)
-          ? `${prefix}-* tickets run only on an account reserved for ${prefix}${needs.chrome ? " and Chrome needs the signed-in account" : ""}`
-          : "no account may take this session",
+          ? needs.chrome
+            ? `Sign Claude in Chrome into the ${prefix} account`
+            : `${prefix}-* tickets run only on an account reserved for ${prefix}`
+          : needs.chrome
+            ? "Chrome is signed into an account reserved for other tickets"
+            : "no account may take this session",
     };
   }
   const id = pick(candidates(allowed, running, now, switchAt));
@@ -167,8 +206,9 @@ export interface TurnEndPlan {
 }
 
 /**
- * After a turn: move away from a limit, or roll over at 80% context. A pinned session never
- * moves; a session that hit a limit and has nowhere to go waits for the earliest reset.
+ * After a turn: move away from a limit, or roll over at 80% context. A pin holds only while
+ * its account has room: a pinned session is not moved at 98%, but a limit hit moves it too
+ * (owner, 2026-12-19). A session with nowhere to go waits for the earliest reset.
  */
 export function planTurnEnd(input: {
   readonly accounts: ReadonlyArray<Account>;
@@ -184,7 +224,7 @@ export function planTurnEnd(input: {
 }): TurnEndPlan {
   const rollover =
     input.fill !== null && input.fill >= (input.rolloverAt ?? ROLLOVER_AT) ? input.fill : null;
-  if (input.pinned) return { relocation: null, rollover };
+  if (input.pinned && !input.limitHit) return { relocation: null, rollover };
   const all = candidates(input.accounts, input.running, input.now, input.switchAt);
   const current = all.find((candidate) => candidate.id === input.current);
   if (current === undefined) return { relocation: null, rollover };

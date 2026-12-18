@@ -44,12 +44,13 @@ const candidate = (
 const account = (
   id: string,
   m: Meter,
-  extra: Partial<Pick<Account, "kind" | "reservedFor">> = {},
+  extra: Partial<Pick<Account, "kind" | "reservedFor" | "identity">> = {},
 ): Account => ({
   id,
   label: id,
   kind: extra.kind ?? "token",
   reservedFor: extra.reservedFor ?? null,
+  identity: extra.identity ?? null,
   meter: m,
 });
 
@@ -315,9 +316,14 @@ describe("turn end", () => {
     assert.isNull(planTurnEnd({ ...base, fill: 0.79 }).rollover);
   });
 
-  it("a pinned session never moves", () => {
+  it("a pin holds at 98% but a limit hit moves the session anyway", () => {
     assert.isNull(planTurnEnd({ ...base, pinned: true }).relocation);
-    assert.isNull(planTurnEnd({ ...base, pinned: true, limitHit: true }).relocation);
+    assert.deepStrictEqual(planTurnEnd({ ...base, pinned: true, limitHit: true }).relocation, {
+      _tag: "Move",
+      to: "b",
+      reason: "limitRefused",
+      continuation: true,
+    });
   });
 
   it("a move never breaks the Chrome or BRC rules", () => {
@@ -345,6 +351,59 @@ describe("turn end", () => {
         accounts: [strained, account("brc", meter(0, null, "usable"), { reservedFor: "BRC" })],
       }).relocation,
       "a non-BRC ticket never moves onto the BRC account",
+    );
+  });
+});
+
+describe("Chrome signed into the BRC account", () => {
+  const brcIdentity = { email: "dev@brc.example", organizationId: "org-brc" };
+  const brcToken = account("brc", meter(0, null, "usable"), {
+    reservedFor: "BRC",
+    identity: brcIdentity,
+  });
+  const spare = account("spare", meter(0, null, "usable"));
+  const signedIn = (identity: { email: string | null; organizationId: string | null } | null) =>
+    account("main", meter(0.5, null, "usable"), { kind: "signedIn", identity });
+
+  it("a BRC main session runs on the signed-in login when it is the BRC account", () => {
+    const main = signedIn({ email: "DEV@brc.example", organizationId: null });
+    assert.deepStrictEqual(
+      choose([main, spare, brcToken], { ticketCode: "BRC-9", chrome: true }, NONE, NOW),
+      { _tag: "Account", id: "main" },
+    );
+    assert.deepStrictEqual(
+      choose(
+        [signedIn({ email: null, organizationId: "org-brc" }), brcToken],
+        { ticketCode: "BRC-9", chrome: true },
+        NONE,
+        NOW,
+      ),
+      { _tag: "Account", id: "main" },
+      "the organization also identifies the account",
+    );
+  });
+
+  it("otherwise it is refused with the sign-in step, never run on Main or Spare", () => {
+    for (const main of [
+      signedIn({ email: "owner@example.com", organizationId: "org-own" }),
+      signedIn(null),
+    ]) {
+      assert.deepStrictEqual(
+        choose([main, spare, brcToken], { ticketCode: "BRC-9", chrome: true }, NONE, NOW),
+        { _tag: "NoEligibleAccount", reason: "Sign Claude in Chrome into the BRC account" },
+      );
+    }
+  });
+
+  it("while Chrome is signed into BRC, other tickets never run on it", () => {
+    const main = signedIn(brcIdentity);
+    assert.strictEqual(
+      choose([main, spare, brcToken], { ticketCode: "INVR-1", chrome: true }, NONE, NOW)._tag,
+      "NoEligibleAccount",
+    );
+    assert.deepStrictEqual(
+      choose([main, spare, brcToken], { ticketCode: "INVR-1", chrome: false }, NONE, NOW),
+      { _tag: "Account", id: "spare" },
     );
   });
 });

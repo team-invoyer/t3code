@@ -59,7 +59,13 @@ const testLayer = (keychain: ReturnType<typeof fakeKeychain>) =>
         ServerConfig.layerTest(process.cwd(), { prefix: "harness-accounts-test-" }),
         Layer.succeed(ProcessRunner.ProcessRunner, keychain.runner),
         Layer.succeed(HostProcess.Environment, { HOME: "/home/owner" }),
-        Layer.succeed(HostProcess.HomeDirectory, "/home/owner"),
+        // The owner's home holds ~/.claude.json, which says who the CLI is signed in as.
+        Layer.effect(
+          HostProcess.HomeDirectory,
+          Effect.flatMap(FileSystem.FileSystem, (fs) =>
+            fs.makeTempDirectoryScoped({ prefix: "harness-accounts-home-" }),
+          ),
+        ),
       ),
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -249,6 +255,69 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
+  it.effect("a pinned thread whose account runs dry moves to the roomiest allowed account", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const a = yield* router.addTokenAccount({ label: "A", reservedFor: null, token: "a" });
+      const b = yield* router.addTokenAccount({ label: "B", reservedFor: null, token: "b" });
+      yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full("allowed"));
+      yield* router.setPin("t1", a.id);
+      const plan = yield* router.settleTurn({
+        threadId: "t1",
+        needs: needs("INVR-1"),
+        limitHit: true,
+        fill: null,
+      });
+      assert.deepStrictEqual(plan.relocation, {
+        _tag: "Move",
+        to: b.id,
+        reason: "limitRefused",
+        continuation: true,
+      });
+      // A pin whose account is out no longer holds when the thread is placed again.
+      yield* router.setPin("t2", a.id);
+      assert.deepStrictEqual(
+        yield* router.placeThread({ threadId: "t2", needs: needs("INVR-1") }),
+        {
+          accountId: b.id,
+          token: "b",
+        },
+      );
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("a BRC main session uses Chrome only when it is signed into the BRC account", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const fs = yield* FileSystem.FileSystem;
+      const claudeJson = `${yield* HostProcess.HomeDirectory}/.claude.json`;
+      const signIn = (emailAddress: string) =>
+        fs.writeFileString(
+          claudeJson,
+          JSON.stringify({ oauthAccount: { emailAddress, organizationUuid: "org-x" } }),
+        );
+      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      yield* router.addTokenAccount({ label: "Spare", reservedFor: null, token: "s" });
+      yield* router.setIdentity(brc.id, { email: "dev@brc.example", organizationId: null });
+
+      yield* signIn("owner@example.com");
+      const refused = yield* router
+        .placeThread({ threadId: "main-1", needs: needs("BRC-9", true) })
+        .pipe(Effect.flip);
+      assert.instanceOf(refused, AccountRefused);
+      assert.include(refused.message, "Sign Claude in Chrome into the BRC account");
+
+      yield* signIn("dev@brc.example");
+      assert.deepStrictEqual(
+        yield* router.placeThread({ threadId: "main-1", needs: needs("BRC-9", true) }),
+        { accountId: MAIN_ACCOUNT_ID, token: null },
+      );
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
   it.effect("an account whose token is gone is marked and passed over", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
@@ -277,7 +346,8 @@ describe("AccountRouter", () => {
       const router = yield* AccountRouter;
       const fs = yield* FileSystem.FileSystem;
       const zshrc = yield* fs.readFileString(`${router.agentShell.zdotdir}/.zshrc`);
-      assert.include(zshrc, "[ -r '/home/owner/.zshrc' ] && . '/home/owner/.zshrc'");
+      const own = `${yield* HostProcess.HomeDirectory}/.zshrc`;
+      assert.include(zshrc, `[ -r '${own}' ] && . '${own}'`);
       for (const key of [
         "INVOYER_API_TOKEN",
         "ANTHROPIC_API_KEY",

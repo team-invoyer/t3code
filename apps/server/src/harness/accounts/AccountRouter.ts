@@ -30,6 +30,7 @@ import {
   refusal,
   SWITCH_AT,
   type Account,
+  type Identity,
   type SessionNeeds,
   type TurnEndPlan,
 } from "./router.ts";
@@ -45,6 +46,12 @@ const AccountSchema = Schema.Struct({
   label: Schema.String,
   kind: Schema.Literals(["signedIn", "token"]),
   reservedFor: Schema.NullOr(Schema.String),
+  identity: Schema.NullOr(
+    Schema.Struct({
+      email: Schema.NullOr(Schema.String),
+      organizationId: Schema.NullOr(Schema.String),
+    }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   meter: Schema.Struct({
     fiveHour: Schema.NullOr(WindowSchema),
     sevenDay: Schema.NullOr(WindowSchema),
@@ -59,6 +66,19 @@ const StateSchema = Schema.Struct({
 });
 type State = typeof StateSchema.Type;
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(StateSchema));
+// Only who the CLI is signed in as; ~/.claude.json holds no tokens.
+const decodeClaudeJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      oauthAccount: Schema.optional(
+        Schema.Struct({
+          emailAddress: Schema.optional(Schema.String),
+          organizationUuid: Schema.optional(Schema.String),
+        }),
+      ),
+    }),
+  ),
+);
 const encodeState = Schema.encodeEffect(Schema.fromJsonString(StateSchema));
 
 const MAIN: Account = {
@@ -66,6 +86,7 @@ const MAIN: Account = {
   label: "Main",
   kind: "signedIn",
   reservedFor: null,
+  identity: null,
   meter: EMPTY_METER,
 };
 const initialState: State = { accounts: [MAIN], placements: {} };
@@ -114,7 +135,13 @@ export class AccountRouter extends Context.Service<
       readonly label: string;
       readonly reservedFor: string | null;
       readonly token: string;
+      /** Who the token signs in as; lets the signed-in Chrome login be recognised as it. */
+      readonly identity?: Identity | null;
     }) => Effect.Effect<Account, AccountStoreError | Keychain.KeychainError>;
+    readonly setIdentity: (
+      accountId: string,
+      identity: Identity | null,
+    ) => Effect.Effect<void, AccountStoreError>;
     readonly removeAccount: (
       id: string,
     ) => Effect.Effect<void, AccountRefused | AccountStoreError | Keychain.KeychainError>;
@@ -123,7 +150,7 @@ export class AccountRouter extends Context.Service<
       readonly threadId: string;
       readonly needs: SessionNeeds;
     }) => Effect.Effect<Placement, Fail>;
-    /** Pins a thread to an account (never moved), or unpins it with null. */
+    /** Pins a thread to an account while it has room, or unpins it with null. */
     readonly setPin: (
       threadId: string,
       accountId: string | null,
@@ -173,6 +200,30 @@ export const make = Effect.gen(function* () {
       (cause) => new AccountStoreError({ operation: "agentShell", detail: cause.message }),
     ),
   );
+
+  const claudeJson = path.join(yield* HostProcess.HomeDirectory, ".claude.json");
+  // The signed-in account is whoever the shared ~/.claude is signed in as right now; it is
+  // read only when a reserved account names an identity to compare with.
+  const withSignedInIdentity = (accounts: ReadonlyArray<Account>) =>
+    accounts.some((account) => account.reservedFor !== null && account.identity !== null)
+      ? fileSystem.readFileString(claudeJson).pipe(
+          Effect.flatMap(decodeClaudeJson),
+          Effect.map(({ oauthAccount }): Identity | null =>
+            oauthAccount === undefined
+              ? null
+              : {
+                  email: oauthAccount.emailAddress?.trim() || null,
+                  organizationId: oauthAccount.organizationUuid?.trim() || null,
+                },
+          ),
+          Effect.orElseSucceed(() => null),
+          Effect.map((identity) =>
+            accounts.map((account) =>
+              account.kind === "signedIn" ? { ...account, identity } : account,
+            ),
+          ),
+        )
+      : Effect.succeed(accounts);
 
   const storeError = (operation: string) => (cause: { readonly message: string }) =>
     new AccountStoreError({ operation, detail: cause.message });
@@ -244,11 +295,28 @@ export const make = Effect.gen(function* () {
         label: input.label.trim() || id,
         kind: "token",
         reservedFor: input.reservedFor?.trim().toUpperCase() || null,
+        identity: input.identity ?? null,
         meter: EMPTY_METER,
       };
       return yield* update((state) =>
         Effect.succeed([account, { ...state, accounts: [...state.accounts, account] }] as const),
       ).pipe(Effect.tapError(() => Keychain.deleteToken(id).pipe(keychain, Effect.ignore)));
+    }),
+
+    setIdentity: Effect.fn("AccountRouter.setIdentity")(function* (accountId, identity) {
+      yield* update((state) =>
+        Effect.succeed([
+          undefined,
+          {
+            ...state,
+            accounts: state.accounts.map((account) =>
+              account.id === accountId && account.kind === "token"
+                ? { ...account, identity }
+                : account,
+            ),
+          },
+        ] as const),
+      );
     }),
 
     removeAccount: Effect.fn("AccountRouter.removeAccount")(function* (id) {
@@ -280,10 +348,15 @@ export const make = Effect.gen(function* () {
       for (let attempt = 0; ; attempt++) {
         const account = yield* update((state, now) =>
           Effect.gen(function* () {
+            const accounts = yield* withSignedInIdentity(state.accounts);
             const current = state.placements[threadId];
-            const placed = state.accounts.find((entry) => entry.id === current?.accountId);
-            const allowed = eligible(state.accounts, needs);
-            if (current?.pinned) {
+            const placed = accounts.find((entry) => entry.id === current?.accountId);
+            const allowed = eligible(accounts, needs);
+            // A pin holds only while its account has room (owner, 2026-12-19).
+            const pinHolds =
+              current?.pinned === true &&
+              (placed === undefined || standing(placed.meter, now, SWITCH_AT) !== "out");
+            if (pinHolds) {
               // A pin never overrides the Chrome or reserved-ticket rules.
               if (placed === undefined || !allowed.some((entry) => entry.id === placed.id)) {
                 return yield* new AccountRefused({
@@ -302,12 +375,12 @@ export const make = Effect.gen(function* () {
             ) {
               return [placed, state] as const;
             }
-            const choice = choose(state.accounts, needs, runningCounts(state), now);
+            const choice = choose(accounts, needs, runningCounts(state), now);
             if (choice._tag === "Wait") return yield* new AccountWait({ until: choice.until });
             if (choice._tag === "NoEligibleAccount") {
               return yield* new AccountRefused({ detail: choice.reason });
             }
-            const chosen = state.accounts.find((entry) => entry.id === choice.id)!;
+            const chosen = accounts.find((entry) => entry.id === choice.id)!;
             return [
               chosen,
               {
@@ -390,41 +463,44 @@ export const make = Effect.gen(function* () {
     }),
 
     settleTurn: Effect.fn("AccountRouter.settleTurn")(function* (input) {
-      return yield* update((before, now) => {
-        const placement = before.placements[input.threadId];
-        if (placement === undefined) {
-          return Effect.succeed([{ relocation: null, rollover: null }, before] as const);
-        }
-        // A limit the stream did not announce must still keep the next choice off this account.
-        const state = input.limitHit
-          ? setMeter(before, placement.accountId, (meter) =>
-              meter.status === "usable" || meter.status === "low"
-                ? { ...meter, status: "dry" }
-                : meter,
-            )
-          : before;
-        const plan = planTurnEnd({
-          accounts: state.accounts,
-          current: placement.accountId,
-          needs: input.needs,
-          pinned: placement.pinned,
-          limitHit: input.limitHit,
-          fill: input.fill,
-          running: runningCounts(state),
-          now,
-        });
-        const moved =
-          plan.relocation?._tag === "Move"
-            ? {
-                ...state,
-                placements: {
-                  ...state.placements,
-                  [input.threadId]: { accountId: plan.relocation.to, pinned: false },
-                },
-              }
-            : state;
-        return Effect.succeed([plan, moved] as const);
-      });
+      return yield* update((before, now) =>
+        Effect.gen(function* () {
+          const placement = before.placements[input.threadId];
+          if (placement === undefined) {
+            return [{ relocation: null, rollover: null }, before] as const;
+          }
+          // A limit the stream did not announce must still keep the next choice off this account.
+          const state = input.limitHit
+            ? setMeter(before, placement.accountId, (meter) =>
+                meter.status === "usable" || meter.status === "low"
+                  ? { ...meter, status: "dry" }
+                  : meter,
+              )
+            : before;
+          const accounts = yield* withSignedInIdentity(state.accounts);
+          const plan = planTurnEnd({
+            accounts,
+            current: placement.accountId,
+            needs: input.needs,
+            pinned: placement.pinned,
+            limitHit: input.limitHit,
+            fill: input.fill,
+            running: runningCounts(state),
+            now,
+          });
+          const moved =
+            plan.relocation?._tag === "Move"
+              ? {
+                  ...state,
+                  placements: {
+                    ...state.placements,
+                    [input.threadId]: { accountId: plan.relocation.to, pinned: false },
+                  },
+                }
+              : state;
+          return [plan, moved] as const;
+        }),
+      );
     }),
   });
 });
