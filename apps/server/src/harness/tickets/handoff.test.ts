@@ -1,0 +1,52 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import { parseHandoff } from "./handoff.ts";
+
+const HANDOFF = `<h2>CURRENT STATE: BRC-042 - Sorting</h2>
+<p><strong>Updated:</strong> 2026-12-06</p>
+<p><strong>Parked Questions:</strong> open: CSV or XLSX? / CSV; answered: keep sort in URL / yes</p>
+<p><strong>Deviation Log:</strong> none</p>
+<p><strong>NEXT ACTION:</strong> run the smoke test</p>
+<hr />
+<h2>SESSION HISTORY</h2>
+<p><strong>Parked Questions:</strong> a stale line from history</p>
+<ul><li>first</li><li>second &amp; third</li></ul>`;
+
+describe("parseHandoff", () => {
+  it("reads current state only, keeping block kinds", () => {
+    const handoff = parseHandoff(HANDOFF);
+    assert.deepStrictEqual(handoff.parked, [
+      "open: CSV or XLSX? / CSV; answered: keep sort in URL / yes",
+    ]);
+    assert.deepStrictEqual(handoff.deviations, []);
+    assert.strictEqual(handoff.nextAction, "run the smoke test");
+    assert.deepStrictEqual(handoff.blocks[0], {
+      kind: "heading",
+      text: "CURRENT STATE: BRC-042 - Sorting",
+    });
+    assert.deepStrictEqual(
+      handoff.blocks.filter((block) => block.kind === "item").map((block) => block.text),
+      ["first", "second & third"],
+    );
+  });
+
+  it("drops scripts, handlers and remote loads; links show web addresses only", () => {
+    const handoff = parseHandoff(
+      `<p onclick="evil()">hello</p><script>alert(1)</script><img src="https://evil.test/x.png" onerror="alert(2)"><p>&lt;script&gt;</p><p><a href="https://invoyer.cloud/t/1">ticket</a> <a href="javascript:alert(1)">bad</a></p>`,
+    );
+    assert.deepStrictEqual(
+      handoff.blocks.map((block) => block.text),
+      ["hello", "<script>", "ticket (https://invoyer.cloud/t/1) bad"],
+    );
+  });
+
+  it("survives broken input and stays bounded", () => {
+    assert.deepStrictEqual(parseHandoff(null).blocks, []);
+    assert.strictEqual(parseHandoff("<p>open <b").blocks[0]?.text, "open <b");
+    assert.strictEqual(
+      parseHandoff("a &#xZZ; &#999999999; &bogus; b").blocks[0]?.text,
+      "a &#xZZ; &#999999999; &bogus; b",
+    );
+    assert.isAtMost(parseHandoff("<p>ö</p>".repeat(100_000)).blocks.length, 600);
+  });
+});

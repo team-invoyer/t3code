@@ -18,6 +18,10 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./tickets": {
+      "types": "./src/tickets.ts",
+      "import": "./src/tickets.ts"
     }
   },
   "scripts": {
