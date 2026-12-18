@@ -104,6 +104,13 @@ import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
+  AccountRouter,
+  layer as AccountRouterLayer,
+} from "../../harness/accounts/AccountRouter.ts";
+import { ServerConfig } from "../../config.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import { SESSION_RULES } from "../../harness/accounts/queryOptions.ts";
+import {
   ClaudeSdkFrames,
   claudeRunnerError,
   makeFakeClaudeQueryRunner,
@@ -1101,6 +1108,43 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         );
         assert.deepInclude(fromHome.settings, { skillOverrides: { lint: "off" } });
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("runs a Claude session on its Harness account when the router is present", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const h = yield* makeClaudeHarness({
+        environment: {
+          PATH: "/bin",
+          INVOYER_API_TOKEN: "server-only",
+          CLAUDE_CODE_OAUTH_TOKEN: "x",
+        },
+      });
+      yield* h.startTurn("Hello");
+      const options = h.claude.latestOptions()!;
+      // A ticket's main session runs on the signed-in Main account: Chrome, no token.
+      assert.isUndefined(options.env?.CLAUDE_CODE_OAUTH_TOKEN);
+      assert.isUndefined(options.env?.INVOYER_API_TOKEN);
+      assert.equal(options.env?.ZDOTDIR, router.agentShell.zdotdir);
+      assert.deepEqual(options.settingSources, ["user", "project", "local"]);
+      assert.equal(options.permissionMode, "bypassPermissions");
+      assert.isTrue(options.allowDangerouslySkipPermissions);
+      assert.isNull(options.extraArgs?.["chrome"]);
+      assert.includeMembers(options.disallowedTools ?? [], ["EnterWorktree", "ExitWorktree"]);
+      assert.include((options.systemPrompt as { readonly append?: string }).append, SESSION_RULES);
+    }).pipe(
+      Effect.provide(
+        AccountRouterLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-harness-account-" }),
+              ProcessRunner.layer,
+            ),
+          ),
+          Layer.provideMerge(layerAdapterTest),
+        ),
+      ),
+    ),
   );
 
   // regression: #20413 malformed append-system-prompt / --settings launch args fail before opening
