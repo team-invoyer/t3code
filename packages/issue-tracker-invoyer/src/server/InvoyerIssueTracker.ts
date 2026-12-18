@@ -19,13 +19,7 @@ import type {
   TrackerIssueSummary,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
-import {
-  INVOYER_HOST,
-  issueUrl,
-  parseInvoyerIssueUrl,
-  taskCode,
-  TODAY_SCOPE,
-} from "../shared/issueUrl.ts";
+import { INVOYER_HOST, issueUrl, taskCode, TODAY_SCOPE } from "../shared/issueUrl.ts";
 import * as InvoyerApi from "./InvoyerApi.ts";
 
 const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
@@ -87,7 +81,7 @@ const STATES: ReadonlyArray<IssueState> = STAGES.map((_, index) => toState(index
 
 type TicketFields = Pick<
   InvoyerApi.InvoyerTicket,
-  "title" | "internal_stage" | "created_at" | "updated_at"
+  "title" | "internal_stage" | "created_at" | "updated_at" | "deeplink" | "url"
 >;
 
 function toSummary(code: string, ticket: TicketFields, commentCount = 0): TrackerIssueSummary {
@@ -95,7 +89,7 @@ function toSummary(code: string, ticket: TicketFields, commentCount = 0): Tracke
     key: code,
     displayKey: code,
     title: ticket.title.trim() || code,
-    url: issueUrl(code),
+    url: issueUrl(ticket),
     author: null,
     state: toState(ticket.internal_stage),
     createdAt: ticket.created_at,
@@ -139,7 +133,8 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, InvoyerApi.In
       kind: InvoyerApi.KIND,
       capabilities: CAPABILITIES,
       standalone: DESCRIPTOR,
-      parseIssueUrl: parseInvoyerIssueUrl,
+      // Invoyer's links name a task by number (`/t/42`), not by its code.
+      parseIssueUrl: () => null,
 
       probeCredential: (credential) =>
         invoyer.listProjects(credential).pipe(

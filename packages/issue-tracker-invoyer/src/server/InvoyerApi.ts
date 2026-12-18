@@ -34,6 +34,8 @@ const TicketFields = {
   project: Schema.optional(Schema.NullOr(Project)),
   created_at: Schema.String,
   updated_at: Schema.String,
+  deeplink: Schema.optional(Text),
+  url: Schema.optional(Text),
 };
 
 const Ticket = Schema.Struct({

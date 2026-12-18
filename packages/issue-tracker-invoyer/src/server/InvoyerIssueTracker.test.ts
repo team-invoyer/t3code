@@ -209,4 +209,31 @@ describe("InvoyerIssueTracker", () => {
       assert.strictEqual(error.reason, "failed");
     }),
   );
+
+  it.effect("an https deeplink is the issue url, anything else falls back to the origin", () =>
+    Effect.gen(function* () {
+      const withLink = (deeplink: string) =>
+        fakeInvoyer({
+          "/api/tasks/INVR-595": () => Response.json({ ...TASK, data: { ...TASK.data, deeplink } }),
+          "/api/tasks/INVR-595/comments": () => Response.json(COMMENTS),
+        }).tracker.pipe(Effect.flatMap((tracker) => tracker.getIssue(target)));
+      assert.strictEqual(
+        (yield* withLink("https://invoyer.cloud/t/42")).url,
+        "https://invoyer.cloud/t/42",
+      );
+      assert.strictEqual(
+        (yield* withLink("https://evil.example/t/42")).url,
+        "https://invoyer.cloud/",
+      );
+
+      // Schedule rows carry only `invoyer://tickets/<uuid>`.
+      const listed = yield* fakeInvoyer({
+        "/api/v1/schedule/<date>": () => Response.json(SCHEDULE),
+      }).tracker.pipe(Effect.flatMap((tracker) => tracker.listIssues(listInput)));
+      assert.deepStrictEqual(
+        listed.items.map((item) => item.url),
+        ["https://invoyer.cloud/", "https://invoyer.cloud/"],
+      );
+    }),
+  );
 });

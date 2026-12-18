@@ -14,15 +14,16 @@ export function taskCode(raw: string): string | null {
   return TASK_CODE.test(code) ? code : null;
 }
 
-export const issueUrl = (code: string) => `${INVOYER_ORIGIN}/tasks/${code}`;
-
-/** `https://invoyer.cloud/tasks/<CODE>`, the address `issueUrl` writes. */
-export function parseInvoyerIssueUrl(url: URL) {
-  if (url.protocol !== "https:" || url.host.toLowerCase() !== INVOYER_HOST) return null;
-  const [, resource, raw, ...rest] = url.pathname.split("/");
-  if (resource !== "tasks" || raw === undefined || rest.length > 0) return null;
-  const key = taskCode(raw);
-  return key === null
-    ? null
-    : { host: INVOYER_HOST, workspace: INVOYER_HOST, scope: TODAY_SCOPE, key };
+/**
+ * The task's own https link, else the bare origin: the tracker port needs a URL, and Invoyer
+ * gives schedule rows only an `invoyer://` app deeplink. Never a guessed path.
+ */
+export function issueUrl(links: {
+  readonly deeplink?: string | null | undefined;
+  readonly url?: string | null | undefined;
+}): string {
+  const link = [links.deeplink, links.url]
+    .map((candidate) => candidate?.trim() ?? "")
+    .find((candidate) => candidate.startsWith(`${INVOYER_ORIGIN}/`));
+  return link ?? `${INVOYER_ORIGIN}/`;
 }
