@@ -1,0 +1,167 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+
+import * as InvoyerApi from "./InvoyerApi.ts";
+import * as InvoyerIssueTracker from "./InvoyerIssueTracker.ts";
+import SCHEDULE from "./fixtures/schedule.json" with { type: "json" };
+import TASK from "./fixtures/task-INVR-595.json" with { type: "json" };
+
+/** Answers each request by its path; anything else is a 404. */
+function fakeInvoyer(answers: Record<string, () => Response>) {
+  const paths: string[] = [];
+  const http = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        const path = new URL(request.url).pathname;
+        paths.push(path);
+        const answer =
+          answers[path.replace(/\d{4}-\d{2}-\d{2}$/u, "<date>")] ??
+          answers[path] ??
+          (() => Response.json({}, { status: 404 }));
+        return HttpClientResponse.fromWeb(request, answer());
+      }),
+    ),
+  );
+  const host = Layer.succeed(
+    IssueTrackerHost.IssueTrackerHost,
+    IssueTrackerHost.IssueTrackerHost.of({
+      credentials: {
+        get: () => Effect.succeedSome({ token: "inv_secret", fields: {} }),
+      },
+    }),
+  );
+  const tracker = InvoyerIssueTracker.make.pipe(
+    Effect.provide(InvoyerApi.layer.pipe(Layer.provide(Layer.merge(http, host)))),
+  );
+  return { tracker, paths };
+}
+
+const target = { cwd: "/w", host: "invoyer.cloud", scope: "today", key: "INVR-595" };
+const listInput = {
+  ...target,
+  state: "all",
+  involvement: "all",
+  limit: 30,
+  sort: "updated",
+} as const;
+
+describe("InvoyerIssueTracker", () => {
+  it.effect("capabilities are read-only", () =>
+    Effect.gen(function* () {
+      const tracker = yield* fakeInvoyer({}).tracker;
+      const { capabilities } = tracker;
+      for (const write of [
+        "create",
+        "edit",
+        "comment",
+        "labels",
+        "assignees",
+        "reactions",
+        "internalComments",
+      ] as const) {
+        assert.isFalse(capabilities[write], write);
+      }
+      assert.isUndefined(tracker.create);
+      assert.isUndefined(tracker.comment);
+      assert.isUndefined(tracker.setState);
+      assert.isUndefined(tracker.update);
+      assert.isUndefined(tracker.setReaction);
+    }),
+  );
+
+  it.effect("maps non-JSON response to failed", () =>
+    Effect.gen(function* () {
+      const html = (status: number) => () =>
+        new Response("<html><body>Down for maintenance</body></html>", {
+          status,
+          headers: { "content-type": "text/html" },
+        });
+      for (const status of [503, 200]) {
+        const tracker = yield* fakeInvoyer({ "/api/tasks/INVR-595": html(status) }).tracker;
+        // A defect would escape `flip` and fail the test.
+        const error = yield* Effect.flip(tracker.getIssue(target));
+        assert.strictEqual(error.reason, "failed", `HTTP ${status}`);
+      }
+    }),
+  );
+
+  it.effect("rate-limited carries retryAt", () =>
+    Effect.gen(function* () {
+      const tracker = yield* fakeInvoyer({
+        "/api/tasks/INVR-595": () =>
+          new Response("", { status: 429, headers: { "retry-after": "30" } }),
+      }).tracker;
+      const error = yield* Effect.flip(tracker.getIssue(target));
+      assert.strictEqual(error.reason, "rate-limited");
+      // The test clock starts at zero.
+      assert.strictEqual(error.retryAt, 30_000);
+    }),
+  );
+
+  it.effect("getIssue lists 13 stages in order", () =>
+    Effect.gen(function* () {
+      const { tracker, paths } = fakeInvoyer({
+        "/api/tasks/INVR-595": () => Response.json(TASK),
+        "/api/tasks/INVR-595/comments": () =>
+          Response.json({
+            data: [
+              {
+                id: 7,
+                body: "<p>Looks good</p>",
+                is_internal: true,
+                created_at: "2026-12-18T21:20:00+02:00",
+                user: { name: "Karolis" },
+              },
+            ],
+          }),
+      });
+      const issue = yield* (yield* tracker).getIssue({ ...target, key: " invr-595 " });
+      const names = issue.states.map((state) => state.name);
+      assert.strictEqual(names.length, 13);
+      assert.strictEqual(names[0], "Not started");
+      assert.strictEqual(names[11], "Verified live");
+      assert.strictEqual(names[12], "Blocked");
+      assert.strictEqual(issue.state.name, "Spec approved");
+      assert.strictEqual(issue.displayKey, "INVR-595");
+      assert.strictEqual(issue.body, TASK.data.scope);
+      assert.deepStrictEqual(issue.viewerPermissions, {
+        setState: false,
+        comment: false,
+        edit: false,
+        labels: false,
+        assignees: false,
+      });
+      assert.deepStrictEqual(
+        issue.comments.map((comment) => [comment.id, comment.author?.login, comment.internal]),
+        [["7", "Karolis", true]],
+      );
+      assert.sameMembers(paths, ["/api/tasks/INVR-595", "/api/tasks/INVR-595/comments"]);
+    }),
+  );
+
+  it.effect("listIssues returns today's plan", () =>
+    Effect.gen(function* () {
+      const { tracker, paths } = fakeInvoyer({
+        "/api/v1/schedule/<date>": () => Response.json(SCHEDULE),
+      });
+      const invoyer = yield* tracker;
+      const page = yield* invoyer.listIssues(listInput);
+      assert.deepStrictEqual(
+        page.items.map((item) => [item.displayKey, item.state.name]),
+        [
+          ["DEMO-002", "In development"],
+          ["DEMO-001", "Not started"],
+        ],
+      );
+      assert.isNull(page.nextCursor);
+      assert.match(paths[0] ?? "", /^\/api\/v1\/schedule\/\d{4}-\d{2}-\d{2}$/u);
+
+      const otherProject = yield* invoyer.listIssues({ ...listInput, scope: "15" });
+      assert.deepStrictEqual(otherProject.items, []);
+    }),
+  );
+});
