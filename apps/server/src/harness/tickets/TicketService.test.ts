@@ -45,9 +45,7 @@ function fakeInvoyer(answer: (seen: Seen) => Response) {
   );
   const service = Effect.gen(function* () {
     return yield* TicketService.TicketService;
-  }).pipe(
-    Effect.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))),
-  );
+  }).pipe(Effect.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))));
   return { service, requests };
 }
 
@@ -84,10 +82,7 @@ describe("TicketService", () => {
         yield* reasonOf(tickets.updateTicket({ code: "INVR-595", stage: 13, blockedReason: " " })),
         "invalid",
       );
-      assert.strictEqual(
-        yield* reasonOf(tickets.setStage(owner, "INVR-595", 13)),
-        "invalid",
-      );
+      assert.strictEqual(yield* reasonOf(tickets.setStage(owner, "INVR-595", 13)), "invalid");
       assert.strictEqual(requests.length, 0);
     }),
   );
@@ -116,13 +111,18 @@ describe("TicketService", () => {
       const result = yield* (yield* service).setStage(owner, "INVR-595", 7);
       assert.strictEqual(result.outcome, "not_confirmed");
       const kept = fakeInvoyer(putThenRead({ internal_stage: 7 }));
-      assert.strictEqual((yield* (yield* kept.service).setStage(owner, "INVR-595", 7)).outcome, "confirmed");
+      assert.strictEqual(
+        (yield* (yield* kept.service).setStage(owner, "INVR-595", 7)).outcome,
+        "confirmed",
+      );
     }),
   );
 
   it.effect("owner writes refuse anything the RPC layer did not mint", () =>
     Effect.gen(function* () {
-      const { service, requests } = fakeInvoyer(() => Response.json({ success: true, data: { id: 1 } }));
+      const { service, requests } = fakeInvoyer(() =>
+        Response.json({ success: true, data: { id: 1 } }),
+      );
       const tickets = yield* service;
       const forged = { _tag: "OwnerConfirmation", sessionId: "agent" } as OwnerConfirmation;
       assert.strictEqual(
@@ -140,7 +140,10 @@ describe("TicketService", () => {
     Effect.gen(function* () {
       const { service, requests } = fakeInvoyer(() => new Response("", { status: 401 }));
       const tickets = yield* service;
-      assert.strictEqual(yield* reasonOf(tickets.setStage(owner, "INVR-595", 7)), "unauthenticated");
+      assert.strictEqual(
+        yield* reasonOf(tickets.setStage(owner, "INVR-595", 7)),
+        "unauthenticated",
+      );
       assert.strictEqual(yield* reasonOf(tickets.get("INVR-595")), "unauthenticated");
       assert.strictEqual(requests.length, 2);
     }),
@@ -167,7 +170,9 @@ describe("TicketService", () => {
 
   it.effect("a time entry sends the code as task_id and every value as a string", () =>
     Effect.gen(function* () {
-      const { service, requests } = fakeInvoyer(() => Response.json({ success: true, data: { id: 7 } }));
+      const { service, requests } = fakeInvoyer(() =>
+        Response.json({ success: true, data: { id: 7 } }),
+      );
       const result = yield* (yield* service).addTimeEntry(owner, {
         code: " invr-595 ",
         hours: 1.505,
@@ -257,7 +262,7 @@ describe("TicketService", () => {
 describe("commentHtml", () => {
   it("escapes markup and makes one paragraph per line", () => {
     assert.strictEqual(
-      TicketService.commentHtml("Sveiki,\n\n  <b>viskas</b> & \"gerai\" "),
+      TicketService.commentHtml('Sveiki,\n\n  <b>viskas</b> & "gerai" '),
       "<p>Sveiki,</p><p>&lt;b&gt;viskas&lt;/b&gt; &amp; &quot;gerai&quot;</p>",
     );
   });
