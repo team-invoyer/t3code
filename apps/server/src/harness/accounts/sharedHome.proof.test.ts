@@ -9,6 +9,7 @@ import {
   type CanUseTool,
   type Options,
   type SDKMessage,
+  type SDKSystemMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,15 @@ const contentBlocks = (line: TranscriptLine): ReadonlyArray<Record<string, unkno
   Array.isArray(line.message?.content)
     ? (line.message.content as Array<Record<string, unknown>>)
     : [];
+
+const OWNER_MCP_SERVERS = ["paper", "playwright", "context7", "lerd"];
+const CHROME_TOOLS = ["request_credentials", "autofill_credential"];
+
+const initOf = (messages: ReadonlyArray<SDKMessage>): SDKSystemMessage | undefined =>
+  messages.find(
+    (message): message is SDKSystemMessage =>
+      message.type === "system" && message.subtype === "init",
+  );
 
 const runTurn = (prompt: string, options: Options) =>
   Effect.promise(async () => {
@@ -83,6 +93,17 @@ it.live.skipIf(!PROOF_ENABLED)(
       );
       const sessionId = first.find((message) => message.type === "system")?.session_id ?? "";
       assert.notStrictEqual(sessionId, "", "query() reported no session id");
+      const init = initOf(first);
+      assert.isDefined(init, "query() emitted no system/init");
+      for (const name of OWNER_MCP_SERVERS) {
+        const server = init?.mcp_servers.find((entry) => entry.name === name);
+        assert.strictEqual(server?.status, "connected", `user-scope MCP server ${name}`);
+      }
+      assert.isTrue(
+        init?.skills.some((skill) => skill.startsWith("superpowers:")),
+        "the owner's plugin skills are missing",
+      );
+
       const toolResults = JSON.stringify(first.filter((message) => message.type === "user"));
       assert.include(toolResults, "SIGN-OFF GATE", "the owner's PreToolUse smoke gate did not run");
 
@@ -150,6 +171,20 @@ it.live.skipIf(!PROOF_ENABLED)(
         return text.includes("approve deadbeef");
       });
       assert.isDefined(chat, "the chat turn is not recorded as a human turn");
+
+      // The signed-in account carries no token; --chrome is the main session's flag.
+      const signedInEnv = yield* buildAccountEnvironment({ token: null, base: { ...process.env } });
+      const chromeOptions: Options = {
+        ...base,
+        env: signedInEnv,
+        extraArgs: { chrome: null },
+      };
+      yield* assertSharedHomeQuery(chromeOptions);
+      const chromeInit = initOf(yield* runTurn("Reply with OK.", chromeOptions));
+      assert.isDefined(chromeInit, "the --chrome query emitted no system/init");
+      for (const tool of CHROME_TOOLS) {
+        assert.include(chromeInit?.tools ?? [], `mcp__claude-in-chrome__${tool}`);
+      }
     }),
   10 * 60 * 1000,
 );
