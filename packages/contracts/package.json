@@ -22,6 +22,10 @@
     "./tickets": {
       "types": "./src/tickets.ts",
       "import": "./src/tickets.ts"
+    },
+    "./credentialVault": {
+      "types": "./src/credentialVault.ts",
+      "import": "./src/credentialVault.ts"
     }
   },
   "scripts": {
