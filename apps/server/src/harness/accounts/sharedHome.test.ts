@@ -69,6 +69,13 @@ it.effect("guard refuses a leaked secret", () =>
   }),
 );
 
+it.effect("guard refuses a query without an explicit env", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(assertSharedHomeQuery({ settingSources: SHARED_SOURCES }));
+    assert.instanceOf(error, SharedHomeViolation);
+  }),
+);
+
 it.effect("guard accepts the shared home", () =>
   assertSharedHomeQuery({
     settingSources: SHARED_SOURCES,

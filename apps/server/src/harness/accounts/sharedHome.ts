@@ -44,7 +44,12 @@ export const assertSharedHomeQuery = Effect.fn("SharedHome.assertSharedHomeQuery
     if (!options.settingSources?.includes("user")) {
       return yield* new SharedHomeViolation({ detail: 'settingSources lacks "user"' });
     }
-    const leaked = SERVER_ONLY_ENV.filter((key) => options.env?.[key] !== undefined);
+    // Without an explicit env the SDK hands the agent the server's own process.env.
+    if (options.env === undefined) {
+      return yield* new SharedHomeViolation({ detail: "query has no explicit agent env" });
+    }
+    const env = options.env;
+    const leaked = SERVER_ONLY_ENV.filter((key) => env[key] !== undefined);
     if (leaked.length > 0) {
       return yield* new SharedHomeViolation({
         detail: `agent env carries server-only keys ${leaked.join(", ")}`,

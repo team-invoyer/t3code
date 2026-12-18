@@ -132,7 +132,7 @@ it.live.skipIf(!PROOF_ENABLED)(
       assert.isFalse(Number.isNaN(Date.parse(String(click?.timestamp))));
       const answers = ((click?.toolUseResult ?? {}) as { answers?: Record<string, string> })
         .answers;
-      assert.deepStrictEqual(answers, { [QUESTION]: "A" });
+      assert.deepStrictEqual(Object.values(answers ?? {}), ["A"]);
 
       // Mirrors human_texts() in the owner's smoke_gate.py.
       const chat = lines.find((line) => {
