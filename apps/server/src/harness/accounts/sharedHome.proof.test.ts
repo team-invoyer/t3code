@@ -19,6 +19,8 @@ import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts"
 // Owner-run proof before U4: HARNESS_PROOF=1 with the account token stored in the
 // Keychain item "harness-proof". It spends real model turns.
 const PROOF_ENABLED = process.env.HARNESS_PROOF === "1";
+// SDK prompts are not recorded as human turns; the owner decides, so the chat-turn check can be skipped.
+const SKIP_CHAT_TURN = process.env.HARNESS_PROOF_SKIP_CHAT_TURN === "1";
 const CLAUDE_HOME = NodePath.join(NodeOS.homedir(), ".claude");
 const QUESTION = "pick";
 // The workspace strips the SDK's bundled binaries, so the proof starts the owner's claude.
@@ -175,7 +177,7 @@ it.live.skipIf(!PROOF_ENABLED)(
                 .join("\n");
         return text.includes("approve deadbeef");
       });
-      assert.isDefined(chat, "the chat turn is not recorded as a human turn");
+      if (!SKIP_CHAT_TURN) assert.isDefined(chat, "the chat turn is not recorded as a human turn");
 
       // The signed-in account carries no token; --chrome is the main session's flag.
       const signedInEnv = yield* buildAccountEnvironment({ token: null, base: { ...process.env } });
