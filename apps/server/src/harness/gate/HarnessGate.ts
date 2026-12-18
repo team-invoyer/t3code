@@ -1,0 +1,509 @@
+// Port of Harness `services/gate/` and the settings hold of `project_settings.rs`: a shell command
+// that reaches a server waits for the owner's click; a folder whose Claude settings can change what
+// runs waits for the owner's look. Nothing answers either but the owner.
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import { ServerConfig } from "../../config.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
+import * as Keychain from "../accounts/keychain.ts";
+import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
+import { scan, settingsDigest, type SettingsSource } from "./projectSettings.ts";
+import * as SshConfig from "./sshConfig.ts";
+
+/** Said to an agent that tries to work in a git worktree, whichever tool it uses for it. */
+export const NO_WORKSPACE =
+  "This app works on a git branch in the project folder, not in a worktree or any second working folder. Commit or stash here and switch branch; if the changes here are not yours, ask the owner.";
+export const HOOK_MATCHER = "Bash|Monitor|Agent|Task|EnterWorktree";
+/** The hook's limit in the CLI; when a hook runs out of time the CLI may let the command through. */
+export const HOOK_SECONDS = 3600;
+const PATIENCE_MS = 3590_000;
+const LOG_ROWS = 200;
+
+export type GateVerdict =
+  | { readonly behavior: "allow" }
+  | { readonly behavior: "deny"; readonly reason: string };
+
+/** What the owner is asked about one command. */
+export interface GateQuestion {
+  readonly threadId: string;
+  readonly command: string;
+  readonly hits: ReadonlyArray<GateHit>;
+  readonly hosts: ReadonlyArray<string>;
+  /** Why the command is asked even on a trusted host. */
+  readonly destructive: string | undefined;
+  /** Whether "allow for this session" may be offered: every host is named and its SSH configuration is plain. */
+  readonly sessionAllowed: boolean;
+}
+
+export type OwnerAnswer =
+  | { readonly type: "once" }
+  | { readonly type: "session" }
+  /** Allow this command and trust its hosts from now on for commands that only read. */
+  | { readonly type: "always" }
+  | { readonly type: "deny"; readonly message?: string | undefined };
+
+const GateLogRow = Schema.Struct({
+  threadId: Schema.String,
+  command: Schema.String,
+  hosts: Schema.Array(Schema.String),
+  status: Schema.Literals([
+    "allowed_once",
+    "allowed_for_session",
+    "denied",
+    "closed",
+    "auto_allowed",
+    "refused",
+  ]),
+  reason: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+});
+export type GateLogRow = typeof GateLogRow.Type;
+const GateLogLine = Schema.fromJsonString(GateLogRow);
+const LedgerJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const decodeLedger = Schema.decodeEffect(LedgerJson);
+const encodeLedger = Schema.encodeEffect(LedgerJson);
+const decodeLogLine = Schema.decodeEffect(GateLogLine);
+const encodeLogLine = Schema.encodeEffect(GateLogLine);
+
+export interface SettingsCard {
+  readonly folder: string;
+  readonly sources: ReadonlyArray<SettingsSource>;
+  /** What the owner's click sends back, so it names what the card showed. */
+  readonly seen: string;
+  readonly threadIds: ReadonlyArray<string>;
+}
+
+export class HarnessSettingsPending extends Schema.TaggedError<HarnessSettingsPending>()(
+  "HarnessSettingsPending",
+  { folder: Schema.String, paths: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `The owner has not approved the Claude settings in ${this.folder} (${this.paths.join(", ")}). The session waits in Waiting on you.`;
+  }
+}
+
+export class HarnessGateError extends Schema.TaggedError<HarnessGateError>()("HarnessGateError", {
+  detail: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** Where the owner's lasting marks live: outside every file an agent's folder holds. */
+export class GateLedger extends Context.Service<
+  GateLedger,
+  {
+    readonly read: (name: string) => Effect.Effect<Record<string, string>>;
+    readonly write: (
+      name: string,
+      ledger: Record<string, string>,
+    ) => Effect.Effect<void, HarnessGateError>;
+  }
+>()("t3/harness/gate/HarnessGate/GateLedger") {}
+
+const ledgerId = (name: string) => `gate-${name}`;
+
+const markError = (cause: unknown) =>
+  new HarnessGateError({ detail: "The app could not keep the owner's mark.", cause });
+
+/** One Keychain item per ledger. One that cannot be read counts as empty, so it trusts nothing. */
+export const keychainLedgerLayer = Layer.effect(
+  GateLedger,
+  Effect.gen(function* () {
+    const runner = yield* ProcessRunner.ProcessRunner;
+    const keychain = Effect.provideService(ProcessRunner.ProcessRunner, runner);
+    return {
+      read: Effect.fn("GateLedger.read")(
+        function* (name: string) {
+          const text = yield* Keychain.loadToken(ledgerId(name)).pipe(keychain);
+          return text === null ? {} : yield* decodeLedger(text);
+        },
+        Effect.orElseSucceed((): Record<string, string> => ({})),
+      ),
+      write: Effect.fn("GateLedger.write")(function* (
+        name: string,
+        ledger: Record<string, string>,
+      ) {
+        if (Object.keys(ledger).length === 0) {
+          return yield* Keychain.deleteToken(ledgerId(name)).pipe(keychain);
+        }
+        const text = yield* encodeLedger(ledger);
+        yield* Keychain.storeToken(ledgerId(name), text).pipe(keychain);
+      }, Effect.mapError(markError)),
+    };
+  }),
+);
+
+export const memoryLedgerLayer = Layer.sync(GateLedger, () => {
+  const ledgers = new Map<string, Record<string, string>>();
+  return {
+    read: Effect.fn("GateLedger.read")((name: string) =>
+      Effect.sync(() => ({ ...ledgers.get(name) })),
+    ),
+    write: Effect.fn("GateLedger.write")((name: string, ledger: Record<string, string>) =>
+      Effect.sync(() => void ledgers.set(name, { ...ledger })),
+    ),
+  };
+});
+
+const TRUSTED = "trusted-hosts";
+const SETTINGS = "project-settings";
+
+export class HarnessGate extends Context.Service<
+  HarnessGate,
+  {
+    /**
+     * The gate's PreToolUse decision for one tool call, or undefined for no opinion. A command
+     * that names a server waits for `ask`, which puts the question to the owner.
+     */
+    readonly preToolUse: (input: {
+      readonly threadId: string;
+      readonly toolName: string;
+      readonly toolInput: unknown;
+      readonly ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>;
+    }) => Effect.Effect<GateVerdict | undefined>;
+    /** A new process of the session starts with no allowances. */
+    readonly resetSession: (threadId: string) => Effect.Effect<void>;
+    /** Fails while `cwd` holds Claude settings the owner has not approved as they are now. */
+    readonly holdSettings: (
+      threadId: string,
+      cwd: string,
+    ) => Effect.Effect<void, HarnessSettingsPending>;
+    readonly settingsCards: () => Effect.Effect<ReadonlyArray<SettingsCard>>;
+    /** The owner's click on a settings card; "stale" when the folder changed since the card. */
+    readonly approveSettings: (
+      folder: string,
+      seen: string,
+    ) => Effect.Effect<"done" | "stale" | "missing", HarnessGateError>;
+    /** Trust these hosts for commands that only read, while the SSH configuration stays as it is. */
+    readonly trust: (pairs: ReadonlyArray<GateHit>) => Effect.Effect<void, HarnessGateError>;
+    readonly distrust: (tool: string, host: string) => Effect.Effect<boolean, HarnessGateError>;
+    readonly snapshot: () => Effect.Effect<{
+      readonly log: ReadonlyArray<GateLogRow>;
+      readonly trusted: ReadonlyArray<{ readonly tool: string; readonly host: string }>;
+      readonly allows: ReadonlyArray<{
+        readonly threadId: string;
+        readonly tool: string;
+        readonly host: string;
+      }>;
+      readonly settings: ReadonlyArray<SettingsCard>;
+    }>;
+  }
+>()("t3/harness/gate/HarnessGate") {}
+
+const pairKey = (tool: string, host: string) => `${tool.toLowerCase()}|${host.toLowerCase()}`;
+const hostsOf = (hits: ReadonlyArray<GateHit>) =>
+  [
+    ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [hit.host.toLowerCase()]))),
+  ].toSorted();
+const hostKnown = (hits: ReadonlyArray<GateHit>) =>
+  hits.length > 0 && hits.every((hit) => hit.host !== null);
+const pairsOf = (hits: ReadonlyArray<GateHit>) => [
+  ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
+];
+
+const commandOf = (toolInput: unknown): unknown =>
+  toolInput !== null && typeof toolInput === "object"
+    ? (toolInput as Record<string, unknown>).command
+    : undefined;
+
+export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
+  readonly sshUser: string;
+  readonly sshSystem: string;
+  readonly home: string;
+  /** Append-only gate log file; none keeps it in memory. */
+  readonly logFile?: string;
+}) {
+  const ledger = yield* GateLedger;
+  // one read-modify-write of a ledger at a time, so no owner's mark is lost
+  const lock = yield* Semaphore.make(1);
+  const updateLedger = (name: string, change: (marks: Record<string, string>) => void) =>
+    ledger.read(name).pipe(
+      Effect.tap((marks) => Effect.sync(() => change(marks))),
+      Effect.flatMap((marks) => ledger.write(name, marks)),
+      lock.withPermits(1),
+    );
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // An owner's "allow for this session" lives in this process only: nothing stored can stand for a click.
+  const allows = new Map<string, Map<string, string>>();
+  const waitingSettings = new Map<string, Set<string>>();
+  const log: Array<GateLogRow> = [];
+  if (input.logFile !== undefined) {
+    const text = yield* fileSystem
+      .readFileString(input.logFile)
+      .pipe(Effect.orElseSucceed(() => ""));
+    for (const line of text.split("\n").slice(-LOG_ROWS - 1)) {
+      if (line.trim() === "") continue;
+      const row = yield* decodeLogLine(line).pipe(Effect.option);
+      if (row._tag === "Some") log.push(row.value);
+    }
+  }
+  const stamp = () => SshConfig.stamp(input.sshUser, input.sshSystem);
+
+  const record = Effect.fn("HarnessGate.record")(function* (row: Omit<GateLogRow, "at">) {
+    const entry: GateLogRow = { ...row, at: yield* Clock.currentTimeMillis };
+    log.push(entry);
+    if (log.length > LOG_ROWS) log.splice(0, log.length - LOG_ROWS);
+    if (input.logFile !== undefined) {
+      const logFile = input.logFile;
+      yield* encodeLogLine(entry).pipe(
+        Effect.flatMap((line) => fileSystem.writeFileString(logFile, `${line}\n`, { flag: "a" })),
+        Effect.catch((cause) => Effect.logWarning("Gate log write failed", { cause })),
+      );
+    }
+  });
+
+  const trustedPairs = Effect.fn("HarnessGate.trustedPairs")(function* () {
+    const current = stamp();
+    const marks = yield* ledger.read(TRUSTED);
+    return new Set(
+      Object.entries(marks).flatMap(([pair, config]) => (config === current ? [pair] : [])),
+    );
+  });
+
+  const covered = (threadId: string, pairs: ReadonlyArray<string>) => {
+    const own = allows.get(threadId);
+    const current = stamp();
+    return own !== undefined && pairs.every((pair) => own.get(pair) === current);
+  };
+
+  const sessionAllowed = (hits: ReadonlyArray<GateHit>) =>
+    hostKnown(hits) &&
+    hostsOf(hits).every(
+      (host) => SshConfig.refusal(input.sshUser, input.sshSystem, host) === undefined,
+    );
+
+  const trust = Effect.fn("HarnessGate.trust")(function* (pairs: ReadonlyArray<GateHit>) {
+    if (!hostKnown(pairs)) {
+      return yield* new HarnessGateError({
+        detail: "A command whose server is not known can only be allowed once.",
+      });
+    }
+    const refused = hostsOf(pairs)
+      .map((host) => SshConfig.refusal(input.sshUser, input.sshSystem, host))
+      .find((why) => why !== undefined);
+    if (refused !== undefined) {
+      return yield* new HarnessGateError({
+        detail: `${refused} A command that uses it can only be allowed once.`,
+      });
+    }
+    const current = stamp();
+    yield* updateLedger(TRUSTED, (marks) => {
+      for (const pair of pairsOf(pairs)) marks[pair] = current;
+    });
+  });
+
+  const request = Effect.fn("HarnessGate.request")(function* (
+    threadId: string,
+    command: string,
+    ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
+  ) {
+    if (makesWorktree(command)) {
+      yield* record({ threadId, command, hosts: [], status: "refused", reason: NO_WORKSPACE });
+      return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
+    }
+    const hits = gateHits(command);
+    if (hits.length === 0) return undefined;
+    const pairs = pairsOf(hits);
+    const reason = destructive(command);
+    let allowed = readsGitOnly(command, hits);
+    if (!allowed && hostKnown(hits)) {
+      // a trusted host passes only commands that read
+      const trusted = reason === undefined ? yield* trustedPairs() : new Set<string>();
+      allowed =
+        covered(threadId, pairs) || (trusted.size > 0 && pairs.every((pair) => trusted.has(pair)));
+    }
+    const hosts = hostsOf(hits);
+    if (allowed) {
+      yield* record({ threadId, command, hosts, status: "auto_allowed", reason: null });
+      return { behavior: "allow" } satisfies GateVerdict;
+    }
+    const question: GateQuestion = {
+      threadId,
+      command,
+      hits,
+      hosts,
+      destructive: reason,
+      sessionAllowed: sessionAllowed(hits),
+    };
+    const answer = yield* ask(question).pipe(
+      Effect.timeoutOrElse({
+        duration: PATIENCE_MS,
+        orElse: () => Effect.succeed({ type: "deny", message: undefined } as OwnerAnswer),
+      }),
+      Effect.onInterrupt(() =>
+        record({ threadId, command, hosts, status: "closed", reason: "The hook stopped waiting." }),
+      ),
+    );
+    if (answer.type === "deny") {
+      const message = answer.message?.trim() ?? "";
+      yield* record({
+        threadId,
+        command,
+        hosts,
+        status: "denied",
+        reason: message === "" ? null : message,
+      });
+      return {
+        behavior: "deny",
+        reason:
+          message === ""
+            ? "The owner denied this command."
+            : `The owner denied this command: ${message}`,
+      } satisfies GateVerdict;
+    }
+    // a lasting answer is honoured only where it was offered; otherwise it counts once
+    if (answer.type === "always" && question.sessionAllowed) {
+      yield* trust(hits).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("The gate could not keep a trusted host", { cause }),
+        ),
+      );
+    }
+    if (answer.type === "session" && question.sessionAllowed) {
+      const own = allows.get(threadId) ?? new Map<string, string>();
+      const current = stamp();
+      for (const pair of pairs) own.set(pair, current);
+      allows.set(threadId, own);
+      yield* record({ threadId, command, hosts, status: "allowed_for_session", reason: null });
+    } else {
+      yield* record({ threadId, command, hosts, status: "allowed_once", reason: null });
+    }
+    return { behavior: "allow" } satisfies GateVerdict;
+  });
+
+  const preToolUse = Effect.fn("HarnessGate.preToolUse")(function* ({
+    threadId,
+    toolName,
+    toolInput,
+    ask,
+  }: Parameters<HarnessGate["Service"]["preToolUse"]>[0]) {
+    {
+      // the app works on a branch in the project folder: no tool may open a second working folder
+      if (toolName === "EnterWorktree") return { behavior: "deny", reason: NO_WORKSPACE } as const;
+      if (toolName === "Agent" || toolName === "Task") {
+        const isolation =
+          toolInput !== null && typeof toolInput === "object"
+            ? (toolInput as Record<string, unknown>).isolation
+            : undefined;
+        return isolation === "worktree"
+          ? ({ behavior: "deny", reason: NO_WORKSPACE } as const)
+          : undefined;
+      }
+      // the tools that run shell text; a sub-agent's Bash calls reach this hook as `Bash`
+      if (toolName !== "Bash" && toolName !== "Monitor") return undefined;
+      const command = commandOf(toolInput);
+      if (typeof command !== "string") {
+        return {
+          behavior: "deny",
+          reason: "The server gate found no command in the tool call, so it was not run.",
+        } as const;
+      }
+      return yield* request(threadId, command, ask);
+    }
+  });
+
+  const cards = Effect.fn("HarnessGate.settingsCards")(function* () {
+    const approved = yield* ledger.read(SETTINGS);
+    const found: Array<SettingsCard> = [];
+    for (const [folder, threadIds] of waitingSettings) {
+      const sources = scan(folder, input.home);
+      const digest = settingsDigest(folder, sources);
+      if (sources.length === 0 || approved[folder] === digest) {
+        waitingSettings.delete(folder);
+        continue;
+      }
+      found.push({ folder, sources, seen: digest, threadIds: [...threadIds] });
+    }
+    return found;
+  });
+
+  return HarnessGate.of({
+    preToolUse,
+    resetSession: Effect.fn("HarnessGate.resetSession")((threadId: string) =>
+      Effect.sync(() => void allows.delete(threadId)),
+    ),
+    holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (threadId, cwd) {
+      const folder = path.resolve(cwd);
+      const sources = scan(folder, input.home);
+      if (sources.length === 0) return;
+      const approved = yield* ledger.read(SETTINGS);
+      if (approved[folder] === settingsDigest(folder, sources)) return;
+      const waiting = waitingSettings.get(folder) ?? new Set<string>();
+      waiting.add(threadId);
+      waitingSettings.set(folder, waiting);
+      return yield* new HarnessSettingsPending({
+        folder,
+        paths: sources.map((source) => source.path),
+      });
+    }),
+    settingsCards: cards,
+    approveSettings: Effect.fn("HarnessGate.approveSettings")(function* (folder, seen) {
+      if (!waitingSettings.has(folder)) return "missing" as const;
+      const sources = scan(folder, input.home);
+      const digest = settingsDigest(folder, sources);
+      if (sources.length > 0) {
+        if (digest !== seen) return "stale" as const;
+        yield* updateLedger(SETTINGS, (approved) => {
+          approved[folder] = digest;
+        });
+      }
+      waitingSettings.delete(folder);
+      return "done" as const;
+    }),
+    trust,
+    distrust: Effect.fn("HarnessGate.distrust")(function* (tool, host) {
+      const key = pairKey(tool, host);
+      let found = false;
+      yield* updateLedger(TRUSTED, (marks) => {
+        found = key in marks;
+        delete marks[key];
+      });
+      return found;
+    }),
+    snapshot: Effect.fn("HarnessGate.snapshot")(function* () {
+      const current = stamp();
+      return {
+        log: [...log].toReversed(),
+        trusted: [...(yield* trustedPairs())].toSorted().map((pair) => {
+          const [tool = "", host = ""] = pair.split("|");
+          return { tool, host };
+        }),
+        allows: [...allows].flatMap(([threadId, own]) =>
+          [...own].flatMap(([pair, config]) => {
+            const [tool = "", host = ""] = pair.split("|");
+            return config === current ? [{ threadId, tool, host }] : [];
+          }),
+        ),
+        settings: yield* cards(),
+      };
+    }),
+  });
+});
+
+export const layer = Layer.effect(
+  HarnessGate,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    const home = yield* HostProcess.HomeDirectory;
+    const path = yield* Path.Path;
+    return yield* makeGate({
+      sshUser: path.join(home, ".ssh"),
+      sshSystem: "/etc/ssh",
+      home,
+      logFile: path.join(config.stateDir, "harness-gate-log.jsonl"),
+    });
+  }),
+).pipe(Layer.provide(keychainLedgerLayer));

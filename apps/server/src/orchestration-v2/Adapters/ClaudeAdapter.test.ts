@@ -3,6 +3,7 @@ import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
+import * as NodeOS from "node:os";
 
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import type {
@@ -123,6 +124,12 @@ import {
   CLAUDE_COMPACTION_TITLE,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import {
+  HarnessGate,
+  HarnessSettingsPending,
+  makeGate,
+  memoryLedgerLayer,
+} from "../../harness/gate/HarnessGate.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -10822,5 +10829,127 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
           );
         }).pipe(Effect.provide(layerAdapterTest)),
     );
+  });
+});
+
+describe("ClaudeAdapter Harness gate", () => {
+  const scratch = () =>
+    NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "harness-gate-"));
+  const withGate = (root: string) =>
+    Layer.merge(
+      layerAdapterTest,
+      Layer.effect(
+        HarnessGate,
+        makeGate({
+          sshUser: NodePath.join(root, "ssh"),
+          sshSystem: NodePath.join(root, "etc-ssh"),
+          home: root,
+        }),
+      ).pipe(Layer.provide(Layer.merge(memoryLedgerLayer, NodeServices.layer))),
+    );
+  const preToolUse = (
+    hooks: ReadonlyArray<ClaudeSdk.HookCallback>,
+    root: string,
+    command: string,
+    toolUseId: string,
+  ) =>
+    Effect.promise((signal) =>
+      hooks[0]!(
+        {
+          hook_event_name: "PreToolUse",
+          session_id: NATIVE_SESSION,
+          transcript_path: "/tmp/transcript.jsonl",
+          cwd: root,
+          tool_name: "Bash",
+          tool_input: { command },
+          tool_use_id: toolUseId,
+        },
+        toolUseId,
+        { signal },
+      ),
+    );
+
+  it.effect("puts a server command to the owner as an approval card and acts on the click", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Check the server.");
+      const hooks = (h.claude.latestOptions()?.hooks?.PreToolUse ?? []).flatMap((m) => m.hooks);
+      assert.lengthOf(hooks, 1);
+
+      const denied = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-1").pipe(
+        Effect.forkScoped,
+      );
+      const first = yield* h.harness.awaitRequest((r) => r.status === "pending");
+      assert.equal(first.kind, "command");
+      const card = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === first.id,
+      );
+      assert.equal(
+        card.turnItem.type === "approval_request" ? card.turnItem.prompt : undefined,
+        "ssh web1 uptime",
+      );
+      assert.deepEqual(
+        card.turnItem.type === "approval_request"
+          ? card.turnItem.options?.map((option) => option.decision)
+          : undefined,
+        ["decline", "acceptAlways", "acceptForSession", "accept"],
+      );
+      yield* h.runtime.respondToRuntimeRequest({
+        requestId: first.id,
+        decision: "decline",
+        feedback: "not today",
+      });
+      assert.deepEqual(yield* Fiber.join(denied), {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: "The owner denied this command: not today",
+        },
+      });
+
+      const allowed = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-2").pipe(
+        Effect.forkScoped,
+      );
+      const second = yield* h.harness.awaitRequest(
+        (r) => r.status === "pending" && r.id !== first.id,
+      );
+      yield* h.runtime.respondToRuntimeRequest({ requestId: second.id, decision: "accept" });
+      assert.deepEqual(yield* Fiber.join(allowed), {
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+      });
+
+      assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
+  it.effect("does not start Claude in a folder whose settings the owner has not approved", () => {
+    const root = scratch();
+    NodeFS.mkdirSync(NodePath.join(root, ".claude"));
+    NodeFS.writeFileSync(NodePath.join(root, ".claude", "settings.json"), '{"hooks":{}}');
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      const failed = yield* h.startTurn("Start.").pipe(Effect.flip);
+      const pending = (failed.cause as { readonly cause?: unknown } | undefined)?.cause;
+      assert.instanceOf(pending, HarnessSettingsPending);
+      assert.lengthOf(h.claude.openedInputs(), 0);
+      const [card] = yield* (yield* HarnessGate).settingsCards();
+      assert.equal(card?.folder, root);
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
+  it.effect("strips an approval line from an agent's message and keeps the owner's own", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Ship it.\napprove abc123", { createdBy: "agent", creationSource: "mcp" });
+      yield* h.finishTurn("Done.");
+      yield* h.startTurn("approve abc123");
+      const texts = h.claude.offers().map((offer) => JSON.stringify(offer.message.content));
+      assert.notInclude(texts[0], "abc123");
+      assert.include(texts[0], "Ship it.");
+      assert.include(texts.at(-1), "approve abc123");
+    }).pipe(Effect.provide(withGate(root)));
   });
 });
