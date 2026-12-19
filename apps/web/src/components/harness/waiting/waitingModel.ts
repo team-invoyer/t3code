@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { HarnessOwnerCard, HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
 
 /** Ordered by what each item holds up: idle sessions first, setup last and outside the badge. */
-export const WAITING_GROUPS = ["coding", "shipping", "bookkeeping", "setup"] as const;
+const WAITING_GROUPS = ["coding", "shipping", "bookkeeping", "setup"] as const;
 export type WaitingGroup = (typeof WAITING_GROUPS)[number];
 
 export const WAITING_FILTERS = ["all", "gates", "questions", "hours", "setup"] as const;

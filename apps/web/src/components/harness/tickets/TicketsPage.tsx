@@ -13,7 +13,7 @@ import { TicketsView, type TicketsFailure } from "./TicketsView";
 const isTicketError = Schema.is(TicketError);
 
 /** A refused request is Invoyer's answer; anything else means it could not be reached. */
-export function ticketsFailure(
+function ticketsFailure(
   query: Pick<EnvironmentQueryView<unknown, unknown>, "error" | "failure">,
 ): TicketsFailure | null {
   if (query.error === null) return null;

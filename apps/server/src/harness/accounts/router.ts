@@ -6,7 +6,7 @@ import { earliestReset, headroom, standing, type Meter, type Standing } from "./
 export const SWITCH_AT = 0.98;
 export const ROLLOVER_AT = 0.8;
 /** Owner rule: these tickets run only on an account reserved for them, never elsewhere. */
-export const RESERVED_TICKET_PREFIXES: ReadonlyArray<string> = ["BRC"];
+const RESERVED_TICKET_PREFIXES: ReadonlyArray<string> = ["BRC"];
 
 export interface Account {
   readonly id: string;
@@ -42,7 +42,7 @@ const sameIdentity = (a: Identity | null, b: Identity | null) =>
  * The signed-in account is reserved like the account it is signed in as: when Chrome is
  * signed into the BRC account, it runs BRC main sessions and nothing else.
  */
-export function resolveReservations(accounts: ReadonlyArray<Account>): ReadonlyArray<Account> {
+function resolveReservations(accounts: ReadonlyArray<Account>): ReadonlyArray<Account> {
   return accounts.map((account) => {
     if (account.kind !== "signedIn" || account.reservedFor !== null) return account;
     const twin = accounts.find(
@@ -141,7 +141,7 @@ export function eligible(all: ReadonlyArray<Account>, needs: SessionNeeds): Read
   );
 }
 
-export function candidates(
+function candidates(
   accounts: ReadonlyArray<Account>,
   running: ReadonlyMap<string, number>,
   now: number,

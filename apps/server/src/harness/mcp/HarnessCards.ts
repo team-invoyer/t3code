@@ -66,7 +66,7 @@ export class HarnessCards extends Context.Service<
   }
 >()("t3/harness/mcp/HarnessCards") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const state = yield* jsonState("harness-cards.json", Cards, []);
   const random = yield* SecureRandom.SecureRandom;
   return HarnessCards.of({

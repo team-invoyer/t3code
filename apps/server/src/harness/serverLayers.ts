@@ -73,7 +73,7 @@ export const layerCredentials = Layer.unwrap(
 );
 
 /** Filled by `layerRuntime` once T3's orchestration exists; the engine port waits for it. */
-export class EngineBinding extends Context.Service<
+class EngineBinding extends Context.Service<
   EngineBinding,
   Deferred.Deferred<HarnessEngine["Service"]>
 >()("t3/harness/serverLayers/EngineBinding") {}

@@ -65,10 +65,10 @@ export interface TurnSettled {
   readonly cwd: string | null;
 }
 
-export const isAuthFailure = (result: string) => /authentication|401/iu.test(result);
+const isAuthFailure = (result: string) => /authentication|401/iu.test(result);
 
 /** How the CLI words a refused turn is not verified; the stream's own status comes first. */
-export const mentionsALimit = (result: string) =>
+const mentionsALimit = (result: string) =>
   /usage limit|limit reached|rate limit|rate_limit|hit your limit/iu.test(result);
 
 export class HarnessSupervisor extends Context.Service<
@@ -105,7 +105,7 @@ export class HarnessSupervisor extends Context.Service<
   }
 >()("t3/harness/units/Supervisor/HarnessSupervisor") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const router = yield* AccountRouter;
   const engine = yield* HarnessEngine;
   const board = yield* UnitBoard;
@@ -423,6 +423,7 @@ export const onQueryPlaced = withSupervisor((s, input: { threadId: string; accou
 export const onRateLimitEvent = withSupervisor(
   (s, input: { threadId: string; info: SDKRateLimitInfo }) => s.onRateLimitEvent(input),
 );
+/** @public Called by the Claude adapter once WIRE P6 lands. */
 export const onAuthFailure = withSupervisor((s, input: { threadId: string }) =>
   s.onAuthFailure(input),
 );

@@ -408,7 +408,7 @@ const logCloudDisconnectFailure = (
   clearAuthorization: boolean,
   cause: Cause.Cause<unknown>,
 ) =>
-  Effect.logWarning("T3 Connect disconnect operation failed.").pipe(
+  Effect.logWarning("Relay disconnect operation failed.").pipe(
     Effect.annotateLogs({
       operation,
       clearAuthorization,

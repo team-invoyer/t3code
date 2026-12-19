@@ -149,7 +149,7 @@ const SENDER_NOTE = "[Harness: ";
  * Only text the owner typed into this chat goes to the session as it is. A scheduled prompt,
  * a message from an agent or the app, or a prompt that carries another sender's note is stripped.
  */
-export function ownerTyped(message: {
+function ownerTyped(message: {
   readonly text: string;
   readonly createdBy: string;
   readonly creationSource: string;

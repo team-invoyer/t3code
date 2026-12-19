@@ -1,7 +1,7 @@
 import type { HarnessAccountView, HarnessUsageWindow } from "@t3tools/contracts/harnessAccounts";
 
 /** From here a 5 h window reads "near limit"; the move itself happens at `switchAt`. */
-export const NEAR_LIMIT_AT = 0.9;
+const NEAR_LIMIT_AT = 0.9;
 
 export type AccountStanding = "needsSignIn" | "dry" | "near" | "reserved" | "takesNew" | "room";
 
@@ -10,7 +10,7 @@ export function windowShare(window: HarnessUsageWindow | null, nowSeconds: numbe
   return window === null || window.resetsAt <= nowSeconds ? 0 : window.utilization;
 }
 
-export function headroom(account: HarnessAccountView, nowSeconds: number): number {
+function headroom(account: HarnessAccountView, nowSeconds: number): number {
   return (
     1 -
     Math.max(

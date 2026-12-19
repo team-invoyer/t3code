@@ -395,7 +395,7 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
   if (linked._tag === "Failure") {
     const error = Cause.squash(linked.cause);
     yield* update({ lastError: error instanceof Error ? error.message : "Linking failed." });
-    yield* Effect.logWarning("T3 Connect host enrollment could not link yet", {
+    yield* Effect.logWarning("Relay host enrollment could not link yet", {
       requestId: record.requestId,
       cause: linked.cause,
     });
@@ -421,9 +421,7 @@ export const runHostEnrollment = Effect.fn("cloud.host_enrollment.run")(function
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)
           ? Effect.interrupt
-          : Effect.logWarning("T3 Connect host enrollment poll failed", { cause }).pipe(
-              Effect.as(true),
-            ),
+          : Effect.logWarning("Relay host enrollment poll failed", { cause }).pipe(Effect.as(true)),
       ),
     );
     const now = yield* Clock.currentTimeMillis;

@@ -85,7 +85,7 @@ export class SealLedger extends Context.Service<
 }
 
 /** Everything a run does, with its task code, as one text. */
-export function sealText(task: ScheduledTask, code: string): string {
+function sealText(task: ScheduledTask, code: string): string {
   return JSON.stringify([
     code,
     task.title,

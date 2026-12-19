@@ -15,7 +15,7 @@ export const SESSION_RULES =
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
   "(pushed, pull request opened, merged, deployed), so the app shows where the change stands; the Invoyer API token is not available to you.";
 
-export const DISALLOWED_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
+const DISALLOWED_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
 
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin"] as const;
 const unsetLine = `unset ${SERVER_ONLY_ENV.join(" ")}\n`;

@@ -76,7 +76,7 @@ const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result"
       ? { status: "origin_mismatch" }
       : { status: message.status };
 
-export const SECRET_FILE_ENV = "HARNESS_CREDENTIALS_SECRET_FILE";
+const SECRET_FILE_ENV = "HARNESS_CREDENTIALS_SECRET_FILE";
 
 /** Where the native host installer keeps the per-install secret (contract v2). */
 export const secretFilePath = (home: string, env: NodeJS.ProcessEnv) =>
