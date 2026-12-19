@@ -14643,6 +14643,126 @@
       }
     ]
   ],
+  "985c22e7cf6351ce": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the ticket ", ["count"], " time"],
+        "other": ["Read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "18ba7ed9b285edec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the ticket ", ["count"], " time"],
+        "other": ["Tried to read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "444d25df5cd41f44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated the ticket ", ["count"], " time"],
+        "other": ["Updated the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "56fd6ad05866bcdd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update the ticket ", ["count"], " time"],
+        "other": ["Tried to update the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0563457c6428ac65": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notified the owner ", ["count"], " time"],
+        "other": ["Notified the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "3dc274bbcaa83739": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to notify the owner ", ["count"], " time"],
+        "other": ["Tried to notify the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "463862aee6501b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " time entry"],
+        "other": ["Proposed ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f4107a188a2fb616": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " time entry"],
+        "other": ["Tried to propose ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f320da164eb71d90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drafted ", ["count"], " client reply"],
+        "other": ["Drafted ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "758c09c1066a23e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to draft ", ["count"], " client reply"],
+        "other": ["Tried to draft ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "99a2b3aadde9a119": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " task"],
+        "other": ["Proposed ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "f2db7e3a1f3ba430": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " task"],
+        "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",

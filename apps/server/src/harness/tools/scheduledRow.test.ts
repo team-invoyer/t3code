@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 
-import { NOT_APPROVED, SWITCHED_OFF } from "../scheduled/SealedTasks.ts";
+import { NOT_APPROVED, SWITCHED_OFF } from "../scheduled/sealLedger.ts";
 import { scheduledState } from "./scheduledRow.ts";
 
 describe("scheduledState", () => {

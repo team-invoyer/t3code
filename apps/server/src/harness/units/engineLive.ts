@@ -11,6 +11,7 @@ import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { HarnessEngine, HarnessEngineError } from "./HarnessEngine.ts";
 
@@ -27,6 +28,7 @@ export const make = Effect.gen(function* () {
   const sessions = yield* ProviderSessionManagerV2;
   const projects = yield* ProjectService;
   const settings = yield* ServerSettingsService;
+  const folders = yield* ProjectFolders;
 
   const thread = (threadId: string, operation: string) =>
     threads.getThreadProjection(ThreadId.make(threadId)).pipe(Effect.mapError(failWith(operation)));
@@ -169,7 +171,8 @@ export const make = Effect.gen(function* () {
       yield* send(item.threadId, `[Harness: ${item.title}]\n\n${item.body}`, "notify");
     }),
 
-    // shortcut: project folders (U23) are not merged yet, so no Invoyer project is linked.
-    projectFolder: Effect.fn("HarnessEngine.projectFolder")(() => Effect.succeed(null)),
+    projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
+      return yield* folders.folderFor(id).pipe(Effect.mapError(failWith("projectFolder")));
+    }),
   });
 });

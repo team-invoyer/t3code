@@ -1,4 +1,13 @@
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS, type WsRpcGroup } from "@t3tools/contracts";
+import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
+import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
+import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
+import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
+import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
+import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
+import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
+import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -11,7 +20,22 @@ import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts"
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
+const harnessAggregates = <const M extends Readonly<Record<string, string>>>(methods: M) =>
+  Object.fromEntries(Object.values(methods).map((method) => [method, "harness"])) as Record<
+    M[keyof M],
+    "harness"
+  >;
+
 const RPC_AGGREGATES = {
+  ...harnessAggregates(TICKET_WS_METHODS),
+  ...harnessAggregates(CREDENTIALS_WS_METHODS),
+  ...harnessAggregates(HARNESS_PROJECT_WS_METHODS),
+  ...harnessAggregates(HARNESS_UNIT_WS_METHODS),
+  ...harnessAggregates(HARNESS_WAITING_WS_METHODS),
+  ...harnessAggregates(HARNESS_SESSIONS_WS_METHODS),
+  ...harnessAggregates(HARNESS_ACCOUNT_WS_METHODS),
+  ...harnessAggregates(HARNESS_GATE_WS_METHODS),
+  ...harnessAggregates(HARNESS_TOOLS_WS_METHODS),
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",

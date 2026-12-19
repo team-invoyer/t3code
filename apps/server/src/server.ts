@@ -84,6 +84,7 @@ import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as HarnessLayers from "./harness/serverLayers.ts";
+import * as HarnessCards from "./harness/mcp/HarnessCards.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
@@ -525,6 +526,9 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
 );
 
 const layerTicketService = TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer));
+// Binds the Harness engine to the orchestration; seals, unit ends, night queue, project folders.
+// Routes take it too (Harness RPCs); layer memoization keeps one instance.
+const layerHarnessRuntime = HarnessLayers.layerRuntime.pipe(Layer.provideMerge(layerTicketService));
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
@@ -1071,7 +1075,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
-  Layer.provide(layerTicketService),
+  Layer.provide(layerHarnessRuntime),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
@@ -1470,8 +1474,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
-      // Binds the Harness engine to the orchestration; seals, unit ends, night queue.
-      HarnessLayers.layerRuntime.pipe(Layer.provide(layerTicketService)),
+      layerHarnessRuntime,
     );
 
     return layerServerApplication.pipe(
@@ -1509,6 +1512,8 @@ const layerMakeServer = Layer.unwrap(
         Layer.mergeAll(
           HarnessSessionRule.layer,
           HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
+          // One card store for agents' tools and the owner's screens.
+          HarnessCards.layer,
         ),
       ),
       Layer.provideMerge(layerPlatformServices),

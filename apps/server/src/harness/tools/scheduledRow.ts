@@ -1,7 +1,7 @@
 import type { ScheduledTask } from "@t3tools/contracts";
 import type { HarnessScheduledRow, HarnessScheduledState } from "@t3tools/contracts/harnessTools";
 
-import { SWITCHED_OFF } from "../scheduled/SealedTasks.ts";
+import { SWITCHED_OFF } from "../scheduled/sealLedger.ts";
 
 interface SealEntry {
   readonly code: string;

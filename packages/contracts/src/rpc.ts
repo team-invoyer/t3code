@@ -528,6 +528,13 @@ import {
 import { VcsError } from "./vcs.ts";
 import { CredentialsRpcs } from "./credentialVault.ts";
 import { TicketRpcs } from "./tickets.ts";
+import { HarnessAccountRpcs } from "./harnessAccounts.ts";
+import { HarnessGateRpcs } from "./harnessGate.ts";
+import { HarnessProjectRpcs } from "./harnessProjects.ts";
+import { HarnessSessionsRpcs } from "./harnessSessions.ts";
+import { HarnessToolsRpcs } from "./harnessTools.ts";
+import { HarnessUnitRpcs } from "./harnessUnits.ts";
+import { HarnessWaitingRpcs } from "./harnessWaiting.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -3021,4 +3028,11 @@ export const WsRpcGroup = RpcGroup.make(
 )
   .merge(TicketRpcs)
   .merge(CredentialsRpcs)
+  .merge(HarnessProjectRpcs)
+  .merge(HarnessUnitRpcs)
+  .merge(HarnessWaitingRpcs)
+  .merge(HarnessSessionsRpcs)
+  .merge(HarnessAccountRpcs)
+  .merge(HarnessGateRpcs)
+  .merge(HarnessToolsRpcs)
   .middleware(RpcScopeAuthorization);

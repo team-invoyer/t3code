@@ -11,6 +11,8 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
+import * as ProjectFolders from "./projects/ProjectFolders.ts";
+import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
 import { SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
@@ -146,7 +148,10 @@ export const layerSupervision = Supervisor.layer.pipe(
   ),
 );
 
-/** Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue. */
+/**
+ * Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue, and
+ * links Invoyer projects to folders (T3 projects rooted there). Its services serve the RPCs too.
+ */
 export const layerRuntime = Layer.mergeAll(
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -157,4 +162,4 @@ export const layerRuntime = Layer.mergeAll(
   SealedTasks.layer,
   NightQueue.layer,
   layerUnitEnds,
-);
+).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));

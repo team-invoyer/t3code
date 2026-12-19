@@ -316,6 +316,24 @@ import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { credentialsRpcHandlers } from "./harness/credentials/rpcHandlers.ts";
+import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
+import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
+import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
+import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
+import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
+import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
+import { harnessAccountRpcHandlers } from "./harness/accounts/rpcHandlers.ts";
+import { harnessGateRpcHandlers } from "./harness/gate/rpcHandlers.ts";
+import { harnessProjectRpcHandlers } from "./harness/projects/rpcHandlers.ts";
+import { harnessSessionsRpcHandlers } from "./harness/sessions/rpcHandlers.ts";
+import { harnessToolsRpcHandlers } from "./harness/tools/rpcHandlers.ts";
+import { layerHarnessUnitRpcs } from "./harness/units/ownerMessage.ts";
+import { harnessWaitingRpcHandlers } from "./harness/waiting/rpcHandlers.ts";
+import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
+import type { NightQueue } from "./harness/scheduled/NightQueue.ts";
+import type { SealedTasks } from "./harness/scheduled/SealedTasks.ts";
+import type { TicketService } from "./harness/tickets/TicketService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1288,6 +1306,15 @@ export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
 const TICKET_WS_RPC_TAGS = Object.values(TICKET_WS_METHODS);
 const CREDENTIALS_WS_RPC_TAGS = Object.values(CREDENTIALS_WS_METHODS);
+const HARNESS_WS_RPC_TAGS = [
+  ...Object.values(HARNESS_PROJECT_WS_METHODS),
+  ...Object.values(HARNESS_UNIT_WS_METHODS),
+  ...Object.values(HARNESS_WAITING_WS_METHODS),
+  ...Object.values(HARNESS_SESSIONS_WS_METHODS),
+  ...Object.values(HARNESS_ACCOUNT_WS_METHODS),
+  ...Object.values(HARNESS_GATE_WS_METHODS),
+  ...Object.values(HARNESS_TOOLS_WS_METHODS),
+];
 
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
@@ -1299,6 +1326,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...TERMINAL_WS_RPC_TAGS,
   ...TICKET_WS_RPC_TAGS,
   ...CREDENTIALS_WS_RPC_TAGS,
+  ...HARNESS_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1309,7 +1337,8 @@ type ExtractedWsRpcTag =
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
   | (typeof TICKET_WS_RPC_TAGS)[number]
-  | (typeof CREDENTIALS_WS_RPC_TAGS)[number];
+  | (typeof CREDENTIALS_WS_RPC_TAGS)[number]
+  | (typeof HARNESS_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3352,6 +3381,13 @@ const layerWsRpc = (
     layerTerminalWsRpc,
     ticketRpcHandlers(currentSession),
     credentialsRpcHandlers,
+    harnessProjectRpcHandlers,
+    layerHarnessUnitRpcs,
+    harnessWaitingRpcHandlers(currentSession),
+    harnessSessionsRpcHandlers,
+    harnessAccountRpcHandlers,
+    harnessGateRpcHandlers,
+    harnessToolsRpcHandlers(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
@@ -5166,6 +5202,10 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    // Harness services built with the routes, not server-wide; handlers read them per connection.
+    const harnessServices = yield* Effect.context<
+      TicketService | ProjectFolders | NightQueue | SealedTasks
+    >();
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5185,6 +5225,7 @@ export const layer = Layer.unwrap(
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
+              Layer.provide(Layer.succeedContext(harnessServices)),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.
