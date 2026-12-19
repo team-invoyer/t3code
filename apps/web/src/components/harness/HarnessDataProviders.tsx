@@ -13,6 +13,7 @@ import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-st
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_ARCHIVE_WS_METHODS } from "@t3tools/contracts/harnessArchive";
 import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
@@ -53,6 +54,7 @@ import {
 // interfaces (tests pass fakes); this file is the only place they meet the wire.
 
 const label = (tag: string) => `environment-data:${tag}`;
+const OLD_HARNESS_PAGE = 50;
 // idleTtlMs 0: the stream must end when the last viewer leaves, or Chrome keeps capturing.
 const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-chrome:mirror",
@@ -171,6 +173,10 @@ const command = {
   archivedSnapshot: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: `${label(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot)}:harness`,
     tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+  }),
+  oldHarnessArchive: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ARCHIVE_WS_METHODS.list),
+    tag: HARNESS_ARCHIVE_WS_METHODS.list,
   }),
   accountsAdd: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_ACCOUNT_WS_METHODS.add),
@@ -389,6 +395,8 @@ function makeSource(
         if (result._tag === "Failure") throw new Error(`Could not unarchive ${threadId}.`);
       }
     },
+    oldHarnessArchive: (cursor) =>
+      run(command.oldHarnessArchive, { cursor, limit: OLD_HARNESS_PAGE }),
   };
 }
 

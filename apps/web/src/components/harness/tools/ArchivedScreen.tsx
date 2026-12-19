@@ -1,7 +1,16 @@
+import type { HarnessArchivedSession } from "@t3tools/contracts/harnessArchive";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { ErrorLine, HarnessPage, ListBox, Muted, PillButton, ROW } from "./HarnessPage";
+import {
+  ErrorLine,
+  HarnessPage,
+  ListBox,
+  Muted,
+  PillButton,
+  ROW,
+  SectionHeading,
+} from "./HarnessPage";
 import { type HarnessArchivedThread, useHarnessRead, useHarnessSource } from "./harnessSource";
 
 export interface ArchivedGroup {
@@ -103,6 +112,80 @@ export function ArchivedScreen() {
           </ListBox>
         </section>
       ))}
+      <OldHarnessSection />
     </HarnessPage>
+  );
+}
+
+/** Sessions imported once from old Harness: view only, loaded a page at a time. */
+function OldHarnessSection() {
+  const gt = useGT();
+  const source = useHarnessSource();
+  const [first] = useHarnessRead("oldHarnessArchive", (read) => read.oldHarnessArchive(null));
+  const [more, setMore] = useState<{
+    readonly sessions: ReadonlyArray<HarnessArchivedSession>;
+    readonly nextCursor: number | null;
+  } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const page = first.status === "ready" ? first.data : null;
+  const sessions = [...(page?.sessions ?? []), ...(more?.sessions ?? [])];
+  const nextCursor = more ? more.nextCursor : (page?.nextCursor ?? null);
+
+  const showMore = () => {
+    if (nextCursor === null) return;
+    setError(null);
+    setLoading(true);
+    source.oldHarnessArchive(nextCursor).then(
+      (next) => {
+        setMore({
+          sessions: [...(more?.sessions ?? []), ...next.sessions],
+          nextCursor: next.nextCursor,
+        });
+        setLoading(false);
+      },
+      (failure: Error) => {
+        setError(failure.message);
+        setLoading(false);
+      },
+    );
+  };
+
+  return (
+    <section aria-label={gt`Old Harness`} className="mt-2 flex flex-col gap-2">
+      <SectionHeading
+        title={gt`Old Harness`}
+        note={page ? gt`${{ total: page.total }} sessions imported once · read-only` : null}
+      />
+      {first.status === "failed" ? <ErrorLine>{first.error.message}</ErrorLine> : null}
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+      {page && sessions.length === 0 ? (
+        <Muted>{gt`Nothing was imported from old Harness.`}</Muted>
+      ) : null}
+      {sessions.length > 0 ? (
+        <ListBox>
+          {sessions.map((session) => (
+            <div key={session.oldId} className={ROW}>
+              <span className="w-20 shrink-0 truncate font-mono text-xs font-medium text-accent-text">
+                {session.ticketCode ?? ""}
+              </span>
+              <span className="grow truncate text-harness-nav text-label-primary">
+                {session.title}
+              </span>
+              <span className="w-21 shrink-0 font-mono text-2xs leading-3.5 text-label-tertiary">
+                {session.createdAt?.slice(0, 10) ?? ""}
+              </span>
+            </div>
+          ))}
+        </ListBox>
+      ) : null}
+      {nextCursor !== null ? (
+        <div>
+          <PillButton disabled={loading} onClick={showMore}>
+            {gt`Show more`}
+          </PillButton>
+        </div>
+      ) : null}
+    </section>
   );
 }
