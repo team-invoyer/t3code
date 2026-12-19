@@ -7,7 +7,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as ProcessRunner from "../../processRunner.ts";
 import * as Keychain from "../accounts/keychain.ts";
 
 // The seal ledger and the run-path check, apart from `SealedTasks` so the scheduled-task
@@ -27,6 +26,8 @@ const EntrySchema = Schema.Struct({
 export type Entry = typeof EntrySchema.Type;
 const LedgerSchema = Schema.Record(Schema.String, EntrySchema);
 export type Ledger = typeof LedgerSchema.Type;
+const decodeLedger = Schema.decodeUnknownEffect(LedgerSchema);
+const encodeLedger = Schema.encodeEffect(LedgerSchema);
 
 export class SealError extends Schema.TaggedError<SealError>()("SealError", {
   reason: Schema.Literals(["missing", "badCode", "stale", "store"]),
@@ -48,22 +49,13 @@ export class SealLedger extends Context.Service<
   static readonly layerKeychain = Layer.effect(
     SealLedger,
     Effect.gen(function* () {
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const provide = Effect.provideService(ProcessRunner.ProcessRunner, runner);
-      const json = Schema.fromJsonString(LedgerSchema);
+      const ledgers = yield* Keychain.makeSignedLedgers;
       const store = (cause: { readonly message: string }) =>
         new SealError({ reason: "store", detail: cause.message });
       return SealLedger.of({
-        read: Keychain.loadToken(LEDGER_ITEM).pipe(
-          provide,
-          Effect.flatMap((text) =>
-            text === null ? Effect.succeed({}) : Schema.decodeEffect(json)(text),
-          ),
-          Effect.mapError(store),
-        ),
+        read: ledgers.read(LEDGER_ITEM).pipe(Effect.flatMap(decodeLedger), Effect.mapError(store)),
         write: Effect.fn("SealLedger.write")(function* (ledger) {
-          const text = yield* Schema.encodeEffect(json)(ledger);
-          yield* Keychain.storeToken(LEDGER_ITEM, text).pipe(provide);
+          yield* ledgers.write(LEDGER_ITEM, yield* encodeLedger(ledger));
         }, Effect.mapError(store)),
       });
     }),

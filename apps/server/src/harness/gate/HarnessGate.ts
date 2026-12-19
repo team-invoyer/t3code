@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../../config.ts";
-import * as ProcessRunner from "../../processRunner.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
@@ -80,9 +79,7 @@ const GateLogRow = Schema.Struct({
 });
 export type GateLogRow = typeof GateLogRow.Type;
 const GateLogLine = Schema.fromJsonString(GateLogRow);
-const LedgerJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const decodeLedger = Schema.decodeEffect(LedgerJson);
-const encodeLedger = Schema.encodeEffect(LedgerJson);
+const decodeLedger = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.String));
 const decodeLogLine = Schema.decodeEffect(GateLogLine);
 const encodeLogLine = Schema.encodeEffect(GateLogLine);
 
@@ -129,17 +126,18 @@ const ledgerId = (name: string) => `gate-${name}`;
 const markError = (cause: unknown) =>
   new HarnessGateError({ detail: "The app could not keep the owner's mark.", cause });
 
-/** One Keychain item per ledger. One that cannot be read counts as empty, so it trusts nothing. */
-const keychainLedgerLayer = Layer.effect(
+/**
+ * One signed Keychain item per ledger. One that cannot be read counts as empty, and a mark whose
+ * signature fails is dropped, so it trusts nothing it did not write.
+ */
+export const keychainLedgerLayer = Layer.effect(
   GateLedger,
   Effect.gen(function* () {
-    const runner = yield* ProcessRunner.ProcessRunner;
-    const keychain = Effect.provideService(ProcessRunner.ProcessRunner, runner);
+    const ledgers = yield* Keychain.makeSignedLedgers;
     return {
       read: Effect.fn("GateLedger.read")(
         function* (name: string) {
-          const text = yield* Keychain.loadToken(ledgerId(name)).pipe(keychain);
-          return text === null ? {} : yield* decodeLedger(text);
+          return yield* decodeLedger(yield* ledgers.read(ledgerId(name)));
         },
         Effect.orElseSucceed((): Record<string, string> => ({})),
       ),
@@ -147,11 +145,8 @@ const keychainLedgerLayer = Layer.effect(
         name: string,
         ledger: Record<string, string>,
       ) {
-        if (Object.keys(ledger).length === 0) {
-          return yield* Keychain.deleteToken(ledgerId(name)).pipe(keychain);
-        }
-        const text = yield* encodeLedger(ledger);
-        yield* Keychain.storeToken(ledgerId(name), text).pipe(keychain);
+        if (Object.keys(ledger).length === 0) return yield* ledgers.remove(ledgerId(name));
+        yield* ledgers.write(ledgerId(name), ledger);
       }, Effect.mapError(markError)),
     };
   }),

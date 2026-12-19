@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import * as Layer from "effect/Layer";
@@ -236,5 +237,35 @@ it.effect("the owner's own message makes an unattended thread attended", () =>
     assert.deepStrictEqual(attended, []);
     yield* harnessOwnerMessage("t1", "user").pipe(Effect.provide(router));
     assert.deepStrictEqual(attended, ["t1"]);
+  }),
+);
+
+it.effect("every Harness session starts with the native host's folders denied for read", () =>
+  Effect.gen(function* () {
+    const hostFolders = [
+      "/Users/o/Library/Application Support/Harness/native-host",
+      "/Users/o/.harness/run",
+    ];
+    for (const mainSession of [true, false]) {
+      const options = yield* harnessQueryOptions(
+        {
+          ...t3Options,
+          sandbox: { enabled: true, filesystem: { denyRead: ["/secret"], allowWrite: ["/w"] } },
+        },
+        { token: null, mainSession, chrome: mainSession, shell, hostEnvironment: host },
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+      assert.deepStrictEqual(options.sandbox, {
+        enabled: true,
+        filesystem: { denyRead: ["/secret", ...hostFolders], allowWrite: ["/w"] },
+      });
+    }
+    const bare = yield* harnessQueryOptions(t3Options, {
+      token: null,
+      mainSession: false,
+      chrome: false,
+      shell,
+      hostEnvironment: host,
+    }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+    assert.deepStrictEqual(bare.sandbox, { filesystem: { denyRead: hostFolders } });
   }),
 );
