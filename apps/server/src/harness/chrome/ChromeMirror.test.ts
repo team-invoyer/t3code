@@ -11,6 +11,7 @@ import {
   type MirrorCommand,
   type MirrorHostEvent,
 } from "../credentials/extensionBridge.ts";
+import { baseLayer } from "../units/testEngine.testkit.ts";
 import * as ChromeMirror from "./ChromeMirror.ts";
 
 function fakeBridge() {
@@ -31,10 +32,14 @@ function fakeBridge() {
       ).pipe(Effect.asVoid),
   });
   return {
+    bridge,
     commands,
     emit: (event: MirrorHostEvent) => listeners.forEach((listener) => listener(event)),
     setConnected: (value: boolean) => (connected = value),
-    layer: ChromeMirror.layer.pipe(Layer.provide(Layer.succeed(ExtensionBridge, bridge))),
+    layer: ChromeMirror.layer.pipe(
+      Layer.provide(Layer.succeed(ExtensionBridge, bridge)),
+      Layer.provideMerge(baseLayer("harness-chrome-mirror-")),
+    ),
   };
 }
 
@@ -118,19 +123,36 @@ describe("ChromeMirror", () => {
     const fake = fakeBridge();
     fake.setConnected(false);
     return Effect.gen(function* () {
-      const mirror = yield* ChromeMirror.ChromeMirror;
       const a = yield* watching(7);
       assert.deepStrictEqual(yield* Queue.take(a.seen), { _tag: "state", state: "unavailable" });
-      assert.isFalse(yield* mirror.connected);
       fake.setConnected(true);
       fake.emit({ type: "host", connected: true });
       yield* Effect.yieldNow;
       assert.deepStrictEqual(fake.commands, [{ type: "mirror_start", tabId: 7 }]);
-      assert.isTrue(yield* mirror.connected);
       fake.emit({ type: "host", connected: false });
       assert.deepStrictEqual(yield* Queue.take(a.seen), { _tag: "state", state: "unavailable" });
-      assert.isFalse(yield* mirror.connected);
     }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect("misses the host only once it has said hello, also after a restart", () => {
+    const fake = fakeBridge();
+    const mirrorLayer = ChromeMirror.layer.pipe(
+      Layer.provide(Layer.succeed(ExtensionBridge, fake.bridge)),
+    );
+    const missing = ChromeMirror.ChromeMirror.use((mirror) => mirror.hostMissing);
+    return Effect.gen(function* () {
+      // A Mac where the extension was never installed has nothing to miss.
+      assert.isFalse(yield* missing.pipe(Effect.provide(mirrorLayer)));
+      yield* Effect.gen(function* () {
+        const mirror = yield* ChromeMirror.ChromeMirror;
+        fake.emit({ type: "host", connected: true });
+        assert.isFalse(yield* mirror.hostMissing);
+        fake.emit({ type: "host", connected: false });
+        assert.isTrue(yield* mirror.hostMissing);
+      }).pipe(Effect.provide(mirrorLayer));
+      // A restart starts with no host connected and remembers the hello.
+      assert.isTrue(yield* missing.pipe(Effect.provide(mirrorLayer)));
+    }).pipe(Effect.provide(baseLayer("harness-chrome-seen-")));
   });
 
   it.effect("mirrors the newest watched tab and pauses the other", () => {

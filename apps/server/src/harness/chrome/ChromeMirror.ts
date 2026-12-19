@@ -2,11 +2,14 @@ import type { ChromeMirrorEvent } from "@t3tools/contracts/harnessChrome";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ExtensionBridge, type MirrorHostEvent } from "../credentials/extensionBridge.ts";
+import { jsonState } from "../units/jsonState.ts";
 
 // U22 contract v3 mirror. The extension captures only while someone watches: the first viewer of
 // a tab starts it, the last one leaving stops it. Only the latest event per tab is kept.
@@ -15,12 +18,14 @@ export class ChromeMirror extends Context.Service<
   ChromeMirror,
   {
     readonly watch: (tabId: number) => Stream.Stream<ChromeMirrorEvent>;
-    /** Whether the Harness extension's native host is connected right now. */
-    readonly connected: Effect.Effect<boolean>;
+    /** The native host said hello on this Mac once and is not connected now. */
+    readonly hostMissing: Effect.Effect<boolean>;
   }
 >()("t3/harness/chrome/ChromeMirror") {}
 
 type Viewer = Queue.Queue<ChromeMirrorEvent, Cause.Done>;
+
+const SeenSchema = Schema.Struct({ seen: Schema.Boolean });
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const UNAVAILABLE: ChromeMirrorEvent = { _tag: "state", state: "unavailable" };
@@ -63,6 +68,15 @@ export const layer = Layer.effect(
     /** The one tab the extension mirrors (Chrome allows 2 captures a second in all). */
     let mirrored: number | null = null;
     let hostConnected = false;
+    // Only a Mac whose host said hello once misses it; one without the extension has no setup gap.
+    const seenStore = yield* jsonState("harness-chrome-host.json", SeenSchema, { seen: false });
+    let hostSeen = yield* seenStore.read.pipe(
+      Effect.map((state) => state.seen),
+      Effect.catch((error) =>
+        Effect.logWarning("Harness Chrome host flag unreadable", { error }).pipe(Effect.as(false)),
+      ),
+    );
+    let saving: Fiber.Fiber<unknown> | null = null;
 
     const publish = (tabId: number, event: ChromeMirrorEvent) => {
       latest.set(tabId, event);
@@ -80,6 +94,18 @@ export const layer = Layer.effect(
     yield* bridge.onMirror((event) => {
       if (event.type === "host") {
         hostConnected = event.connected;
+        if (event.connected && !hostSeen) {
+          hostSeen = true;
+          saving = runFork(
+            seenStore
+              .update(() => Effect.succeed([undefined, { seen: true }] as const))
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Harness Chrome host flag not saved", { error }),
+                ),
+              ),
+          );
+        }
         if (!event.connected) {
           for (const tabId of viewers.keys()) publish(tabId, UNAVAILABLE);
         } else if (mirrored !== null) {
@@ -125,6 +151,10 @@ export const layer = Layer.effect(
         { bufferSize: 2, strategy: "sliding" },
       );
 
-    return ChromeMirror.of({ watch, connected: Effect.sync(() => hostConnected) });
+    const saved = Effect.suspend(() => (saving === null ? Effect.void : Fiber.await(saving)));
+    yield* Effect.addFinalizer(() => saved);
+    const hostMissing = saved.pipe(Effect.map(() => hostSeen && !hostConnected));
+
+    return ChromeMirror.of({ watch, hostMissing });
   }),
 );

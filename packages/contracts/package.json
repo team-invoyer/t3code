@@ -35,6 +35,10 @@
       "types": "./src/harnessUnits.ts",
       "import": "./src/harnessUnits.ts"
     },
+    "./harnessImports": {
+      "types": "./src/harnessImports.ts",
+      "import": "./src/harnessImports.ts"
+    },
     "./harnessWaiting": {
       "types": "./src/harnessWaiting.ts",
       "import": "./src/harnessWaiting.ts"

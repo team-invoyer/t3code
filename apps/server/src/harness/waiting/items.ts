@@ -160,13 +160,13 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
       ),
     );
   const connected = yield* tickets.connected();
-  const chromeConnected = yield* (yield* ChromeMirror).connected;
+  const chromeMissing = yield* (yield* ChromeMirror).hostMissing;
   return [
     ...parkedItems(units),
     ...noticeItems(notices),
     ...signoffs.flat(),
     ...(connected ? [] : [{ kind: "invoyerDisconnected" as const }]),
-    ...(chromeConnected ? [] : [{ kind: "chromeDisconnected" as const }]),
+    ...(chromeMissing ? [{ kind: "chromeDisconnected" as const }] : []),
     ...merged.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
       kind: "mergedBranch",
       ticket,
