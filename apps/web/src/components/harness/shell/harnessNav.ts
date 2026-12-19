@@ -11,7 +11,6 @@ const HARNESS_PLACEHOLDER_SCREENS = [
   "sessions",
   "smoke-runs",
   "council",
-  "accounts",
   "part-brainstorm",
   "part-coding",
   "part-testing",
@@ -21,8 +20,6 @@ const HARNESS_PLACEHOLDER_SCREENS = [
   "client-drafts",
   "run-preview",
   "search",
-  "servers",
-  "rules",
 ] as const;
 
 export type HarnessPlaceholderScreen = (typeof HARNESS_PLACEHOLDER_SCREENS)[number];
@@ -33,8 +30,11 @@ export function isHarnessPlaceholderScreen(value: string): value is HarnessPlace
 
 /** Screens that already exist in the app. */
 export type HarnessRoutePath =
-  | "/usage"
-  | "/settings"
+  | "/accounts"
+  | "/rules"
+  | "/servers"
+  | "/harness/usage"
+  | "/harness/settings"
   | "/settings/scheduled-tasks"
   | "/settings/archived";
 
@@ -119,7 +119,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "accounts",
     label: msg("Accounts & usage"),
-    target: soon("accounts"),
+    target: route("/accounts"),
     icon: "accounts",
     dot: "accounts",
   },
@@ -186,9 +186,9 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
     target: route("/settings/scheduled-tasks"),
     icon: "scheduled",
   },
-  { id: "usage", label: msg("Usage"), target: route("/usage"), icon: "usage" },
+  { id: "usage", label: msg("Usage"), target: route("/harness/usage"), icon: "usage" },
   { id: "search", label: msg("Search"), target: soon("search"), icon: "search" },
-  { id: "servers", label: msg("Servers"), target: soon("servers"), icon: "servers" },
+  { id: "servers", label: msg("Servers"), target: route("/servers"), icon: "servers" },
   {
     id: "archived",
     label: msg("Archived"),
@@ -198,8 +198,8 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
 ];
 
 export const HARNESS_FOOTER_NAV: ReadonlyArray<HarnessNavItem> = [
-  { id: "rules", label: msg("Rules & gates"), target: soon("rules"), icon: "rules" },
-  { id: "settings", label: msg("Settings"), target: route("/settings"), icon: "settings" },
+  { id: "rules", label: msg("Rules & gates"), target: route("/rules"), icon: "rules" },
+  { id: "settings", label: msg("Settings"), target: route("/harness/settings"), icon: "settings" },
 ];
 
 const ALL_ITEMS = [

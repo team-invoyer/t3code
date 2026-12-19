@@ -65,7 +65,7 @@ describe("Harness shell", () => {
     await act(() => screen.router!.navigate({ to: "/settings/archived" }));
     await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Archived"]));
 
-    await act(() => screen.router!.navigate({ to: "/settings/general" }));
+    await act(() => screen.router!.navigate({ to: "/harness/settings" }));
     await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Settings"]));
 
     await userEvent.click(nav.getByRole("link", { name: "Council", exact: true }));
