@@ -9,15 +9,16 @@ import {
 import * as Effect from "effect/Effect";
 
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
-import { HarnessCards } from "../mcp/HarnessCards.ts";
+import { HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { NightQueue } from "../scheduled/NightQueue.ts";
 import { SealedTasks } from "../scheduled/SealedTasks.ts";
 import { HarnessRuns } from "../runs/HarnessRuns.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
-import { TicketService, commentHtml } from "../tickets/TicketService.ts";
+import { TicketService } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
+import { approveDraft } from "./approveDraft.ts";
 import { scheduledRow } from "./scheduledRow.ts";
 
 const REASONS: Record<string, HarnessToolsErrorReason> = {
@@ -115,38 +116,6 @@ export const harnessToolsRpcHandlers = (currentSession: {
         Effect.mapError(toToolsError("scheduled")),
       );
 
-      const approveDraft = Effect.fn("HarnessTools.approveDraft")(function* (
-        id: string,
-        text: string,
-      ) {
-        const confirmation = mintOwnerConfirmation(currentSession);
-        if (confirmation === null) {
-          return yield* new HarnessToolsError({
-            operation: "draftsApprove",
-            reason: "owner-confirmation-required",
-            detail: "Only the owner's paired device can post.",
-          });
-        }
-        if (text.trim() === "") return yield* invalid("draftsApprove", "The text is empty.");
-        const failed = toToolsError("draftsApprove");
-        const draft = (yield* cards.list.pipe(Effect.mapError(failed))).find(
-          (card) => card.id === id,
-        );
-        if (draft === undefined || draft.proposal.kind !== "clientDraft") {
-          return yield* new HarnessToolsError({
-            operation: "draftsApprove",
-            reason: "not-found",
-            detail: "This draft was already decided.",
-          });
-        }
-        const result = yield* tickets
-          .postComment(confirmation, draft.ticketCode, commentHtml(text))
-          .pipe(Effect.mapError(failed));
-        // Taken even when not confirmed: a second click must never post it twice.
-        yield* cards.take(id).pipe(Effect.mapError(failed));
-        return result;
-      });
-
       return HarnessToolsRpcs.of({
         [M.sessionPreview]: ({ code }) => preview(code),
         [M.sessionStart]: ({ code }) =>
@@ -205,6 +174,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
                         label: card.proposal.label,
                         text: card.proposal.text,
                         createdAt: card.createdAt,
+                        seen: cardDigest(card),
                       },
                     ]
                   : [],
@@ -212,7 +182,8 @@ export const harnessToolsRpcHandlers = (currentSession: {
             ),
             Effect.mapError(toToolsError("drafts")),
           ),
-        [M.draftsApprove]: ({ id, text }) => approveDraft(id, text),
+        [M.draftsApprove]: (input) =>
+          approveDraft({ cards, tickets }, mintOwnerConfirmation(currentSession), input),
         [M.draftsDiscard]: ({ id }) =>
           cards.take(id).pipe(Effect.as({}), Effect.mapError(toToolsError("draftsDiscard"))),
 

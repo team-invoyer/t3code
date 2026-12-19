@@ -91,17 +91,23 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly f
   const handlers = (session: typeof OWNER | typeof READER) =>
     makeHarnessWaitingHandlers(session).pipe(Effect.provideContext(context));
   const id = proposed._tag === "proposed" ? proposed.card.id : "";
-  return { writes, cards, handlers, id };
+  const seen = proposed._tag === "proposed" ? HarnessCards.cardDigest(proposed.card) : "";
+  return { writes, cards, handlers, id, seen };
 });
 
 describe("Waiting on you handlers", () => {
   it.effect("books a time entry once, however often the owner clicks", () =>
     Effect.gen(function* () {
-      const { writes, cards, handlers, id } = yield* setup({ fail: false });
+      const { writes, cards, handlers, id, seen } = yield* setup({ fail: false });
       const owner = yield* handlers(OWNER);
+      const listed = yield* owner[HARNESS_WAITING_WS_METHODS.cards]();
+      assert.strictEqual(listed[0]?.seen, seen);
       const act = owner[HARNESS_WAITING_WS_METHODS.actOnCard];
       const [first, second] = yield* Effect.all(
-        [Effect.exit(act({ id, action: "accept" })), Effect.exit(act({ id, action: "accept" }))],
+        [
+          Effect.exit(act({ id, action: "accept", seen })),
+          Effect.exit(act({ id, action: "accept", seen })),
+        ],
         { concurrency: 2 },
       );
       assert.strictEqual([first, second].filter(Exit.isSuccess).length, 1);
@@ -117,12 +123,12 @@ describe("Waiting on you handlers", () => {
       Effect.gen(function* () {
         const failing = yield* setup({ fail: true });
         const act = (yield* failing.handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
-        const unconfirmed = yield* act({ id: failing.id, action: "accept" });
+        const unconfirmed = yield* act({ id: failing.id, action: "accept", seen: failing.seen });
         assert.strictEqual(unconfirmed?.outcome, "not_confirmed");
         assert.strictEqual((yield* failing.cards.list).length, 1);
         const attempted = failing.writes.length;
 
-        const dismissed = yield* act({ id: failing.id, action: "dismiss" });
+        const dismissed = yield* act({ id: failing.id, action: "dismiss", seen: failing.seen });
         assert.isNull(dismissed);
         assert.strictEqual(failing.writes.length, attempted);
         assert.deepStrictEqual(yield* failing.cards.list, []);
@@ -131,12 +137,29 @@ describe("Waiting on you handlers", () => {
 
   it.effect("refuses card actions from a session without access:write", () =>
     Effect.gen(function* () {
-      const { writes, cards, handlers, id } = yield* setup({ fail: false });
+      const { writes, cards, handlers, id, seen } = yield* setup({ fail: false });
       const act = (yield* handlers(READER))[HARNESS_WAITING_WS_METHODS.actOnCard];
-      const refused = yield* Effect.exit(act({ id, action: "accept" }));
+      const refused = yield* Effect.exit(act({ id, action: "accept", seen }));
       assert.isTrue(Exit.isFailure(refused));
       assert.deepStrictEqual(writes, []);
       assert.strictEqual((yield* cards.list).length, 1);
+    }),
+  );
+
+  it.effect("refuses an act on a card that changed since the owner saw it", () =>
+    Effect.gen(function* () {
+      const { writes, cards, handlers, id, seen } = yield* setup({ fail: false });
+      const taken = yield* cards.take(id);
+      assert.isTrue(taken !== null && taken !== "stale");
+      if (taken === null || taken === "stale") return;
+      yield* cards.restore({ ...taken, ticketCode: "OTHER-001" });
+      const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+      for (const action of ["accept", "dismiss"] as const) {
+        const refused = yield* Effect.flip(act({ id, action, seen }));
+        assert.strictEqual(refused.reason, "stale");
+      }
+      assert.deepStrictEqual(writes, []);
+      assert.strictEqual((yield* cards.list)[0]?.ticketCode, "OTHER-001");
     }),
   );
 });

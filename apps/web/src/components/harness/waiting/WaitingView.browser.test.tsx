@@ -30,6 +30,7 @@ const timeCard: HarnessOwnerCard = {
     chain: null,
     runningTotal: null,
   },
+  seen: "seen-time",
 };
 const draftCard: HarnessOwnerCard = {
   id: "card-draft",
@@ -37,6 +38,7 @@ const draftCard: HarnessOwnerCard = {
   ticketCode: "BRC-2497",
   createdAt: "2026-12-19T11:00:00.000Z",
   proposal: { kind: "clientDraft", label: "Reply on the widget", text: DRAFT_TEXT },
+  seen: "seen-draft",
 };
 const settingsCard: HarnessSettingsCard = {
   folder: "~/Code/akm",
@@ -141,14 +143,22 @@ describe("Waiting on you", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Book 1.5h" }));
     await vi.waitFor(() => expect(onCardAction).toHaveBeenCalledTimes(1));
-    expect(onCardAction).toHaveBeenCalledWith("card-time", "accept");
+    expect(onCardAction).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "card-time", seen: "seen-time" }),
+      "accept",
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Review draft" }));
     const draftDialog = page.getByRole("dialog");
     await expect.element(draftDialog.getByText("Reply to the client on BRC-2497")).toBeVisible();
     expect(onCardAction).toHaveBeenCalledTimes(1);
     await userEvent.click(draftDialog.getByRole("button", { name: "Approve and post" }));
-    await vi.waitFor(() => expect(onCardAction).toHaveBeenLastCalledWith("card-draft", "accept"));
+    await vi.waitFor(() =>
+      expect(onCardAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "card-draft", seen: "seen-draft" }),
+        "accept",
+      ),
+    );
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Review settings" }));

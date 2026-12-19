@@ -8,7 +8,7 @@ import type { TicketError } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 
 import { HarnessGate } from "../gate/HarnessGate.ts";
-import { type Card, HarnessCards } from "../mcp/HarnessCards.ts";
+import { type Card, HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
 import { mintOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
 import type { HarnessStateError } from "../units/jsonState.ts";
@@ -78,12 +78,13 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       [HARNESS_WAITING_WS_METHODS.cards]: () =>
         cards.list.pipe(
           Effect.map((list) =>
-            list.map(({ id, threadId, ticketCode, createdAt, proposal }) => ({
-              id,
-              threadId,
-              ticketCode,
-              createdAt,
-              proposal,
+            list.map((card) => ({
+              id: card.id,
+              threadId: card.threadId,
+              ticketCode: card.ticketCode,
+              createdAt: card.createdAt,
+              proposal: card.proposal,
+              seen: cardDigest(card),
             })),
           ),
           Effect.mapError(stateError("cards")),
@@ -91,9 +92,17 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       [HARNESS_WAITING_WS_METHODS.actOnCard]: Effect.fn("HarnessWaitingRpcs.actOnCard")(function* ({
         id,
         action,
+        seen,
       }) {
         const confirmation = yield* owner("actOnCard");
-        const card = yield* cards.take(id).pipe(Effect.mapError(stateError("actOnCard")));
+        const card = yield* cards.take(id, seen).pipe(Effect.mapError(stateError("actOnCard")));
+        if (card === "stale") {
+          return yield* new HarnessWaitingError({
+            operation: "actOnCard",
+            reason: "stale",
+            detail: "The card changed since you opened it. Read it again first.",
+          });
+        }
         if (card === null) {
           return yield* new HarnessWaitingError({
             operation: "actOnCard",
@@ -109,7 +118,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
           );
         const result = yield* accept(tickets, confirmation, card).pipe(
           Effect.mapError(ticketError("actOnCard")),
-          Effect.tapError(() => putBack),
+          Effect.onError(() => putBack),
         );
         // Unknown whether Invoyer wrote it: the card stays, and the result tells the owner to check first.
         if (result.outcome === "not_confirmed") yield* putBack;

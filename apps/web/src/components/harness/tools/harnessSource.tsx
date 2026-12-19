@@ -106,7 +106,7 @@ export interface HarnessSource {
   readonly scheduledRevoke: (taskId: string) => Promise<void>;
 
   readonly drafts: () => Promise<ReadonlyArray<HarnessClientDraft>>;
-  readonly approveDraft: (id: string, text: string) => Promise<TicketWriteResult>;
+  readonly approveDraft: (draft: HarnessClientDraft, text: string) => Promise<TicketWriteResult>;
   readonly discardDraft: (id: string) => Promise<void>;
 
   readonly runCommands: () => Promise<HarnessRunList>;

@@ -357,6 +357,7 @@ export const mockHarnessSource: HarnessSource = {
         label: "Status update",
         text: "Labas, Loreta. Pokalbių langas jau veikia gyvai: klientai gali rašyti iš bet kurio puslapio, o žinutės ateina į jūsų el. paštą.",
         createdAt: "2026-12-19T09:14:00.000Z",
+        seen: "draft-seen-d1",
       },
       {
         id: "d2",
@@ -365,6 +366,7 @@ export const mockHarnessSource: HarnessSource = {
         label: "Estimate",
         text: "Sveiki, Tomai. Tiekėjų kainų importas: 4,5 val.",
         createdAt: "2026-12-19T09:40:00.000Z",
+        seen: "draft-seen-d2",
       },
     ]),
   approveDraft: () => Promise.resolve(confirmed("Posted.")),

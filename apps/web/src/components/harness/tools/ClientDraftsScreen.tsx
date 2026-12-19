@@ -103,7 +103,7 @@ function DraftCard(props: {
   const approve = () => {
     setBusy(true);
     setError(null);
-    source.approveDraft(draft.id, text).then(
+    source.approveDraft(draft, text).then(
       (result) =>
         props.onDecided({
           id: draft.id,
