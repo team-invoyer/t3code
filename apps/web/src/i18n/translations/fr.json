@@ -23019,6 +23019,149 @@
   "795989502de991f3": "Servers",
   "512c0fd8ae5f4b68": "Archived",
   "1c7369dcc388381f": "Rules & gates",
+  "7080158a5308bbb1": "Open coordinator",
+  "8a4135435259f85f": {
+    "t": "p",
+    "i": 1,
+    "c": "Connecting…"
+  },
+  "f3f4a279c92b932c": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading the ticket…"
+  },
+  "88e57540fa5032df": ["Subtask of ", ["parent"]],
+  "8ff24541a0c1c3aa": "13 Blocked",
+  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
+  "f644984768bc72fc": ["Next: ", ["next"]],
+  "a20913e5862301dd": "Parked questions",
+  "51d18c7c64700295": [
+    ["position"],
+    " of ",
+    ["total"],
+    " · answers go straight to the coordinator"
+  ],
+  "d214ea6f26024cf5": "Handoff",
+  "2809aeaf6482b9b8": "Your answer",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "f4b0995fb077c676": "No coordinator session yet: answer there once it starts.",
+  "be2fe65a261f7069": "Your answer goes into the deviation log and the plan.",
+  "cada2fc8524f284f": "Skip",
+  "1e65aeebeded41f8": "Answer · send",
+  "c101b8cfff65862f": "Answer · next",
+  "e4247e75a9495235": {
+    "t": "p",
+    "i": 1,
+    "c": "Answers sent to the coordinator ✓"
+  },
+  "fc7c673f0a4ad727": {
+    "t": "h2",
+    "i": 1,
+    "c": "Parked questions"
+  },
+  "279c841591df973e": "Ticket",
+  "a50770c38e454091": "Status",
+  "0111ef4d061a94d9": "Open in Invoyer ↗",
+  "09711d7c9781e8e6": ["Comments · ", ["count"]],
+  "2d6755d3d9ef4457": "Internal",
+  "bf1dad624c1aa432": "Comment to the client",
+  "00be3924e675c1be": "Write to the client…",
+  "1e918ad6fb33c8dc": "Visible to client",
+  "32b9a8aee18479fd": "Posting…",
+  "c15280d061337dec": "Post",
+  "741cb133e5da1d1e": "just now · Posted · Read back ✓",
+  "96d6c06cd009555d": ["Not confirmed: ", ["reason"], " Check Invoyer before posting again."],
+  "8a5f2152d95e8196": ["Not posted: ", ["reason"]],
+  "8cedb2bd82fd25df": "Not recorded in the handoff.",
+  "bfe85adc7e9e845b": ["Stage ", ["stage"]],
+  "42b194ab9b2ec14c": ["Stage ", ["stage"], " · ", ["label"]],
+  "ff4e39d76a1d93e3": "Handoff read from Invoyer.",
+  "aeee088202e7326d": "No handoff in Invoyer yet.",
+  "e22e66f30eb96ea1": "booked · no quote yet",
+  "c492e03acb1fe166": ["booked of ", ["quoted"], " h quoted"],
+  "83b7bf5f7dd25b5a": {
+    "t": "h3",
+    "i": 1,
+    "c": "Description"
+  },
+  "b08e8da37d7061b1": {
+    "t": "p",
+    "i": 1,
+    "c": "No description."
+  },
+  "6dfc4aacd21d152f": {
+    "t": "p",
+    "i": 1,
+    "c": "oldest first"
+  },
+  "8acaf76b43a8033d": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading comments…"
+  },
+  "0c5326a9191ea430": {
+    "t": "p",
+    "i": 1,
+    "c": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts."
+  },
+  "57768518fad1574f": {
+    "t": "h3",
+    "i": 1,
+    "c": "Coding-start confirmation"
+  },
+  "9b436856a404c3ad": {
+    "t": "h3",
+    "i": 1,
+    "c": "Git"
+  },
+  "706d06f58b38d4ca": {
+    "t": "h3",
+    "i": 1,
+    "c": "Invoyer"
+  },
+  "f6be02406366f89b": {
+    "t": "h3",
+    "i": 1,
+    "c": "Accounts"
+  },
+  "c0058897bfe2f034": {
+    "t": "p",
+    "i": 1,
+    "c": "Coordinator"
+  },
+  "bda18660868dc85b": {
+    "t": "p",
+    "i": 1,
+    "c": "Units"
+  },
+  "f9cfe3df99fbbf03": {
+    "t": "h3",
+    "i": 1,
+    "c": "Hours"
+  },
+  "93849429f2f9c36d": "Scope, spec, plan, coding-start confirmation",
+  "fa27ade9e10e0db9": "Units, tests, council",
+  "c5deb022be4e5233": "Smoke, sign-off, PR, deploy, prod smoke",
+  "79ebf44dd5ccdc02": "Blocked on you",
+  "d60b6b409d88cae5": "Merged",
+  "bd0e898755773512": "Coding",
+  "225beca6f100014b": "Done",
+  "717fac18f45bb136": ["Parked · ", ["count"]],
+  "aff9d5d1cb607e6c": "Parked",
+  "79739f826d20799e": "Units",
+  "e5d4205547acdb2b": [
+    ["merged"],
+    " merged into ticket branch · ",
+    ["working"],
+    " coding · ",
+    ["parked"],
+    " parked"
+  ],
+  "500cc78540194531": {
+    "t": "p",
+    "i": 1,
+    "c": "No units have run for this ticket yet."
+  },
   "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
   "87798404510b7423": [["day"], " · offline"],
   "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
