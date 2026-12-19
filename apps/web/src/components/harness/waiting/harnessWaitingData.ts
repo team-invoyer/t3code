@@ -4,15 +4,16 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { useGT } from "gt-react";
-import { useState } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../../ui/toast";
-import { mockWaitingItems, type HarnessWaitingServerData } from "./harnessWaitingMock";
+import type { HarnessWaitingServerData } from "./waitingModel";
+import { threadsWithRequests } from "./waitingSources";
 
 const cardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:cards",
@@ -26,6 +27,12 @@ const settingsCardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRun
   staleTimeMs: 15_000,
 });
 
+const itemsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:harness-waiting:items",
+  tag: HARNESS_WAITING_WS_METHODS.items,
+  staleTimeMs: 15_000,
+});
+
 const actOnCardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:act-on-card",
   tag: HARNESS_WAITING_WS_METHODS.actOnCard,
@@ -36,23 +43,33 @@ const approveSettingsCommand = createEnvironmentRpcCommand(connectionAtomRuntime
   tag: HARNESS_WAITING_WS_METHODS.approveSettings,
 });
 
-/** Owner and settings cards from the server; items without a server source stay mocked. */
+/** Owner cards, settings cards and the board, sign-off and connection items. */
 export function useHarnessWaitingServerData(): HarnessWaitingServerData {
-  const gt = useGT();
-  const [now] = useState(() => Date.now());
   const environmentId = usePrimaryEnvironmentId();
+  const shells = useQuietThreadShells();
+  // Joined so the query key changes only when the set of waiting threads does.
+  const waitingThreads =
+    environmentId === null ? "" : threadsWithRequests(shells, environmentId).join(",");
   const cards = useEnvironmentQuery(
     environmentId === null ? null : cardsQuery({ environmentId, input: {} }),
   );
   const settings = useEnvironmentQuery(
     environmentId === null ? null : settingsCardsQuery({ environmentId, input: {} }),
   );
+  const items = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : itemsQuery({
+          environmentId,
+          input: { threadIds: waitingThreads === "" ? [] : waitingThreads.split(",") },
+        }),
+  );
   const actOnCard = useAtomCommand(actOnCardCommand);
   const approveSettings = useAtomCommand(approveSettingsCommand);
   return {
     cards: cards.data ?? [],
     settings: settings.data ?? [],
-    items: mockWaitingItems(now, gt),
+    items: items.data ?? [],
     actOnCard: async (id, action) => {
       if (environmentId === null) return;
       const result = await actOnCard({ environmentId, input: { id, action } });
@@ -67,4 +84,17 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
       settings.refresh();
     },
   };
+}
+
+/** The sidebar's problem line: a broken Invoyer or Chrome connection, from the same items. */
+export function useHarnessConnectionProblem(): string | undefined {
+  const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
+  const items = useEnvironmentQuery(
+    environmentId === null ? null : itemsQuery({ environmentId, input: { threadIds: [] } }),
+  );
+  const kinds = new Set((items.data ?? []).map((item) => item.kind));
+  if (kinds.has("invoyerDisconnected")) return gt`Invoyer is not connected`;
+  if (kinds.has("chromeDisconnected")) return gt`Chrome not connected`;
+  return undefined;
 }

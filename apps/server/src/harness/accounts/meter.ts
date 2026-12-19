@@ -2,7 +2,7 @@ import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 
 // Ported from Harness `ic-core/src/meter.rs` and the standing half of `router.rs`.
 
-export const LOW_AT = 0.98;
+const LOW_AT = 0.98;
 
 export type AccountStatus = "usable" | "low" | "dry" | "needsSignIn";
 
@@ -63,7 +63,7 @@ export function headroom(meter: Meter, now: number): number {
 /** What an account can do for a session now. Ordered: a higher rank is worse. */
 export type Standing = "usable" | "strained" | "out";
 const RANK: Record<Standing, number> = { usable: 0, strained: 1, out: 2 };
-export const worse = (a: Standing, b: Standing): Standing => (RANK[a] >= RANK[b] ? a : b);
+const worse = (a: Standing, b: Standing): Standing => (RANK[a] >= RANK[b] ? a : b);
 
 /** A window that has reset since the last report no longer counts, and neither does a status it caused. */
 export function standing(meter: Meter, now: number, switchAt: number): Standing {

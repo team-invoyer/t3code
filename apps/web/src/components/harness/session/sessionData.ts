@@ -142,7 +142,7 @@ const SESSION_FIXTURE: HarnessSessionInfo = {
 const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
 
 /** Reads the ticket code a Harness session puts first in its thread title. */
-export function ticketFromThreadTitle(
+function ticketFromThreadTitle(
   title: string | null | undefined,
 ): { readonly code: string; readonly title: string } | null {
   const match = title ? TICKET_TITLE.exec(title.trim()) : null;

@@ -7,6 +7,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import { CredentialsService } from "../credentials/CredentialsService.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
 import { HarnessStateError } from "../units/jsonState.ts";
@@ -21,6 +22,7 @@ const dependencies = [
   TicketService.TicketService,
   HarnessEngine,
   HarnessCards.HarnessCards,
+  CredentialsService,
 ];
 
 export const HarnessToolError = Schema.Union([
@@ -229,6 +231,51 @@ const ProposeTaskTool = Tool.make("propose_task", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const FillStatus = Schema.Literals([
+  "filled",
+  "no_match",
+  "ambiguous",
+  "origin_mismatch",
+  "field_not_found",
+  "op_unavailable",
+  "touch_id_refused",
+  "extension_unavailable",
+  "op_error",
+]);
+
+const CredentialsFillTool = Tool.make("harness_credentials_fill", {
+  description:
+    "Fill a sign-in form in a Claude in Chrome tab from the owner's Harness 1Password vault (test logins). Use it only on a sign-in form. It fills the username, password and one-time code but never submits: click Sign in yourself afterwards. You never see the values. Never ask the owner for a password and never type one yourself. On ambiguous, call once more with itemHint set to one of the candidates if the owner's words name it. On any other status than filled, stop and tell the owner the status word; do not retry or work around it.",
+  parameters: Schema.Struct({
+    tabId: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "The Claude in Chrome tab id of the page with the sign-in form.",
+    }),
+    siteUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+      description: "The URL of that page. Only its origin is matched against the vault items.",
+    }),
+    itemHint: Schema.optional(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(100)).annotate({
+        description: "Part of a 1Password item title, to choose between several items.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    status: FillStatus,
+    origin: Schema.NullOr(Schema.String),
+    itemTitle: Schema.optional(Schema.String),
+    candidates: Schema.optional(Schema.Array(Schema.String)),
+    filledFields: Schema.optional(Schema.Array(Schema.Literals(["username", "password", "otp"]))),
+  }),
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Fill a sign-in form")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const HarnessToolkit = Toolkit.make(
   GetTicketTool,
   UpdateTicketTool,
@@ -236,4 +283,5 @@ export const HarnessToolkit = Toolkit.make(
   ProposeTimeEntryTool,
   DraftClientTextTool,
   ProposeTaskTool,
+  CredentialsFillTool,
 );

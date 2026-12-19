@@ -10,10 +10,12 @@ import { AuthOrchestrationReadScope } from "./auth.ts";
 
 export const HARNESS_SESSIONS_WS_METHODS = {
   accounts: "harnessSessions.accounts",
+  readyToArchive: "harnessSessions.readyToArchive",
 } as const;
 
 export const HARNESS_SESSIONS_RPC_SCOPES = {
   [HARNESS_SESSIONS_WS_METHODS.accounts]: AuthOrchestrationReadScope,
+  [HARNESS_SESSIONS_WS_METHODS.readyToArchive]: AuthOrchestrationReadScope,
 } as const;
 
 export const HarnessSessionAccount = Schema.Struct({
@@ -41,6 +43,14 @@ export const HarnessSessionAccounts = Schema.Struct({
 });
 export type HarnessSessionAccounts = typeof HarnessSessionAccounts.Type;
 
+/** A ticket's unit threads that are merged, idle and have no open question. */
+export const HarnessReadyToArchive = Schema.Struct({
+  ticket: Schema.String,
+  units: Schema.Array(Schema.String),
+  threadIds: Schema.Array(Schema.String),
+});
+export type HarnessReadyToArchive = typeof HarnessReadyToArchive.Type;
+
 export class HarnessSessionsError extends Schema.TaggedError<HarnessSessionsError>()(
   "HarnessSessionsError",
   { detail: Schema.String },
@@ -54,6 +64,11 @@ export const HarnessSessionsRpcs = RpcGroup.make(
   Rpc.make(HARNESS_SESSIONS_WS_METHODS.accounts, {
     payload: Schema.Struct({}),
     success: HarnessSessionAccounts,
+    error: HarnessSessionsError,
+  }),
+  Rpc.make(HARNESS_SESSIONS_WS_METHODS.readyToArchive, {
+    payload: Schema.Struct({}),
+    success: Schema.Array(HarnessReadyToArchive),
     error: HarnessSessionsError,
   }),
 );

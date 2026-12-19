@@ -1,5 +1,10 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { HarnessOwnerCard, HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
+import type {
+  HarnessOwnerCard,
+  HarnessSettingsCard,
+  HarnessWaitingServerItem,
+} from "@t3tools/contracts/harnessWaiting";
+import { useGT } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,6 +12,7 @@ import "~/index.css";
 
 import { render } from "../../../../test/render";
 import type { WaitingItem } from "./waitingModel";
+import { pullRequestWaitingItems, serverWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
@@ -167,5 +173,71 @@ describe("Waiting on you", () => {
     const body = page.getByRole("dialog").element().querySelector("[data-harness-card-text]");
     await vi.waitFor(() => expect(body?.textContent).toBe(DRAFT_TEXT));
     expect(body?.querySelector("b, img")).toBeNull();
+  });
+
+  it("shows the server's board, sign-off and setup items and pull requests waiting on review", async () => {
+    const environmentId = EnvironmentId.make("env-1");
+    const pullRequest = (number: number, isDraft: boolean) => ({
+      host: "github.com",
+      repository: "karolis/shop",
+      number,
+      url: `https://github.com/karolis/shop/pull/${number}`,
+      source: "agent" as const,
+      linkedAt: "2026-12-19T09:00:00.000Z",
+      stack: null,
+      snapshot: {
+        state: "open" as const,
+        title: isDraft ? "Draft work" : "Checkout fix",
+        headBranch: "fix/checkout",
+        baseBranch: "main",
+        isDraft,
+        updatedAt: "2026-12-19T10:00:00.000Z",
+        syncedAt: "2026-12-19T10:00:00.000Z",
+        reviewDecision: "review-required" as const,
+      },
+    });
+    const shells = [
+      {
+        environmentId,
+        id: ThreadId.make("thread-ism"),
+        archivedAt: null,
+        issues: [{ displayKey: "ISM-130" }],
+        pullRequests: [pullRequest(48, false), pullRequest(49, true)],
+      },
+    ] as const;
+    const server: ReadonlyArray<HarnessWaitingServerItem> = [
+      { kind: "parked", ticket: "KAS-042", questions: 2, units: ["U3", "U5"], threadId: "coord" },
+      {
+        kind: "signoff",
+        signoff: "smoke-pass",
+        token: "3f9a1c0e",
+        threadId: "thread-ism",
+        since: "2026-12-19T11:48:00.000Z",
+      },
+      { kind: "invoyerDisconnected" },
+      { kind: "mergedBranch", ticket: "KAS-042", branch: "unit/u3", threadId: "coord" },
+    ];
+    function Probe() {
+      const gt = useGT();
+      const items = [
+        ...serverWaitingItems(server, shells as never, environmentId, gt),
+        ...pullRequestWaitingItems(shells as never, gt),
+      ];
+      return (
+        <WaitingView
+          items={items}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+        />
+      );
+    }
+    await using screen = await render(<Probe />);
+    await expect.element(page.getByText(/2 parked questions/)).toBeVisible();
+    await expect.element(page.getByText(/Smoke passed · confirm to unlock push/)).toBeVisible();
+    await expect.element(page.getByText(/Invoyer is not connected/)).toBeVisible();
+    await expect.element(page.getByText(/Merged branch can be deleted/)).toBeVisible();
+    await expect.element(page.getByText(/#48 · Checkout fix/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Draft work");
   });
 });

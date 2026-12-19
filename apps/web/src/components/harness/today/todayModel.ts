@@ -11,7 +11,7 @@ export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
 
 const PART_ORDER: ReadonlyArray<TicketPart> = ["brainstorm", "coding", "testing", "blocked"];
 
-export function ticketPart(stage: number): TicketPart {
+function ticketPart(stage: number): TicketPart {
   if (stage >= 13) return "blocked";
   if (stage >= 7) return "testing";
   if (stage >= 5) return "coding";

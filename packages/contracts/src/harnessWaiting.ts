@@ -16,6 +16,7 @@ export const HARNESS_WAITING_WS_METHODS = {
   settingsCards: "harnessWaiting.settingsCards",
   approveSettings: "harnessWaiting.approveSettings",
   gateLog: "harnessWaiting.gateLog",
+  items: "harnessWaiting.items",
 } as const;
 
 export const HARNESS_WAITING_RPC_SCOPES = {
@@ -24,6 +25,7 @@ export const HARNESS_WAITING_RPC_SCOPES = {
   [HARNESS_WAITING_WS_METHODS.settingsCards]: AuthOrchestrationReadScope,
   [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.gateLog]: AuthOrchestrationReadScope,
+  [HARNESS_WAITING_WS_METHODS.items]: AuthOrchestrationReadScope,
 } as const;
 
 export const HarnessOwnerCardProposal = Schema.Union([
@@ -84,6 +86,40 @@ export const HarnessGateLogRow = Schema.Struct({
 });
 export type HarnessGateLogRow = typeof HarnessGateLogRow.Type;
 
+/**
+ * What else waits on the owner, read from the unit board, thread requests and connections.
+ * Each opens its chat; nothing here acts.
+ */
+export const HarnessWaitingServerItem = Schema.Union([
+  /** A ticket's parked questions, once none of its units works. */
+  Schema.Struct({
+    kind: Schema.Literal("parked"),
+    ticket: Schema.String,
+    questions: Schema.Number,
+    units: Schema.Array(Schema.String),
+    threadId: Schema.String,
+  }),
+  /** A pending question or approval that asks for a sign-off token. */
+  Schema.Struct({
+    kind: Schema.Literal("signoff"),
+    signoff: Schema.Literals(["smoke-pass", "prod-smoke-pass", "push-confirm"]),
+    token: Schema.String,
+    threadId: Schema.String,
+    since: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("invoyerDisconnected") }),
+  /** The Harness extension's native host is not connected: no smoke mirror, no 1Password fills. */
+  Schema.Struct({ kind: Schema.Literal("chromeDisconnected") }),
+  /** A unit branch already merged into its folder's branch; deleting it is asked in chat. */
+  Schema.Struct({
+    kind: Schema.Literal("mergedBranch"),
+    ticket: Schema.String,
+    branch: Schema.String,
+    threadId: Schema.String,
+  }),
+]);
+export type HarnessWaitingServerItem = typeof HarnessWaitingServerItem.Type;
+
 export const HarnessWaitingErrorReason = Schema.Literals([
   "not-found",
   "owner-confirmation-required",
@@ -126,6 +162,14 @@ export const HarnessWaitingRpcs = RpcGroup.make(
   Rpc.make(HARNESS_WAITING_WS_METHODS.gateLog, {
     payload: Schema.Struct({}),
     success: Schema.Array(HarnessGateLogRow),
+    error: HarnessWaitingError,
+  }),
+  /** `threadIds`: threads whose shell shows a pending request; only those are read. */
+  Rpc.make(HARNESS_WAITING_WS_METHODS.items, {
+    payload: Schema.Struct({
+      threadIds: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
+    }),
+    success: Schema.Array(HarnessWaitingServerItem),
     error: HarnessWaitingError,
   }),
 );

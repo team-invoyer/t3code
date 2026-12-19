@@ -139,7 +139,7 @@ const STAGE_TONES = {
   destructive: "bg-destructive-subtle text-destructive",
 } as const;
 
-export function stageTone(stage: number): keyof typeof STAGE_TONES {
+function stageTone(stage: number): keyof typeof STAGE_TONES {
   if (stage === 13) return "destructive";
   if (stage === 12) return "success";
   if (stage <= 5) return "info";

@@ -65,10 +65,10 @@ export interface TurnSettled {
   readonly cwd: string | null;
 }
 
-export const isAuthFailure = (result: string) => /authentication|401/iu.test(result);
+const isAuthFailure = (result: string) => /authentication|401/iu.test(result);
 
 /** How the CLI words a refused turn is not verified; the stream's own status comes first. */
-export const mentionsALimit = (result: string) =>
+const mentionsALimit = (result: string) =>
   /usage limit|limit reached|rate limit|rate_limit|hit your limit/iu.test(result);
 
 export class HarnessSupervisor extends Context.Service<
@@ -99,13 +99,14 @@ export class HarnessSupervisor extends Context.Service<
       readonly unitId: string;
       readonly end: UnitEnd;
       readonly report: string | null;
+      readonly threadId?: string | null;
     }) => Effect.Effect<void>;
     /** Waits for every move, wait and rollover in flight. */
     readonly idle: Effect.Effect<void>;
   }
 >()("t3/harness/units/Supervisor/HarnessSupervisor") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const router = yield* AccountRouter;
   const engine = yield* HarnessEngine;
   const board = yield* UnitBoard;
@@ -398,7 +399,12 @@ export const make = Effect.gen(function* () {
     onUnitEnded: Effect.fn("HarnessSupervisor.onUnitEnded")(function* (input) {
       yield* quietly(
         "ending a unit",
-        board.ended({ id: input.unitId, end: input.end, report: input.report }),
+        board.ended({
+          id: input.unitId,
+          end: input.end,
+          report: input.report,
+          threadId: input.threadId ?? null,
+        }),
       );
     }),
 
@@ -423,6 +429,7 @@ export const onQueryPlaced = withSupervisor((s, input: { threadId: string; accou
 export const onRateLimitEvent = withSupervisor(
   (s, input: { threadId: string; info: SDKRateLimitInfo }) => s.onRateLimitEvent(input),
 );
+/** @public Called by the Claude adapter once WIRE P6 lands. */
 export const onAuthFailure = withSupervisor((s, input: { threadId: string }) =>
   s.onAuthFailure(input),
 );
@@ -434,5 +441,6 @@ export const onPromptClosed = withSupervisor((s, input: { threadId: string; requ
 );
 export const onTurnSettled = withSupervisor((s, input: TurnSettled) => s.onTurnSettled(input));
 export const onUnitEnded = withSupervisor(
-  (s, input: { unitId: string; end: UnitEnd; report: string | null }) => s.onUnitEnded(input),
+  (s, input: { unitId: string; end: UnitEnd; report: string | null; threadId?: string | null }) =>
+    s.onUnitEnded(input),
 );

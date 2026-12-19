@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatRelativeTime } from "~/timestampFormat";
 
-import type { ReadyToArchive } from "./harnessSessionsMock";
+import type { ReadyToArchive } from "./sessionsModel";
 import type { SessionGroup } from "./sessionsModel";
 
 // Accounts hand new work on at this fill (AccountRouter's move threshold, 98%).
@@ -97,11 +97,8 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
   const archive = async () => {
     if (archiving) return;
     setArchiving(true);
-    try {
-      await onArchive(readyThreads);
-    } finally {
-      setArchiving(false);
-    }
+    // `.finally`, not try/finally: React Compiler skips components with a `finally` clause.
+    await onArchive(readyThreads).finally(() => setArchiving(false));
   };
 
   return (

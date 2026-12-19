@@ -1,11 +1,12 @@
 import * as NodeNet from "node:net";
 import { createFrameDecoder, encodeFrame } from "./framing.js";
 
-// Contract: U22-contract.md v2. The host proves itself with the install secret in
-// `hello`, then is a dumb relay: it forwards `fill` (server → extension) and
-// `fill_result` (extension → server) and nothing else. It never logs, stores or
-// inspects message contents beyond the `type` word.
+// Contract: U22-contract.md v2 + v3 mirror. The host proves itself with the install secret in
+// `hello`, then is a dumb relay of the message types below and nothing else. It never logs,
+// stores or inspects message contents beyond the `type` word.
 export const MAX_LINE_BYTES = 64 * 1024;
+const FROM_SERVER = new Set(["fill", "mirror_start", "mirror_stop"]);
+const FROM_EXTENSION = new Set(["fill_result", "mirror_frame", "mirror_state"]);
 
 const typeOf = (message) =>
   typeof message === "object" && message !== null ? message.type : undefined;
@@ -40,7 +41,7 @@ export function runHost({ input, output, socketPath, secret, log, retryMs = 2000
         log("server accepted the host");
         return;
       }
-      if (typeOf(message) !== "fill") {
+      if (!FROM_SERVER.has(typeOf(message))) {
         log("dropped unknown message from server");
         return;
       }
@@ -97,10 +98,12 @@ export function runHost({ input, output, socketPath, secret, log, retryMs = 2000
         return;
       }
       for (const message of messages) {
-        if (typeOf(message) !== "fill_result") {
+        const type = typeOf(message);
+        if (!FROM_EXTENSION.has(type)) {
           log("dropped unknown message from extension");
         } else if (!connected || !socket) {
-          log("dropped fill_result: server not connected");
+          // Frames come twice a second; only a dropped fill_result is worth a log line.
+          if (type === "fill_result") log("dropped fill_result: server not connected");
         } else {
           socket.write(`${JSON.stringify(message)}\n`);
         }

@@ -10,9 +10,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
 // Server half of the U22 contract: the Chrome native host connects to a Unix socket and speaks
 // newline-delimited JSON. Values leave the server only inside a `fill` line to that host.
+// v3 mirror: the same authenticated host carries tab frames up and start/stop down.
 
 export type FieldKind = "username" | "password" | "otp";
 
@@ -26,22 +28,50 @@ export type FillReply =
   | { readonly status: "filled"; readonly filled: ReadonlyArray<FieldKind> }
   | { readonly status: "origin_mismatch" | "field_not_found" | "extension_unavailable" };
 
+/** Contract v3 mirror: the server asks the extension to mirror one tab, or to stop. */
+export type MirrorCommand =
+  | { readonly type: "mirror_start"; readonly tabId: number }
+  | { readonly type: "mirror_stop" };
+
+/** What the mirror relay hears: the host's frames and states, and the host coming and going. */
+export type MirrorHostEvent =
+  | {
+      readonly type: "mirror_frame";
+      readonly tabId: number;
+      readonly jpeg: string;
+      readonly url: string;
+      readonly title: string;
+    }
+  | { readonly type: "mirror_state"; readonly tabId: number; readonly state: "paused" | "closed" }
+  | { readonly type: "host"; readonly connected: boolean };
+
 export class ExtensionBridge extends Context.Service<
   ExtensionBridge,
-  { readonly send: (request: FillRequest) => Effect.Effect<FillReply> }
+  {
+    readonly send: (request: FillRequest) => Effect.Effect<FillReply>;
+    /** False when no host is connected. */
+    readonly mirror: (command: MirrorCommand) => Effect.Effect<boolean>;
+    /** Listens for the scope's lifetime. */
+    readonly onMirror: (
+      listener: (event: MirrorHostEvent) => void,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+  }
 >()("t3/harness/credentials/extensionBridge") {}
 
 const UNAVAILABLE: FillReply = { status: "extension_unavailable" };
 
-/** Until the host is wired, every fill answers `extension_unavailable`. */
+/** Until the host is wired, every fill answers `extension_unavailable` and nothing mirrors. */
 export const layerUnavailable = Layer.succeed(
   ExtensionBridge,
   ExtensionBridge.of({
     send: Effect.fn("ExtensionBridge.sendUnavailable")(() => Effect.succeed(UNAVAILABLE)),
+    mirror: Effect.fn("ExtensionBridge.mirrorUnavailable")(() => Effect.succeed(false)),
+    onMirror: Effect.fn("ExtensionBridge.onMirrorUnavailable")(() => Effect.void),
   }),
 );
 
-const MAX_LINE = 64 * 1024;
+/** A mirror frame line (base64 JPEG ≤ 900 000 chars) fits; anything longer closes the host. */
+const MAX_LINE = 1024 * 1024;
 const REPLY_TIMEOUT = "15 seconds";
 
 const Kind = Schema.Literals(["username", "password", "otp"]);
@@ -57,6 +87,18 @@ const HostMessage = Schema.Union([
     status: Schema.Literals(["filled", "origin_mismatch", "field_not_found", "tab_not_found"]),
     filled: Schema.optional(Schema.Array(Kind)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("mirror_frame"),
+    tabId: Schema.Int,
+    jpeg: Schema.String,
+    url: Schema.String,
+    title: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("mirror_state"),
+    tabId: Schema.Int,
+    state: Schema.Literals(["paused", "closed"]),
+  }),
 ]);
 const decodeHostMessage = Schema.decodeUnknownOption(Schema.fromJsonString(HostMessage));
 const FillLine = Schema.Struct({
@@ -67,6 +109,11 @@ const FillLine = Schema.Struct({
   fields: Schema.Array(Schema.Struct({ kind: Kind, value: Schema.String })),
 });
 const encodeFillLine = Schema.encodeEffect(Schema.fromJsonString(FillLine));
+const MirrorLine = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("mirror_start"), tabId: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal("mirror_stop") }),
+]);
+const encodeMirrorLine = Schema.encodeEffect(Schema.fromJsonString(MirrorLine));
 const READY_LINE = '{"type":"ready"}\n';
 
 const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result" }>): FillReply =>
@@ -76,7 +123,7 @@ const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result"
       ? { status: "origin_mismatch" }
       : { status: message.status };
 
-export const SECRET_FILE_ENV = "HARNESS_CREDENTIALS_SECRET_FILE";
+const SECRET_FILE_ENV = "HARNESS_CREDENTIALS_SECRET_FILE";
 
 /** Where the native host installer keeps the per-install secret (contract v2). */
 export const secretFilePath = (home: string, env: NodeJS.ProcessEnv) =>
@@ -113,12 +160,17 @@ export const layerUnixSocket = (socketPath: string, secretPath: string) =>
       const runSync = Effect.runSyncWith(yield* Effect.context<never>());
       let host: NodeNet.Socket | null = null;
       const pending = new Map<string, (reply: FillReply) => void>();
+      const mirrorListeners = new Set<(event: MirrorHostEvent) => void>();
+      const emitMirror = (event: MirrorHostEvent) => {
+        for (const listener of mirrorListeners) listener(event);
+      };
 
       const dropHost = (socket: NodeNet.Socket) => {
         if (host !== socket) return;
         host = null;
         for (const resolve of pending.values()) resolve(UNAVAILABLE);
         pending.clear();
+        emitMirror({ type: "host", connected: false });
       };
 
       const onConnection = (socket: NodeNet.Socket) => {
@@ -126,7 +178,8 @@ export const layerUnixSocket = (socketPath: string, secretPath: string) =>
         socket.setEncoding("utf8");
         socket.on("data", (chunk: string) => {
           buffer += chunk;
-          if (buffer.length > MAX_LINE && !buffer.includes("\n")) {
+          // Only the new chunk can hold a newline the last scan missed (frame lines are ~1 MiB).
+          if (buffer.length > MAX_LINE && !chunk.includes("\n")) {
             socket.destroy();
             return;
           }
@@ -148,9 +201,14 @@ export const layerUnixSocket = (socketPath: string, secretPath: string) =>
               if (host !== null && host !== socket) host.destroy();
               host = socket;
               socket.write(READY_LINE);
+              emitMirror({ type: "host", connected: true });
               continue;
             }
             if (host !== socket) continue;
+            if (message.value.type === "mirror_frame" || message.value.type === "mirror_state") {
+              emitMirror(message.value);
+              continue;
+            }
             const resolve = pending.get(message.value.id);
             if (resolve === undefined) continue;
             pending.delete(message.value.id);
@@ -208,6 +266,21 @@ export const layerUnixSocket = (socketPath: string, secretPath: string) =>
         return Option.getOrElse(reply, () => UNAVAILABLE);
       });
 
-      return ExtensionBridge.of({ send });
+      const mirror = Effect.fn("ExtensionBridge.mirror")(function* (command: MirrorCommand) {
+        const socket = host;
+        if (socket === null) return false;
+        const json = yield* encodeMirrorLine(command).pipe(Effect.option);
+        if (Option.isNone(json)) return false;
+        socket.write(`${json.value}\n`);
+        return true;
+      });
+
+      const onMirror = (listener: (event: MirrorHostEvent) => void) =>
+        Effect.acquireRelease(
+          Effect.sync(() => mirrorListeners.add(listener)),
+          () => Effect.sync(() => mirrorListeners.delete(listener)),
+        ).pipe(Effect.asVoid);
+
+      return ExtensionBridge.of({ send, mirror, onMirror });
     }),
   );

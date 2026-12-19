@@ -52,4 +52,20 @@ describe("summarizeT3ToolCalls", () => {
       failedCount: 0,
     });
   });
+
+  it("names the item and origin of a confirmed sign-in fill, and only of a confirmed one", () => {
+    const filled = { status: "filled", itemTitle: "Local shop", origin: "http://shop.test" };
+    expect(summarizeT3ToolCalls("credentials-fill", [completed({}, filled)]).label).toBe(
+      "Filled Local shop into http://shop.test",
+    );
+    expect(
+      summarizeT3ToolCalls("credentials-fill", [completed({}, filled), completed({}, filled)])
+        .label,
+    ).toBe("Filled 2 sign-in forms");
+    expect(
+      summarizeT3ToolCalls("credentials-fill", [
+        completed({}, { status: "ambiguous", origin: "http://shop.test", candidates: ["A", "B"] }),
+      ]).label,
+    ).toBe("Tried to fill 1 sign-in form");
+  });
 });

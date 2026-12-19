@@ -285,7 +285,7 @@ function ProjectRail(props: {
 }
 
 /** G3c: unlinking stops the folder's sessions, so it asks first; Cancel changes nothing. */
-export function UnlinkProject(props: {
+function UnlinkProject(props: {
   readonly project: HarnessProjectRow;
   readonly sessions: ReadonlyArray<HarnessFolderSession>;
   readonly onUnlinked: () => void;

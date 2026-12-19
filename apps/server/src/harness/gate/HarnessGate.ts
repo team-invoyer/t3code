@@ -118,7 +118,7 @@ const markError = (cause: unknown) =>
   new HarnessGateError({ detail: "The app could not keep the owner's mark.", cause });
 
 /** One Keychain item per ledger. One that cannot be read counts as empty, so it trusts nothing. */
-export const keychainLedgerLayer = Layer.effect(
+const keychainLedgerLayer = Layer.effect(
   GateLedger,
   Effect.gen(function* () {
     const runner = yield* ProcessRunner.ProcessRunner;

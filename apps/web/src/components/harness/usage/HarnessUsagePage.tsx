@@ -42,6 +42,7 @@ export interface HarnessUsageReport {
 
 export type HarnessUsageWindowDays = 7 | 30;
 
+/** @public Provided once the U13 P2 turn ledger is wired. */
 export const HarnessUsageReportContext = createContext<
   Record<HarnessUsageWindowDays, HarnessDataState<HarnessUsageReport>>
 >({ 7: { kind: "unwired" }, 30: { kind: "unwired" } });

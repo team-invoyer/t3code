@@ -6,7 +6,11 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { updateClientSettings, usePrimarySettings } from "~/hooks/useSettings";
+import {
+  updateClientSettings,
+  usePrimarySettings,
+  useUpdatePrimarySettings,
+} from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 
@@ -115,15 +119,16 @@ function SecretReplace(props: {
   const save = async () => {
     setSaving(true);
     setError(null);
-    try {
-      await props.onSave(value);
-      setValue("");
-      props.onDone();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt`The request failed.`);
-    } finally {
-      setSaving(false);
-    }
+    // Promise callbacks, not try/finally: React Compiler skips components with `finally`.
+    await props.onSave(value).then(
+      () => {
+        setValue("");
+        props.onDone();
+      },
+      (cause: unknown) =>
+        setError(cause instanceof Error ? cause.message : gt`The request failed.`),
+    );
+    setSaving(false);
   };
   return (
     <div className="flex flex-col gap-1.5 border-b border-border py-2">
@@ -315,11 +320,65 @@ function ProjectsSection() {
   );
 }
 
+/** A server setting shown as text, edited in place. */
+function TextSettingRow(props: {
+  readonly label: string;
+  readonly note: string;
+  readonly value: string;
+  readonly placeholder: string;
+  readonly onSave: (value: string) => void;
+}) {
+  const gt = useGT();
+  const [editing, setEditing] = useState<string | null>(null);
+  return (
+    <Row label={props.label} note={props.note}>
+      {editing === null ? (
+        <>
+          <span className="font-mono text-label-secondary">
+            {props.value === "" ? gt`not set` : props.value}
+          </span>
+          <Button size="xs-pill" variant="secondary" onClick={() => setEditing(props.value)}>
+            <T>Change…</T>
+          </Button>
+        </>
+      ) : (
+        <>
+          <Input
+            size="compact"
+            font="mono"
+            className="w-56"
+            spellCheck={false}
+            aria-label={props.label}
+            placeholder={props.placeholder}
+            value={editing}
+            onChange={(event) => setEditing(event.target.value)}
+          />
+          <Button size="xs-pill" variant="outline" onClick={() => setEditing(null)}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="xs-pill"
+            onClick={() => {
+              props.onSave(editing.trim());
+              setEditing(null);
+            }}
+          >
+            <T>Save</T>
+          </Button>
+        </>
+      )}
+    </Row>
+  );
+}
+
 function OnePasswordSection() {
   const gt = useGT();
   const locale = useLocale();
   const client = useHarnessSettingsClient();
   const [error, setError] = useState<string | null>(null);
+  const opPath = usePrimarySettings((settings) => settings.harnessOpPath);
+  const vaultId = usePrimarySettings((settings) => settings.harnessVaultId);
+  const updateSettings = useUpdatePrimarySettings();
   return (
     <Section
       id="onepassword"
@@ -364,6 +423,20 @@ function OnePasswordSection() {
           }
         </NotServed>
       </Row>
+      <TextSettingRow
+        label={gt`1Password CLI`}
+        note={gt`Full path to op.`}
+        value={opPath}
+        placeholder="/opt/homebrew/bin/op"
+        onSave={(value) => updateSettings({ harnessOpPath: value })}
+      />
+      <TextSettingRow
+        label={gt`Vault id`}
+        note={gt`The Harness vault's id from op vault list.`}
+        value={vaultId}
+        placeholder={gt`26 lowercase letters and digits`}
+        onSave={(value) => updateSettings({ harnessVaultId: value })}
+      />
       {error ? (
         <p role="alert" className="py-2 text-destructive">
           {error}

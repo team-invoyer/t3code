@@ -159,6 +159,48 @@ describe("native host relay", () => {
     ).toHaveLength(1);
   });
 
+  it("relays mirror start/stop down and frames (over 64 KiB) and states up", async () => {
+    const path = socketPath();
+    const server = fakeServer(path);
+    await server.listen();
+    const extension = fakeExtension();
+    const log: string[] = [];
+    const done = runHost({
+      input: extension.input,
+      output: extension.output,
+      socketPath: path,
+      secret: SECRET,
+      log: (line: string) => log.push(line),
+    });
+    const peer = await server.nextPeer();
+    await peer.lines.next();
+    peer.socket.write(`${JSON.stringify({ type: "ready" })}\n`);
+
+    peer.socket.write(`${JSON.stringify({ type: "mirror_start", tabId: 12 })}\n`);
+    expect(await extension.next()).toEqual({ type: "mirror_start", tabId: 12 });
+    const frame = {
+      type: "mirror_frame",
+      tabId: 12,
+      jpeg: "j".repeat(MAX_LINE_BYTES * 4),
+      url: "https://shop.test/orders/1",
+      title: "Order",
+    };
+    extension.send(frame);
+    expect(JSON.parse((await peer.lines.next()).value)).toEqual(frame);
+    extension.send({ type: "mirror_state", tabId: 12, state: "paused" });
+    expect(JSON.parse((await peer.lines.next()).value)).toEqual({
+      type: "mirror_state",
+      tabId: 12,
+      state: "paused",
+    });
+    peer.socket.write(`${JSON.stringify({ type: "mirror_stop" })}\n`);
+    expect(await extension.next()).toEqual({ type: "mirror_stop" });
+
+    extension.close();
+    await done;
+    expect(log.join("\n")).not.toContain("jjjj");
+  });
+
   it("keeps retrying until the server listens", async () => {
     const path = socketPath();
     const server = fakeServer(path);

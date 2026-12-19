@@ -381,7 +381,9 @@ export const mockHarnessSource: HarnessSource = {
           address: "akm.test:5173",
           heavy: false,
           status: "running",
-          statusText: "running since 08:02",
+          startedAt: "2026-12-19T08:02:00.000Z",
+          exitCode: null,
+          error: null,
         },
         {
           id: "c2",
@@ -391,7 +393,9 @@ export const mockHarnessSource: HarnessSource = {
           address: null,
           heavy: true,
           status: "running",
-          statusText: "running since 09:20",
+          startedAt: "2026-12-19T09:20:00.000Z",
+          exitCode: null,
+          error: null,
         },
         {
           id: "c3",
@@ -401,17 +405,21 @@ export const mockHarnessSource: HarnessSource = {
           address: "localhost:8088",
           heavy: false,
           status: "failed",
-          statusText: "ended with code 101",
+          startedAt: "2026-12-19T07:40:00.000Z",
+          exitCode: 101,
+          error: null,
         },
       ],
       environment: {
         lockFile: "/tmp/claude-501/pest-full-suite.lock",
         lockHeld: true,
-        lockNote: "Started here and running: pest suite.",
         mailCount: 4,
         mailUrl: "http://127.0.0.1:8026",
       },
     }),
+  startRun: () => Promise.resolve(),
+  stopRun: () => Promise.resolve(),
+  runLog: () => Promise.resolve(["VITE ready in 312 ms", "Local: http://akm.test:5173/"]),
 
   search: (query) =>
     Promise.resolve(

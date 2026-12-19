@@ -23022,11 +23022,17 @@
   "75313737ce3a2563": "New project folders are created here. Changing it does not move existing folders.",
   "a573fa488e1631b2": "Folder names",
   "c9cc11560ad61fa5": "The Invoyer project name in lowercase kebab-case. A taken name gets -2, -3.",
+  "c8cc269341449aca": "not set",
   "88c9bde9e55c5c97": "1Password",
   "d009fe9be098fe36": "Test sign-ins are filled from 1Password after Touch ID. Values never reach Claude.",
   "e2c89181a8cf7224": "Vault access",
   "fd15403d8d7e1beb": "Unlocked for a day after Touch ID, kept in memory only.",
   "4b475398598cfee3": ["Unlocked until ", ["time"]],
+  "9688172198d319d0": "1Password CLI",
+  "de739e6477f06ba4": "Full path to op.",
+  "e37f7205fb3e1e53": "Vault id",
+  "767584e028d39655": "The Harness vault's id from op vault list.",
+  "aa436761b38f4d37": "26 lowercase letters and digits",
   "cd3923b83a6b1d3b": "One push per wait, never one per question.",
   "05fe1c36b4d74a29": "Push when something waits on you",
   "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
@@ -23300,8 +23306,8 @@
     },
     " no live tab"
   ],
-  "d582a9695128835b": "Live view of your Chrome",
-  "ef3c14c69a821ab1": "The mirror of the tab Claude drives arrives in a later update.",
+  "07118e62c9f658ef": "No live tab yet",
+  "80ecc626c598e2fc": "The tab Claude drives shows here once the step opens it.",
   "f1ab8f84c143000d": "No live view.",
   "06f495d999a6a5b3": [
     "No live view. Step ",
@@ -23312,6 +23318,14 @@
     " has not run."
   ],
   "1613d1d5923067d7": "The live view of your Chrome comes back here once Claude in Chrome reconnects.",
+  "83becbf6111371d5": "Connecting to your Chrome…",
+  "57d86ce20e4c4dff": "The tab Claude drives shows here once your Chrome sends it.",
+  "6e1cf7870eb5af9c": "Paused",
+  "2647e78e0a36c849": "The tab is in the background or its window is minimized in your Chrome.",
+  "e769a8746e9b46fd": "The tab was closed",
+  "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
+  "2942975ef8da6e08": "No live view",
+  "a5eb56aebdba6507": "The Harness extension in your Chrome is not connected.",
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
@@ -23990,16 +24004,27 @@
   "dd08e7ed20bd005f": [["running"], " running · test lock held"],
   "2efce6b0e7758891": [["running"], " running · test lock free"],
   "d8454b205b61980f": "Dev servers, the shared heavy-test lock and local mail. Commands stop when the app quits.",
-  "e247ea30facc5811": "No commands yet.",
+  "ac9d4695587efce7": "No commands yet. Add scripts to a project's t3.json or package.json.",
   "85a52700c61c0ced": "Address",
   "afd24855745e9737": "heavy",
+  "8fd9762e858fd6e7": "Stop",
+  "77c9c424533bbf7d": "Start",
+  "ce7f5240796d9d94": "Log",
+  "38369af24a10ca6c": "No output yet.",
   "b57131196f568fab": "Test run lock",
   "32f3b8b16e35a1fa": "Held right now",
   "8b55896cd9047cf2": "Free",
+  "bffc5e624eaa1e3e": "Heavy runs started here wait their turn.",
+  "9c6756a75a523c3c": "Heavy runs start right away.",
   "59ce2628e735ab4a": "Local mail · Mailpit",
   "1c7b6ea980f9e254": "Mailpit is not reachable",
   "610572418159e35f": [["count"], " caught messages"],
   "1f49c51a5f1d6317": "Nothing sent locally reaches a real inbox.",
+  "41239f6b17c3478e": ["running since ", ["time"]],
+  "fe2d20e54a1fcd9a": ["ended with code ", ["code"]],
+  "f7b58cb6688f608c": "could not start",
+  "43525de5c99364fc": "not started",
+  "7f49a40f808485ca": "stopped",
   "8349544a71e6d9ff": [["count"], " tasks · ", ["waiting"], " wait for your approval"],
   "4267f4b09aba96b8": "A prompt on a schedule, run as a session in its project's folder. Tasks an agent adds stay off until you switch them on.",
   "cd92b8eec2973007": "Add a scheduled task",
@@ -24048,12 +24073,21 @@
     " wait until you approve these hooks and permissions as they are now."
   ],
   "0136f00271789dd2": "Approve settings",
-  "d8fb12b9cb74e641": "Open to start",
-  "8cc9cdea4485a922": "Open packet",
   "903c7ce626fac0c7": "Review PR",
-  "33f895c57d42586e": "Open Chrome",
   "8b8640b43b840db8": "Approve a command",
   "f3e83d6ae3b9c2a4": "Answer a question",
+  "9a199db0085aec8a": [["count"], " parked questions"],
+  "624d9c2b83b25f74": "Push waits for your click",
+  "f0afd554f0fc2d68": "Production smoke passed · confirm it",
+  "a016e047b2d134c9": "Smoke passed · confirm to unlock push",
+  "c6b0c532ad93a84b": "Open to confirm",
+  "bbd9404bf6df210e": "Invoyer is not connected",
+  "874ddbd699c6c635": "Chrome not connected",
+  "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
+  "a5c966fe9e1e3fdf": "Smoke runs and 1Password fills wait for the Harness extension",
+  "acb88a0c04310e74": "Merged branch can be deleted",
+  "c4c50756a5b9deda": "Ask in chat",
+  "e597cb4cef5b6f48": "Pull request waits for your review",
   "d762b086f3afefd2": "Time entry proposed",
   "2089cdf912027098": "Client reply drafted",
   "bf58cf57ddb2d650": "Review draft",
@@ -24876,6 +24910,27 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
+  "87e01251e50bd60a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Filled ", ["count"], " sign-in form"],
+        "other": ["Filled ", ["count"], " sign-in forms"]
+      }
+    ]
+  ],
+  "1025624034af4888": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to fill ", ["count"], " sign-in form"],
+        "other": ["Tried to fill ", ["count"], " sign-in forms"]
       }
     ]
   ],

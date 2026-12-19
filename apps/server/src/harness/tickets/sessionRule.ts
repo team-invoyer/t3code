@@ -58,7 +58,7 @@ export const instanceDriver = (
   instanceId: ProviderInstanceId,
 ): string => settings.providerInstances[instanceId]?.driver ?? instanceId;
 
-export const isInvoyerLink = (link: ThreadIssueKey): boolean => link.tracker === INVOYER_KIND;
+const isInvoyerLink = (link: ThreadIssueKey): boolean => link.tracker === INVOYER_KIND;
 
 /** The thread's Invoyer task code, or null when it has none. */
 export const ticketCodeOf = (thread: {

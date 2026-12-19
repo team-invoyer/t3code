@@ -148,7 +148,7 @@ function expand(pattern: string, dir: string): Array<string> {
     .toSorted();
 }
 
-export function wildcard(pattern: string, text: string): boolean {
+function wildcard(pattern: string, text: string): boolean {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")

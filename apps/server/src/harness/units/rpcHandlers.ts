@@ -19,10 +19,7 @@ export type DeliverOwnerMessage = (input: {
 
 const MAX_ANSWER = 4000;
 
-export function parkedAnswersMessage(
-  ticket: string,
-  answers: ReadonlyArray<HarnessParkedAnswer>,
-): string {
+function parkedAnswersMessage(ticket: string, answers: ReadonlyArray<HarnessParkedAnswer>): string {
   const lines = answers.map((entry, index) =>
     entry.answer === null
       ? `${index + 1}. ${entry.question}\n   Skipped: decide inside the plan or ask again in Part 3.`
