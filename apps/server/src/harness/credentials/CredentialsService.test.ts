@@ -277,6 +277,15 @@ describe("CredentialsService", () => {
       const three = yield* setup(badConfig, fakeBridge(), { vaultId: "Harness --reveal" });
       assert.strictEqual((yield* three.fillSignIn(fill("http://shop.test/"))).status, "op_error");
       assert.isTrue(badConfig.calls.every((call) => call.args[0] === "signout"));
+
+      // Not set up in settings yet: op is never asked.
+      const unset = fakeOp({ vault: [] });
+      const four = yield* setup(unset, fakeBridge(), { opPath: "", vaultId: "" });
+      assert.strictEqual(
+        (yield* four.fillSignIn(fill("http://shop.test/"))).status,
+        "op_unavailable",
+      );
+      assert.lengthOf(unset.calls, 0);
     }),
   );
 

@@ -8,11 +8,13 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 
 import * as ExtensionBridge from "./extensionBridge.ts";
 
 const SENTINEL = "SENTINEL-pw-7f3a9c";
+const SECRET = "SENTINEL-host-secret-0123456789abcdef0123456789";
 
 interface FakeHost {
   readonly seen: Array<Record<string, unknown>>;
@@ -28,12 +30,13 @@ interface FakeHost {
 const connectHost = (
   socketPath: string,
   answer: (message: Record<string, unknown>) => object | null,
+  secret = SECRET,
 ) =>
   Effect.callback<FakeHost>((resume) => {
     const seen: Array<Record<string, unknown>> = [];
     let onFill: (() => void) | null = null;
     const socket = NodeNet.createConnection(socketPath, () =>
-      socket.write(`${JSON.stringify({ type: "hello", version: 1 })}\n`),
+      socket.write(`${JSON.stringify({ type: "hello", version: 1, secret })}\n`),
     );
     const host: FakeHost = {
       seen,
@@ -66,21 +69,36 @@ const request: ExtensionBridge.FillRequest = {
   fields: [{ kind: "password", value: Redacted.make(SENTINEL) }],
 };
 
+/** A rejected host: the server closes it without a `ready`. Resolves `"closed"` or `"ready"`. */
+const rejectedHello = (socketPath: string, secret: string) =>
+  Effect.callback<"closed" | "ready">((resume) => {
+    const socket = NodeNet.createConnection(socketPath, () =>
+      socket.write(`${JSON.stringify({ type: "hello", version: 1, secret })}\n`),
+    );
+    socket.on("data", (chunk) => {
+      if (chunk.toString("utf8").includes("ready")) resume(Effect.succeed("ready"));
+    });
+    socket.on("close", () => resume(Effect.succeed("closed")));
+  });
+
 const withBridge = <A, E>(
   body: (
     socketPath: string,
     bridge: ExtensionBridge.ExtensionBridge["Service"],
+    secretPath: string,
   ) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "u22-"));
     const socketPath = NodePath.join(dir, "run", "credentials.sock");
+    const secretPath = NodePath.join(dir, "host.secret");
+    NodeFS.writeFileSync(secretPath, `${SECRET}\n`, { mode: 0o600 });
     const result = yield* Effect.gen(function* () {
       const bridge = yield* ExtensionBridge.ExtensionBridge;
       assert.strictEqual(NodeFS.statSync(socketPath).mode & 0o777, 0o600);
       assert.strictEqual(NodeFS.statSync(NodePath.dirname(socketPath)).mode & 0o777, 0o700);
-      return yield* body(socketPath, bridge);
-    }).pipe(Effect.provide(Layer.fresh(ExtensionBridge.layerUnixSocket(socketPath))));
+      return yield* body(socketPath, bridge, secretPath);
+    }).pipe(Effect.provide(Layer.fresh(ExtensionBridge.layerUnixSocket(socketPath, secretPath))));
     assert.isFalse(NodeFS.existsSync(socketPath), "socket removed on stop");
     NodeFS.rmSync(dir, { recursive: true, force: true });
     return result;
@@ -129,5 +147,62 @@ describe("ExtensionBridge (unix socket)", () => {
         assert.deepStrictEqual(yield* Fiber.join(pending), { status: "extension_unavailable" });
       }),
     ),
+  );
+
+  it.live("refuses a host with the wrong secret and keeps the good host", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* rejectedHello(socketPath, "x".repeat(43)), "closed");
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "extension_unavailable" });
+
+        const good = yield* connectHost(socketPath, () => ({
+          type: "fill_result",
+          status: "filled",
+          filled: ["password"],
+        }));
+        assert.strictEqual(yield* rejectedHello(socketPath, "wrong"), "closed");
+        assert.deepStrictEqual(yield* bridge.send(request), {
+          status: "filled",
+          filled: ["password"],
+        });
+        good.socket.destroy();
+      }),
+    ),
+  );
+
+  it.live("refuses every host while the secret file is loose or missing", () =>
+    withBridge((socketPath, bridge, secretPath) =>
+      Effect.gen(function* () {
+        NodeFS.chmodSync(secretPath, 0o644);
+        assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+        NodeFS.rmSync(secretPath);
+        assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "extension_unavailable" });
+        // A restored file works again without a restart.
+        NodeFS.writeFileSync(secretPath, SECRET, { mode: 0o600 });
+        const host = yield* connectHost(socketPath, () => null);
+        host.socket.destroy();
+      }),
+    ),
+  );
+
+  it.live("logs a rejection without the secret", () =>
+    Effect.gen(function* () {
+      const lines: Array<string> = [];
+      yield* withBridge((socketPath) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* rejectedHello(socketPath, `${SECRET}-wrong`), "closed");
+        }),
+      ).pipe(
+        Effect.provide(
+          Logger.layer([Logger.make((entry) => lines.push(Logger.formatLogFmt.log(entry)))], {
+            mergeWithExisting: false,
+          }),
+        ),
+      );
+      assert.isTrue(lines.some((line) => line.includes("credentials host rejected")));
+      assert.isTrue(lines.some((line) => line.includes("secret mismatch")));
+      for (const line of lines) assert.notInclude(line, SECRET);
+    }),
   );
 });

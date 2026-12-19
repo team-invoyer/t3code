@@ -83,6 +83,7 @@ import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
 import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
+import * as HarnessLayers from "./harness/serverLayers.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
@@ -1497,8 +1498,14 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(AgentScopeLive.layer),
       // Every Claude session's account, token and launch rules; read by the Claude adapter.
       Layer.provideMerge(AccountRouter.layer),
-      // Harness session rules: an Invoyer task code on every session, Claude only.
-      Layer.provideMerge(HarnessSessionRule.layer),
+      // Harness: session rules (an Invoyer task code on every session, Claude only) and the
+      // 1Password fills for agents' test logins, through the Chrome extension's native host.
+      Layer.provideMerge(
+        Layer.mergeAll(
+          HarnessSessionRule.layer,
+          HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
+        ),
+      ),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),

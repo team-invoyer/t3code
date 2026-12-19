@@ -46,7 +46,11 @@ const REPLY_TIMEOUT = "15 seconds";
 
 const Kind = Schema.Literals(["username", "password", "otp"]);
 const HostMessage = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("hello"), version: Schema.Literal(1) }),
+  Schema.Struct({
+    type: Schema.Literal("hello"),
+    version: Schema.Literal(1),
+    secret: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("fill_result"),
     id: Schema.String,
@@ -72,10 +76,41 @@ const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result"
       ? { status: "origin_mismatch" }
       : { status: message.status };
 
-export const layerUnixSocket = (socketPath: string) =>
+export const SECRET_FILE_ENV = "HARNESS_CREDENTIALS_SECRET_FILE";
+
+/** Where the native host installer keeps the per-install secret (contract v2). */
+export const secretFilePath = (home: string, env: NodeJS.ProcessEnv) =>
+  env[SECRET_FILE_ENV]?.trim() ||
+  NodePath.join(home, "Library", "Application Support", "Harness", "native-host", "host.secret");
+
+const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text, "utf8").digest();
+
+type HelloCheck = "ok" | "secret mismatch" | "secret file unusable";
+
+/** Read at every hello, so a rotated secret works without a restart. */
+const checkHello = (secretPath: string, given: string): HelloCheck => {
+  let expected: string;
+  try {
+    const stat = NodeFS.lstatSync(secretPath);
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) {
+      return "secret file unusable";
+    }
+    expected = NodeFS.readFileSync(secretPath, "utf8").trim();
+  } catch {
+    return "secret file unusable";
+  }
+  if (expected.length < 32) return "secret file unusable";
+  // Hashed first: equal lengths for timingSafeEqual, and no length leak.
+  return NodeCrypto.timingSafeEqual(sha256(given.trim()), sha256(expected))
+    ? "ok"
+    : "secret mismatch";
+};
+
+export const layerUnixSocket = (socketPath: string, secretPath: string) =>
   Layer.effect(
     ExtensionBridge,
     Effect.gen(function* () {
+      const runSync = Effect.runSyncWith(yield* Effect.context<never>());
       let host: NodeNet.Socket | null = null;
       const pending = new Map<string, (reply: FillReply) => void>();
 
@@ -103,6 +138,13 @@ export const layerUnixSocket = (socketPath: string) =>
             const message = decodeHostMessage(line);
             if (Option.isNone(message)) continue;
             if (message.value.type === "hello") {
+              const check = checkHello(secretPath, message.value.secret);
+              if (check !== "ok") {
+                // The current host stays: a rejected hello must not knock out the real one.
+                runSync(Effect.logWarning("credentials host rejected", { reason: check }));
+                socket.destroy();
+                return;
+              }
               if (host !== null && host !== socket) host.destroy();
               host = socket;
               socket.write(READY_LINE);

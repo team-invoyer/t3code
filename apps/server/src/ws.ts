@@ -314,6 +314,8 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
+import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
+import { credentialsRpcHandlers } from "./harness/credentials/rpcHandlers.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1285,6 +1287,7 @@ const TERMINAL_WS_RPC_TAGS = [
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
 const TICKET_WS_RPC_TAGS = Object.values(TICKET_WS_METHODS);
+const CREDENTIALS_WS_RPC_TAGS = Object.values(CREDENTIALS_WS_METHODS);
 
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
@@ -1295,6 +1298,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
   ...TICKET_WS_RPC_TAGS,
+  ...CREDENTIALS_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1304,7 +1308,8 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
-  | (typeof TICKET_WS_RPC_TAGS)[number];
+  | (typeof TICKET_WS_RPC_TAGS)[number]
+  | (typeof CREDENTIALS_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3346,6 +3351,7 @@ const layerWsRpc = (
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
     ticketRpcHandlers(currentSession),
+    credentialsRpcHandlers,
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
