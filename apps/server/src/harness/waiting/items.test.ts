@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { archiveCandidates, groupReady, idle } from "../sessions/readyToArchive.ts";
+import { archiveCandidates, groupReady, idle, markMerged } from "../sessions/readyToArchive.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { baseLayer, recordingEngine } from "../units/testEngine.testkit.ts";
 import { layer as unitBoardLayer, UnitBoard } from "../units/UnitBoard.ts";
@@ -75,6 +75,12 @@ describe("Waiting items from the unit board", () => {
       assert.deepStrictEqual(groupReady(candidates), [
         { ticket: "KAS-042", units: ["U1", "U4"], threadIds: ["t1", "t4"] },
       ]);
+      // A merge seen once stays on the board, so deleting the branch later keeps it merged.
+      yield* markMerged(board, ["1"]);
+      assert.deepStrictEqual(
+        (yield* board.records()).filter((unit) => unit.merged).map((unit) => unit.id),
+        ["1"],
+      );
       // Every ended unit's branch is listed once per folder and branch.
       assert.deepStrictEqual(
         unitBranches(yield* board.records()).map((entry) => entry.branch),

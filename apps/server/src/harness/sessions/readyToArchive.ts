@@ -47,6 +47,12 @@ export function groupReady(
   return [...groups].map(([ticket, group]) => ({ ticket, ...group }));
 }
 
+/** Kept on the board, so a unit stays merged after its branch is deleted. */
+export const markMerged = (board: UnitBoard["Service"], ids: ReadonlyArray<string>) =>
+  Effect.forEach(ids, (id) => board.markMerged(id), { discard: true }).pipe(
+    Effect.catch((error) => Effect.logWarning("Harness: unit merge not recorded", { error })),
+  );
+
 export const readyToArchive = Effect.fn("HarnessSessions.readyToArchive")(function* () {
   const board = yield* UnitBoard;
   const merges = yield* UnitMerges;
@@ -57,7 +63,9 @@ export const readyToArchive = Effect.fn("HarnessSessions.readyToArchive")(functi
     (unit) =>
       unit.merged || unit.branch === null
         ? Effect.succeed(unit.merged)
-        : merges.merged(unit.folder, unit.branch),
+        : merges
+            .merged(unit.folder, unit.branch)
+            .pipe(Effect.tap((merged) => (merged ? markMerged(board, [unit.id]) : Effect.void))),
     { concurrency: 4 },
   );
   if (merged.length === 0) return [];

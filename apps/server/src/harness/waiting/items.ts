@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { ChromeMirror } from "../chrome/ChromeMirror.ts";
+import { markMerged } from "../sessions/readyToArchive.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import { UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
@@ -131,6 +132,17 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
     unitBranches(units),
     (entry) => merges.merged(entry.folder, entry.branch),
     { concurrency: 4 },
+  );
+  yield* markMerged(
+    board,
+    units
+      .filter(
+        (unit) =>
+          unit.state === "ended" &&
+          !unit.merged &&
+          merged.some((entry) => entry.folder === unit.folder && entry.branch === unit.branch),
+      )
+      .map((unit) => unit.id),
   );
   const connected = yield* tickets.connected();
   const chromeConnected = yield* (yield* ChromeMirror).connected;

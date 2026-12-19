@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a process this server did not start, to prove Stop never reaches it.
 import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -14,6 +15,7 @@ import {
   makeRuns,
   projectRuns,
   runArgv,
+  underRoot,
   type RunDefinition,
 } from "./HarnessRuns.ts";
 import { LOG_LINES, RunLog, stripAnsi } from "./runLog.ts";
@@ -184,6 +186,14 @@ describe("run commands", () => {
     assert.strictEqual(mailTotal({ messages_count: 2 }), 2);
     assert.isNull(mailTotal({ unexpected: true }));
     assert.isNull(mailTotal(null));
+  });
+
+  it("lists only projects inside the projects root", () => {
+    const root = "/Users/me/Code";
+    assert.isTrue(underRoot(NodePath.posix, root, "/Users/me/Code/kas"));
+    assert.isFalse(underRoot(NodePath.posix, root, root));
+    assert.isFalse(underRoot(NodePath.posix, root, "/Users/me/Code-old/kas"));
+    assert.isFalse(underRoot(NodePath.posix, root, "/Users/me/work/t3code"));
   });
 });
 

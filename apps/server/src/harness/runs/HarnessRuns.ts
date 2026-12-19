@@ -18,6 +18,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
+import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { SERVER_ONLY_ENV } from "../accounts/sharedHome.ts";
 import { RunLog } from "./runLog.ts";
 
@@ -283,11 +284,12 @@ export const makeRuns = Effect.fn("HarnessRuns.make")(function* (
   });
 });
 
-/** Commands of every T3 project that is not archived. */
+/** Commands of every T3 project under the Harness projects root that is not archived. */
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* ProjectService;
+  const folders = yield* ProjectFolders;
 
   const packageRunner = Effect.fn("HarnessRuns.packageRunner")(function* (folder: string) {
     const has = (file: string) =>
@@ -311,7 +313,13 @@ const make = Effect.gen(function* () {
     const shells = yield* projects
       .listShells()
       .pipe(Effect.mapError((error) => runsError("list", "unexpected", error.message)));
-    const live = shells.filter((project) => (project.archivedAt ?? null) === null);
+    const root = yield* folders
+      .root()
+      .pipe(Effect.mapError((error) => runsError("list", "unexpected", error.message)));
+    const live = shells.filter(
+      (project) =>
+        (project.archivedAt ?? null) === null && underRoot(path, root, project.workspaceRoot),
+    );
     const perProject = yield* Effect.forEach(
       live,
       (project) =>
@@ -326,6 +334,16 @@ const make = Effect.gen(function* () {
 
   return yield* makeRuns(definitions);
 });
+
+/** A folder inside `root`, not the root itself. */
+export function underRoot(
+  path: Pick<Path.Path, "relative" | "isAbsolute">,
+  root: string,
+  folder: string,
+) {
+  const relative = path.relative(root, folder);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
 
 export function mailTotal(json: unknown): number | null {
   if (json === null || typeof json !== "object") return null;
