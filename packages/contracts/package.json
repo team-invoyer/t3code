@@ -26,6 +26,10 @@
     "./credentialVault": {
       "types": "./src/credentialVault.ts",
       "import": "./src/credentialVault.ts"
+    },
+    "./harnessProjects": {
+      "types": "./src/harnessProjects.ts",
+      "import": "./src/harnessProjects.ts"
     }
   },
   "scripts": {
