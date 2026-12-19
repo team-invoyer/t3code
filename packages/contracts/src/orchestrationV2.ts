@@ -3785,12 +3785,16 @@ export const OrchestrationV2Command = Schema.Union([
     displayKey: TrimmedNonEmptyString,
     title: TrimmedNonEmptyString,
     source: ThreadIssueLinkSource,
+    /** Who linked it, stamped by the server. Absent when the sender is unknown. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.issue.unlink"),
     commandId: CommandId,
     threadId: ThreadId,
     ...ThreadIssueKey.fields,
+    /** Who unlinked it, stamped by the server. Absent when the sender is unknown. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.watch"),

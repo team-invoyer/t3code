@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a Unix socket server with a 0600 socket file has no Effect platform API; setup runs once inside listen().
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -153,7 +154,68 @@ const checkHello = (secretPath: string, given: string): HelloCheck => {
     : "secret mismatch";
 };
 
-export const layerUnixSocket = (socketPath: string, secretPath: string) =>
+/** The socket address (`d0x...`) of the first file in an `lsof -F d` listing. */
+export const socketDevice = (listing: string): string | null =>
+  listing
+    .split("\n")
+    .find((line) => line.startsWith("d"))
+    ?.slice(1) ?? null;
+
+/** The process, other than `self`, whose socket is connected to `device` in an `lsof -F pn` listing. */
+export const pidConnectedTo = (listing: string, device: string, self: number): number | null => {
+  let pid: number | null = null;
+  for (const line of listing.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line === `n->${device}` && pid !== null && pid !== self) return pid;
+  }
+  return null;
+};
+
+export const isChromeExecutable = (command: string) =>
+  NodePath.basename(command.trim()) === "Google Chrome";
+
+const commandText = (file: string, args: ReadonlyArray<string>) =>
+  new Promise<string>((resolve) =>
+    NodeChildProcess.execFile(file, [...args], { timeout: 5000 }, (error, stdout) =>
+      resolve(error === null ? stdout : ""),
+    ),
+  );
+
+/**
+ * Whether the process at the other end of `socket` was started by Google Chrome, as the native
+ * host is. The host secret alone is a file an agent could read. Any doubt refuses.
+ */
+export const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean> => {
+  const fd = (socket as unknown as { readonly _handle?: { readonly fd?: number } })._handle?.fd;
+  if (typeof fd !== "number" || fd < 0) return false;
+  const own = await commandText("/usr/sbin/lsof", [
+    "-a",
+    "-p",
+    String(process.pid),
+    "-d",
+    String(fd),
+    "-U",
+    "-F",
+    "d",
+  ]);
+  const device = socketDevice(own);
+  if (device === null) return false;
+  const peer = pidConnectedTo(
+    await commandText("/usr/sbin/lsof", ["-U", "-F", "pn"]),
+    device,
+    process.pid,
+  );
+  if (peer === null) return false;
+  const parent = Number((await commandText("/bin/ps", ["-o", "ppid=", "-p", String(peer)])).trim());
+  if (!Number.isInteger(parent) || parent <= 1) return false;
+  return isChromeExecutable(await commandText("/bin/ps", ["-o", "comm=", "-p", String(parent)]));
+};
+
+export const layerUnixSocket = (
+  socketPath: string,
+  secretPath: string,
+  peerIsHost: (socket: NodeNet.Socket) => Promise<boolean> = peerIsChromeHost,
+) =>
   Layer.effect(
     ExtensionBridge,
     Effect.gen(function* () {
@@ -192,17 +254,30 @@ export const layerUnixSocket = (socketPath: string, secretPath: string) =>
             if (Option.isNone(message)) continue;
             if (message.value.type === "hello") {
               const check = checkHello(secretPath, message.value.secret);
-              if (check !== "ok") {
-                // The current host stays: a rejected hello must not knock out the real one.
-                runSync(Effect.logWarning("credentials host rejected", { reason: check }));
+              // The current host stays: a rejected hello must not knock out the real one.
+              const reject = (reason: string) => {
+                runSync(Effect.logWarning("credentials host rejected", { reason }));
                 socket.destroy();
+              };
+              if (check !== "ok") {
+                reject(check);
                 return;
               }
-              if (host !== null && host !== socket) host.destroy();
-              host = socket;
-              socket.write(READY_LINE);
-              emitMirror({ type: "host", connected: true });
-              continue;
+              // Nothing else is read from this socket until its peer is known.
+              socket.pause();
+              void peerIsHost(socket).then(
+                (isHost) => {
+                  if (socket.destroyed) return;
+                  if (!isHost) return reject("peer is not started by Google Chrome");
+                  if (host !== null && host !== socket) host.destroy();
+                  host = socket;
+                  socket.write(READY_LINE);
+                  emitMirror({ type: "host", connected: true });
+                  socket.resume();
+                },
+                () => reject("peer check failed"),
+              );
+              return;
             }
             if (host !== socket) continue;
             if (message.value.type === "mirror_frame" || message.value.type === "mirror_state") {

@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -22,6 +23,35 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as SessionRule from "./sessionRule.ts";
+
+describe("inheritTicketLink", () => {
+  const code = (key: string) =>
+    SessionRule.invoyerIssueLink({
+      code: key,
+      projectId: ProjectId.make("project:inherit"),
+      createdBy: "user",
+      linkedAt: "2026-12-19T00:00:00.000Z",
+    });
+
+  it("gives a delegated child its parent's code", () => {
+    const child = SessionRule.inheritTicketLink(
+      { issues: undefined },
+      { issues: [code("INVR-595")] },
+    );
+    assert.strictEqual(SessionRule.ticketCodeOf(child), "INVR-595");
+  });
+
+  it("keeps a child's own code", () => {
+    const child = SessionRule.inheritTicketLink(
+      { issues: [code("INVR-600")] },
+      { issues: [code("INVR-595")] },
+    );
+    assert.deepStrictEqual(
+      child.issues?.map((link) => link.key),
+      ["INVR-600"],
+    );
+  });
+});
 
 describe("sessionTicketCode", () => {
   it("refuses a session without a code", () => {
@@ -91,6 +121,7 @@ const create = (
     readonly ticketCode?: string;
     readonly instanceId?: ProviderInstanceId;
     readonly senderThreadId?: ThreadId;
+    readonly worktreePath?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -105,7 +136,7 @@ const create = (
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath: extra.worktreePath ?? null,
       createdBy: extra.senderThreadId === undefined ? "user" : "agent",
       creationSource: "web",
       ...(extra.ticketCode === undefined ? {} : { ticketCode: extra.ticketCode }),
@@ -195,11 +226,114 @@ describe("thread.create under the Harness session rule", () => {
           host: "invoyer.cloud",
           scope: "today",
           key: "INVR-595",
+          createdBy: "user",
         }),
       );
       assert.strictEqual(refusalReason(exit), "ticket_code_required");
       assert.lengthOf(yield* issuesOf("thread:unlink"), 1);
     }).pipe(Effect.provide(layerWith("session-rule-unlink", true))),
+  );
+
+  it.effect("lets only the owner link or unlink an Invoyer task code", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* create("thread:repoint", { ticketCode: "INVR-595" });
+      const link = (key: string, createdBy: "user" | "agent", tracker = "invoyer") =>
+        orchestrator.dispatch({
+          type: "thread.issue.link",
+          commandId: CommandId.make(`link:${key}:${createdBy}:${tracker}`),
+          threadId: ThreadId.make("thread:repoint"),
+          tracker: IssueTrackerKind.make(tracker),
+          host: tracker === "invoyer" ? "invoyer.cloud" : "github.com",
+          scope: tracker === "invoyer" ? "today" : "acme/app",
+          key,
+          projectId,
+          url: "https://invoyer.cloud/",
+          displayKey: key,
+          title: key,
+          source: createdBy === "user" ? "manual" : "agent",
+          createdBy,
+        });
+      const unlink = (key: string, createdBy: "user" | "agent") =>
+        orchestrator.dispatch({
+          type: "thread.issue.unlink",
+          commandId: CommandId.make(`unlink:${key}:${createdBy}`),
+          threadId: ThreadId.make("thread:repoint"),
+          tracker: IssueTrackerKind.make("invoyer"),
+          host: "invoyer.cloud",
+          scope: "today",
+          key,
+          createdBy,
+        });
+
+      assert.strictEqual(
+        refusalReason(yield* Effect.exit(link("INVR-600", "agent"))),
+        "owner_only",
+      );
+      yield* link("INVR-600", "user");
+      assert.strictEqual(
+        refusalReason(yield* Effect.exit(unlink("INVR-595", "agent"))),
+        "owner_only",
+      );
+      yield* link("7", "agent", "github");
+      assert.deepStrictEqual(
+        (yield* issuesOf("thread:repoint")).map((issue) => issue.key),
+        ["INVR-595", "INVR-600", "7"],
+      );
+      yield* unlink("INVR-595", "user");
+      assert.strictEqual(
+        SessionRule.ticketCodeOf({ issues: yield* issuesOf("thread:repoint") }),
+        "INVR-600",
+      );
+    }).pipe(Effect.provide(layerWith("session-rule-repoint", true))),
+  );
+
+  it.effect("lets only the owner answer a pending question", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* create("thread:answer", { ticketCode: "INVR-595" });
+      const respond = (createdBy: "user" | "agent" | undefined) =>
+        Effect.exit(
+          orchestrator.dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make(`respond:${String(createdBy)}`),
+            threadId: ThreadId.make("thread:answer"),
+            requestId: RuntimeRequestId.make("request:smoke-pass"),
+            answers: { q: "Yes, PASS" },
+            ...(createdBy === undefined ? {} : { createdBy, creationSource: "mcp" as const }),
+          }),
+        );
+
+      assert.strictEqual(refusalReason(yield* respond("agent")), "owner_only");
+      assert.strictEqual(refusalReason(yield* respond(undefined)), "owner_only");
+      // The owner's answer passes the rule; this request does not exist, so dispatch says so.
+      const owner = yield* respond("user");
+      assert.isTrue(Exit.isFailure(owner));
+      const error = Cause.squash((owner as Exit.Failure<unknown, unknown>).cause);
+      assert.strictEqual((error as { _tag: string })._tag, "OrchestratorDispatchError");
+      assert.include(String((error as { cause: unknown }).cause), "was not found");
+    }).pipe(Effect.provide(layerWith("session-rule-answer", true))),
+  );
+
+  it.effect("gives a fork its source's task code", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* create("thread:fork-source", { ticketCode: "INVR-595", worktreePath: "/tmp/wt" });
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork:side"),
+        sourceThreadId: ThreadId.make("thread:fork-source"),
+        targetThreadId: ThreadId.make("thread:fork-target"),
+        sourcePoint: { type: "latest_stable" },
+        sideChat: true,
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      assert.strictEqual(
+        SessionRule.ticketCodeOf({ issues: yield* issuesOf("thread:fork-target") }),
+        "INVR-595",
+      );
+    }).pipe(Effect.provide(layerWith("session-rule-fork", true))),
   );
 
   it.effect("leaves T3 unchanged when the rule is not provided", () =>

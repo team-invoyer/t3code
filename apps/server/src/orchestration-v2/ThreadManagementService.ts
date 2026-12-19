@@ -120,6 +120,9 @@ export function withCreationProvenance(
     case "thread.merge_back":
     case "delegated_task.request":
       return { ...command, ...provenance };
+    case "thread.issue.link":
+    case "thread.issue.unlink":
+      return { ...command, createdBy: provenance.createdBy };
     default:
       return command;
   }

@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -16,16 +17,27 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
+import { OWNER_SECRET, secretCommandRefusal, secretFilePath } from "./ownerSecrets.ts";
 import { scan, settingsDigest, type SettingsSource } from "./projectSettings.ts";
 import * as SshConfig from "./sshConfig.ts";
 
 /** Said to an agent that tries to work in a git worktree, whichever tool it uses for it. */
 export const NO_WORKSPACE =
   "This app works on a git branch in the project folder, not in a worktree or any second working folder. Commit or stash here and switch branch; if the changes here are not yours, ask the owner.";
-export const HOOK_MATCHER = "Bash|Monitor|Agent|Task|EnterWorktree";
+/** The tools that read or write a file by path; none may touch the owner's secrets. */
+const FILE_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
+export const HOOK_MATCHER = [
+  "Bash",
+  "Monitor",
+  "Agent",
+  "Task",
+  "EnterWorktree",
+  ...FILE_TOOLS,
+].join("|");
 /** The hook's limit in the CLI; when a hook runs out of time the CLI may let the command through. */
 export const HOOK_SECONDS = 3600;
 const PATIENCE_MS = 3590_000;
+const NO_ANSWER = "The owner did not answer in time, so the command was not run.";
 const LOG_ROWS = 200;
 
 export type GateVerdict =
@@ -310,6 +322,11 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     command: string,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
+    const secret = secretCommandRefusal(command);
+    if (secret !== undefined) {
+      yield* record({ threadId, command, hosts: [], status: "refused", reason: secret });
+      return { behavior: "deny", reason: secret } satisfies GateVerdict;
+    }
     if (makesWorktree(command)) {
       yield* record({ threadId, command, hosts: [], status: "refused", reason: NO_WORKSPACE });
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
@@ -338,15 +355,18 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       destructive: reason,
       sessionAllowed: sessionAllowed(hits),
     };
-    const answer = yield* ask(question).pipe(
-      Effect.timeoutOrElse({
-        duration: PATIENCE_MS,
-        orElse: () => Effect.succeed({ type: "deny", message: undefined } as OwnerAnswer),
-      }),
+    const answered = yield* ask(question).pipe(
+      Effect.timeoutOption(PATIENCE_MS),
       Effect.onInterrupt(() =>
         record({ threadId, command, hosts, status: "closed", reason: "The hook stopped waiting." }),
       ),
     );
+    // No answer in time is not the owner's no; the log says so.
+    if (Option.isNone(answered)) {
+      yield* record({ threadId, command, hosts, status: "closed", reason: "timeout" });
+      return { behavior: "deny", reason: NO_ANSWER } satisfies GateVerdict;
+    }
+    const answer = answered.value;
     if (answer.type === "deny") {
       const message = answer.message?.trim() ?? "";
       yield* record({
@@ -401,6 +421,18 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         return isolation === "worktree"
           ? ({ behavior: "deny", reason: NO_WORKSPACE } as const)
           : undefined;
+      }
+      if (FILE_TOOLS.includes(toolName)) {
+        const secretPath = secretFilePath(toolInput);
+        if (secretPath === undefined) return undefined;
+        yield* record({
+          threadId,
+          command: `${toolName} ${secretPath}`,
+          hosts: [],
+          status: "refused",
+          reason: OWNER_SECRET,
+        });
+        return { behavior: "deny", reason: OWNER_SECRET } as const;
       }
       // the tools that run shell text; a sub-agent's Bash calls reach this hook as `Bash`
       if (toolName !== "Bash" && toolName !== "Monitor") return undefined;
