@@ -534,6 +534,7 @@ import { HarnessProjectRpcs } from "./harnessProjects.ts";
 import { HarnessSessionsRpcs } from "./harnessSessions.ts";
 import { HarnessToolsRpcs } from "./harnessTools.ts";
 import { HarnessChromeRpcs } from "./harnessChrome.ts";
+import { HarnessPushRpcs } from "./harnessPush.ts";
 import { HarnessUnitRpcs } from "./harnessUnits.ts";
 import { HarnessWaitingRpcs } from "./harnessWaiting.ts";
 import { AgentSessionImportRefusedError } from "./harnessImports.ts";
@@ -3039,4 +3040,5 @@ export const WsRpcGroup = RpcGroup.make(
   .merge(HarnessGateRpcs)
   .merge(HarnessToolsRpcs)
   .merge(HarnessChromeRpcs)
+  .merge(HarnessPushRpcs)
   .middleware(RpcScopeAuthorization);

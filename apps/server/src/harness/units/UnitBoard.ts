@@ -1,9 +1,12 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { HarnessPush } from "../push/HarnessPush.ts";
+import { pushAlert } from "../push/senders.ts";
 import { column, parkedQuestions, type Column, type UnitEnd } from "./board.ts";
 import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngine.ts";
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
@@ -33,6 +36,13 @@ const UnitSchema = Schema.Struct({
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
+
+/** What ending a unit did: the queued unit it starts, the parked batch it sends, the unit itself. */
+interface Ended {
+  readonly next: Unit | undefined;
+  readonly batch: WaitingItem | null;
+  readonly finished: Unit | null;
+}
 const StateSchema = Schema.Struct({ units: Schema.Array(UnitSchema) });
 type State = typeof StateSchema.Type;
 
@@ -107,6 +117,7 @@ function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | 
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const engine = yield* HarnessEngine;
+  const push = yield* Effect.serviceOption(HarnessPush);
   const store = yield* jsonState("harness-units.json", StateSchema, { units: [] } as State);
   const folderOf = (folder: string) => path.resolve(folder);
   const replace = (state: State, id: string, change: (unit: Unit) => Unit): State => ({
@@ -135,10 +146,10 @@ const make = Effect.gen(function* () {
   };
 
   const ended: UnitBoard["Service"]["ended"] = Effect.fn("UnitBoard.ended")(function* (input) {
-    const { next, batch } = yield* store.update((state) => {
+    const { next, batch, finished } = yield* store.update<Ended, never, never>((state) => {
       const unit = state.units.find((entry) => entry.id === input.id);
       if (unit === undefined || unit.state === "ended") {
-        return Effect.succeed([{ next: undefined, batch: null }, state] as const);
+        return Effect.succeed([{ next: undefined, batch: null, finished: null }, state] as const);
       }
       const done = replace(state, input.id, (entry) => ({
         ...entry,
@@ -150,8 +161,20 @@ const make = Effect.gen(function* () {
         threadId: input.threadId ?? entry.threadId ?? null,
       }));
       const settled = settle(done, unit.ticket, unit.folder);
-      return Effect.succeed([{ next: settled.next, batch: settled.batch }, settled.state] as const);
+      return Effect.succeed([
+        { next: settled.next, batch: settled.batch, finished: unit },
+        settled.state,
+      ] as const);
     });
+    if (finished !== null && Option.isSome(push)) {
+      yield* push.value.alert(
+        pushAlert("unitFinished", {
+          title: finished.title,
+          ticket: finished.ticket,
+          threadId: input.threadId ?? finished.threadId ?? finished.coordinatorThreadId,
+        }),
+      );
+    }
     if (batch !== null) {
       yield* engine.notifyOwner(batch).pipe(
         Effect.catch((error) =>

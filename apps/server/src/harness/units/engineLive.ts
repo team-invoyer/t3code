@@ -13,9 +13,12 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { HarnessPush } from "../push/HarnessPush.ts";
+import { pushAlert } from "../push/senders.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { HarnessEngine, HarnessEngineError } from "./HarnessEngine.ts";
+import { PARKED_TOPIC } from "./UnitBoard.ts";
 
 // HarnessEngine over T3's orchestration: the supervisor's messages, rollovers, stops and queued
 // units become ordinary thread commands, sent as the server (never as the owner). What is meant
@@ -34,6 +37,7 @@ export const make = Effect.gen(function* () {
   const folders = yield* ProjectFolders;
   const notices = yield* OwnerNotices;
   const router = yield* Effect.serviceOption(AccountRouter);
+  const push = yield* Effect.serviceOption(HarnessPush);
 
   const thread = (threadId: string, operation: string) =>
     threads.getThreadProjection(ThreadId.make(threadId)).pipe(Effect.mapError(failWith(operation)));
@@ -173,6 +177,17 @@ export const make = Effect.gen(function* () {
 
     notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
       yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
+      if (Option.isSome(push)) {
+        yield* push.value.alert(
+          pushAlert("waiting", {
+            title: item.title,
+            ticket: item.topic.startsWith(PARKED_TOPIC)
+              ? item.topic.slice(PARKED_TOPIC.length)
+              : null,
+            threadId: item.threadId,
+          }),
+        );
+      }
     }),
 
     withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {

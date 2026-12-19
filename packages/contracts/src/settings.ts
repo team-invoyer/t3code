@@ -1425,6 +1425,20 @@ export const StorageCleanupReport = Schema.Struct({
 });
 export type StorageCleanupReport = typeof StorageCleanupReport.Type;
 
+const pushSetting = TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("")));
+
+/** Harness phone alerts: the APNs token key and the FCM service account. Never the keys themselves. */
+export const HarnessPushSettings = Schema.Struct({
+  apnsKeyId: pushSetting,
+  apnsTeamId: pushSetting,
+  apnsBundleId: pushSetting,
+  /** The AuthKey_<id>.p8 file from developer.apple.com. */
+  apnsKeyPath: pushSetting,
+  /** The service-account JSON file from the Firebase console. */
+  fcmServiceAccountPath: pushSetting,
+});
+export type HarnessPushSettings = typeof HarnessPushSettings.Type;
+
 export const StorageCleanupSettings = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
     Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
@@ -1491,6 +1505,10 @@ export const ServerSettings = Schema.Struct({
   /** Harness 1Password bridge: the `op` binary and the vault id. Empty: fills answer op_unavailable. */
   harnessOpPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   harnessVaultId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Harness phone alerts. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* env. */
+  harnessPush: HarnessPushSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(HarnessPushSettings)({}))),
+  ),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -2321,6 +2339,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   harnessOpPath: Schema.optionalKey(TrimmedString),
   harnessVaultId: Schema.optionalKey(TrimmedString),
+  harnessPush: Schema.optionalKey(HarnessPushSettings),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
@@ -2529,8 +2548,9 @@ export function requiredScopesForServerSettingsPatch(
     if (value === undefined) continue;
     if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
-    } else if (key === "harnessOpPath" || key === "harnessVaultId") {
-      // Which `op` binary and vault hands agents' fills their passwords: an owner decision.
+    } else if (key === "harnessOpPath" || key === "harnessVaultId" || key === "harnessPush") {
+      // Which `op` binary and vault hands agents' fills their passwords, and which key files the
+      // host signs phone alerts with: owner decisions.
       changesAccess = true;
       changesSettings = true;
     } else if (

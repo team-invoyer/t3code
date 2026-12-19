@@ -62,6 +62,10 @@
     "./harnessChrome": {
       "types": "./src/harnessChrome.ts",
       "import": "./src/harnessChrome.ts"
+    },
+    "./harnessPush": {
+      "types": "./src/harnessPush.ts",
+      "import": "./src/harnessPush.ts"
     }
   },
   "scripts": {

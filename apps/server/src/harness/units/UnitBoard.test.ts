@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { HarnessPush } from "../push/HarnessPush.ts";
 import { column, parkedQuestions } from "./board.ts";
 import { reconcileWorking, unitIdFor } from "./delegation.ts";
 import { HarnessSupervisor } from "./Supervisor.ts";
@@ -19,9 +20,19 @@ const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
   branch: `feature/${id}`,
 });
 
+/** Phone alerts the board raised, by kind and title. */
+const pushed: Array<string> = [];
+const recordingPush = HarnessPush.of({
+  register: () => Effect.succeed(false),
+  unregister: () => Effect.void,
+  alert: (alert) => Effect.sync(() => void pushed.push(`${alert.kind} ${alert.title}`)),
+  drain: Effect.void,
+});
+
 const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
   unitBoardLayer.pipe(
     Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
+    Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
     Layer.provideMerge(baseLayer("harness-units-test-")),
   );
 
@@ -117,6 +128,7 @@ describe("parkedQuestions", () => {
 describe("UnitBoard", () => {
   it.effect("queues a second unit of the same ticket folder while one works", () => {
     const recorded = recordingEngine();
+    pushed.length = 0;
     return Effect.gen(function* () {
       const board = yield* UnitBoard;
       assert.strictEqual(yield* board.request(unit("u1")), "started");
@@ -139,6 +151,8 @@ describe("UnitBoard", () => {
       // Ending u1 again (a late duplicate event) must not start anything else.
       yield* board.ended({ id: "u1", end: "completed", report: "again" });
       assert.strictEqual(recorded.launched.length, 1);
+      // The owner's phone hears of u1's end once.
+      assert.deepStrictEqual(pushed.splice(0), ["unitFinished Unit u1"]);
       assert.strictEqual(yield* board.request(unit("u3")), "queued");
 
       const [ticket] = yield* board.board();

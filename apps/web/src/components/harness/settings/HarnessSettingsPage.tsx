@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { HarnessPushSettings } from "@t3tools/contracts/settings";
 import { T, useGT, useLocale } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -24,6 +25,7 @@ const SECTIONS = [
   "projects",
   "onepassword",
   "notifications",
+  "phone",
   "appearance",
 ] as const;
 type SectionId = (typeof SECTIONS)[number];
@@ -488,6 +490,61 @@ function NotificationsSection() {
   );
 }
 
+type PushField = keyof HarnessPushSettings;
+
+/** APNs and FCM for this host's phone alerts: ids and key-file paths, never the keys. */
+function PhoneAlertsSection() {
+  const gt = useGT();
+  const push = usePrimarySettings((settings) => settings.harnessPush);
+  const updateSettings = useUpdatePrimarySettings();
+  // The server takes the group whole, so one field's save sends the other four as they are.
+  const save = (field: PushField) => (value: string) =>
+    updateSettings({ harnessPush: { ...push, [field]: value } });
+  return (
+    <Section
+      id="phone"
+      title={gt`Phone alerts`}
+      note={gt`This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.`}
+    >
+      <TextSettingRow
+        label={gt`APNs key id`}
+        note={gt`The 10-character id of the APNs key.`}
+        value={push.apnsKeyId}
+        placeholder="ABC123DEFG"
+        onSave={save("apnsKeyId")}
+      />
+      <TextSettingRow
+        label={gt`Apple team id`}
+        note={gt`From Membership details on developer.apple.com.`}
+        value={push.apnsTeamId}
+        placeholder="TEAM123456"
+        onSave={save("apnsTeamId")}
+      />
+      <TextSettingRow
+        label={gt`iOS bundle id`}
+        note={gt`The Harness app's bundle id.`}
+        value={push.apnsBundleId}
+        placeholder="com.example.harness"
+        onSave={save("apnsBundleId")}
+      />
+      <TextSettingRow
+        label={gt`APNs key file`}
+        note={gt`Full path to the AuthKey .p8 file.`}
+        value={push.apnsKeyPath}
+        placeholder="/Users/you/.harness/keys/AuthKey_ABC123DEFG.p8"
+        onSave={save("apnsKeyPath")}
+      />
+      <TextSettingRow
+        label={gt`FCM service account`}
+        note={gt`Full path to the Firebase service-account JSON file.`}
+        value={push.fcmServiceAccountPath}
+        placeholder="/Users/you/.harness/keys/firebase-service-account.json"
+        onSave={save("fcmServiceAccountPath")}
+      />
+    </Section>
+  );
+}
+
 function AppearanceSection() {
   const gt = useGT();
   const { appearanceMode } = useTheme();
@@ -538,7 +595,7 @@ function AppearanceSection() {
   );
 }
 
-/** T10 Settings: Claude only, Invoyer, project folders, 1Password, notifications, appearance. */
+/** T10 Settings: Claude only, Invoyer, project folders, 1Password, notifications, phone alerts, appearance. */
 export function HarnessSettingsPage() {
   const gt = useGT();
   const [active, setActive] = useState<SectionId>("claude");
@@ -548,6 +605,7 @@ export function HarnessSettingsPage() {
     projects: gt`Projects`,
     onepassword: gt`1Password`,
     notifications: gt`Notifications`,
+    phone: gt`Phone alerts`,
     appearance: gt`Appearance`,
   };
   return (
@@ -578,6 +636,7 @@ export function HarnessSettingsPage() {
           <ProjectsSection />
           <OnePasswordSection />
           <NotificationsSection />
+          <PhoneAlertsSection />
           <AppearanceSection />
         </div>
       </div>
