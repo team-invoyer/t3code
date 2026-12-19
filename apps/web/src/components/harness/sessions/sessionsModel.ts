@@ -11,7 +11,7 @@ import type {
 } from "@t3tools/contracts/harnessSessions";
 
 /** The signed-in account; threads with no placement run on it. */
-export const MAIN_ACCOUNT_ID = "main";
+const MAIN_ACCOUNT_ID = "main";
 
 export interface SessionRow {
   readonly key: string;

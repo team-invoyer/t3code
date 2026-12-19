@@ -43,7 +43,7 @@ function canonical(value: unknown): unknown {
 }
 
 /** The parts of one settings file that can change what runs; a file that is not JSON counts whole. */
-export function settingsPart(text: string): string | undefined {
+function settingsPart(text: string): string | undefined {
   if (text.trim() === "") return undefined;
   let parsed: unknown;
   try {
@@ -71,7 +71,7 @@ export function settingsPart(text: string): string | undefined {
 }
 
 /** The frontmatter of a skill, command or agent file, when it has a `hooks` key of its own. */
-export function frontmatterHooks(text: string): string | undefined {
+function frontmatterHooks(text: string): string | undefined {
   if (!text.startsWith("---")) return undefined;
   const rest = text.slice(3);
   const end = rest.indexOf("\n---");

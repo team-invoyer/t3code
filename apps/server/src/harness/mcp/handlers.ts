@@ -44,7 +44,7 @@ const clip = (text: string, chars: number) => {
 };
 
 /** `get_ticket` without `field`: every long text field cut to `FIELD_CHARS`. */
-export function cutTicket(ticket: TicketDetail): {
+function cutTicket(ticket: TicketDetail): {
   readonly ticket: TicketDetail;
   readonly cut: ReadonlyArray<TicketTextField>;
 } {

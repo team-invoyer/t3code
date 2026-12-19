@@ -58,7 +58,7 @@ const failWith =
   (operation: string, reason: HarnessProjectErrorReason) => (cause: { readonly message: string }) =>
     new HarnessProjectError({ operation, reason, detail: cause.message });
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspaces = yield* ProjectWorkspaces;

@@ -15,7 +15,7 @@ type GT = ReturnType<typeof useGT>;
  * Sessions stopped on the owner: T3 approvals (the Harness gate's command asks arrive as these)
  * and questions. Each opens its chat, where the request is answered.
  */
-export function threadWaitingItems(
+function threadWaitingItems(
   shells: ReadonlyArray<EnvironmentThreadShell>,
   gt: GT,
 ): Array<WaitingItem> {
@@ -48,10 +48,7 @@ export function threadWaitingItems(
   return items;
 }
 
-export function cardWaitingItems(
-  cards: ReadonlyArray<HarnessOwnerCard>,
-  gt: GT,
-): Array<WaitingItem> {
+function cardWaitingItems(cards: ReadonlyArray<HarnessOwnerCard>, gt: GT): Array<WaitingItem> {
   return cards.map((card): WaitingItem => {
     const base = {
       id: `card:${card.id}`,
@@ -93,7 +90,7 @@ export function cardWaitingItems(
   });
 }
 
-export function settingsWaitingItems(
+function settingsWaitingItems(
   cards: ReadonlyArray<HarnessSettingsCard>,
   gt: GT,
 ): Array<WaitingItem> {

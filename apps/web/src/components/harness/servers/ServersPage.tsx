@@ -15,7 +15,7 @@ import {
 import { useHarnessGateClient } from "./harnessGateClient";
 
 /** Hosts in the order their newest command reached them; a row naming two hosts shows under both. */
-export function groupByHost(log: ReadonlyArray<HarnessGateLogRow>) {
+function groupByHost(log: ReadonlyArray<HarnessGateLogRow>) {
   const groups = new Map<string, Array<HarnessGateLogRow>>();
   for (const row of log) {
     for (const host of row.hosts) {

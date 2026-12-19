@@ -72,7 +72,7 @@ export class UnitBoard extends Context.Service<
 const busy = (unit: Unit) => unit.state !== "ended";
 
 /** The ticket's one Waiting-on-you item, once nothing of it works and something new is parked. */
-export function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | null {
+function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | null {
   const mine = units.filter((unit) => unit.ticket === ticket);
   if (mine.some(busy) || !mine.some((unit) => unit.parked.length > 0 && !unit.parkedSent)) {
     return null;
@@ -88,7 +88,7 @@ export function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): Waiting
   };
 }
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const engine = yield* HarnessEngine;
   const store = yield* jsonState("harness-units.json", StateSchema, { units: [] } as State);

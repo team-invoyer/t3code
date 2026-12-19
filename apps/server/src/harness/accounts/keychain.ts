@@ -11,7 +11,7 @@ const ACCOUNT = "harness";
 // `security` exits 44 when the item does not exist.
 const ITEM_NOT_FOUND = 44;
 
-export const keychainService = (accountId: string) => `harness-account-${accountId}`;
+const keychainService = (accountId: string) => `harness-account-${accountId}`;
 
 export class KeychainError extends Schema.TaggedError<KeychainError>()("KeychainError", {
   operation: Schema.Literals(["load", "store", "delete"]),

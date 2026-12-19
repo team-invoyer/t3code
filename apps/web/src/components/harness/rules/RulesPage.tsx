@@ -26,7 +26,10 @@ export interface HarnessRulesReport {
   readonly rows: ReadonlyArray<HarnessRuleRow>;
 }
 
-/** Read-only: Harness never edits the owner's hooks. */
+/**
+ * Read-only: Harness never edits the owner's hooks.
+ * @public Provided once the U13 P1 refusal-log source is wired.
+ */
 export const HarnessRulesReportContext = createContext<HarnessDataState<HarnessRulesReport>>({
   kind: "unwired",
 });

@@ -26,7 +26,7 @@ export interface TodayViewProps {
   readonly onRetryTickets: () => void;
 }
 
-export function todayState(props: Pick<TodayViewProps, "waits" | "ticketsFailure">): TodayState {
+function todayState(props: Pick<TodayViewProps, "waits" | "ticketsFailure">): TodayState {
   if (props.ticketsFailure !== null) return "broke";
   return props.waits.length === 0 ? "clear" : "waiting";
 }

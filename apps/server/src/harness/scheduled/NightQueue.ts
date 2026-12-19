@@ -39,7 +39,7 @@ export function codingStartConfirmed(handoff: TicketHandoff | null): boolean {
   );
 }
 
-export function queueRow(
+function queueRow(
   ticket: TicketSummary,
   handoff: TicketHandoff | null,
   folder: string | null,
