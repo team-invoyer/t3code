@@ -45,7 +45,7 @@ export class ProjectFolders extends Context.Service<
     readonly setRoot: (root: string) => Run<string>;
     /** The folder a linked Invoyer project works in; null when it is not linked. */
     readonly folderFor: (invoyerProjectId: number) => Run<string | null>;
-    /** Creates the folder if missing, reuses it if it exists, and records the link. */
+    /** Creates the folder if missing, adopts an unheld one of that name, and records the link. */
     readonly link: (project: TicketProject) => Run<HarnessProjectRow>;
     /** Stops the folder's running sessions first; the folder, branches and commits stay. */
     readonly unlink: (invoyerProjectId: number) => Run<{ readonly stoppedSessions: number }>;
@@ -71,6 +71,17 @@ export const make = Effect.gen(function* () {
   const rootOf = (state: State) => state.root ?? path.join(home, "Code");
   const read = store.read.pipe(Effect.mapError(failWith("read", "io")));
 
+  const isPlainFolder = Effect.fn("ProjectFolders.isPlainFolder")(
+    function* (root: string, name: string) {
+      const info = yield* fileSystem.stat(path.join(root, name));
+      const real = yield* fileSystem.realPath(path.join(root, name));
+      return (
+        info.type === "Directory" && real === path.join(yield* fileSystem.realPath(root), name)
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   // Under the store lock when linking, so two links cannot be handed the same folder.
   const folderOf = Effect.fn("ProjectFolders.folderOf")(function* (
     state: State,
@@ -89,12 +100,18 @@ export const make = Effect.gen(function* () {
     const root = rootOf(state);
     const onDisk = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
     // macOS folders are case-insensitive: "Kasdar" on disk takes "kasdar".
-    const taken = new Set([
-      ...onDisk.map((name) => name.toLowerCase()),
-      ...state.links
+    const held = new Set(
+      state.links
         .filter((link) => path.dirname(link.folder) === root)
         .map((link) => path.basename(link.folder).toLowerCase()),
-    ]);
+    );
+    // An existing folder named exactly the slug is adopted (owner, 2026-12-19) unless another
+    // project holds it; files and symlinks leading elsewhere still clash.
+    const existing = onDisk.find((name) => name.toLowerCase() === slug);
+    if (existing !== undefined && !held.has(slug) && (yield* isPlainFolder(root, existing))) {
+      return path.join(root, existing);
+    }
+    const taken = new Set([...onDisk.map((name) => name.toLowerCase()), ...held]);
     return path.join(
       root,
       pickFolderName(slug, (name) => taken.has(name)),
