@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 
 import { ServerConfig } from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
@@ -47,11 +48,20 @@ const credentialsSocketPath = Effect.gen(function* () {
   return path.join(runDir, "credentials.sock");
 });
 
-/** The 1Password bridge. `op` path and vault id come from settings, read at start. */
+/**
+ * The 1Password bridge and the Chrome mirror over one native-host socket. `op` path and vault id
+ * are read from settings on every vault load.
+ */
 export const layerCredentials = Layer.unwrap(
   Effect.gen(function* () {
     const settings = yield* ServerSettingsService;
-    const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const opConfig = settings.getSettings.pipe(
+      Effect.map((current) => ({
+        opPath: current.harnessOpPath,
+        vaultId: current.harnessVaultId,
+      })),
+      Effect.orElseSucceed(() => ({ opPath: "", vaultId: "" })),
+    );
     const socketPath = yield* credentialsSocketPath;
     const secretPath = ExtensionBridge.secretFilePath(
       yield* HostProcess.HomeDirectory,
@@ -67,10 +77,9 @@ export const layerCredentials = Layer.unwrap(
         ),
       ),
     );
-    return CredentialsService.layer({
-      opPath: current?.harnessOpPath ?? "",
-      vaultId: current?.harnessVaultId ?? "",
-    }).pipe(Layer.provide(bridge));
+    return Layer.mergeAll(CredentialsService.layer(opConfig), ChromeMirror.layer).pipe(
+      Layer.provide(bridge),
+    );
   }),
 );
 

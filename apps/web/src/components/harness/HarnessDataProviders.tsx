@@ -3,6 +3,7 @@ import {
   type AtomCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -12,6 +13,7 @@ import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-st
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { HARNESS_TOOLS_WS_METHODS, harnessTaskCode } from "@t3tools/contracts/harnessTools";
@@ -33,6 +35,7 @@ import {
   type HarnessDataState,
 } from "./accounts/harnessAccountsClient";
 import { HarnessGateClientContext, type HarnessGateClient } from "./servers/harnessGateClient";
+import { ChromeMirrorSourceContext, type ChromeMirrorSource } from "./smoke/LiveChromeMirror";
 import {
   HarnessSettingsClientContext,
   HarnessSettingsLiveProvider,
@@ -50,6 +53,12 @@ import {
 // interfaces (tests pass fakes); this file is the only place they meet the wire.
 
 const label = (tag: string) => `environment-data:${tag}`;
+// idleTtlMs 0: the stream must end when the last viewer leaves, or Chrome keeps capturing.
+const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:harness-chrome:mirror",
+  tag: HARNESS_CHROME_WS_METHODS.mirror,
+  idleTtlMs: 0,
+});
 const command = {
   ticketsToday: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(TICKET_WS_METHODS.ticketsToday),
@@ -388,6 +397,10 @@ function HarnessLiveProviders(props: {
   const shells = useQuietThreadShells();
   const projects = useProjects();
   const live = useStableCallback(() => ({ shells, projects }));
+  const chromeMirrorSource: ChromeMirrorSource = (tabId, onEvent) =>
+    registry.subscribe(chromeMirror({ environmentId, input: { tabId } }), (result) => {
+      if (result._tag === "Success") onEvent(result.value);
+    });
   const open = useStableCallback((threadId: string) => {
     void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
   });
@@ -461,7 +474,11 @@ function HarnessLiveProviders(props: {
             await write(command.credentialsLock, { environmentId, input: {} }, credentials.refresh);
           }}
         >
-          <HarnessSourceProvider source={source}>{props.children}</HarnessSourceProvider>
+          <HarnessSourceProvider source={source}>
+            <ChromeMirrorSourceContext value={chromeMirrorSource}>
+              {props.children}
+            </ChromeMirrorSourceContext>
+          </HarnessSourceProvider>
         </HarnessSettingsBase>
       </HarnessGateClientContext>
     </HarnessAccountsClientContext>

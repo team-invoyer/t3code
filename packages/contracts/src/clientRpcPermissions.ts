@@ -18,6 +18,7 @@ import { HARNESS_ACCOUNT_WS_METHODS } from "./harnessAccounts.ts";
 import { HARNESS_GATE_WS_METHODS } from "./harnessGate.ts";
 import { HARNESS_PROJECT_WS_METHODS } from "./harnessProjects.ts";
 import { HARNESS_TOOLS_WS_METHODS } from "./harnessTools.ts";
+import { HARNESS_CHROME_WS_METHODS } from "./harnessChrome.ts";
 import { HARNESS_UNIT_WS_METHODS } from "./harnessUnits.ts";
 import { HARNESS_WAITING_WS_METHODS } from "./harnessWaiting.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
@@ -151,6 +152,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_TOOLS_WS_METHODS.draftsDiscard]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.runStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.runStop]: AuthAccessWriteScope,
+  [HARNESS_CHROME_WS_METHODS.mirror]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

@@ -321,6 +321,7 @@ import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
 import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
+import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { harnessAccountRpcHandlers } from "./harness/accounts/rpcHandlers.ts";
@@ -328,6 +329,7 @@ import { harnessGateRpcHandlers } from "./harness/gate/rpcHandlers.ts";
 import { harnessProjectRpcHandlers } from "./harness/projects/rpcHandlers.ts";
 import { harnessSessionsRpcHandlers } from "./harness/sessions/rpcHandlers.ts";
 import { harnessToolsRpcHandlers } from "./harness/tools/rpcHandlers.ts";
+import { harnessChromeRpcHandlers } from "./harness/chrome/rpcHandlers.ts";
 import { layerHarnessUnitRpcs } from "./harness/units/ownerMessage.ts";
 import { harnessWaitingRpcHandlers } from "./harness/waiting/rpcHandlers.ts";
 import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
@@ -1316,6 +1318,7 @@ const HARNESS_WS_RPC_TAGS = [
   ...Object.values(HARNESS_ACCOUNT_WS_METHODS),
   ...Object.values(HARNESS_GATE_WS_METHODS),
   ...Object.values(HARNESS_TOOLS_WS_METHODS),
+  ...Object.values(HARNESS_CHROME_WS_METHODS),
 ];
 
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
@@ -3390,6 +3393,7 @@ const layerWsRpc = (
     harnessAccountRpcHandlers,
     harnessGateRpcHandlers,
     harnessToolsRpcHandlers(currentSession),
+    harnessChromeRpcHandlers,
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
