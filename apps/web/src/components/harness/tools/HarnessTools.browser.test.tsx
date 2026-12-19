@@ -1,0 +1,118 @@
+import { page, userEvent } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { ReactNode } from "react";
+
+import "~/index.css";
+
+import { render } from "../../../../test/render";
+import { NewSessionScreen } from "../new-session/NewSessionScreen";
+import { ProjectsScreen } from "../projects/ProjectsScreen";
+import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
+import { ClientDraftsScreen } from "./ClientDraftsScreen";
+import { HarnessSourceProvider, type HarnessSource } from "./harnessSource";
+import { mockHarnessSource } from "./mockHarnessSource";
+import { ScheduledScreen } from "./ScheduledScreen";
+
+function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
+  const source: HarnessSource = { ...mockHarnessSource, ...overrides };
+  return <HarnessSourceProvider source={source}>{node}</HarnessSourceProvider>;
+}
+
+describe("Harness tool screens", () => {
+  it("refuses a new session for anything but a task code", async () => {
+    const sessionPreview = vi.fn(mockHarnessSource.sessionPreview);
+    const startSession = vi.fn(mockHarnessSource.startSession);
+    await using _screen = await render(
+      withSource({ sessionPreview, startSession }, <NewSessionScreen />),
+    );
+    const field = page.getByLabelText("Task code");
+
+    await userEvent.type(field, "fix the checkout{Enter}");
+    await expect
+      .element(page.getByRole("alert").getByText("That is not a task code.", { exact: false }))
+      .toBeVisible();
+    expect(sessionPreview).not.toHaveBeenCalled();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "kas-042{Enter}");
+    await expect.element(page.getByRole("region", { name: "Session preview" })).toBeVisible();
+    expect(sessionPreview).toHaveBeenCalledWith("KAS-042");
+    expect(startSession).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Start", exact: true }));
+    await vi.waitFor(() => expect(startSession).toHaveBeenCalledWith("KAS-042"));
+  });
+
+  it("asks before unlinking a project and stops its sessions only on confirm", async () => {
+    const unlinkProject = vi.fn(mockHarnessSource.unlinkProject);
+    await using _screen = await render(withSource({ unlinkProject }, <ProjectsScreen />));
+
+    await userEvent.click(page.getByRole("button", { name: "Unlink", exact: true }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(
+        dialog.getByText("2 sessions running in ~/Code/kasdar will be stopped.", { exact: false }),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(unlinkProject).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Unlink", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Stop sessions and unlink" }));
+    await vi.waitFor(() => expect(unlinkProject).toHaveBeenCalledWith(41));
+    expect(unlinkProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("posts a client draft only on Approve and post, with the owner's edit", async () => {
+    const approveDraft = vi.fn(mockHarnessSource.approveDraft);
+    const discardDraft = vi.fn(mockHarnessSource.discardDraft);
+    await using _screen = await render(
+      withSource({ approveDraft, discardDraft }, <ClientDraftsScreen />),
+    );
+    const card = page.getByRole("article", { name: "Draft for BRC-2497" });
+    await expect.element(card).toBeVisible();
+    expect(approveDraft).not.toHaveBeenCalled();
+
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.fill(card.getByLabelText("Draft text"), "Labas, Loreta. Viskas veikia.");
+    expect(approveDraft).not.toHaveBeenCalled();
+    await userEvent.click(card.getByRole("button", { name: "Approve and post" }));
+    await vi.waitFor(() =>
+      expect(approveDraft).toHaveBeenCalledWith("d1", "Labas, Loreta. Viskas veikia."),
+    );
+    expect(discardDraft).not.toHaveBeenCalled();
+  });
+
+  it("switches a scheduled task on only on the owner's click and shows an edited one as switched off", async () => {
+    const scheduledApprove = vi.fn(mockHarnessSource.scheduledApprove);
+    await using screen = await render(withSource({ scheduledApprove }, <ScheduledScreen />));
+    await expect.element(page.getByText("Weekly smoke of checkout")).toBeVisible();
+
+    const edited = screen.container.querySelector('[data-scheduled-state="switchedOff"]');
+    expect(edited?.textContent).toContain("Switched off: text changed");
+    expect(edited?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+    expect(scheduledApprove).not.toHaveBeenCalled();
+
+    const waiting = page.getByRole("button", { name: "Show all" }).nth(1);
+    await userEvent.click(waiting);
+    await userEvent.click(page.getByRole("button", { name: "Approve and switch on" }));
+    await vi.waitFor(() =>
+      expect(scheduledApprove).toHaveBeenCalledWith({
+        taskId: "s2",
+        code: "KAS-042",
+        seen: "9c41e0a2",
+      }),
+    );
+  });
+
+  it("groups archived sessions by task with no group for sessions without one", async () => {
+    const groups = groupArchivedByTicket(await mockHarnessSource.archived());
+    expect(groups.map((group) => group.ticketCode)).toEqual(["BRC-2497", "NORD-118"]);
+
+    await using screen = await render(<ArchivedScreen />);
+    await expect.element(page.getByRole("region", { name: "BRC-2497" })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No task");
+    expect(screen.container.textContent).not.toContain("Scratch notes");
+  });
+});

@@ -62,7 +62,7 @@ describe("Harness shell", () => {
     );
     expect(currentRows(screen.container)).toEqual(["Sessions7"]);
 
-    await act(() => screen.router!.navigate({ to: "/settings/archived" }));
+    await act(() => screen.router!.navigate({ to: "/archived" }));
     await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Archived"]));
 
     await act(() => screen.router!.navigate({ to: "/settings/general" }));
