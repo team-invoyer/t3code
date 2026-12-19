@@ -22577,6 +22577,38 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "197b7c91ddd7ac59": {
+    "t": "p",
+    "i": 1,
+    "c": "This screen is coming soon."
+  },
+  "2fb651f723c4aabd": "Open",
+  "26db0d5be13f2b82": "Harness",
+  "7babc2cceaf32bd5": "Parts",
+  "ebe797dbcd5c90ad": {
+    "t": "span",
+    "i": 1,
+    "c": "Accounts · 5 h window"
+  },
+  "ae330b60a407cb32": "Ticket, session or branch",
+  "26ea1bc60a71e117": "Waiting on you",
+  "9d2f6279b9c6a099": "Tickets",
+  "a9346ae6fb2973e6": "Sessions",
+  "f9b9005fe80547bb": "Smoke runs",
+  "be2737f38221fad0": "Council",
+  "78cf6da4466c441e": "Accounts & usage",
+  "6faa93db80056358": "1 · Brainstorm",
+  "c8ba11ed52e3bdac": "2 · Coding",
+  "156f36d67d08ae7e": "3 · Testing & shipping",
+  "e2409a74e480d0c1": "Blocked",
+  "e1cada604bcf9930": "Night queue",
+  "731d3904b2aecd81": "Units board",
+  "53cb2b081f10e70b": "Client drafts",
+  "7e4c0d20eb03e69d": "Run & preview",
+  "ca31a524af20ad2e": "Scheduled",
+  "795989502de991f3": "Servers",
+  "512c0fd8ae5f4b68": "Archived",
+  "1c7369dcc388381f": "Rules & gates",
   "54be3592ceac7c09": [
     [
       "total",
