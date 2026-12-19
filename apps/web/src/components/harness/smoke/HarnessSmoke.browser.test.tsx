@@ -214,6 +214,24 @@ describe("Live Chrome mirror", () => {
     }
   });
 
+  it("never shows the previous tab's frame for a new tab", async () => {
+    await using _viewport = await desktopViewport();
+    const mirror = fakeMirror();
+    const run = smokeRunFixture("7c2e91a4")!;
+    const withTab = (tab: number) => (
+      <ChromeMirrorSourceContext value={mirror.source}>
+        <SmokeRunPage run={{ ...run, capture: { url: run.capture!.url, tab } }} />
+      </ChromeMirrorSourceContext>
+    );
+    await using screen = await render(withTab(3));
+    await mirror.emit(FRAME);
+    await expect.element(page.getByRole("img", { name: "Create company" })).toBeVisible();
+    await screen.rerender(withTab(4));
+    await expect.element(page.getByText("Connecting to your Chrome…")).toBeVisible();
+    expect(page.getByRole("img", { name: "Create company" }).elements()).toHaveLength(0);
+    expect(mirror.live().map((viewer) => viewer.tabId)).toEqual([4]);
+  });
+
   it("watches nothing when Chrome is not connected", async () => {
     await using _viewport = await desktopViewport();
     const mirror = fakeMirror();

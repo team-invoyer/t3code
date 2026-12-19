@@ -33,6 +33,8 @@ export interface ChromeMirrorView {
   readonly frame: ChromeMirrorFrame | null;
 }
 
+const CONNECTING: ChromeMirrorView = { status: "connecting", frame: null };
+
 const subscribeVisibility = (notify: () => void) => {
   document.addEventListener("visibilitychange", notify);
   return () => document.removeEventListener("visibilitychange", notify);
@@ -43,21 +45,30 @@ const documentVisible = () => document.visibilityState === "visible";
 export function useChromeMirror(tabId: number | null): ChromeMirrorView {
   const source = useContext(ChromeMirrorSourceContext);
   const visible = useSyncExternalStore(subscribeVisibility, documentVisible, () => false);
-  const [view, setView] = useState<ChromeMirrorView>({ status: "connecting", frame: null });
+  const [seen, setSeen] = useState<{ tabId: number; view: ChromeMirrorView } | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribes to the server's mirror stream, an external system, only while the tab is watched and the page visible.
   useEffect(() => {
     if (source === null || tabId === null || !visible) return;
     return source(tabId, (event) =>
-      setView((previous) =>
-        event._tag === "frame"
-          ? { status: "live", frame: event }
-          : { status: event.state, frame: event.state === "paused" ? previous.frame : null },
-      ),
+      setSeen((previous) => ({
+        tabId,
+        view:
+          event._tag === "frame"
+            ? { status: "live", frame: event }
+            : {
+                status: event.state,
+                frame:
+                  event.state === "paused" && previous?.tabId === tabId
+                    ? previous.view.frame
+                    : null,
+              },
+      })),
     );
   }, [source, tabId, visible]);
 
-  return view;
+  // A frame of the previous step's tab never shows under the next one.
+  return seen !== null && seen.tabId === tabId ? seen.view : CONNECTING;
 }
 
 function Notice({ title, detail }: { readonly title: ReactNode; readonly detail: ReactNode }) {
