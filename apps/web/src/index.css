@@ -185,10 +185,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @theme inline {
@@ -197,6 +197,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      3xs is 10px. Provider icon overlays use 4xs (8px) and 5xs (7px) to fit
      their smaller badges. Registered with tailwind-merge in
      lib/utils.ts so cn() treats them as font sizes, not colours. */
+  /* Harness (Paper) sizes: nav rows 13/16, top bar title 15/20, avatar initials 9/12. */
+  --text-harness-nav: 0.8125rem;
+  --text-harness-nav--line-height: 1rem;
+  --text-harness-title: 0.9375rem;
+  --text-harness-title--line-height: 1.25rem;
+  --text-harness-avatar: 0.5625rem;
+  --text-harness-avatar--line-height: 0.75rem;
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: calc(1 / 0.6875);
   --text-3xs: 0.625rem;
@@ -302,6 +309,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-message-action-foreground: var(--message-action-foreground);
   --color-message-action-hover: var(--message-action-hover);
   --color-sidebar: var(--sidebar);
+  --color-label-primary: var(--label-primary);
+  --color-label-secondary: var(--label-secondary);
+  --color-label-tertiary: var(--label-tertiary);
+  --color-separator: var(--separator);
+  --color-accent-text: var(--accent-text);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-info-subtle: var(--info-subtle);
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
@@ -309,6 +326,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
+  /* Harness (Paper) radii: sidebar and top bar panels, nav rows, small cards. */
+  --radius-harness-panel: 14px;
+  --radius-harness-row: 7px;
+  --radius-harness-card: 10px;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -1243,7 +1264,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: var(--color-zinc-25);
+  --background: #eef0f4;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
   --toolbar-foreground: var(--foreground);
@@ -1252,17 +1273,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --toolbar-control-foreground: var(--foreground);
   --toolbar-control-hover: var(--accent);
   --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: var(--color-zinc-900);
+  --foreground: #1d1d1f;
   --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
+  --card-foreground: #1d1d1f;
   --popover: var(--color-white);
-  --popover-foreground: var(--color-zinc-900);
-  --primary: oklch(0.488 0.217 264);
+  --popover-foreground: #1d1d1f;
+  --primary: #2e3192;
   --primary-foreground: var(--color-white);
-  --secondary: var(--color-zinc-50);
-  --secondary-foreground: var(--color-zinc-800);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --secondary: #eeeef1;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f6f7fa;
+  --muted-foreground: #636366;
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
@@ -1272,19 +1293,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --message-action: var(--primary);
   --message-action-foreground: var(--primary-foreground);
   --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --error: var(--color-red-500);
-  --error-foreground: var(--color-red-700);
+  --accent: #eeeef1;
+  --accent-foreground: #1d1d1f;
+  --error: #d70015;
+  --error-foreground: #d70015;
   --tool-error-icon: var(--error);
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
+  --border: #e3e3e8;
+  --input: #d1d1d6;
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
+  --info: #0066cc;
+  --info-foreground: #0066cc;
   /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
   --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
   --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
@@ -1292,22 +1313,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --success: #1a7f37;
+  --success-foreground: #1a7f37;
+  --warning: #9a6700;
+  --warning-foreground: #9a6700;
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --update: var(--primary);
   --update-foreground: var(--primary);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: var(--color-zinc-50);
+  --sidebar: var(--muted);
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
+  --sidebar-control-surface: var(--secondary);
+  --sidebar-row-hover: var(--secondary);
+  --sidebar-row-active: var(--accent-subtle);
+  --sidebar-row-selected: var(--accent-subtle);
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
   --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
@@ -1316,9 +1337,33 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --terminal-foreground: var(--foreground);
   --terminal-cursor: rgb(38 56 78);
   --terminal-selection-background: rgb(37 63 99 / 20%);
+  /* Harness roles from Paper (file 01M9T0B27MAVD33Z3RB4RJHR1J). */
+  --label-primary: #1d1d1f;
+  --label-secondary: #636366;
+  --label-tertiary: #8e8e93;
+  --separator: #3c3c4326;
+  --accent-text: var(--primary);
+  --accent-subtle: #2e319229;
+  --success-subtle: #1a7f371f;
+  --warning-subtle: #9a67001f;
+  --destructive-subtle: #d700151f;
+  --info-subtle: #0066cc1f;
 
   @variant dark {
     color-scheme: dark;
+    --info: var(--color-blue-500);
+    --success: var(--color-emerald-500);
+    --warning: var(--color-amber-500);
+    --label-primary: var(--foreground);
+    --label-secondary: var(--muted-foreground);
+    --label-tertiary: var(--color-neutral-500);
+    --separator: var(--border);
+    --accent-text: var(--color-blue-400);
+    --accent-subtle: color-mix(in srgb, var(--primary) 24%, transparent);
+    --success-subtle: color-mix(in srgb, var(--success) 16%, transparent);
+    --warning-subtle: var(--warning-surface);
+    --destructive-subtle: var(--error-surface);
+    --info-subtle: color-mix(in srgb, var(--info) 16%, transparent);
     /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
        over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
        states provide separation without milky gray fills. */
@@ -1363,28 +1408,32 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* Keep both sidebar implementations (default and legacy) on the same quiet
-   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
-   surfaces. */
+/* The Harness sidebar card floats on the canvas, so the column needs no edge line. */
+[data-app-sidebar] [data-slot="sidebar-container"] {
+  border-inline-width: 0;
+}
+
+/* The app sidebar keeps the Harness light palette even where a page retints its
+   surroundings; its canvas shows through around the rounded sidebar card. */
 [data-app-sidebar] {
-  --background: var(--color-zinc-25);
-  --foreground: var(--color-zinc-900);
+  --background: #eef0f4;
+  --foreground: #1d1d1f;
   --card: var(--color-white);
-  --card-foreground: var(--color-zinc-900);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--color-zinc-900);
-  --sidebar-muted-foreground: var(--color-zinc-500);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--color-zinc-200);
+  --card-foreground: #1d1d1f;
+  --accent: #eeeef1;
+  --accent-foreground: #1d1d1f;
+  --muted: #f6f7fa;
+  --muted-foreground: #636366;
+  --border: #e3e3e8;
+  --input: #d1d1d6;
+  --sidebar: var(--background);
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-muted-foreground: #636366;
+  --sidebar-control-surface: #eeeef1;
+  --sidebar-row-hover: #eeeef1;
+  --sidebar-row-active: var(--accent-subtle);
+  --sidebar-row-selected: var(--accent-subtle);
+  --sidebar-border: #e3e3e8;
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {
