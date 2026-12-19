@@ -2,6 +2,7 @@ import { T, useGT, Var } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
+import { LiveChromeMirror, useChromeMirror } from "./LiveChromeMirror";
 import type { SmokeCapture } from "./smokeData";
 
 function ChromeMark() {
@@ -19,8 +20,8 @@ function ChromeMark() {
 }
 
 /**
- * The owner's real headed Chrome, as Claude in Chrome drives it. The live mirror lands with U21;
- * until then the frame body is a labelled placeholder. There is no headless or built-in browser.
+ * The owner's real headed Chrome, as Claude in Chrome drives it, mirrored live from the tab the
+ * run uses. There is no headless or built-in browser.
  */
 export function ChromeLiveFrame({
   connected,
@@ -39,6 +40,7 @@ export function ChromeLiveFrame({
   readonly className?: string;
 }) {
   const gt = useGT();
+  const mirror = useChromeMirror(connected && capture ? capture.tab : null);
   return (
     <section
       aria-label={gt`Your Chrome · headed`}
@@ -69,7 +71,7 @@ export function ChromeLiveFrame({
             connected ? "text-label-primary" : "text-center text-label-tertiary",
           )}
         >
-          {capture?.url ?? pendingUrl}
+          {mirror.frame?.url ?? capture?.url ?? pendingUrl}
         </p>
         <p className="shrink-0 text-label-tertiary">
           {connected && capture ? (
@@ -83,33 +85,39 @@ export function ChromeLiveFrame({
           )}
         </p>
       </div>
-      <div className="flex grow flex-col items-center justify-center gap-1 bg-muted px-6 text-center">
-        {connected ? (
-          <>
-            <p className="text-xs font-medium text-label-secondary">
-              <T>Live view of your Chrome</T>
-            </p>
-            <p className="text-2xs text-label-tertiary">
-              <T>The mirror of the tab Claude drives arrives in a later update.</T>
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="text-xs font-medium text-label-secondary">
-              {stepNumber === null ? (
-                <T>No live view.</T>
-              ) : (
+      {connected && capture ? (
+        <LiveChromeMirror view={mirror} />
+      ) : (
+        <div className="flex grow flex-col items-center justify-center gap-1 bg-muted px-6 text-center">
+          {connected ? (
+            <>
+              <p className="text-xs font-medium text-label-secondary">
+                <T>No live tab yet</T>
+              </p>
+              <p className="text-2xs text-label-tertiary">
+                <T>The tab Claude drives shows here once the step opens it.</T>
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-xs font-medium text-label-secondary">
+                {stepNumber === null ? (
+                  <T>No live view.</T>
+                ) : (
+                  <T>
+                    No live view. Step <Var>{stepNumber}</Var> has not run.
+                  </T>
+                )}
+              </p>
+              <p className="text-2xs text-label-tertiary">
                 <T>
-                  No live view. Step <Var>{stepNumber}</Var> has not run.
+                  The live view of your Chrome comes back here once Claude in Chrome reconnects.
                 </T>
-              )}
-            </p>
-            <p className="text-2xs text-label-tertiary">
-              <T>The live view of your Chrome comes back here once Claude in Chrome reconnects.</T>
-            </p>
-          </>
-        )}
-      </div>
+              </p>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
