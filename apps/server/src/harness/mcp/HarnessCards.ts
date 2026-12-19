@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the card digest is a plain function the list and the take both call.
+import * as NodeCrypto from "node:crypto";
+
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -44,6 +47,18 @@ export type Card = typeof Card.Type;
 
 const Cards = Schema.Array(Card);
 
+const sortedKeys = (_key: string, value: unknown) =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+/** What the owner saw: sent with the card and back with the click, so a changed card is refused. */
+export const cardDigest = (card: Card): string =>
+  NodeCrypto.createHash("sha256").update(JSON.stringify(card, sortedKeys)).digest("hex");
+
+/** null: gone (decided already, or a double click); "stale": changed since the owner saw it. */
+export type TakeResult = Card | "stale" | null;
+
 export type ProposeResult =
   | { readonly _tag: "proposed"; readonly card: Card }
   | { readonly _tag: "tooMany"; readonly pending: number };
@@ -59,8 +74,8 @@ export class HarnessCards extends Context.Service<
       readonly maxPending: number;
     }) => Effect.Effect<ProposeResult, HarnessStateError>;
     readonly list: Effect.Effect<ReadonlyArray<Card>, HarnessStateError>;
-    /** Removes the card and returns it; null when it is gone (decided already, or a double click). */
-    readonly take: (id: string) => Effect.Effect<Card | null, HarnessStateError>;
+    /** Removes the card and returns it; with `seen`, only when it is still what the owner saw. */
+    readonly take: (id: string, seen?: string) => Effect.Effect<TakeResult, HarnessStateError>;
     /** Puts a taken card back, when the owner's write failed. */
     readonly restore: (card: Card) => Effect.Effect<void, HarnessStateError>;
   }
@@ -95,11 +110,14 @@ const make = Effect.gen(function* () {
       );
     }),
     list: state.read,
-    take: Effect.fn("HarnessCards.take")(function* (id: string) {
+    take: Effect.fn("HarnessCards.take")(function* (id: string, seen?: string) {
       return yield* state.update((cards) => {
         const card = cards.find((entry) => entry.id === id) ?? null;
-        const rest = card === null ? cards : cards.filter((entry) => entry !== card);
-        return Effect.succeed([card, rest] as const);
+        const taken: TakeResult =
+          card !== null && seen !== undefined && cardDigest(card) !== seen ? "stale" : card;
+        const rest =
+          taken === card && card !== null ? cards.filter((entry) => entry !== card) : cards;
+        return Effect.succeed([taken, rest] as const);
       });
     }),
     restore: Effect.fn("HarnessCards.restore")(function* (card: Card) {

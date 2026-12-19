@@ -223,6 +223,8 @@ export const HarnessClientDraft = Schema.Struct({
   label: Schema.String,
   text: Schema.String,
   createdAt: Schema.String,
+  /** Sent back unchanged on approve, so the post names exactly the draft the owner saw. */
+  seen: Schema.String,
 });
 export type HarnessClientDraft = typeof HarnessClientDraft.Type;
 
@@ -285,9 +287,9 @@ export const HarnessToolsRpcs = RpcGroup.make(
     success: Schema.Array(HarnessClientDraft),
     error: HarnessToolsError,
   }),
-  /** Posts `text` (the shown, maybe edited text) client-visible, then drops the draft. */
+  /** Posts `text` (the shown, maybe edited text) client-visible, then drops the draft; "stale" when it changed since `seen`. */
   Rpc.make(M.draftsApprove, {
-    payload: Schema.Struct({ id: Schema.String, text: Schema.String }),
+    payload: Schema.Struct({ id: Schema.String, text: Schema.String, seen: Schema.String }),
     success: TicketWriteResult,
     error: HarnessToolsError,
   }),

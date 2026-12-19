@@ -80,7 +80,10 @@ describe("Harness tool screens", () => {
     expect(approveDraft).not.toHaveBeenCalled();
     await userEvent.click(card.getByRole("button", { name: "Approve and post" }));
     await vi.waitFor(() =>
-      expect(approveDraft).toHaveBeenCalledWith("d1", "Labas, Loreta. Viskas veikia."),
+      expect(approveDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "d1", seen: "draft-seen-d1" }),
+        "Labas, Loreta. Viskas veikia.",
+      ),
     );
     expect(discardDraft).not.toHaveBeenCalled();
   });

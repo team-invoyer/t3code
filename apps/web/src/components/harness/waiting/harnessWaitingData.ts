@@ -70,9 +70,12 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
     cards: cards.data ?? [],
     settings: settings.data ?? [],
     items: items.data ?? [],
-    actOnCard: async (id, action) => {
+    actOnCard: async (card, action) => {
       if (environmentId === null) return;
-      const result = await actOnCard({ environmentId, input: { id, action } });
+      const result = await actOnCard({
+        environmentId,
+        input: { id: card.id, action, seen: card.seen },
+      });
       cards.refresh();
       if (result._tag === "Success" && result.value?.outcome === "not_confirmed") {
         toastManager.add({ type: "warning", title: result.value.message });

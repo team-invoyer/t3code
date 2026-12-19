@@ -510,12 +510,14 @@ export const make = Effect.gen(function* () {
         }
         const blocked = yield* blockedReasonFor("updateTicket", input.stage, input.blockedReason);
         if (blocked !== null) fields.internal_stage_blocked_reason = blocked;
-        // A late report of shipping does not undo what the owner confirmed.
-        const lateShipping =
-          input.stage >= 9 &&
-          input.stage <= 11 &&
-          (yield* readTask("updateTicket", code)).internal_stage === TICKET_STAGE_VERIFIED_LIVE;
-        if (!lateShipping) fields.internal_stage = input.stage;
+        if ((yield* readTask("updateTicket", code)).internal_stage === TICKET_STAGE_VERIFIED_LIVE) {
+          return yield* fail(
+            "updateTicket",
+            "invalid",
+            "The task is Verified live: only the owner changes its stage now. Send the flowchart or handoff without a stage.",
+          );
+        }
+        fields.internal_stage = input.stage;
       }
       const flowchart = text(input.flowchart);
       if (flowchart !== null) {
@@ -536,9 +538,6 @@ export const make = Effect.gen(function* () {
           "invalid",
           "Nothing to write: give a stage, flowchart or handoff.",
         );
-      }
-      if (Object.keys(fields).length === 0) {
-        return confirmed("The task is already Verified live; nothing was written.", code);
       }
       return yield* putTask("updateTicket", code, fields);
     }),

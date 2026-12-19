@@ -54,6 +54,8 @@ export const HarnessOwnerCard = Schema.Struct({
   ticketCode: Schema.String,
   createdAt: Schema.String,
   proposal: HarnessOwnerCardProposal,
+  /** Sent back unchanged with the click, so the act names exactly the card the owner saw. */
+  seen: Schema.String,
 });
 export type HarnessOwnerCard = typeof HarnessOwnerCard.Type;
 
@@ -122,6 +124,7 @@ export type HarnessWaitingServerItem = typeof HarnessWaitingServerItem.Type;
 
 export const HarnessWaitingErrorReason = Schema.Literals([
   "not-found",
+  "stale",
   "owner-confirmation-required",
   "write-failed",
   "unexpected",
@@ -142,9 +145,12 @@ export const HarnessWaitingRpcs = RpcGroup.make(
     success: Schema.Array(HarnessOwnerCard),
     error: HarnessWaitingError,
   }),
-  /** accept: the card's Invoyer write (book, post, create); dismiss: drop it, nothing written. */
+  /**
+   * accept: the card's Invoyer write (book, post, create); dismiss: drop it, nothing written.
+   * "stale": the card changed since `seen`; the client shows the new card.
+   */
   Rpc.make(HARNESS_WAITING_WS_METHODS.actOnCard, {
-    payload: Schema.Struct({ id: Schema.String, action: HarnessCardAction }),
+    payload: Schema.Struct({ id: Schema.String, action: HarnessCardAction, seen: Schema.String }),
     success: Schema.NullOr(TicketWriteResult),
     error: HarnessWaitingError,
   }),

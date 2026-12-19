@@ -75,6 +75,30 @@ describe("TicketService", () => {
     }),
   );
 
+  it.effect("the agent cannot move a Verified live task to any stage", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer(putThenRead({ internal_stage: 12 }));
+      const tickets = yield* service;
+      for (const stage of [6, 10, 13]) {
+        assert.strictEqual(
+          yield* reasonOf(
+            tickets.updateTicket({
+              code: "INVR-595",
+              stage,
+              blockedReason: "late",
+              flowchart: "x",
+            }),
+          ),
+          "invalid",
+        );
+      }
+      assert.deepStrictEqual(
+        requests.filter((seen) => seen.method === "PUT"),
+        [],
+      );
+    }),
+  );
+
   it.effect("stage 13 needs a blocked reason, for the agent and the owner", () =>
     Effect.gen(function* () {
       const { service, requests } = fakeInvoyer(putThenRead({}));
@@ -99,7 +123,7 @@ describe("TicketService", () => {
         blockedReason: "2 parked questions",
       });
       assert.strictEqual(result.outcome, "confirmed");
-      assert.deepStrictEqual(requests[0]?.body, {
+      assert.deepStrictEqual(requests.find((seen) => seen.method === "PUT")?.body, {
         internal_stage_blocked_reason: "2 parked questions",
         internal_stage: 13,
       });

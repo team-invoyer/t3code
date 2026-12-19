@@ -351,7 +351,8 @@ function makeSource(
       await run(command.scheduledRevoke, { taskId });
     },
     drafts: () => run(command.draftsList, {}),
-    approveDraft: (id, text) => run(command.draftsApprove, { id, text }),
+    approveDraft: (draft, text) =>
+      run(command.draftsApprove, { id: draft.id, text, seen: draft.seen }),
     discardDraft: async (id) => {
       await run(command.draftsDiscard, { id });
     },

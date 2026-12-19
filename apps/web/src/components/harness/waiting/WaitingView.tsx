@@ -36,7 +36,7 @@ export interface WaitingViewProps {
   readonly items: ReadonlyArray<WaitingItem>;
   readonly now: number;
   /** The owner's click on a card: books, posts or creates (accept), or drops it (dismiss). */
-  readonly onCardAction: (id: string, action: HarnessCardAction) => Promise<void>;
+  readonly onCardAction: (card: HarnessOwnerCard, action: HarnessCardAction) => Promise<void>;
   readonly onApproveSettings: (card: HarnessSettingsCard) => Promise<void>;
 }
 
@@ -108,7 +108,7 @@ export function WaitingView({ items, now, onCardAction, onApproveSettings }: Wai
         void navigate({ to: action.to });
         return;
       case "book":
-        void run(action.card.id, () => onCardAction(action.card.id, "accept"));
+        void run(action.card.id, () => onCardAction(action.card, "accept"));
         return;
       case "card":
         setDialog({ type: "card", card: action.card });
@@ -264,7 +264,7 @@ export function WaitingView({ items, now, onCardAction, onApproveSettings }: Wai
           <CardDialogBody
             card={dialog.card}
             busy={busy !== null}
-            onAct={(action) => run(dialog.card.id, () => onCardAction(dialog.card.id, action))}
+            onAct={(action) => run(dialog.card.id, () => onCardAction(dialog.card, action))}
           />
         ) : dialog?.type === "settings" ? (
           <SettingsDialogBody

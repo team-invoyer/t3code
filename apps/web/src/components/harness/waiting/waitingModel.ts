@@ -78,6 +78,6 @@ export interface HarnessWaitingServerData {
   readonly cards: ReadonlyArray<HarnessOwnerCard>;
   readonly settings: ReadonlyArray<HarnessSettingsCard>;
   readonly items: ReadonlyArray<HarnessWaitingServerItem>;
-  readonly actOnCard: (id: string, action: HarnessCardAction) => Promise<void>;
+  readonly actOnCard: (card: HarnessOwnerCard, action: HarnessCardAction) => Promise<void>;
   readonly approveSettings: (card: HarnessSettingsCard) => Promise<void>;
 }
