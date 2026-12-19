@@ -1,0 +1,35 @@
+/* Paper G4 restyle of T3's thread view, scoped to Harness sessions. T3 markup is untouched. */
+
+/* The Harness session header replaces T3's thread header. */
+[data-harness-session] [data-chat-header] {
+  display: none;
+}
+
+[data-harness-session] [data-chat-column] {
+  --chat-header-height: 0px;
+  background: var(--color-card);
+}
+
+/* Transcript: 13/18 messages, user bubble 6/10 padding, radius 10. */
+[data-harness-session] .chat-content-lane {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+[data-harness-session] [data-user-message-bubble] {
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--color-secondary);
+}
+
+/* Composer: 1px input border, radius 10. */
+[data-harness-session] [data-slot="composer-shell"] {
+  --chat-composer-outline: var(--color-input);
+  border-radius: 10px;
+}
+
+/* The agent's question (approval_request): outlined in primary like Paper's question card. */
+[data-harness-session] [data-pending-user-input-options],
+[data-harness-session] [data-pending-user-input-toggle] {
+  border-color: var(--color-primary);
+}

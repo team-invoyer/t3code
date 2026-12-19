@@ -24,6 +24,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSoonScreenRouteImport } from './routes/_chat.soon.$screen'
+import { Route as ChatSmokeRunsRunIdRouteImport } from './routes/_chat.smoke-runs.$runId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -129,6 +130,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
 const ChatSoonScreenRoute = ChatSoonScreenRouteImport.update({
   id: '/soon/$screen',
   path: '/soon/$screen',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatSmokeRunsRunIdRoute = ChatSmokeRunsRunIdRouteImport.update({
+  id: '/smoke-runs/$runId',
+  path: '/smoke-runs/$runId',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
@@ -338,6 +344,7 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
@@ -385,6 +392,7 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
@@ -434,6 +442,7 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/_chat/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/_chat/soon/$screen': typeof ChatSoonScreenRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
@@ -483,6 +492,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/smoke-runs/$runId'
     | '/soon/$screen'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
@@ -530,6 +540,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/smoke-runs/$runId'
     | '/soon/$screen'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
@@ -578,6 +589,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/_chat/smoke-runs/$runId'
     | '/_chat/soon/$screen'
     | '/threads/$environmentId/$threadId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
@@ -698,6 +710,13 @@ declare module '@tanstack/react-router' {
       path: '/soon/$screen'
       fullPath: '/soon/$screen'
       preLoaderRoute: typeof ChatSoonScreenRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/smoke-runs/$runId': {
+      id: '/_chat/smoke-runs/$runId'
+      path: '/smoke-runs/$runId'
+      fullPath: '/smoke-runs/$runId'
+      preLoaderRoute: typeof ChatSmokeRunsRunIdRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
@@ -996,6 +1015,7 @@ interface ChatRouteChildren {
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
+  ChatSmokeRunsRunIdRoute: typeof ChatSmokeRunsRunIdRoute
   ChatSoonScreenRoute: typeof ChatSoonScreenRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -1010,6 +1030,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
+  ChatSmokeRunsRunIdRoute: ChatSmokeRunsRunIdRoute,
   ChatSoonScreenRoute: ChatSoonScreenRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,

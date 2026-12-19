@@ -840,6 +840,79 @@ it("accepts a suggested prompt when clicking the Tab hint", async () => {
   await expect.element(editor).toHaveTextContent("Run the checks");
 });
 
+const HARNESS_SUGGESTION = "Show me the PR diff before I decide";
+
+it("Harness session: shows the suggested next prompt only in an empty composer, takes it on Tab, and hides the rail on smoke", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  const thread = {
+    ...threadWithHistory("thread-harness-session", 1),
+    title: "KAS-042 Marketplace buyer journey",
+  };
+  using _environment = installFakeEnvironment([thread], {
+    settings: { promptSuggestionsEnabled: true },
+  });
+  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
+    Stream.make({ runId: thread.runs[0]!.id, text: HARNESS_SUGGESTION }).pipe(
+      Stream.concat(Stream.never),
+    ),
+  );
+  await page.viewport(1440, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  const header = page.getByRole("heading", { name: "KAS-042" });
+  await expect.element(header).toBeVisible();
+  const rail = page.getByRole("complementary", { name: "Ticket rail" });
+  await expect.element(rail).toBeVisible();
+
+  const editor = page.getByTestId("composer-editor");
+  const tabChip = page.getByRole("button", { name: "Use suggested prompt" });
+  // The ghost is the composer placeholder, drawn outside the editable text.
+  const ghostShown = () =>
+    screen.container
+      .querySelector('[data-slot="composer-shell"]')
+      ?.textContent?.includes(`${HARNESS_SUGGESTION}⇥ Tab`) === true;
+  await expect.element(tabChip).toBeVisible();
+  await vi.waitFor(() => expect(ghostShown()).toBe(true));
+
+  // Typed text replaces the ghost; clearing it brings the ghost back.
+  await userEvent.click(editor);
+  await cdp().send("Input.insertText", { text: "x" });
+  await expect.element(tabChip).not.toBeInTheDocument();
+  expect(ghostShown()).toBe(false);
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(tabChip).toBeVisible();
+  expect(ghostShown()).toBe(true);
+
+  await userEvent.keyboard("{Tab}");
+  await expect.element(editor).toHaveTextContent(HARNESS_SUGGESTION);
+  expect(ghostShown()).toBe(false);
+  await expect.element(editor).toHaveFocus();
+  await expect.element(tabChip).not.toBeInTheDocument();
+
+  const tabs = page.getByRole("tablist", { name: "Session view" });
+  await userEvent.click(tabs.getByRole("tab", { name: "Smoke" }));
+  await expect.element(page.getByRole("region", { name: "Current step" })).toBeVisible();
+  expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
+  await expect.element(page.getByRole("button", { name: "Ticket", exact: true })).toBeDisabled();
+
+  await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
+  await expect.element(rail).toBeVisible();
+});
+
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {

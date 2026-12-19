@@ -22987,6 +22987,43 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "861274b9b77c9e4f": "No smoke run for this session yet.",
+  "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
+  "dd6aa1c651d245b2": "Scoping",
+  "d87e7a2bb3c542f4": "Testing",
+  "6b5a66379d2600cf": "Verified live",
+  "4ac9b4a1bbe556dd": "Interview",
+  "1c04291df077e42f": "Smoke",
+  "d08274d07f35a253": "Session view",
+  "47236cd982637ec6": "Ticket",
+  "bb9911c19877658c": "Ticket rail",
+  "2141b335131e33b9": "oldest first",
+  "d3c7d3d7c457c952": "you",
+  "de69229a2886f20a": "Client",
+  "8851215d8dc4f68f": "Internal",
+  "bf1dad624c1aa432": "Comment to the client",
+  "1e918ad6fb33c8dc": "Visible to client",
+  "40929e8c086d5e8d": "Post",
+  "f68404e15c50cbd7": "Flowchart",
+  "a20913e5862301dd": "Parked questions",
+  "c0666655552f1124": "Deviation log",
+  "15c113272adb22db": "Next action",
+  "39aed903102d01b0": [
+    "Comments · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
+  "aad1381c6c91c05a": [
+    "Handoff updated ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "669650bc2aa7bfc9": "Shipping gates",
   "197b7c91ddd7ac59": {
     "t": "p",
     "i": 1,
@@ -23019,6 +23056,278 @@
   "795989502de991f3": "Servers",
   "512c0fd8ae5f4b68": "Archived",
   "1c7369dcc388381f": "Rules & gates",
+  "819a9475a3bd8681": "Your Chrome · headed",
+  "878bf8f62a67315a": [
+    "Your Chrome · headed · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · live view"
+  ],
+  "0fc17d240ec3c0a5": "Your Chrome · not connected",
+  "04bb190d1b4938c1": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " Claude driving · tab ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0137f0bc250f5ec9": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " no live tab"
+  ],
+  "d582a9695128835b": "Live view of your Chrome",
+  "ef3c14c69a821ab1": "The mirror of the tab Claude drives arrives in a later update.",
+  "f1ab8f84c143000d": "No live view.",
+  "06f495d999a6a5b3": [
+    "No live view. Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " has not run."
+  ],
+  "1613d1d5923067d7": "The live view of your Chrome comes back here once Claude in Chrome reconnects.",
+  "0e88dac7ddf70b5d": "Pass",
+  "9ffcada7bdad00d9": "Asking",
+  "29150f26a842d812": "Feedback",
+  "6a66844b150265fb": "Smoke steps",
+  "e4518ce077bd1741": "What is wrong?",
+  "ccc1ac6411a26eee": "Current step",
+  "532d011dbc0844f5": "Running in your Chrome…",
+  "fe0ab0d3afbe9a02": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " passed"
+  ],
+  "af5fa1f1026c6064": [
+    "Browser ·",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": "your Chrome (Claude in Chrome), never headless"
+    }
+  ],
+  "b70487644350f3c1": "What is wrong?",
+  "63fca2b5001c46c8": "Final confirmation: your click counts the pass",
+  "fb2b7f680ba47a1d": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "smoke-pass ",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "· ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " Pass, review packet ready"
+  ],
+  "e4327bff994b8fa4": "Yes, PASS",
+  "216cb13e51775c2c": "Not yet",
+  "fc76e892203d6835": "Your answer: PASS.",
+  "fc065097388217a3": "Your answer: not yet.",
+  "ef72aa560b77e35a": "Action",
+  "6c61c984988dc823": "Expected",
+  "00501db0d04cf5b0": "Actual",
+  "15a20c2f855e9597": "Claude runs this step in your Chrome next.",
+  "5b0c6475d0758cfe": "Pass",
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "7d612c304551caa1": "rerun",
+  "3f225cccb28ff1cd": "paused",
+  "f0902ed41a97bf21": "Smoke run",
+  "c5b97797cf85cbf8": "Actual · not run",
+  "ac783948a1e5c605": "Actual · matches",
+  "7234ead4687fa950": "Actual · differs",
+  "8f5cee957a0e46b2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "·"
+    },
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " clean ",
+    {
+      "t": "span",
+      "i": 4,
+      "c": "· tree"
+    },
+    " ",
+    {
+      "i": 5,
+      "v": "v"
+    }
+  ],
+  "2c2d9a70d84b53b5": [
+    "Tests ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "69edf56248c846ca": [
+    "Smoke steps ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ca3e1818c166ad97": [
+    "Smoke ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · blocked"
+  ],
+  "3665ed1638fca5bb": "smoke-pass",
+  "08dde65568e81716": "Push + PR",
+  "b6b438c2b0358898": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fix this run"
+  ],
+  "ff81e9783fa55d1f": "blocked: Chrome not connected",
+  "6fd1c8f7c224b187": [
+    "Plan · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " steps"
+  ],
+  "07ff71acb2b83dc4": "Your Chrome isn't connected. Smoke steps only run in your real Chrome.",
+  "48520532eb831593": [
+    "Run ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is blocked at step",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Nothing was skipped or passed."
+  ],
+  "626288439eb06380": "Reconnect Chrome",
+  "7cea0eef9412bbc4": "How to connect",
+  "2cf2fa0714c43f6f": "Open your Chrome, signed in to the Claude in Chrome extension on Main or the BRC login, then press Reconnect Chrome.",
+  "fe22e4beaa284bc1": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · paused, waiting for your Chrome"
+  ],
+  "2957710c62ffc1e2": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · acceptance criterion",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "06061088ebfd8216": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "e436aad90b6eda4a": "Waits for your Chrome. No result until the step runs there.",
+  "11595410c0340e9f": "Running in your Chrome…",
+  "24155a76671033a6": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is paused"
+  ],
+  "e75df307e14873bf": "Starts in your Chrome when it reconnects.",
+  "cfd9b6444f82d865": [
+    "Does step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pass?"
+  ],
+  "3f349d33296e6519": "Your click is the answer.",
   "54be3592ceac7c09": [
     [
       "total",
