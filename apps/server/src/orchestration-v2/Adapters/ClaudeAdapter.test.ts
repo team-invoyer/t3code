@@ -130,6 +130,7 @@ import {
   makeGate,
   memoryLedgerLayer,
 } from "../../harness/gate/HarnessGate.ts";
+import { HarnessSupervisor } from "../../harness/units/Supervisor.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -10829,6 +10830,60 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
           );
         }).pipe(Effect.provide(layerAdapterTest)),
     );
+  });
+});
+
+describe("ClaudeAdapter Harness supervisor hooks", () => {
+  const recordingSupervisor = () => {
+    const calls: Array<{ readonly hook: string; readonly input: unknown }> = [];
+    const record = (hook: string) => (input: unknown) =>
+      Effect.sync(() => {
+        calls.push({ hook, input });
+      });
+    const layer = Layer.succeed(
+      HarnessSupervisor,
+      HarnessSupervisor.of({
+        onQueryPlaced: record("onQueryPlaced"),
+        onRateLimitEvent: record("onRateLimitEvent"),
+        onAuthFailure: record("onAuthFailure"),
+        onPrompt: record("onPrompt"),
+        onPromptClosed: record("onPromptClosed"),
+        onTurnSettled: record("onTurnSettled"),
+        onUnitEnded: record("onUnitEnded"),
+        idle: Effect.void,
+      }),
+    );
+    return { calls, layer };
+  };
+
+  it.effect("passes a turn's rate-limit event and its settlement to the supervisor", () => {
+    const supervisor = recordingSupervisor();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: 1791991200 }),
+        F.result({ result: "Done.", numTurns: 1, terminalReason: null }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const limits = supervisor.calls.filter((call) => call.hook === "onRateLimitEvent");
+      assert.lengthOf(limits, 1);
+      const limit = limits[0]!.input as {
+        readonly threadId: string;
+        readonly info: { readonly status: string; readonly rateLimitType: string };
+      };
+      assert.equal(limit.threadId, h.threadId);
+      assert.equal(limit.info.status, "rejected");
+      assert.equal(limit.info.rateLimitType, "five_hour");
+      const settled = supervisor.calls.filter((call) => call.hook === "onTurnSettled");
+      assert.lengthOf(settled, 1);
+      assert.deepInclude(settled[0]!.input as object, {
+        threadId: h.threadId,
+        isError: false,
+        result: "Done.",
+        backgroundWork: false,
+      });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 });
 
