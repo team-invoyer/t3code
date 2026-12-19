@@ -21855,11 +21855,17 @@
   "75313737ce3a2563": "New project folders are created here. Changing it does not move existing folders.",
   "a573fa488e1631b2": "Folder names",
   "c9cc11560ad61fa5": "The Invoyer project name in lowercase kebab-case. A taken name gets -2, -3.",
+  "c8cc269341449aca": "not set",
   "88c9bde9e55c5c97": "1Password",
   "d009fe9be098fe36": "Test sign-ins are filled from 1Password after Touch ID. Values never reach Claude.",
   "e2c89181a8cf7224": "Vault access",
   "fd15403d8d7e1beb": "Unlocked for a day after Touch ID, kept in memory only.",
   "4b475398598cfee3": ["Unlocked until ", ["time"]],
+  "9688172198d319d0": "1Password CLI",
+  "3aa51c430a0ff94d": "Full path to op. Applies after the server restarts.",
+  "e37f7205fb3e1e53": "Vault id",
+  "768ff9b9d01d4927": "The Harness vault's id from op vault list. Applies after the server restarts.",
+  "aa436761b38f4d37": "26 lowercase letters and digits",
   "cd3923b83a6b1d3b": "One push per wait, never one per question.",
   "05fe1c36b4d74a29": "Push when something waits on you",
   "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
@@ -23659,6 +23665,27 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
+  "87e01251e50bd60a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Filled ", ["count"], " sign-in form"],
+        "other": ["Filled ", ["count"], " sign-in forms"]
+      }
+    ]
+  ],
+  "1025624034af4888": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to fill ", ["count"], " sign-in form"],
+        "other": ["Tried to fill ", ["count"], " sign-in forms"]
       }
     ]
   ],

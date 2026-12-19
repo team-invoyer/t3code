@@ -32,6 +32,8 @@ import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as CredentialsService from "../harness/credentials/CredentialsService.ts";
+import * as ExtensionBridge from "../harness/credentials/extensionBridge.ts";
 import * as HarnessCards from "../harness/mcp/HarnessCards.ts";
 import * as ProjectFolders from "../harness/projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "../harness/projects/workspacesLive.ts";
@@ -314,6 +316,9 @@ const layerPeersAndHandoff = Layer.mergeAll(
 // The Harness ticket tools' services, real and in memory; listing tools never calls them.
 const layerHarness = Layer.mergeAll(
   HarnessCards.layer,
+  CredentialsService.layer({ opPath: "", vaultId: "" }).pipe(
+    Layer.provide(ExtensionBridge.layerUnavailable),
+  ),
   TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer)),
   Layer.effect(HarnessEngine, EngineLive.make).pipe(
     Layer.provide(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),

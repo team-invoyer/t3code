@@ -10,6 +10,8 @@ import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -18,6 +20,9 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import * as CredentialsService from "../credentials/CredentialsService.ts";
+import * as ExtensionBridge from "../credentials/extensionBridge.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -39,6 +44,75 @@ const TASK = {
   scope: "S".repeat(FIELD_CHARS + 5),
   internal_description: "<h2>CURRENT STATE</h2><p>NEXT ACTION: merge U3</p>",
 };
+
+const VAULT = "harnessvault0000000000000a";
+const SENTINEL = "SENTINEL-pw-u22b-4d1e";
+
+interface VaultItem {
+  readonly title: string;
+  readonly url: string;
+}
+
+/** A fake `op` over `items`, every password the sentinel, and a bridge answering `reply`. */
+const credentialsLayer = (
+  config: CredentialsService.CredentialsConfig,
+  items: ReadonlyArray<VaultItem>,
+  reply: ExtensionBridge.FillReply = { status: "filled", filled: ["username", "password"] },
+) => {
+  const ids = items.map((_, index) => `item${String(index).padStart(22, "0")}`);
+  const ok = (stdout: string): ProcessRunner.ProcessRunOutput => ({
+    stdout,
+    stderr: "",
+    code: 0 as ProcessRunner.ProcessRunOutput["code"],
+    timedOut: false,
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    stdoutInvalidUtf8: false,
+    stderrInvalidUtf8: false,
+  });
+  const runner = ProcessRunner.ProcessRunner.of({
+    run: (input) =>
+      Effect.sync(() => {
+        const [verb, sub, id] = input.args;
+        if (verb === "item" && sub === "list") {
+          return ok(JSON.stringify(ids.map((itemId) => ({ id: itemId, vault: { id: VAULT } }))));
+        }
+        if (verb !== "item") return ok("");
+        const index = ids.indexOf(id ?? "");
+        return ok(
+          JSON.stringify({
+            id,
+            title: items[index]!.title,
+            vault: { id: VAULT },
+            urls: [{ href: items[index]!.url }],
+            fields: [
+              { purpose: "USERNAME", value: "owner@example.test" },
+              { purpose: "PASSWORD", value: SENTINEL },
+            ],
+          }),
+        );
+      }),
+  });
+  const bridge = ExtensionBridge.ExtensionBridge.of({ send: () => Effect.succeed(reply) });
+  return Layer.effect(CredentialsService.CredentialsService, CredentialsService.make(config)).pipe(
+    Layer.provide(
+      Layer.merge(
+        Layer.succeed(ProcessRunner.ProcessRunner, runner),
+        Layer.succeed(ExtensionBridge.ExtensionBridge, bridge),
+      ),
+    ),
+  );
+};
+
+const unconfigured = credentialsLayer({ opPath: "", vaultId: "" }, []);
+const configured = { opPath: "/opt/homebrew/bin/op", vaultId: VAULT };
+
+const logs: Array<string> = [];
+const captureLogs = Logger.layer([
+  Logger.make(({ message, fiber }) =>
+    logs.push(JSON.stringify([message, fiber.getRef(References.CurrentLogAnnotations)])),
+  ),
+]);
 
 interface Seen {
   readonly method: string;
@@ -104,6 +178,7 @@ const putThenRead = (held: Record<string, unknown>) => (seen: Seen) =>
 
 const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
   answer: (seen: Seen) => Response = putThenRead({}),
+  credentials: Layer.Layer<CredentialsService.CredentialsService> = unconfigured,
 ) {
   const requests: Array<Seen> = [];
   const http = Layer.succeed(
@@ -143,6 +218,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     HarnessCards.layer.pipe(
       Layer.provideMerge(Layer.merge(baseLayer("t3-harness-mcp-"), NodeCrypto.layer)),
     ),
+    credentials,
   );
   const context = yield* Layer.build(services);
   const toolkit = yield* HarnessToolkit.pipe(
@@ -334,4 +410,84 @@ describe("Harness MCP tools", () => {
       assert.deepStrictEqual(writes(requests), []);
     }),
   );
+
+  describe("harness_credentials_fill", () => {
+    const fillIn = (credentials: Layer.Layer<CredentialsService.CredentialsService>) =>
+      Effect.gen(function* () {
+        const { call } = yield* makeHarness(putThenRead({}), credentials);
+        return (siteUrl: string, itemHint?: string) =>
+          call(
+            "harness_credentials_fill",
+            itemHint === undefined ? { tabId: 7, siteUrl } : { tabId: 7, siteUrl, itemHint },
+          ).pipe(Effect.provide(captureLogs));
+      });
+
+    it.effect("fills one item and returns its title and origin, never a value", () =>
+      Effect.gen(function* () {
+        logs.length = 0;
+        const fill = yield* fillIn(
+          credentialsLayer(configured, [{ title: "Local shop", url: "http://shop.test" }]),
+        );
+        const result = yield* fill("http://shop.test/login?next=/admin");
+        assert.deepStrictEqual(result, {
+          status: "filled",
+          origin: "http://shop.test",
+          itemTitle: "Local shop",
+          filledFields: ["username", "password"],
+        });
+        assert.isTrue(logs.some((line) => line.includes("Harness credentials fill")));
+        const seen = JSON.stringify(result) + logs.join("\n");
+        assert.notInclude(seen, SENTINEL);
+        assert.notInclude(seen, "owner@example.test");
+      }),
+    );
+
+    it.effect("answers op_unavailable while the op path and vault id are not set", () =>
+      Effect.gen(function* () {
+        const fill = yield* fillIn(unconfigured);
+        const result = yield* fill("http://shop.test/login");
+        assert.strictEqual(result.status, "op_unavailable");
+        assert.isUndefined(result.itemTitle);
+      }),
+    );
+
+    it.effect("answers ambiguous with titles only, and a hint picks one", () =>
+      Effect.gen(function* () {
+        logs.length = 0;
+        const fill = yield* fillIn(
+          credentialsLayer(configured, [
+            { title: "Shop admin", url: "https://staging.shop.test" },
+            { title: "Shop customer", url: "https://staging.shop.test" },
+          ]),
+        );
+        const result = yield* fill("https://staging.shop.test/admin");
+        assert.deepStrictEqual(result, {
+          status: "ambiguous",
+          origin: "https://staging.shop.test",
+          candidates: ["Shop admin", "Shop customer"],
+        });
+        const hinted = yield* fill("https://staging.shop.test/admin", "admin");
+        assert.strictEqual(hinted.itemTitle, "Shop admin");
+        const seen = JSON.stringify([result, hinted]) + logs.join("\n");
+        assert.notInclude(seen, SENTINEL);
+        assert.notInclude(seen, "owner@example.test");
+      }),
+    );
+
+    it.effect("answers origin_mismatch when the tab left the item's origin", () =>
+      Effect.gen(function* () {
+        const fill = yield* fillIn(
+          credentialsLayer(configured, [{ title: "Local shop", url: "http://shop.test" }], {
+            status: "origin_mismatch",
+          }),
+        );
+        const result = yield* fill("http://shop.test/login");
+        assert.deepStrictEqual(result, {
+          status: "origin_mismatch",
+          origin: "http://shop.test",
+          itemTitle: "Local shop",
+        });
+      }),
+    );
+  });
 });

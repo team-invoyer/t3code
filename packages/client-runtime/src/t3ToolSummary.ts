@@ -76,6 +76,9 @@ export function t3ToolOutcomeLabel(
   call: T3ToolSummaryCall,
   resolve: M = mSource,
 ): string | undefined {
+  if (action === "credentials-fill") {
+    return summarizeT3ToolCalls(action, [call], resolve).label;
+  }
   if (
     action !== "create-pr" &&
     action !== "merge-pr" &&
@@ -1320,6 +1323,37 @@ export function summarizeT3ToolCalls(
               },
             )}`,
           );
+      break;
+    }
+    // Only a fill the extension confirmed says "Filled"; other statuses stopped before the page.
+    case "credentials-fill": {
+      const filled = selected.filter((call) => call.output?.status === "filled");
+      const [only] = filled;
+      const item = id(only?.output?.itemTitle);
+      const origin = id(only?.output?.origin);
+      const count = filled.length > 0 ? filled.length : selected.length;
+      label =
+        filled.length === 1 && item !== undefined && origin !== undefined
+          ? resolve(msg`Filled ${{ item }} into ${{ origin }}`)
+          : filled.length > 0
+            ? resolve(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`Filled ${{ count }} sign-in form`,
+                    other: part`Filled ${{ count }} sign-in forms`,
+                  },
+                )}`,
+              )
+            : resolve(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`Tried to fill ${{ count }} sign-in form`,
+                    other: part`Tried to fill ${{ count }} sign-in forms`,
+                  },
+                )}`,
+              );
       break;
     }
     case "tool-search": {

@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import { CredentialsService } from "../credentials/CredentialsService.ts";
+import { siteOrigin } from "../credentials/match.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -59,6 +61,7 @@ const make = Effect.gen(function* () {
   const tickets = yield* TicketService;
   const engine = yield* HarnessEngine;
   const cards = yield* HarnessCards;
+  const credentials = yield* CredentialsService;
 
   /** The calling thread and the task code it works under: its own, else its nearest parent's. */
   const caller = Effect.fn("HarnessToolkit.caller")(function* () {
@@ -267,6 +270,23 @@ const make = Effect.gen(function* () {
           created: false,
           project,
           note: "The owner sees a card and decides. Nothing is created until they click Create in Invoyer.",
+        };
+      }),
+    ),
+    harness_credentials_fill: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        yield* McpInvocationContext.requireThreadScope(scope, "This tool");
+        const result = yield* credentials.fillSignIn({
+          tabId: input.tabId,
+          siteUrl: input.siteUrl,
+          itemHint: input.itemHint,
+        });
+        const origin = siteOrigin(input.siteUrl);
+        // The work log shows "Filled <title> into <origin>"; neither may carry a vault value.
+        return {
+          ...result,
+          origin: origin === null ? null : yield* credentials.scrub(origin),
         };
       }),
     ),
