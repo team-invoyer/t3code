@@ -7,15 +7,22 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
+import { helperRequirement, isTeamConfigured, type KeychainSigning } from "./keychainSigning.ts";
 
 // Account tokens live only in the macOS login Keychain, one generic password per account.
 // They never enter argv, logs or errors; `store` passes them on stdin to `security -i`.
 
 const SECURITY = "/usr/bin/security";
 const CODESIGN = "/usr/bin/codesign";
+const UNLOCKED: { readonly command: string; readonly trustedApp: string | null } = {
+  command: SECURITY,
+  trustedApp: null,
+};
 const ACCOUNT = "harness";
 // `security` exits 44 when the item does not exist.
 const ITEM_NOT_FOUND = 44;
+// The helper exits 51 when an item exists but is not locked to it (it never shows a dialog).
+const NEEDS_DIALOG = 51;
 
 const keychainService = (accountId: string) => `harness-account-${accountId}`;
 
@@ -40,19 +47,26 @@ export const KeychainLock = Context.Reference<{
   readonly command: string;
   readonly trustedApp: string | null;
 }>("t3/harness/accounts/keychain/KeychainLock", {
-  defaultValue: () => ({ command: SECURITY, trustedApp: null }),
+  defaultValue: () => UNLOCKED,
 });
 
-/** The lock for `helper` when its signature meets `requirement`; null (and a log line) otherwise. */
+/**
+ * The lock for `helper` when the owner's team is configured and the helper's signature meets
+ * that team's requirement; null (and a log line) otherwise, which keeps the Keychain unlocked.
+ */
 export const resolveKeychainLock = Effect.fn("Keychain.resolveLock")(function* (
   helper: string,
-  requirement: string,
+  signing: KeychainSigning,
 ) {
+  if (!isTeamConfigured(signing)) {
+    yield* Effect.logInfo("Harness Keychain lock is off: no signing team is configured");
+    return null;
+  }
   const runner = yield* ProcessRunner.ProcessRunner;
   const check = yield* runner
     .run({
       command: CODESIGN,
-      args: ["--verify", "--strict", `-R=${requirement}`, helper],
+      args: ["--verify", "--strict", `-R=${helperRequirement(signing)}`, helper],
       timeout: "10 seconds",
     })
     .pipe(Effect.option);
@@ -152,11 +166,58 @@ export const deleteToken = Effect.fn("Keychain.deleteToken")(function* (accountI
   }
 });
 
+export type RelockOutcome = "locked" | "alreadyLocked" | "absent" | "failed";
+
+/**
+ * Moves each item under the lock: read and delete with `security` (the old item trusts it), then
+ * write through the helper. Idempotent: an item the helper already reads, or none, is left
+ * alone. A failed write puts the old item back. Without a lock it does nothing.
+ */
+export const relockItems = Effect.fn("Keychain.relockItems")(function* (
+  accountIds: ReadonlyArray<string>,
+) {
+  const outcome: Record<string, RelockOutcome> = {};
+  if ((yield* KeychainLock).trustedApp === null) return outcome;
+  const unlocked = Effect.provideService(KeychainLock, UNLOCKED);
+  for (const accountId of accountIds) {
+    const probe = yield* Effect.result(loadToken(accountId));
+    if (probe._tag === "Success") {
+      outcome[accountId] = probe.success === null ? "absent" : "alreadyLocked";
+      continue;
+    }
+    if (probe.failure.code !== NEEDS_DIALOG) {
+      outcome[accountId] = "failed";
+      continue;
+    }
+    const old = yield* Effect.result(loadToken(accountId).pipe(unlocked));
+    if (old._tag === "Failure" || old.success === null) {
+      outcome[accountId] = old._tag === "Failure" ? "failed" : "absent";
+      continue;
+    }
+    const token = old.success;
+    const moved = yield* Effect.result(
+      deleteToken(accountId).pipe(unlocked, Effect.andThen(storeToken(accountId, token))),
+    );
+    if (moved._tag === "Success") {
+      outcome[accountId] = "locked";
+      continue;
+    }
+    outcome[accountId] = "failed";
+    yield* storeToken(accountId, token).pipe(
+      unlocked,
+      Effect.catch((cause) =>
+        Effect.logError("Harness Keychain item lost during relock", { accountId, cause }),
+      ),
+    );
+  }
+  return outcome;
+});
+
 // Ledgers (the gate's marks, the scheduled seals) sign every entry with a Keychain HMAC key, bound
 // to the ledger's item and the entry's key. An entry whose tag is missing or wrong was not written
 // by the server: it is dropped and logged, never trusted.
 
-const LEDGER_KEY_ITEM = "ledger-hmac";
+export const LEDGER_KEY_ITEM = "ledger-hmac";
 const Json = Schema.fromJsonString(Schema.Unknown);
 const decodeJson = Schema.decodeEffect(Json);
 const encodeJson = Schema.encodeEffect(Json);
@@ -168,7 +229,12 @@ export const makeSignedLedgers = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const mac = yield* Mac.Mac;
   const random = yield* SecureRandom.SecureRandom;
-  const provide = Effect.provideService(ProcessRunner.ProcessRunner, runner);
+  const lock = yield* KeychainLock;
+  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, runner),
+      Effect.provideService(KeychainLock, lock),
+    );
 
   /** The HMAC key, made on first use. A lost key only drops entries, so it fails closed. */
   const loadKey = Effect.gen(function* () {

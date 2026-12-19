@@ -16,7 +16,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
-import { OWNER_SECRET, secretCommandRefusal, secretFilePath } from "./ownerSecrets.ts";
+import {
+  OWNER_SECRET,
+  secretCommandRefusal,
+  secretFilePath,
+  unsandboxedSecretRefusal,
+} from "./ownerSecrets.ts";
 import { scan, settingsDigest, type SettingsSource } from "./projectSettings.ts";
 import * as SshConfig from "./sshConfig.ts";
 
@@ -166,6 +171,8 @@ export const memoryLedgerLayer = Layer.sync(GateLedger, () => {
 
 const TRUSTED = "trusted-hosts";
 const SETTINGS = "project-settings";
+/** The gate's Keychain items, for the owner's relock. */
+export const GATE_LEDGER_ITEMS = [ledgerId(TRUSTED), ledgerId(SETTINGS)];
 
 export class HarnessGate extends Context.Service<
   HarnessGate,
@@ -437,6 +444,15 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
           behavior: "deny",
           reason: "The server gate found no command in the tool call, so it was not run.",
         } as const;
+      }
+      const unsandboxed =
+        toolInput !== null &&
+        typeof toolInput === "object" &&
+        (toolInput as Record<string, unknown>).dangerouslyDisableSandbox === true;
+      const secret = unsandboxed ? unsandboxedSecretRefusal(command, input.home) : undefined;
+      if (secret !== undefined) {
+        yield* record({ threadId, command, hosts: [], status: "refused", reason: secret });
+        return { behavior: "deny", reason: secret } as const;
       }
       return yield* request(threadId, command, ask);
     }

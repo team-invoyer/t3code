@@ -12,7 +12,7 @@ import * as Keychain from "../accounts/keychain.ts";
 // The seal ledger and the run-path check, apart from `SealedTasks` so the scheduled-task
 // service (which `SealedTasks` reads) can import the check without a cycle.
 
-const LEDGER_ITEM = "scheduled-seals";
+export const LEDGER_ITEM = "scheduled-seals";
 export const SWITCHED_OFF =
   "Switched off: this task changed after you approved it. Read it again before switching it on.";
 export const NOT_APPROVED = "Switched off: waiting for your approval and a task code.";
