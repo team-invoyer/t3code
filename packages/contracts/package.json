@@ -50,6 +50,10 @@
     "./harnessGate": {
       "types": "./src/harnessGate.ts",
       "import": "./src/harnessGate.ts"
+    },
+    "./harnessTools": {
+      "types": "./src/harnessTools.ts",
+      "import": "./src/harnessTools.ts"
     }
   },
   "scripts": {

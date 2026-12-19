@@ -19,16 +19,26 @@ import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$proje
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatWaitingRouteImport } from './routes/_chat.waiting'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
+import { Route as ChatUnitsRouteImport } from './routes/_chat.units'
 import { Route as ChatTodayRouteImport } from './routes/_chat.today'
 import { Route as ChatSmokeRunsRouteImport } from './routes/_chat.smoke-runs'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatSessionsRouteImport } from './routes/_chat.sessions'
 import { Route as ChatServersRouteImport } from './routes/_chat.servers'
+import { Route as ChatSearchRouteImport } from './routes/_chat.search'
+import { Route as ChatScheduledRouteImport } from './routes/_chat.scheduled'
+import { Route as ChatRunPreviewRouteImport } from './routes/_chat.run-preview'
 import { Route as ChatRulesRouteImport } from './routes/_chat.rules'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
+import { Route as ChatProjectsRouteImport } from './routes/_chat.projects'
+import { Route as ChatNightQueueRouteImport } from './routes/_chat.night-queue'
+import { Route as ChatNewTaskRouteImport } from './routes/_chat.new-task'
+import { Route as ChatNewSessionRouteImport } from './routes/_chat.new-session'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatCouncilRouteImport } from './routes/_chat.council'
+import { Route as ChatClientDraftsRouteImport } from './routes/_chat.client-drafts'
+import { Route as ChatArchivedRouteImport } from './routes/_chat.archived'
 import { Route as ChatAccountsRouteImport } from './routes/_chat.accounts'
 import { Route as ChatTicketsIndexRouteImport } from './routes/_chat.tickets.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
@@ -63,6 +73,7 @@ import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
+import { Route as ChatProjectsNewRouteImport } from './routes/_chat.projects_.new'
 import { Route as ChatHarnessUsageRouteImport } from './routes/_chat.harness.usage'
 import { Route as ChatHarnessSettingsRouteImport } from './routes/_chat.harness.settings'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
@@ -118,6 +129,11 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatUnitsRoute = ChatUnitsRouteImport.update({
+  id: '/units',
+  path: '/units',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatTodayRoute = ChatTodayRouteImport.update({
   id: '/today',
   path: '/today',
@@ -143,6 +159,21 @@ const ChatServersRoute = ChatServersRouteImport.update({
   path: '/servers',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSearchRoute = ChatSearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatScheduledRoute = ChatScheduledRouteImport.update({
+  id: '/scheduled',
+  path: '/scheduled',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatRunPreviewRoute = ChatRunPreviewRouteImport.update({
+  id: '/run-preview',
+  path: '/run-preview',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatRulesRoute = ChatRulesRouteImport.update({
   id: '/rules',
   path: '/rules',
@@ -151,6 +182,26 @@ const ChatRulesRoute = ChatRulesRouteImport.update({
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatProjectsRoute = ChatProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatNightQueueRoute = ChatNightQueueRouteImport.update({
+  id: '/night-queue',
+  path: '/night-queue',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatNewTaskRoute = ChatNewTaskRouteImport.update({
+  id: '/new-task',
+  path: '/new-task',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatNewSessionRoute = ChatNewSessionRouteImport.update({
+  id: '/new-session',
+  path: '/new-session',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatNewRoute = ChatNewRouteImport.update({
@@ -166,6 +217,16 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
 const ChatCouncilRoute = ChatCouncilRouteImport.update({
   id: '/council',
   path: '/council',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatClientDraftsRoute = ChatClientDraftsRouteImport.update({
+  id: '/client-drafts',
+  path: '/client-drafts',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatArchivedRoute = ChatArchivedRouteImport.update({
+  id: '/archived',
+  path: '/archived',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAccountsRoute = ChatAccountsRouteImport.update({
@@ -343,6 +404,11 @@ const ChatSettingsAboutRoute = ChatSettingsAboutRouteImport.update({
   path: '/about',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatProjectsNewRoute = ChatProjectsNewRouteImport.update({
+  id: '/projects_/new',
+  path: '/projects/new',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatHarnessUsageRoute = ChatHarnessUsageRouteImport.update({
   id: '/harness/usage',
   path: '/harness/usage',
@@ -380,16 +446,26 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/accounts': typeof ChatAccountsRoute
+  '/archived': typeof ChatArchivedRoute
+  '/client-drafts': typeof ChatClientDraftsRoute
   '/council': typeof ChatCouncilRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
+  '/new-session': typeof ChatNewSessionRoute
+  '/new-task': typeof ChatNewTaskRoute
+  '/night-queue': typeof ChatNightQueueRoute
+  '/projects': typeof ChatProjectsRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/rules': typeof ChatRulesRoute
+  '/run-preview': typeof ChatRunPreviewRoute
+  '/scheduled': typeof ChatScheduledRoute
+  '/search': typeof ChatSearchRoute
   '/servers': typeof ChatServersRoute
   '/sessions': typeof ChatSessionsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/today': typeof ChatTodayRoute
+  '/units': typeof ChatUnitsRoute
   '/usage': typeof ChatUsageRoute
   '/waiting': typeof ChatWaitingRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -398,6 +474,7 @@ export interface FileRoutesByFullPath {
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/harness/settings': typeof ChatHarnessSettingsRoute
   '/harness/usage': typeof ChatHarnessUsageRoute
+  '/projects/new': typeof ChatProjectsNewRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -439,16 +516,26 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/accounts': typeof ChatAccountsRoute
+  '/archived': typeof ChatArchivedRoute
+  '/client-drafts': typeof ChatClientDraftsRoute
   '/council': typeof ChatCouncilRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
+  '/new-session': typeof ChatNewSessionRoute
+  '/new-task': typeof ChatNewTaskRoute
+  '/night-queue': typeof ChatNightQueueRoute
+  '/projects': typeof ChatProjectsRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/rules': typeof ChatRulesRoute
+  '/run-preview': typeof ChatRunPreviewRoute
+  '/scheduled': typeof ChatScheduledRoute
+  '/search': typeof ChatSearchRoute
   '/servers': typeof ChatServersRoute
   '/sessions': typeof ChatSessionsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/today': typeof ChatTodayRoute
+  '/units': typeof ChatUnitsRoute
   '/usage': typeof ChatUsageRoute
   '/waiting': typeof ChatWaitingRoute
   '/workflows': typeof ChatWorkflowsRoute
@@ -458,6 +545,7 @@ export interface FileRoutesByTo {
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/harness/settings': typeof ChatHarnessSettingsRoute
   '/harness/usage': typeof ChatHarnessUsageRoute
+  '/projects/new': typeof ChatProjectsNewRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -501,16 +589,26 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/accounts': typeof ChatAccountsRoute
+  '/_chat/archived': typeof ChatArchivedRoute
+  '/_chat/client-drafts': typeof ChatClientDraftsRoute
   '/_chat/council': typeof ChatCouncilRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
+  '/_chat/new-session': typeof ChatNewSessionRoute
+  '/_chat/new-task': typeof ChatNewTaskRoute
+  '/_chat/night-queue': typeof ChatNightQueueRoute
+  '/_chat/projects': typeof ChatProjectsRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/rules': typeof ChatRulesRoute
+  '/_chat/run-preview': typeof ChatRunPreviewRoute
+  '/_chat/scheduled': typeof ChatScheduledRoute
+  '/_chat/search': typeof ChatSearchRoute
   '/_chat/servers': typeof ChatServersRoute
   '/_chat/sessions': typeof ChatSessionsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/_chat/today': typeof ChatTodayRoute
+  '/_chat/units': typeof ChatUnitsRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/waiting': typeof ChatWaitingRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
@@ -520,6 +618,7 @@ export interface FileRoutesById {
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/harness/settings': typeof ChatHarnessSettingsRoute
   '/_chat/harness/usage': typeof ChatHarnessUsageRoute
+  '/_chat/projects_/new': typeof ChatProjectsNewRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -564,16 +663,26 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/accounts'
+    | '/archived'
+    | '/client-drafts'
     | '/council'
     | '/issues'
     | '/new'
+    | '/new-session'
+    | '/new-task'
+    | '/night-queue'
+    | '/projects'
     | '/pull-requests'
     | '/rules'
+    | '/run-preview'
+    | '/scheduled'
+    | '/search'
     | '/servers'
     | '/sessions'
     | '/settings'
     | '/smoke-runs'
     | '/today'
+    | '/units'
     | '/usage'
     | '/waiting'
     | '/workflows'
@@ -582,6 +691,7 @@ export interface FileRouteTypes {
     | '/draft/$draftId'
     | '/harness/settings'
     | '/harness/usage'
+    | '/projects/new'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -623,16 +733,26 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/accounts'
+    | '/archived'
+    | '/client-drafts'
     | '/council'
     | '/issues'
     | '/new'
+    | '/new-session'
+    | '/new-task'
+    | '/night-queue'
+    | '/projects'
     | '/pull-requests'
     | '/rules'
+    | '/run-preview'
+    | '/scheduled'
+    | '/search'
     | '/servers'
     | '/sessions'
     | '/settings'
     | '/smoke-runs'
     | '/today'
+    | '/units'
     | '/usage'
     | '/waiting'
     | '/workflows'
@@ -642,6 +762,7 @@ export interface FileRouteTypes {
     | '/draft/$draftId'
     | '/harness/settings'
     | '/harness/usage'
+    | '/projects/new'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -684,16 +805,26 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/_chat/accounts'
+    | '/_chat/archived'
+    | '/_chat/client-drafts'
     | '/_chat/council'
     | '/_chat/issues'
     | '/_chat/new'
+    | '/_chat/new-session'
+    | '/_chat/new-task'
+    | '/_chat/night-queue'
+    | '/_chat/projects'
     | '/_chat/pull-requests'
     | '/_chat/rules'
+    | '/_chat/run-preview'
+    | '/_chat/scheduled'
+    | '/_chat/search'
     | '/_chat/servers'
     | '/_chat/sessions'
     | '/_chat/settings'
     | '/_chat/smoke-runs'
     | '/_chat/today'
+    | '/_chat/units'
     | '/_chat/usage'
     | '/_chat/waiting'
     | '/_chat/workflows'
@@ -703,6 +834,7 @@ export interface FileRouteTypes {
     | '/_chat/draft/$draftId'
     | '/_chat/harness/settings'
     | '/_chat/harness/usage'
+    | '/_chat/projects_/new'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
     | '/_chat/settings/appearance'
@@ -821,6 +953,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatUsageRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/units': {
+      id: '/_chat/units'
+      path: '/units'
+      fullPath: '/units'
+      preLoaderRoute: typeof ChatUnitsRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/today': {
       id: '/_chat/today'
       path: '/today'
@@ -856,6 +995,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatServersRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/search': {
+      id: '/_chat/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof ChatSearchRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/scheduled': {
+      id: '/_chat/scheduled'
+      path: '/scheduled'
+      fullPath: '/scheduled'
+      preLoaderRoute: typeof ChatScheduledRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/run-preview': {
+      id: '/_chat/run-preview'
+      path: '/run-preview'
+      fullPath: '/run-preview'
+      preLoaderRoute: typeof ChatRunPreviewRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/rules': {
       id: '/_chat/rules'
       path: '/rules'
@@ -868,6 +1028,34 @@ declare module '@tanstack/react-router' {
       path: '/pull-requests'
       fullPath: '/pull-requests'
       preLoaderRoute: typeof ChatPullRequestsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/projects': {
+      id: '/_chat/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof ChatProjectsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/night-queue': {
+      id: '/_chat/night-queue'
+      path: '/night-queue'
+      fullPath: '/night-queue'
+      preLoaderRoute: typeof ChatNightQueueRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/new-task': {
+      id: '/_chat/new-task'
+      path: '/new-task'
+      fullPath: '/new-task'
+      preLoaderRoute: typeof ChatNewTaskRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/new-session': {
+      id: '/_chat/new-session'
+      path: '/new-session'
+      fullPath: '/new-session'
+      preLoaderRoute: typeof ChatNewSessionRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/new': {
@@ -889,6 +1077,20 @@ declare module '@tanstack/react-router' {
       path: '/council'
       fullPath: '/council'
       preLoaderRoute: typeof ChatCouncilRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/client-drafts': {
+      id: '/_chat/client-drafts'
+      path: '/client-drafts'
+      fullPath: '/client-drafts'
+      preLoaderRoute: typeof ChatClientDraftsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/archived': {
+      id: '/_chat/archived'
+      path: '/archived'
+      fullPath: '/archived'
+      preLoaderRoute: typeof ChatArchivedRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/accounts': {
@@ -1129,6 +1331,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsAboutRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/projects_/new': {
+      id: '/_chat/projects_/new'
+      path: '/projects/new'
+      fullPath: '/projects/new'
+      preLoaderRoute: typeof ChatProjectsNewRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/harness/usage': {
       id: '/_chat/harness/usage'
       path: '/harness/usage'
@@ -1247,16 +1456,26 @@ const ChatSmokeRunsRouteWithChildren = ChatSmokeRunsRoute._addFileChildren(
 
 interface ChatRouteChildren {
   ChatAccountsRoute: typeof ChatAccountsRoute
+  ChatArchivedRoute: typeof ChatArchivedRoute
+  ChatClientDraftsRoute: typeof ChatClientDraftsRoute
   ChatCouncilRoute: typeof ChatCouncilRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
+  ChatNewSessionRoute: typeof ChatNewSessionRoute
+  ChatNewTaskRoute: typeof ChatNewTaskRoute
+  ChatNightQueueRoute: typeof ChatNightQueueRoute
+  ChatProjectsRoute: typeof ChatProjectsRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatRulesRoute: typeof ChatRulesRoute
+  ChatRunPreviewRoute: typeof ChatRunPreviewRoute
+  ChatScheduledRoute: typeof ChatScheduledRoute
+  ChatSearchRoute: typeof ChatSearchRoute
   ChatServersRoute: typeof ChatServersRoute
   ChatSessionsRoute: typeof ChatSessionsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
   ChatSmokeRunsRoute: typeof ChatSmokeRunsRouteWithChildren
   ChatTodayRoute: typeof ChatTodayRoute
+  ChatUnitsRoute: typeof ChatUnitsRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWaitingRoute: typeof ChatWaitingRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
@@ -1265,6 +1484,7 @@ interface ChatRouteChildren {
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatHarnessSettingsRoute: typeof ChatHarnessSettingsRoute
   ChatHarnessUsageRoute: typeof ChatHarnessUsageRoute
+  ChatProjectsNewRoute: typeof ChatProjectsNewRoute
   ChatSoonScreenRoute: typeof ChatSoonScreenRoute
   ChatTicketsCodeRoute: typeof ChatTicketsCodeRoute
   ChatTicketsIndexRoute: typeof ChatTicketsIndexRoute
@@ -1273,16 +1493,26 @@ interface ChatRouteChildren {
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAccountsRoute: ChatAccountsRoute,
+  ChatArchivedRoute: ChatArchivedRoute,
+  ChatClientDraftsRoute: ChatClientDraftsRoute,
   ChatCouncilRoute: ChatCouncilRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,
+  ChatNewSessionRoute: ChatNewSessionRoute,
+  ChatNewTaskRoute: ChatNewTaskRoute,
+  ChatNightQueueRoute: ChatNightQueueRoute,
+  ChatProjectsRoute: ChatProjectsRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatRulesRoute: ChatRulesRoute,
+  ChatRunPreviewRoute: ChatRunPreviewRoute,
+  ChatScheduledRoute: ChatScheduledRoute,
+  ChatSearchRoute: ChatSearchRoute,
   ChatServersRoute: ChatServersRoute,
   ChatSessionsRoute: ChatSessionsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
   ChatSmokeRunsRoute: ChatSmokeRunsRouteWithChildren,
   ChatTodayRoute: ChatTodayRoute,
+  ChatUnitsRoute: ChatUnitsRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWaitingRoute: ChatWaitingRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
@@ -1291,6 +1521,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatHarnessSettingsRoute: ChatHarnessSettingsRoute,
   ChatHarnessUsageRoute: ChatHarnessUsageRoute,
+  ChatProjectsNewRoute: ChatProjectsNewRoute,
   ChatSoonScreenRoute: ChatSoonScreenRoute,
   ChatTicketsCodeRoute: ChatTicketsCodeRoute,
   ChatTicketsIndexRoute: ChatTicketsIndexRoute,

@@ -4,16 +4,10 @@ import type { HarnessNavIconName } from "./HarnessNavIcons";
 
 /** Harness screens not built yet; each opens the coming-soon page at `/soon/<id>`. */
 const HARNESS_PLACEHOLDER_SCREENS = [
-  "projects",
   "part-brainstorm",
   "part-coding",
   "part-testing",
   "part-blocked",
-  "night-queue",
-  "units",
-  "client-drafts",
-  "run-preview",
-  "search",
 ] as const;
 
 export type HarnessPlaceholderScreen = (typeof HARNESS_PLACEHOLDER_SCREENS)[number];
@@ -35,8 +29,14 @@ export type HarnessRoutePath =
   | "/servers"
   | "/harness/usage"
   | "/harness/settings"
-  | "/settings/scheduled-tasks"
-  | "/settings/archived";
+  | "/projects"
+  | "/night-queue"
+  | "/units"
+  | "/client-drafts"
+  | "/run-preview"
+  | "/scheduled"
+  | "/search"
+  | "/archived";
 
 export type HarnessNavTarget =
   | { readonly kind: "route"; readonly to: HarnessRoutePath }
@@ -97,7 +97,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "projects",
     label: msg("Projects"),
-    target: soon("projects"),
+    target: route("/projects"),
     icon: "projects",
     badge: "projects",
   },
@@ -160,15 +160,15 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "night-queue",
     label: msg("Night queue"),
-    target: soon("night-queue"),
+    target: route("/night-queue"),
     icon: "nightQueue",
     badge: "nightQueue",
   },
-  { id: "units", label: msg("Units board"), target: soon("units"), icon: "units" },
+  { id: "units", label: msg("Units board"), target: route("/units"), icon: "units" },
   {
     id: "client-drafts",
     label: msg("Client drafts"),
-    target: soon("client-drafts"),
+    target: route("/client-drafts"),
     icon: "clientDrafts",
     badge: "clientDrafts",
     badgeEmphasis: true,
@@ -176,23 +176,23 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "run-preview",
     label: msg("Run & preview"),
-    target: soon("run-preview"),
+    target: route("/run-preview"),
     icon: "runPreview",
     dot: "runPreview",
   },
   {
     id: "scheduled",
     label: msg("Scheduled"),
-    target: route("/settings/scheduled-tasks"),
+    target: route("/scheduled"),
     icon: "scheduled",
   },
   { id: "usage", label: msg("Usage"), target: route("/harness/usage"), icon: "usage" },
-  { id: "search", label: msg("Search"), target: soon("search"), icon: "search" },
+  { id: "search", label: msg("Search"), target: route("/search"), icon: "search" },
   { id: "servers", label: msg("Servers"), target: route("/servers"), icon: "servers" },
   {
     id: "archived",
     label: msg("Archived"),
-    target: route("/settings/archived"),
+    target: route("/archived"),
     icon: "archived",
   },
 ];
