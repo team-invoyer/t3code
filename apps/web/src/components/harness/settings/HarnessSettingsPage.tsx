@@ -424,14 +424,14 @@ function OnePasswordSection() {
       </Row>
       <TextSettingRow
         label={gt`1Password CLI`}
-        note={gt`Full path to op. Applies after the server restarts.`}
+        note={gt`Full path to op.`}
         value={opPath}
         placeholder="/opt/homebrew/bin/op"
         onSave={(value) => updateSettings({ harnessOpPath: value })}
       />
       <TextSettingRow
         label={gt`Vault id`}
-        note={gt`The Harness vault's id from op vault list. Applies after the server restarts.`}
+        note={gt`The Harness vault's id from op vault list.`}
         value={vaultId}
         placeholder={gt`26 lowercase letters and digits`}
         onSave={(value) => updateSettings({ harnessVaultId: value })}

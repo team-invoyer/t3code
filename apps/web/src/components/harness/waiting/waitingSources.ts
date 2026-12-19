@@ -229,6 +229,19 @@ export function serverWaitingItems(
           urgent: false,
           action: { type: "route", label: gt`Open settings`, to: "/harness/settings" },
         };
+      case "chromeDisconnected":
+        return {
+          id: "setup:chrome",
+          group: "setup",
+          filter: "setup",
+          icon: "lock",
+          ticket: null,
+          title: gt`Chrome not connected`,
+          detail: gt`Smoke runs and 1Password fills wait for the Harness extension`,
+          since: null,
+          urgent: false,
+          action: { type: "route", label: gt`Open settings`, to: "/harness/settings" },
+        };
       case "mergedBranch":
         return {
           id: `branch:${item.ticket}:${item.branch}`,

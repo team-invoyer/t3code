@@ -78,7 +78,10 @@ const secretsOf = (cache: Cache | null) =>
     ),
   );
 
-export const make = Effect.fn("CredentialsService.make")(function* (config: CredentialsConfig) {
+/** A plain config, or an effect read on every vault load (settings change without a restart). */
+export const make = Effect.fn("CredentialsService.make")(function* (
+  config: CredentialsConfig | Effect.Effect<CredentialsConfig>,
+) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const bridge = yield* ExtensionBridge.ExtensionBridge;
   const state = yield* Ref.make<Cache | null>(null);
@@ -112,8 +115,9 @@ export const make = Effect.fn("CredentialsService.make")(function* (config: Cred
         const now = yield* Clock.currentTimeMillis;
         if (cache !== null && now - cache.loadedAt < Duration.toMillis(maxAge)) return cache;
         const startedAt = yield* Ref.get(generation);
-        const items = yield* loadVault(config).pipe(
-          Effect.ensuring(signOut(config)),
+        const opConfig = Effect.isEffect(config) ? yield* config : config;
+        const items = yield* loadVault(opConfig).pipe(
+          Effect.ensuring(signOut(opConfig)),
           Effect.provideService(ProcessRunner.ProcessRunner, runner),
         );
         const loaded = { items, loadedAt: yield* Clock.currentTimeMillis };
@@ -224,4 +228,5 @@ export const make = Effect.fn("CredentialsService.make")(function* (config: Cred
   });
 });
 
-export const layer = (config: CredentialsConfig) => Layer.effect(CredentialsService, make(config));
+export const layer = (config: CredentialsConfig | Effect.Effect<CredentialsConfig>) =>
+  Layer.effect(CredentialsService, make(config));

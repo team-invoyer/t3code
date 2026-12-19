@@ -118,14 +118,18 @@ describe("ChromeMirror", () => {
     const fake = fakeBridge();
     fake.setConnected(false);
     return Effect.gen(function* () {
+      const mirror = yield* ChromeMirror.ChromeMirror;
       const a = yield* watching(7);
       assert.deepStrictEqual(yield* Queue.take(a.seen), { _tag: "state", state: "unavailable" });
+      assert.isFalse(yield* mirror.connected);
       fake.setConnected(true);
       fake.emit({ type: "host", connected: true });
       yield* Effect.yieldNow;
       assert.deepStrictEqual(fake.commands, [{ type: "mirror_start", tabId: 7 }]);
+      assert.isTrue(yield* mirror.connected);
       fake.emit({ type: "host", connected: false });
       assert.deepStrictEqual(yield* Queue.take(a.seen), { _tag: "state", state: "unavailable" });
+      assert.isFalse(yield* mirror.connected);
     }).pipe(Effect.provide(fake.layer));
   });
 

@@ -3,6 +3,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
+import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useQuietThreadShells } from "~/state/entities";
@@ -83,4 +84,17 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
       settings.refresh();
     },
   };
+}
+
+/** The sidebar's problem line: a broken Invoyer or Chrome connection, from the same items. */
+export function useHarnessConnectionProblem(): string | undefined {
+  const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
+  const items = useEnvironmentQuery(
+    environmentId === null ? null : itemsQuery({ environmentId, input: { threadIds: [] } }),
+  );
+  const kinds = new Set((items.data ?? []).map((item) => item.kind));
+  if (kinds.has("invoyerDisconnected")) return gt`Invoyer is not connected`;
+  if (kinds.has("chromeDisconnected")) return gt`Chrome not connected`;
+  return undefined;
 }

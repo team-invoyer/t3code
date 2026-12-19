@@ -3,6 +3,7 @@ import type { HarnessWaitingServerItem } from "@t3tools/contracts/harnessWaiting
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { ChromeMirror } from "../chrome/ChromeMirror.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import { UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
@@ -132,10 +133,12 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
     { concurrency: 4 },
   );
   const connected = yield* tickets.connected();
+  const chromeConnected = yield* (yield* ChromeMirror).connected;
   return [
     ...parkedItems(units),
     ...signoffs.flat(),
     ...(connected ? [] : [{ kind: "invoyerDisconnected" as const }]),
+    ...(chromeConnected ? [] : [{ kind: "chromeDisconnected" as const }]),
     ...merged.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
       kind: "mergedBranch",
       ticket,

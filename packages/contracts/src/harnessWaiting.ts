@@ -108,6 +108,8 @@ export const HarnessWaitingServerItem = Schema.Union([
     since: Schema.String,
   }),
   Schema.Struct({ kind: Schema.Literal("invoyerDisconnected") }),
+  /** The Harness extension's native host is not connected: no smoke mirror, no 1Password fills. */
+  Schema.Struct({ kind: Schema.Literal("chromeDisconnected") }),
   /** A unit branch already merged into its folder's branch; deleting it is asked in chat. */
   Schema.Struct({
     kind: Schema.Literal("mergedBranch"),

@@ -13,7 +13,11 @@ import { ExtensionBridge, type MirrorHostEvent } from "../credentials/extensionB
 
 export class ChromeMirror extends Context.Service<
   ChromeMirror,
-  { readonly watch: (tabId: number) => Stream.Stream<ChromeMirrorEvent> }
+  {
+    readonly watch: (tabId: number) => Stream.Stream<ChromeMirrorEvent>;
+    /** Whether the Harness extension's native host is connected right now. */
+    readonly connected: Effect.Effect<boolean>;
+  }
 >()("t3/harness/chrome/ChromeMirror") {}
 
 type Viewer = Queue.Queue<ChromeMirrorEvent, Cause.Done>;
@@ -58,6 +62,7 @@ export const layer = Layer.effect(
     const latest = new Map<number, ChromeMirrorEvent>();
     /** The one tab the extension mirrors (Chrome allows 2 captures a second in all). */
     let mirrored: number | null = null;
+    let hostConnected = false;
 
     const publish = (tabId: number, event: ChromeMirrorEvent) => {
       latest.set(tabId, event);
@@ -74,6 +79,7 @@ export const layer = Layer.effect(
 
     yield* bridge.onMirror((event) => {
       if (event.type === "host") {
+        hostConnected = event.connected;
         if (!event.connected) {
           for (const tabId of viewers.keys()) publish(tabId, UNAVAILABLE);
         } else if (mirrored !== null) {
@@ -119,6 +125,6 @@ export const layer = Layer.effect(
         { bufferSize: 2, strategy: "sliding" },
       );
 
-    return ChromeMirror.of({ watch });
+    return ChromeMirror.of({ watch, connected: Effect.sync(() => hostConnected) });
   }),
 );
