@@ -2,9 +2,20 @@ import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { harnessQueryOptions, SESSION_RULES, type HarnessQueryFields } from "./queryOptions.ts";
+import * as Layer from "effect/Layer";
+
+import { HarnessGate } from "../gate/HarnessGate.ts";
+import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
+import { AccountRefused } from "./AccountRouter.ts";
+import {
+  harnessQueryOptions,
+  MAIN_SESSION_DISALLOWED_TOOLS,
+  SESSION_RULES,
+  type HarnessQueryFields,
+} from "./queryOptions.ts";
 import { SharedHomeViolation } from "./sharedHome.ts";
 import {
+  harnessGateOrRefuse,
   harnessThreadQueryOptions,
   isMainSession,
   threadNeeds,
@@ -71,6 +82,16 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
       hostEnvironment: host,
     });
     assert.deepStrictEqual(options.extraArgs, { "thinking-display": "summarized", chrome: null });
+    // Smoke runs use the owner's real Chrome only: no Playwright, no T3 browser panel.
+    for (const tool of [
+      "mcp__playwright__*",
+      "mcp__t3-code__preview_open",
+      "mcp__t3-code__preview_act",
+      "mcp__t3-code__t3_preview_list",
+    ]) {
+      assert.include(options.disallowedTools ?? [], tool);
+      assert.include(MAIN_SESSION_DISALLOWED_TOOLS, tool);
+    }
     assert.isUndefined(options.env.CLAUDE_CODE_OAUTH_TOKEN);
     assert.strictEqual(options.env.CLAUDE_CODE_ENABLE_CFC, "1");
   }),
@@ -153,4 +174,29 @@ it.effect("without the account router a thread keeps T3's own options", () =>
     const options = yield* harnessThreadQueryOptions(t3Options, thread, host);
     assert.strictEqual(options, t3Options);
   }),
+);
+
+it.effect(
+  "in Harness mode a missing router or gate refuses the session instead of running it",
+  () =>
+    Effect.gen(function* () {
+      const refused = yield* harnessThreadQueryOptions(t3Options, thread, host).pipe(
+        Effect.flip,
+        Effect.provide(sessionRuleLayer),
+      );
+      assert.instanceOf(refused, AccountRefused);
+      const noGate = yield* harnessGateOrRefuse().pipe(
+        Effect.flip,
+        Effect.provide(sessionRuleLayer),
+      );
+      assert.include(noGate.message, "gate is not running");
+      // Outside Harness T3 runs as it always did.
+      assert.isTrue((yield* harnessGateOrRefuse())._tag === "None");
+      const gate = yield* harnessGateOrRefuse().pipe(
+        Effect.provide(
+          Layer.merge(sessionRuleLayer, Layer.succeed(HarnessGate, {} as HarnessGate["Service"])),
+        ),
+      );
+      assert.isTrue(gate._tag === "Some");
+    }),
 );

@@ -26,6 +26,7 @@ import {
 import {
   choose,
   eligible,
+  type Choice,
   planTurnEnd,
   refusal,
   SWITCH_AT,
@@ -59,10 +60,25 @@ const AccountSchema = Schema.Struct({
     updatedAt: Schema.NullOr(Schema.Number),
   }),
 });
-const PlacementSchema = Schema.Struct({ accountId: Schema.String, pinned: Schema.Boolean });
+const PlacementSchema = Schema.Struct({
+  accountId: Schema.String,
+  pinned: Schema.Boolean,
+  /** The ticket the thread runs under, its own or inherited from a parent; units and forks read it. */
+  ticketCode: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+const NeedsSchema = Schema.Struct({
+  ticketCode: Schema.NullOr(Schema.String),
+  chrome: Schema.Boolean,
+});
 const StateSchema = Schema.Struct({
   accounts: Schema.Array(AccountSchema),
   placements: Schema.Record(Schema.String, PlacementSchema),
+  /** Threads that run unattended (night queue): no Chrome, whatever their lineage says. */
+  unattended: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Threads waiting for an account to have room, so a restart picks the wait up again. */
+  waits: Schema.Record(Schema.String, NeedsSchema).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
 });
 type State = typeof StateSchema.Type;
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(StateSchema));
@@ -89,7 +105,7 @@ const MAIN: Account = {
   identity: null,
   meter: EMPTY_METER,
 };
-const initialState: State = { accounts: [MAIN], placements: {} };
+const initialState: State = { accounts: [MAIN], placements: {}, unattended: [], waits: {} };
 
 export class AccountWait extends Schema.TaggedError<AccountWait>()("AccountWait", {
   /** Epoch seconds when an account might take the session again; null when unknown. */
@@ -121,7 +137,29 @@ export interface Placement {
   readonly accountId: string;
   /** Null for the signed-in account, which runs on the CLI's own login. */
   readonly token: string | null;
+  /** The needs it was placed by, with the ticket inherited and Chrome off for unattended runs. */
+  readonly needs: SessionNeeds;
 }
+
+/**
+ * What a thread needs, once Harness's own records fill in what its shell lacks: a unit or fork
+ * without its own code runs under its nearest placed parent's, and an unattended run never
+ * gets Chrome.
+ */
+const resolveNeeds = (
+  state: State,
+  threadId: string,
+  needs: SessionNeeds,
+  parents: ReadonlyArray<string | null | undefined>,
+): SessionNeeds => ({
+  ticketCode:
+    needs.ticketCode ??
+    [threadId, ...parents]
+      .map((id) => (id == null ? undefined : state.placements[id]?.ticketCode))
+      .find((code) => code != null) ??
+    null,
+  chrome: needs.chrome && !state.unattended.includes(threadId),
+});
 
 type Fail = AccountWait | AccountRefused | AccountStoreError | Keychain.KeychainError;
 
@@ -150,11 +188,32 @@ export class AccountRouter extends Context.Service<
     readonly removeAccount: (
       id: string,
     ) => Effect.Effect<void, AccountRefused | AccountStoreError | Keychain.KeychainError>;
-    /** The account a thread runs on now: its sticky or pinned one, else the one with most room. */
+    /**
+     * The account a thread runs on now: its sticky or pinned one, else the one with most room.
+     * `parents` (nearest first) lend their ticket to a thread whose shell carries none.
+     */
     readonly placeThread: (input: {
       readonly threadId: string;
       readonly needs: SessionNeeds;
+      readonly parents?: ReadonlyArray<string | null | undefined>;
     }) => Effect.Effect<Placement, Fail>;
+    /** The needs `placeThread` would use, read from the thread's placement. */
+    readonly resolveNeeds: (
+      threadId: string,
+      needs: SessionNeeds,
+    ) => Effect.Effect<SessionNeeds, AccountStoreError>;
+    /** Where a session with these needs could run now, under the same rules as placing it. */
+    readonly chooseFor: (needs: SessionNeeds) => Effect.Effect<Choice, AccountStoreError>;
+    /** Marks a thread, before its first turn, as an unattended run that never gets Chrome. */
+    readonly markUnattended: (threadId: string) => Effect.Effect<void, AccountStoreError>;
+    /** Records (or clears, with null) that a thread waits for an account to have room. */
+    readonly setWaiting: (
+      threadId: string,
+      needs: SessionNeeds | null,
+    ) => Effect.Effect<void, AccountStoreError>;
+    readonly waits: () => Effect.Effect<Readonly<Record<string, SessionNeeds>>, AccountStoreError>;
+    /** The thread was archived or deleted: its placement, pin, marks and wait go. */
+    readonly dropThread: (threadId: string) => Effect.Effect<void, AccountStoreError>;
     /** Pins a thread to an account while it has room, or unpins it with null. */
     readonly setPin: (
       threadId: string,
@@ -172,6 +231,8 @@ export class AccountRouter extends Context.Service<
       },
     ) => Effect.Effect<void, AccountStoreError>;
     readonly markNeedsSignIn: (accountId: string) => Effect.Effect<void, AccountStoreError>;
+    /** A turn ran on the account again: a "needs sign-in" mark clears. */
+    readonly markSignedIn: (accountId: string) => Effect.Effect<void, AccountStoreError>;
     /**
      * After a turn. A limit hit marks the account dry and moves the thread with a continuation
      * (or waits); at 98% it moves to a roomier account; at 80% context it asks for a rollover.
@@ -328,9 +389,10 @@ const make = Effect.gen(function* () {
     }),
 
     removeAccount: Effect.fn("AccountRouter.removeAccount")(function* (id) {
-      yield* update((state) => {
+      // Only a known token account's Keychain item goes: an unknown id never names another item.
+      const removed = yield* update((state) => {
         const account = state.accounts.find((entry) => entry.id === id);
-        if (account === undefined) return Effect.succeed([undefined, state] as const);
+        if (account === undefined) return Effect.succeed([false, state] as const);
         if (account.kind === "signedIn") {
           return Effect.fail(
             new AccountRefused({ detail: "the signed-in account cannot be removed" }),
@@ -344,18 +406,32 @@ const make = Effect.gen(function* () {
           ),
         );
         return Effect.succeed([
-          undefined,
-          { accounts: state.accounts.filter((entry) => entry.id !== id), placements },
+          true,
+          { ...state, accounts: state.accounts.filter((entry) => entry.id !== id), placements },
         ] as const);
       });
-      yield* Keychain.deleteToken(id).pipe(keychain);
+      if (removed) yield* Keychain.deleteToken(id).pipe(keychain);
     }),
 
-    placeThread: Effect.fn("AccountRouter.placeThread")(function* ({ threadId, needs }) {
+    placeThread: Effect.fn("AccountRouter.placeThread")(function* (input) {
+      const threadId = input.threadId;
       // An account whose token is gone is marked and passed over, at most once per account.
       for (let attempt = 0; ; attempt++) {
-        const account = yield* update((state, now) =>
+        const [account, needs] = yield* update((state, now) =>
           Effect.gen(function* () {
+            const needs = resolveNeeds(state, threadId, input.needs, input.parents ?? []);
+            const keep = (chosen: Account, pinned: boolean) => {
+              const before = state.placements[threadId];
+              const after = { accountId: chosen.id, pinned, ticketCode: needs.ticketCode };
+              const same =
+                before?.accountId === after.accountId &&
+                before.pinned === after.pinned &&
+                (before.ticketCode ?? null) === after.ticketCode;
+              return [
+                [chosen, needs] as const,
+                same ? state : { ...state, placements: { ...state.placements, [threadId]: after } },
+              ] as const;
+            };
             const accounts = yield* withSignedInIdentity(state.accounts);
             const current = state.placements[threadId];
             const placed = accounts.find((entry) => entry.id === current?.accountId);
@@ -374,44 +450,106 @@ const make = Effect.gen(function* () {
                       : (refusal(placed, needs) ?? `${placed.label} may not run this ticket`),
                 });
               }
-              return [placed, state] as const;
+              return keep(placed, true);
             }
             if (
               placed !== undefined &&
               allowed.some((entry) => entry.id === placed.id) &&
               standing(placed.meter, now, SWITCH_AT) !== "out"
             ) {
-              return [placed, state] as const;
+              return keep(placed, current?.pinned === true);
             }
             const choice = choose(accounts, needs, runningCounts(state), now);
             if (choice._tag === "Wait") return yield* new AccountWait({ until: choice.until });
             if (choice._tag === "NoEligibleAccount") {
               return yield* new AccountRefused({ detail: choice.reason });
             }
-            const chosen = accounts.find((entry) => entry.id === choice.id)!;
-            return [
-              chosen,
-              {
-                ...state,
-                placements: {
-                  ...state.placements,
-                  [threadId]: { accountId: chosen.id, pinned: false },
-                },
-              },
-            ] as const;
+            return keep(
+              accounts.find((entry) => entry.id === choice.id)!,
+              false,
+            );
           }),
         );
         const token = yield* tokenOf(account);
-        if (account.kind === "signedIn" || token !== null) return { accountId: account.id, token };
-        yield* update((state) =>
+        if (account.kind === "signedIn" || token !== null) {
+          return { accountId: account.id, token, needs };
+        }
+        yield* update((state, now) =>
           Effect.succeed([
             undefined,
-            setMeter(state, account.id, (meter) => ({ ...meter, status: "needsSignIn" })),
+            setMeter(state, account.id, (meter) => ({
+              ...meter,
+              status: "needsSignIn",
+              updatedAt: now,
+            })),
           ] as const),
         );
         if (attempt >= 8)
           return yield* new AccountRefused({ detail: `${account.label} has no token in Keychain` });
       }
+    }),
+
+    resolveNeeds: Effect.fn("AccountRouter.resolveNeeds")(function* (threadId, needs) {
+      return resolveNeeds(yield* read, threadId, needs, []);
+    }),
+
+    chooseFor: Effect.fn("AccountRouter.chooseFor")(function* (needs) {
+      const state = yield* read;
+      return choose(
+        yield* withSignedInIdentity(state.accounts),
+        needs,
+        runningCounts(state),
+        yield* nowSeconds,
+      );
+    }),
+
+    markUnattended: Effect.fn("AccountRouter.markUnattended")(function* (threadId) {
+      yield* update((state) =>
+        Effect.succeed([
+          undefined,
+          state.unattended.includes(threadId)
+            ? state
+            : { ...state, unattended: [...state.unattended, threadId] },
+        ] as const),
+      );
+    }),
+
+    setWaiting: Effect.fn("AccountRouter.setWaiting")(function* (threadId, needs) {
+      yield* update((state) => {
+        if (needs === null && state.waits[threadId] === undefined) {
+          return Effect.succeed([undefined, state] as const);
+        }
+        const { [threadId]: _dropped, ...rest } = state.waits;
+        return Effect.succeed([
+          undefined,
+          { ...state, waits: needs === null ? rest : { ...rest, [threadId]: needs } },
+        ] as const);
+      });
+    }),
+
+    waits: Effect.fn("AccountRouter.waits")(function* () {
+      return (yield* read).waits;
+    }),
+
+    dropThread: Effect.fn("AccountRouter.dropThread")(function* (threadId) {
+      yield* update((state) => {
+        const known =
+          state.placements[threadId] !== undefined ||
+          state.waits[threadId] !== undefined ||
+          state.unattended.includes(threadId);
+        if (!known) return Effect.succeed([undefined, state] as const);
+        const { [threadId]: _placement, ...placements } = state.placements;
+        const { [threadId]: _wait, ...waits } = state.waits;
+        return Effect.succeed([
+          undefined,
+          {
+            ...state,
+            placements,
+            waits,
+            unattended: state.unattended.filter((id) => id !== threadId),
+          },
+        ] as const);
+      });
     }),
 
     setPin: Effect.fn("AccountRouter.setPin")(function* (threadId, accountId) {
@@ -435,7 +573,10 @@ const make = Effect.gen(function* () {
           undefined,
           {
             ...state,
-            placements: { ...state.placements, [threadId]: { accountId, pinned: true } },
+            placements: {
+              ...state.placements,
+              [threadId]: { ...state.placements[threadId], accountId, pinned: true },
+            },
           },
         ] as const);
       });
@@ -462,10 +603,31 @@ const make = Effect.gen(function* () {
     ),
 
     markNeedsSignIn: Effect.fn("AccountRouter.markNeedsSignIn")(function* (accountId) {
-      yield* update((state) =>
+      yield* update((state, now) =>
         Effect.succeed([
           undefined,
-          setMeter(state, accountId, (meter) => ({ ...meter, status: "needsSignIn" as const })),
+          setMeter(state, accountId, (meter) => ({
+            ...meter,
+            status: "needsSignIn" as const,
+            updatedAt: now,
+          })),
+        ] as const),
+      );
+    }),
+
+    markSignedIn: Effect.fn("AccountRouter.markSignedIn")(function* (accountId) {
+      yield* update((state, now) =>
+        Effect.succeed([
+          undefined,
+          state.accounts.some(
+            (account) => account.id === accountId && account.meter.status === "needsSignIn",
+          )
+            ? setMeter(state, accountId, (meter) => ({
+                ...meter,
+                status: "usable" as const,
+                updatedAt: now,
+              }))
+            : state,
         ] as const),
       );
     }),
@@ -478,10 +640,11 @@ const make = Effect.gen(function* () {
             return [{ relocation: null, rollover: null }, before] as const;
           }
           // A limit the stream did not announce must still keep the next choice off this account.
+          // Stamped, so a window that reset before the cut does not clear the mark.
           const state = input.limitHit
             ? setMeter(before, placement.accountId, (meter) =>
                 meter.status === "usable" || meter.status === "low"
-                  ? { ...meter, status: "dry" }
+                  ? { ...meter, status: "dry", updatedAt: now }
                   : meter,
               )
             : before;
@@ -502,7 +665,11 @@ const make = Effect.gen(function* () {
                   ...state,
                   placements: {
                     ...state.placements,
-                    [input.threadId]: { accountId: plan.relocation.to, pinned: false },
+                    [input.threadId]: {
+                      ...placement,
+                      accountId: plan.relocation.to,
+                      pinned: false,
+                    },
                   },
                 }
               : state;

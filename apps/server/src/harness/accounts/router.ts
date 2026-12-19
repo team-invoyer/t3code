@@ -1,9 +1,16 @@
-import { earliestReset, headroom, standing, type Meter, type Standing } from "./meter.ts";
+import {
+  earliestReset,
+  headroom,
+  standing,
+  SWITCH_AT,
+  type Meter,
+  type Standing,
+} from "./meter.ts";
 
 // Ported from Harness `server/src/services/router.rs` and the decision half of
 // `supervisor.rs` (place, plan). The decisions are pure; AccountRouter applies them.
 
-export const SWITCH_AT = 0.98;
+export { SWITCH_AT };
 export const ROLLOVER_AT = 0.8;
 /** Owner rule: these tickets run only on an account reserved for them, never elsewhere. */
 const RESERVED_TICKET_PREFIXES: ReadonlyArray<string> = ["BRC"];

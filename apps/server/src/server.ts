@@ -85,6 +85,7 @@ import * as TicketService from "./harness/tickets/TicketService.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as HarnessLayers from "./harness/serverLayers.ts";
 import * as HarnessCards from "./harness/mcp/HarnessCards.ts";
+import * as OwnerNotices from "./harness/waiting/OwnerNotices.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
@@ -1514,6 +1515,8 @@ const layerMakeServer = Layer.unwrap(
           HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
           // One card store for agents' tools and the owner's screens.
           HarnessCards.layer,
+          // What the owner is told: the engine writes notices, Waiting on you reads them.
+          OwnerNotices.layer,
         ),
       ),
       Layer.provideMerge(layerPlatformServices),

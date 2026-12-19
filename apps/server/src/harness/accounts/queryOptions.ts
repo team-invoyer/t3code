@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { assertSharedHomeQuery, buildAccountEnvironment, SERVER_ONLY_ENV } from "./sharedHome.ts";
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
@@ -15,7 +17,14 @@ export const SESSION_RULES =
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
   "(pushed, pull request opened, merged, deployed), so the app shows where the change stands; the Invoyer API token is not available to you.";
 
-const DISALLOWED_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
+const DISALLOWED_TOOLS: ReadonlyArray<string> = ["EnterWorktree", "ExitWorktree"];
+/** A main session smoke-tests in the owner's real Chrome only: no Playwright, no T3 browser panel. */
+export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
+  "mcp__playwright__*",
+  ...[...Object.keys(PreviewToolkit.tools), ...Object.keys(PreviewControlsToolkit.tools)].map(
+    (name) => `mcp__t3-code__${name}`,
+  ),
+];
 
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin"] as const;
 const unsetLine = `unset ${SERVER_ONLY_ENV.join(" ")}\n`;
@@ -115,8 +124,11 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     extraArgs: { ...extraArgs, [input.mainSession ? "chrome" : "no-chrome"]: null },
     systemPrompt: appendRules(base.systemPrompt),
     disallowedTools: [
-      ...(base.disallowedTools ?? []).filter((tool) => !DISALLOWED_TOOLS.includes(tool as never)),
-      ...DISALLOWED_TOOLS,
+      ...new Set([
+        ...(base.disallowedTools ?? []),
+        ...DISALLOWED_TOOLS,
+        ...(input.mainSession ? MAIN_SESSION_DISALLOWED_TOOLS : []),
+      ]),
     ],
   };
   yield* assertSharedHomeQuery(options);

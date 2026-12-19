@@ -7,7 +7,9 @@ import {
   earliestReset,
   EMPTY_METER,
   headroom,
+  SIGN_IN_RETRY_SECONDS,
   standing,
+  switchAtOf,
   type AccountStatus,
   type Meter,
 } from "./meter.ts";
@@ -155,9 +157,13 @@ describe("ported from router.rs", () => {
     const signedOut = meter(null, null, "needsSignIn");
     assert.strictEqual(availableAt(bothFull, NOW), 9_000);
     assert.strictEqual(availableAt(fiveFull, NOW), LATER);
-    assert.strictEqual(availableAt(signedOut, NOW), null);
-    assert.strictEqual(earliestReset([bothFull, fiveFull, signedOut], NOW), LATER);
-    assert.strictEqual(earliestReset([signedOut], NOW), null);
+    // A failed sign-in is tried again after a pause, so a wait never hangs on it forever.
+    assert.strictEqual(availableAt(signedOut, NOW), NOW + SIGN_IN_RETRY_SECONDS);
+    assert.strictEqual(
+      earliestReset([bothFull, fiveFull, signedOut], NOW),
+      NOW + SIGN_IN_RETRY_SECONDS,
+    );
+    assert.strictEqual(availableAt({ ...signedOut, updatedAt: null }, NOW), null);
   });
 
   it("a session is moved only when nothing is in flight", () => {
@@ -186,9 +192,51 @@ describe("meter updates", () => {
     assert.strictEqual(warned.status, "low");
   });
 
-  it("a needs-sign-in account stays so until signed in again", () => {
-    const signedOut = { ...EMPTY_METER, status: "needsSignIn" as const };
-    assert.strictEqual(applyRateLimit(signedOut, { status: "allowed" }, NOW).status, "needsSignIn");
+  it("a needs-sign-in mark clears once the account answers again, and holds until then", () => {
+    const signedOut = { ...EMPTY_METER, status: "needsSignIn" as const, updatedAt: NOW };
+    assert.strictEqual(applyRateLimit(signedOut, { status: "allowed" }, NOW).status, "usable");
+    assert.strictEqual(
+      applyRateLimit(signedOut, { status: "rejected" }, NOW).status,
+      "needsSignIn",
+    );
+    assert.strictEqual(standing(signedOut, NOW + 60, 0.98), "out");
+    // After the pause one session may try it again; a new failure marks it once more.
+    assert.strictEqual(standing(signedOut, NOW + SIGN_IN_RETRY_SECONDS, 0.98), "usable");
+  });
+
+  it("paid overage is not a refusal: the account is not marked dry", () => {
+    const overage = applyRateLimit(
+      EMPTY_METER,
+      {
+        status: "rejected",
+        overageStatus: "allowed",
+        rateLimitType: "five_hour",
+        utilization: 1,
+        resetsAt: LATER,
+      },
+      NOW,
+    );
+    assert.notStrictEqual(overage.status, "dry");
+    assert.strictEqual(
+      applyRateLimit(EMPTY_METER, { status: "rejected", rateLimitType: "five_hour" }, NOW).status,
+      "dry",
+    );
+  });
+
+  it("a dry mark made after a window reset still holds; one made before it does not", () => {
+    const expired = { utilization: 1, resetsAt: NOW - 10 };
+    const markedAfter: Meter = { fiveHour: expired, sevenDay: null, status: "dry", updatedAt: NOW };
+    const markedBefore: Meter = { ...markedAfter, updatedAt: NOW - 20 };
+    assert.strictEqual(standing(markedAfter, NOW, 0.98), "out");
+    assert.strictEqual(standing(markedBefore, NOW, 0.98), "usable");
+  });
+
+  it("IC_SWITCH_AT overrides the 98% switch point when it is a fraction", () => {
+    assert.strictEqual(switchAtOf(undefined), 0.98);
+    assert.strictEqual(switchAtOf("0.9"), 0.9);
+    assert.strictEqual(switchAtOf("90"), 0.98);
+    assert.strictEqual(switchAtOf("x"), 0.98);
+    assert.strictEqual(switchAtOf(""), 0.98);
   });
 
   it("a usage snapshot reads percent and ISO resets", () => {

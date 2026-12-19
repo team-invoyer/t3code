@@ -19,14 +19,16 @@ import {
   transcriptPath,
   type SmokeStep,
 } from "../accounts/rollover.ts";
-import { canRelocate, choose, type SessionNeeds } from "../accounts/router.ts";
+import { refusedBy } from "../accounts/meter.ts";
+import { canRelocate, type SessionNeeds } from "../accounts/router.ts";
 import type { UnitEnd } from "./board.ts";
 import { HarnessEngine } from "./HarnessEngine.ts";
 import { UnitBoard } from "./UnitBoard.ts";
 
 // Ported from the turn-end half of Harness `supervisor.rs` (U4 P2): rate-limit events feed the
 // meters, auth failures mark the account, and each settled turn may move the thread to another
-// account (continuing a cut turn) or roll it over to a fresh session. Nothing survives a restart.
+// account (continuing a cut turn) or roll it over to a fresh session. Only waits for an account
+// survive a restart; the router keeps them.
 
 const HANDOFF_TIMEOUT = Duration.minutes(10);
 const LONGEST_NAP_SECONDS = 60;
@@ -63,13 +65,11 @@ export interface TurnSettled {
   readonly backgroundWork: boolean;
   readonly claudeSessionId: string | null;
   readonly cwd: string | null;
+  /** The SDK reported `authentication_failed` in this turn. */
+  readonly authFailed: boolean;
+  /** The SDK refused the turn for a limit: a rejected rate-limit event or a `rate_limit` error. */
+  readonly limitRefused: boolean;
 }
-
-const isAuthFailure = (result: string) => /authentication|401/iu.test(result);
-
-/** How the CLI words a refused turn is not verified; the stream's own status comes first. */
-const mentionsALimit = (result: string) =>
-  /usage limit|limit reached|rate limit|rate_limit|hit your limit/iu.test(result);
 
 export class HarnessSupervisor extends Context.Service<
   HarnessSupervisor,
@@ -148,31 +148,42 @@ const make = Effect.gen(function* () {
   const continueOn = (threadId: string) =>
     engine.sendMessage({ threadId, text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" });
 
-  /** Every account is out: the thread continues by itself once one has room again. */
+  const dryTopic = (threadId: string) => `accounts_dry:${threadId}`;
+
+  /**
+   * Every account is out: the thread continues by itself once one has room again. The router
+   * keeps the wait, so a restart resumes it, and it chooses as placing would (reserved tickets
+   * included).
+   */
   const waitForAccount = Effect.fn("HarnessSupervisor.waitForAccount")(function* (
     threadId: string,
     needs: SessionNeeds,
-    until: number | null,
   ) {
-    yield* engine.notifyOwner({
-      topic: "accounts_dry",
-      title: "Every account is out of room",
-      body: "A session waits and continues by itself when an account has room again. Nothing is lost; add or sign in an account to go on sooner.",
-      threadId,
-    });
-    let next = until;
+    yield* router.setWaiting(threadId, needs);
+    let told = false;
     while (true) {
+      const choice = yield* router.chooseFor(needs);
+      if (choice._tag !== "Wait") {
+        yield* router.setWaiting(threadId, null);
+        yield* engine.withdrawOwnerNotice(dryTopic(threadId));
+        if (choice._tag === "Account") yield* continueOn(threadId);
+        return;
+      }
+      if (!told) {
+        told = true;
+        yield* engine.notifyOwner({
+          topic: dryTopic(threadId),
+          title: "Every account is out of room",
+          body: "A session waits and continues by itself when an account has room again. Nothing is lost; add or sign in an account to go on sooner.",
+          threadId,
+        });
+      }
       const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
       const nap =
-        next === null
+        choice.until === null
           ? LONGEST_NAP_SECONDS
-          : Math.min(Math.max(next - now + 1, 1), LONGEST_NAP_SECONDS);
+          : Math.min(Math.max(choice.until - now + 1, 1), LONGEST_NAP_SECONDS);
       yield* Effect.sleep(Duration.seconds(nap));
-      const later = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-      const choice = choose(yield* router.list(), needs, new Map(), later);
-      if (choice._tag === "Account") return yield* continueOn(threadId);
-      if (choice._tag === "NoEligibleAccount") return;
-      next = choice.until;
     }
   });
 
@@ -290,12 +301,14 @@ const make = Effect.gen(function* () {
         : Deferred.succeed(state.handoff, text);
       return;
     }
-    const result = input.result ?? "";
-    if (input.isError && isAuthFailure(result) && state.accountId !== null) {
-      yield* router.markNeedsSignIn(state.accountId);
+    if (state.accountId !== null) {
+      if (input.authFailed) yield* router.markNeedsSignIn(state.accountId);
+      else if (!input.isError) yield* router.markSignedIn(state.accountId);
     }
-    const limitHit = input.isError && (state.refused || mentionsALimit(result));
+    const limitHit = input.isError && (state.refused || input.limitRefused);
     state.refused = false;
+    // The router knows what the shell does not: an inherited ticket, an unattended run.
+    const needs = yield* router.resolveNeeds(input.threadId, input.needs);
     if (state.rolledFrom !== null && state.baseline === null && input.fill !== null) {
       state.baseline = input.fill;
     }
@@ -309,7 +322,7 @@ const make = Effect.gen(function* () {
     if (!free) return;
     const plan = yield* router.settleTurn({
       threadId: input.threadId,
-      needs: input.needs,
+      needs,
       limitHit,
       fill: input.fill,
     });
@@ -319,7 +332,7 @@ const make = Effect.gen(function* () {
       state.busy = true;
       return yield* background(
         "waiting for an account",
-        waitForAccount(input.threadId, input.needs, relocation.until).pipe(
+        waitForAccount(input.threadId, needs).pipe(
           Effect.ensuring(Effect.sync(() => void (state.busy = false))),
         ),
       );
@@ -335,16 +348,41 @@ const make = Effect.gen(function* () {
       }
       yield* background("moving to a roomier account", reopen);
     }
-    if (plan.rollover !== null && (yield* mayRollOver(input.threadId, state, plan.rollover, now))) {
+    // Only a ticket's main session rolls over; units and unattended runs end on their own.
+    if (
+      needs.chrome &&
+      plan.rollover !== null &&
+      (yield* mayRollOver(input.threadId, state, plan.rollover, now))
+    ) {
       // Set before the request goes out, so the turn that answers it always finds it.
       state.busy = true;
       state.handoff = yield* Deferred.make<string, string>();
       yield* background(
         "rolling over",
-        rollOver(input.threadId, input, plan.rollover, state.handoff),
+        rollOver(input.threadId, { ...input, needs }, plan.rollover, state.handoff),
       );
     }
   });
+
+  // Waits a restart cut short continue where they were.
+  for (const [threadId, needs] of Object.entries(
+    yield* router
+      .waits()
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logError("Harness supervisor: waits unreadable", { error }).pipe(Effect.as({})),
+        ),
+      ),
+  )) {
+    const state = thread(threadId);
+    state.busy = true;
+    yield* background(
+      "waiting for an account",
+      waitForAccount(threadId, needs).pipe(
+        Effect.ensuring(Effect.sync(() => void (state.busy = false))),
+      ),
+    );
+  }
 
   return HarnessSupervisor.of({
     onQueryPlaced: Effect.fn("HarnessSupervisor.onQueryPlaced")(function* (input) {
@@ -355,8 +393,8 @@ const make = Effect.gen(function* () {
 
     onRateLimitEvent: Effect.fn("HarnessSupervisor.onRateLimitEvent")(function* (input) {
       const state = thread(input.threadId);
-      // A warning lets the turn through; only a status that is not "allowed…" refused it.
-      if (!input.info.status.startsWith("allowed")) state.refused = true;
+      // A warning or paid overage lets the turn through; only a refusal cuts it.
+      if (refusedBy(input.info)) state.refused = true;
       if (state.accountId !== null) {
         yield* quietly(
           "recording a rate limit",

@@ -64,7 +64,10 @@ const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
     Layer.provideMerge(baseLayer("harness-supervisor-test-")),
   );
 
+/** A unit's needs: no Chrome, so it may move to a token account. */
 const needs = { ticketCode: "INVR-1", chrome: false } as const;
+/** The ticket's main session: the only kind that rolls over. */
+const mainNeeds = { ticketCode: "INVR-1", chrome: true } as const;
 const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   threadId: "t1",
   needs,
@@ -74,6 +77,8 @@ const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   backgroundWork: false,
   claudeSessionId: "claude-1",
   cwd: "/work/invr",
+  authFailed: false,
+  limitRefused: false,
   ...patch,
 });
 
@@ -114,7 +119,7 @@ describe("HarnessSupervisor", () => {
         { threadId: "t1", text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" },
       ]);
       const now = yield* router.placeThread({ threadId: "t1", needs });
-      assert.deepStrictEqual(now, { accountId: second.id, token: "tok-2" });
+      assert.deepStrictEqual(now, { accountId: second.id, token: "tok-2", needs });
       const main = (yield* router.list()).find((account) => account.id === MAIN_ACCOUNT_ID);
       assert.strictEqual(main?.meter.status, "dry");
     }).pipe(Effect.provide(testLayer(recorded)));
@@ -124,12 +129,74 @@ describe("HarnessSupervisor", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const { router, supervisor } = yield* setUp;
-      yield* supervisor.onTurnSettled(
-        turn({ isError: true, result: "API Error: 401 authentication_error" }),
-      );
+      const status = () =>
+        router
+          .list()
+          .pipe(
+            Effect.map(
+              (all) => all.find((account) => account.id === MAIN_ACCOUNT_ID)?.meter.status,
+            ),
+          );
+      // Text that merely mentions a 401 is not the SDK's auth failure.
+      yield* supervisor.onTurnSettled(turn({ isError: true, result: "curl said 401" }));
+      assert.strictEqual(yield* status(), "usable");
+      yield* supervisor.onTurnSettled(turn({ isError: true, result: "x", authFailed: true }));
       yield* supervisor.idle;
-      const main = (yield* router.list()).find((account) => account.id === MAIN_ACCOUNT_ID);
-      assert.strictEqual(main?.meter.status, "needsSignIn");
+      assert.strictEqual(yield* status(), "needsSignIn");
+      // The next turn that runs clears it: sessions are not locked out for good.
+      yield* supervisor.onTurnSettled(turn());
+      assert.strictEqual(yield* status(), "usable");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("only the SDK's own limit shapes count as a limit hit", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { supervisor } = yield* setUp;
+      yield* supervisor.onTurnSettled(
+        turn({ isError: true, result: "The test for the rate limit middleware failed." }),
+      );
+      // Paid overage lets the turn through, so its event refuses nothing either.
+      yield* supervisor.onRateLimitEvent({
+        threadId: "t1",
+        info: { status: "rejected", overageStatus: "allowed", rateLimitType: "five_hour" },
+      });
+      yield* supervisor.onTurnSettled(turn({ isError: true, result: "Tool failed." }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.reopened, []);
+      yield* supervisor.onTurnSettled(turn({ isError: true, result: "x", limitRefused: true }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.reopened, ["t1"]);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a unit at 85% context does not roll over; it ends on its own", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { supervisor } = yield* setUp;
+      yield* supervisor.onTurnSettled(turn({ fill: 0.85 }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.sent, []);
+      assert.deepStrictEqual(recorded.rolled, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a wait for an account survives a restart and ends with its notice withdrawn", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      yield* router.setWaiting("t9", needs);
+      // A fresh supervisor over the same router stands for the server after a restart.
+      yield* Effect.gen(function* () {
+        const supervisor = yield* HarnessSupervisor;
+        yield* supervisor.idle;
+      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+      assert.deepStrictEqual(recorded.sent, [
+        { threadId: "t9", text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" },
+      ]);
+      // The notice from before the restart leaves Waiting on you once the session goes on.
+      assert.deepStrictEqual(recorded.withdrawn, ["accounts_dry:t9"]);
+      assert.deepStrictEqual(yield* router.waits(), {});
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -139,9 +206,11 @@ describe("HarnessSupervisor", () => {
       const recorded = recordingEngine();
       return Effect.gen(function* () {
         const { supervisor } = yield* setUp;
-        yield* supervisor.onTurnSettled(turn({ fill: 0.82 }));
+        yield* supervisor.onTurnSettled(turn({ fill: 0.82, needs: mainNeeds }));
         // The handoff turn answers the request; it is not planned as a turn of its own.
-        yield* supervisor.onTurnSettled(turn({ fill: 0.84, result: "Goal: X. Next: Y." }));
+        yield* supervisor.onTurnSettled(
+          turn({ fill: 0.84, result: "Goal: X. Next: Y.", needs: mainNeeds }),
+        );
         yield* supervisor.idle;
 
         assert.deepStrictEqual(recorded.sent, [
@@ -154,7 +223,7 @@ describe("HarnessSupervisor", () => {
         assert.include(prompt, "/home/owner/.claude/projects/-work-invr/claude-1.jsonl");
         assert.deepStrictEqual(recorded.stopped, ["t1"]);
         // The old thread never rolls over twice.
-        yield* supervisor.onTurnSettled(turn({ fill: 0.9 }));
+        yield* supervisor.onTurnSettled(turn({ fill: 0.9, needs: mainNeeds }));
         yield* supervisor.idle;
         assert.strictEqual(recorded.sent.length, 1);
       }).pipe(Effect.provide(testLayer(recorded)));
@@ -172,8 +241,8 @@ describe("HarnessSupervisor", () => {
         text: "smoke-step a1b2c3d4 2/5 Open the page",
       });
       yield* supervisor.onPromptClosed({ threadId: "t1", requestId: "q1" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.85 }));
-      yield* supervisor.onTurnSettled(turn({ fill: 0.86 }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.85, needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.86, needs: mainNeeds }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
 
@@ -184,11 +253,11 @@ describe("HarnessSupervisor", () => {
         text: "smoke-step a1b2c3d4 5/5 Last",
       });
       yield* supervisor.onPromptClosed({ threadId: "t1", requestId: "q5" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.87 }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.87, needs: mainNeeds }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
-      yield* supervisor.onTurnSettled(turn({ fill: 0.88 }));
-      yield* supervisor.onTurnSettled(turn({ fill: 0.89, result: "Handoff." }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.88, needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.89, result: "Handoff.", needs: mainNeeds }));
       yield* supervisor.idle;
       assert.deepStrictEqual(
         recorded.sent.map((entry) => entry.kind),
@@ -202,7 +271,7 @@ describe("HarnessSupervisor", () => {
     return Effect.gen(function* () {
       const { supervisor } = yield* setUp;
       yield* supervisor.onPrompt({ threadId: "t1", requestId: "q1", text: "Which list?" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.95 }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.95, needs: mainNeeds }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
     }).pipe(Effect.provide(testLayer(recorded)));

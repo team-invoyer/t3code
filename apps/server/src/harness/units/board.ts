@@ -6,16 +6,10 @@ export type Column = "working" | "parked" | "done" | "merged";
 export type UnitEnd = "completed" | "failed" | "cancelled" | "interrupted";
 
 const NOTE_CHARS = 140;
-const NONE = [
-  "no parked",
-  "none",
-  "parked: 0",
-  "parked questions: 0",
-  "0 parked",
-  "parked: -",
-  "parked: n/a",
-  "parked questions: -",
-];
+/** A "Parked…" answer that parks nothing, as the whole text after the colon or a whole item. */
+const NONE = /^(?:none|nothing|no|no questions|n\/a|na|-|–|—|0)\.?$/iu;
+/** The line that opens the parked section: it starts with "Parked", never merely mentions it. */
+const HEADER = /^parked\b/iu;
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+(.*\S)\s*$/u;
 
 const clip = (text: string, chars = NOTE_CHARS) => {
@@ -36,23 +30,22 @@ const plainLine = (line: string) =>
 export function parkedQuestions(report: string | null): ReadonlyArray<string> {
   if (report === null) return [];
   const lines = report.split(/\r?\n/u);
-  const at = lines.findIndex((line) => plainLine(line).toLowerCase().includes("parked"));
+  const at = lines.findIndex((line) => HEADER.test(plainLine(line)));
   if (at === -1) return [];
   const header = plainLine(lines[at]!);
-  const lower = header.toLowerCase();
-  if (NONE.some((phrase) => lower.includes(phrase))) return [];
   const colon = header.indexOf(":");
   const inline = colon === -1 ? "" : header.slice(colon + 1).trim();
+  if (NONE.test(inline)) return [];
   const items: Array<string> = [];
   for (const line of lines.slice(at + 1)) {
     const item = BULLET.exec(line.replace(/[*_`]/gu, ""))?.[1];
     if (item === undefined) break;
     items.push(item.trim());
   }
-  if (items.length > 0) return items.filter((item) => !NONE.includes(item.toLowerCase()));
-  if (colon !== -1) return inline === "" || /^none\.?$/iu.test(inline) ? [] : [inline];
-  // "Parked 1 question: …" style without a list carries its question after the colon.
-  return [header];
+  if (items.length > 0) return items.filter((item) => !NONE.test(item));
+  if (colon !== -1) return inline === "" ? [] : [inline];
+  // "Parked 2 questions" without a list still says something waits; a bare heading does not.
+  return /\b[1-9]\d*\b/u.test(header) ? [header] : [];
 }
 
 /** The column and its one-line note, as the board shows it. */

@@ -8,7 +8,7 @@ import { archiveCandidates, groupReady, idle, markMerged } from "../sessions/rea
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { baseLayer, recordingEngine } from "../units/testEngine.testkit.ts";
 import { layer as unitBoardLayer, UnitBoard } from "../units/UnitBoard.ts";
-import { parkedItems, signoffIn, unitBranches } from "./items.ts";
+import { noticeItems, parkedItems, signoffIn, unitBranches } from "./items.ts";
 
 const boardLayer = unitBoardLayer.pipe(
   Layer.provide(Layer.succeed(HarnessEngine, recordingEngine().engine)),
@@ -128,5 +128,21 @@ describe("signoffIn", () => {
     });
     assert.isNull(signoffIn("Which price list should the import use?"));
     assert.isNull(signoffIn("smoke-pass"));
+  });
+});
+
+describe("Waiting items from owner notices", () => {
+  it("lists each notice in its own words; a parked batch shows as its parked item instead", () => {
+    const notice = {
+      id: "accounts_dry:t1",
+      title: "Every account is out of room",
+      body: "A session waits.",
+      threadId: "t1",
+      since: "2026-12-19T10:00:00.000Z",
+    };
+    assert.deepStrictEqual(
+      noticeItems([notice, { ...notice, id: "parked:KAS-042", title: "KAS-042: 2 parked" }]),
+      [{ kind: "notice", ...notice }],
+    );
   });
 });

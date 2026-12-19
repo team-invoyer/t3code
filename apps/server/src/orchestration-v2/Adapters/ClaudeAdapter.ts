@@ -258,6 +258,7 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import { contextFill } from "../../harness/accounts/rollover.ts";
 import {
+  harnessGateOrRefuse,
   harnessThreadQueryOptions,
   threadNeeds,
 } from "../../harness/accounts/threadQueryOptions.ts";
@@ -11653,6 +11654,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ).size > 0,
             claudeSessionId: input.context.nativeThreadId,
             cwd: input.context.input.runtimePolicy.cwd ?? null,
+            authFailed: input.context.authenticationFailureMessage !== undefined,
+            limitRefused:
+              input.context.rejectedRateLimitTypes.size > 0 ||
+              input.context.latestAssistantRateLimit !== null,
           });
         });
 
@@ -15775,7 +15780,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             turnInput.appThread,
             hostEnvironment,
           ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")));
-          const harnessGate = yield* Effect.serviceOption(HarnessGate);
+          const harnessGate = yield* harnessGateOrRefuse().pipe(
+            Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")),
+          );
           if (Option.isSome(harnessGate)) {
             yield* harnessGate.value
               .holdSettings(turnInput.threadId, turnInput.runtimePolicy.cwd ?? ".")

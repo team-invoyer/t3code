@@ -77,6 +77,9 @@ export class UnitBoard extends Context.Service<
 
 const busy = (unit: Unit) => unit.state !== "ended";
 
+/** A ticket's parked batch notice; Waiting on you shows the ticket's parked item for it. */
+export const PARKED_TOPIC = "parked:";
+
 /** The ticket's one Waiting-on-you item, once nothing of it works and something new is parked. */
 function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | null {
   const mine = units.filter((unit) => unit.ticket === ticket);
@@ -87,7 +90,7 @@ function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | 
     unit.parked.map((question) => `${unit.title}: ${question}`),
   );
   return {
-    topic: `parked:${ticket}`,
+    topic: `${PARKED_TOPIC}${ticket}`,
     title: `${ticket}: ${questions.length} parked question${questions.length === 1 ? "" : "s"}`,
     body: questions.map((question, index) => `${index + 1}. ${question}`).join("\n"),
     threadId: mine[0]!.coordinatorThreadId,
@@ -153,7 +156,7 @@ const make = Effect.gen(function* () {
                   undefined,
                   {
                     units: state.units.map((unit) =>
-                      unit.ticket === batch.topic.slice("parked:".length)
+                      unit.ticket === batch.topic.slice(PARKED_TOPIC.length)
                         ? { ...unit, parkedSent: false }
                         : unit,
                     ),
@@ -228,6 +231,13 @@ const make = Effect.gen(function* () {
           },
         ] as const),
       );
+      yield* engine
+        .withdrawOwnerNotice(`${PARKED_TOPIC}${code}`)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Harness parked notice not withdrawn", { error }),
+          ),
+        );
     }),
 
     records: Effect.fn("UnitBoard.records")(function* () {

@@ -26,6 +26,7 @@ export function WaitingPage() {
             now={now}
             onCardAction={server.actOnCard}
             onApproveSettings={server.approveSettings}
+            onDismissNotice={server.dismissNotice}
           />
         </HarnessContentCard>
       </div>

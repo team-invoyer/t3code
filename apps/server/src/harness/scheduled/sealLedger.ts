@@ -13,8 +13,6 @@ import * as Keychain from "../accounts/keychain.ts";
 // The seal ledger and the run-path check, apart from `SealedTasks` so the scheduled-task
 // service (which `SealedTasks` reads) can import the check without a cycle.
 
-// shortcut: one Keychain item holds every seal (~150 bytes each), fine for dozens of tasks;
-// split it per task if `security -i` ever refuses a long line.
 const LEDGER_ITEM = "scheduled-seals";
 export const SWITCHED_OFF =
   "Switched off: this task changed after you approved it. Read it again before switching it on.";

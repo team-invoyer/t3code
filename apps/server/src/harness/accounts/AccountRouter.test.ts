@@ -95,7 +95,11 @@ describe("AccountRouter", () => {
       // Main is full, so the new account takes the thread with its own token.
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full());
       const placement = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
-      assert.deepStrictEqual(placement, { accountId: added.id, token: 's3kret "two"' });
+      assert.deepStrictEqual(placement, {
+        accountId: added.id,
+        token: 's3kret "two"',
+        needs: needs("INVR-1"),
+      });
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
@@ -104,7 +108,11 @@ describe("AccountRouter", () => {
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
       const first = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
-      assert.deepStrictEqual(first, { accountId: MAIN_ACCOUNT_ID, token: null });
+      assert.deepStrictEqual(first, {
+        accountId: MAIN_ACCOUNT_ID,
+        token: null,
+        needs: needs("INVR-1"),
+      });
       const second = yield* router.addTokenAccount({
         label: "Second",
         reservedFor: null,
@@ -136,6 +144,7 @@ describe("AccountRouter", () => {
         {
           accountId: second.id,
           token: "b",
+          needs: needs("INVR-1"),
         },
       );
     }).pipe(Effect.provide(testLayer(keychain)));
@@ -283,6 +292,7 @@ describe("AccountRouter", () => {
         {
           accountId: b.id,
           token: "b",
+          needs: needs("INVR-1"),
         },
       );
     }).pipe(Effect.provide(testLayer(keychain)));
@@ -313,7 +323,7 @@ describe("AccountRouter", () => {
       yield* signIn("dev@brc.example");
       assert.deepStrictEqual(
         yield* router.placeThread({ threadId: "main-1", needs: needs("BRC-9", true) }),
-        { accountId: MAIN_ACCOUNT_ID, token: null },
+        { accountId: MAIN_ACCOUNT_ID, token: null, needs: needs("BRC-9", true) },
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
@@ -331,12 +341,140 @@ describe("AccountRouter", () => {
         resetsAt: LATER,
       });
       const placement = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
-      assert.deepStrictEqual(placement, { accountId: MAIN_ACCOUNT_ID, token: null });
+      assert.deepStrictEqual(placement, {
+        accountId: MAIN_ACCOUNT_ID,
+        token: null,
+        needs: needs("INVR-1"),
+      });
       const accounts = yield* router.list();
       assert.strictEqual(
         accounts.find((account) => account.id === lost.id)?.meter.status,
         "needsSignIn",
       );
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("a unit without its own code runs under its parent's ticket, on its account", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      yield* router.addTokenAccount({ label: "Spare", reservedFor: null, token: "s" });
+      yield* router.placeThread({ threadId: "coordinator", needs: needs("BRC-7") });
+      const unit = yield* router.placeThread({
+        threadId: "unit",
+        needs: needs(null),
+        parents: [null, "coordinator"],
+      });
+      assert.deepStrictEqual(unit, { accountId: brc.id, token: "c", needs: needs("BRC-7") });
+      // A grandchild finds it through the unit's own placement.
+      assert.strictEqual(
+        (yield* router.placeThread({
+          threadId: "grandchild",
+          needs: needs(null),
+          parents: ["unit"],
+        })).accountId,
+        brc.id,
+      );
+      assert.deepStrictEqual(yield* router.resolveNeeds("unit", needs(null)), needs("BRC-7"));
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("an unattended run gets no Chrome, so it may run on a token account", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const spare = yield* router.addTokenAccount({
+        label: "Spare",
+        reservedFor: null,
+        token: "s",
+      });
+      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full("allowed"));
+      yield* router.markUnattended("night");
+      const placement = yield* router.placeThread({
+        threadId: "night",
+        needs: needs("INVR-1", true),
+      });
+      assert.deepStrictEqual(placement, {
+        accountId: spare.id,
+        token: "s",
+        needs: needs("INVR-1"),
+      });
+      // An attended main session with the same needs still keeps to Chrome.
+      assert.instanceOf(
+        yield* router
+          .placeThread({ threadId: "day", needs: needs("INVR-1", true) })
+          .pipe(Effect.flip),
+        AccountWait,
+      );
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("a wait chooses under the BRC reservation and survives a restart", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const fs = yield* FileSystem.FileSystem;
+      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      yield* router.setIdentity(brc.id, { email: "dev@brc.example", organizationId: null });
+      yield* fs.writeFileString(
+        `${yield* HostProcess.HomeDirectory}/.claude.json`,
+        JSON.stringify({ oauthAccount: { emailAddress: "owner@example.com" } }),
+      );
+      // Main is signed in as someone else, so a BRC Chrome session has nowhere to go.
+      assert.strictEqual((yield* router.chooseFor(needs("BRC-1", true)))._tag, "NoEligibleAccount");
+      assert.deepStrictEqual(yield* router.chooseFor(needs("INVR-1", true)), {
+        _tag: "Account",
+        id: MAIN_ACCOUNT_ID,
+      });
+      yield* router.setWaiting("t1", needs("INVR-1", true));
+      assert.deepStrictEqual(yield* router.waits(), { t1: needs("INVR-1", true) });
+      yield* router.setWaiting("t1", null);
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("removing an unknown account deletes no Keychain item", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      keychain.items.set("harness-account-scheduled-seals", "ledger");
+      yield* router.removeAccount("scheduled-seals");
+      assert.strictEqual(keychain.items.get("harness-account-scheduled-seals"), "ledger");
+      assert.isFalse(keychain.argvs.some((argv) => argv[0] === "delete-generic-password"));
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("an archived thread gives up its placement, pin, mark and wait", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      yield* router.setPin("t1", MAIN_ACCOUNT_ID);
+      yield* router.markUnattended("t1");
+      yield* router.setWaiting("t1", needs("INVR-1"));
+      yield* router.dropThread("t1");
+      assert.deepStrictEqual(yield* router.placements(), {});
+      assert.deepStrictEqual(yield* router.waits(), {});
+      assert.deepStrictEqual(
+        yield* router.resolveNeeds("t1", needs("INVR-1", true)),
+        needs("INVR-1", true),
+      );
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("a sign-in failure clears once a turn runs on the account again", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      yield* router.markNeedsSignIn(MAIN_ACCOUNT_ID);
+      const status = () =>
+        router
+          .list()
+          .pipe(Effect.map((all) => all.find((a) => a.id === MAIN_ACCOUNT_ID)?.meter.status));
+      assert.strictEqual(yield* status(), "needsSignIn");
+      yield* router.markSignedIn(MAIN_ACCOUNT_ID);
+      assert.strictEqual(yield* status(), "usable");
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 

@@ -138,6 +138,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_UNIT_WS_METHODS.answerParked]: AuthOrchestrationOperateScope,
   [HARNESS_WAITING_WS_METHODS.actOnCard]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
+  [HARNESS_WAITING_WS_METHODS.dismissNotice]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.add]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.remove]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.setIdentity]: AuthAccessWriteScope,
