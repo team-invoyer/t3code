@@ -16,6 +16,7 @@ import packageJson from "../package.json" with { type: "json" };
 import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
 import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
+import type { importHarnessCommand } from "./harness/migrate/cli.ts";
 import type { browserCommand } from "./cli/browser.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
@@ -119,6 +120,7 @@ type LoadedCliSubcommand =
   | typeof appCommand
   | typeof pairCommand
   | typeof authCommand
+  | typeof importHarnessCommand
   | typeof environmentCommand
   | typeof mcpCommand
   | typeof browserCommand
@@ -220,6 +222,12 @@ function makeSubcommandEntries(
       name: "project",
       description: "Manage projects.",
       load: () => import("./cli/project.ts").then((m) => m.projectCommand),
+    },
+    {
+      name: "import-harness",
+      description:
+        "Import accounts, scheduled tasks (switched off) and archived sessions from old Harness, once.",
+      load: () => import("./harness/migrate/cli.ts").then((m) => m.importHarnessCommand),
     },
     {
       name: "thread",
