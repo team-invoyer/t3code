@@ -7,7 +7,6 @@ import type {
   HarnessSettingsCard,
 } from "@t3tools/contracts/harnessWaiting";
 import { useGT } from "gt-react";
-import { useState } from "react";
 
 import type { WaitingItem } from "./waitingModel";
 
@@ -62,7 +61,11 @@ export const MOCK_SETTINGS_CARDS: ReadonlyArray<HarnessSettingsCard> = [
   },
 ];
 
-function mockItems(now: number, gt: ReturnType<typeof useGT>): ReadonlyArray<WaitingItem> {
+/** Waiting items with no server source yet (parked batches, sign-offs, PR reviews, setup). */
+export function mockWaitingItems(
+  now: number,
+  gt: ReturnType<typeof useGT>,
+): ReadonlyArray<WaitingItem> {
   return [
     {
       id: "mock:parked:KAS-042",
@@ -125,19 +128,4 @@ function mockItems(now: number, gt: ReturnType<typeof useGT>): ReadonlyArray<Wai
       action: { type: "thread", label: gt`Open Chrome`, thread: mockThread("mock-nord-120") },
     },
   ];
-}
-
-export function useHarnessWaitingServerData(): HarnessWaitingServerData {
-  const gt = useGT();
-  const [now] = useState(() => Date.now());
-  const [cards, setCards] = useState(MOCK_WAITING_CARDS);
-  const [settings, setSettings] = useState(MOCK_SETTINGS_CARDS);
-  return {
-    cards,
-    settings,
-    items: mockItems(now, gt),
-    actOnCard: async (id) => setCards((list) => list.filter((card) => card.id !== id)),
-    approveSettings: async (card) =>
-      setSettings((list) => list.filter((entry) => entry.folder !== card.folder)),
-  };
 }

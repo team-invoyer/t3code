@@ -15,8 +15,10 @@ import { TicketDetailView } from "./TicketDetailView";
 import {
   ticketCommentsQuery,
   ticketDetailQuery,
+  ticketAnswerParked,
   ticketPostComment,
-  UNWIRED_TICKET_UNITS,
+  ticketUnitsQuery,
+  type TicketUnitsSource,
 } from "./ticketDetailData";
 
 const causeMessage = (cause: Cause.Cause<unknown>) => {
@@ -64,7 +66,29 @@ function TicketDetailLoaded(props: {
   const comments = useAtomValue(commentsAtom);
   const refreshComments = useAtomRefresh(commentsAtom);
   const postComment = useAtomCommand(ticketPostComment, { reportFailure: false });
-  const units = UNWIRED_TICKET_UNITS;
+  const unitsAtom = ticketUnitsQuery({
+    environmentId: props.environmentId,
+    input: { ticket: props.code },
+  });
+  const unitsResult = useAtomValue(unitsAtom);
+  const refreshUnits = useAtomRefresh(unitsAtom);
+  const answer = useAtomCommand(ticketAnswerParked, { reportFailure: false });
+  const units: TicketUnitsSource = {
+    units: unitsResult._tag === "Success" ? unitsResult.value : null,
+    answerParked:
+      unitsResult._tag === "Success"
+        ? async (answers) => {
+            const result = await answer({
+              environmentId: props.environmentId,
+              input: { ticket: props.code, answers },
+            });
+            if (result._tag !== "Success")
+              return { ok: false, message: causeMessage(result.cause) };
+            refreshUnits();
+            return { ok: true };
+          }
+        : null,
+  };
 
   const onPost = async (text: string): Promise<PostOutcome> => {
     const result = await postComment({

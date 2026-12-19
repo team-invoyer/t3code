@@ -5,7 +5,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { useHarnessWaitingServerData } from "./harnessWaitingMock";
+import { useHarnessWaitingServerData } from "./harnessWaitingData";
 import { useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 

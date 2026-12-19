@@ -1,19 +1,10 @@
 // oxlint-disable t3code/no-untranslated-copy -- mock server data until the U12 RPCs are wired; real text comes from the server
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import type { HarnessSessionAccounts } from "@t3tools/contracts/harnessSessions";
 
 /**
- * Stand-in for `harnessSessions.accounts` (handler exists, wiring parked) and for the unit
- * board's merged-and-idle units (no RPC yet). Same shape the wired atoms will return.
+ * Stand-in for the unit board's merged-and-idle units: board units carry no thread id yet,
+ * so the ready-to-archive strip cannot name real threads.
  */
-export const MOCK_SESSION_ACCOUNTS: HarnessSessionAccounts = {
-  accounts: [
-    { id: "main", label: "Main", reservedFor: null, fill: 0.88, status: "low" },
-    { id: "acct-spare", label: "Spare", reservedFor: null, fill: 0.24, status: "usable" },
-  ],
-  placements: [],
-};
-
 export interface ReadyToArchive {
   readonly label: string;
   readonly threads: ReadonlyArray<ScopedThreadRef>;
