@@ -12,14 +12,8 @@ import * as Stream from "effect/Stream";
 
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
-import {
-  makeWith,
-  NOT_APPROVED,
-  SealedTasks,
-  SealLedger,
-  SWITCHED_OFF,
-  type TaskStore,
-} from "./SealedTasks.ts";
+import { NOT_APPROVED, SealLedger, SWITCHED_OFF } from "./sealLedger.ts";
+import { makeWith, SealedTasks, type TaskStore } from "./SealedTasks.ts";
 
 const task = (id: string, patch: Partial<ScheduledTask> = {}): ScheduledTask => ({
   id: ScheduledTaskId.make(id),

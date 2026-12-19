@@ -1470,6 +1470,8 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+      // Binds the Harness engine to the orchestration; seals, unit ends, night queue.
+      HarnessLayers.layerRuntime.pipe(Layer.provide(layerTicketService)),
     );
 
     return layerServerApplication.pipe(
@@ -1496,8 +1498,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
-      // Every Claude session's account, token and launch rules; read by the Claude adapter.
-      Layer.provideMerge(AccountRouter.layer),
+      // Every Claude session's account, token and launch rules; read by the Claude adapter, with
+      // the Harness gate, supervisor, unit board and scheduled-task seal check above it.
+      Layer.provideMerge(
+        HarnessLayers.layerSupervision.pipe(Layer.provideMerge(AccountRouter.layer)),
+      ),
       // Harness: session rules (an Invoyer task code on every session, Claude only) and the
       // 1Password fills for agents' test logins, through the Chrome extension's native host.
       Layer.provideMerge(
