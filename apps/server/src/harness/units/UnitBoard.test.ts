@@ -103,6 +103,8 @@ describe("UnitBoard", () => {
     return Effect.gen(function* () {
       const board = yield* UnitBoard;
       assert.strictEqual(yield* board.request(unit("u1")), "started");
+      // A retry while u1 runs must not launch it a second time.
+      assert.strictEqual(yield* board.request(unit("u1")), "running");
       assert.strictEqual(yield* board.request(unit("u2")), "queued");
       // A retried request neither starts nor queues it twice.
       assert.strictEqual(yield* board.request(unit("u2")), "queued");
@@ -114,6 +116,9 @@ describe("UnitBoard", () => {
         recorded.launched.map((entry) => entry.id),
         ["u2"],
       );
+      // The board moved u2 to working: the coordinator's delegate_task launches it once.
+      assert.strictEqual(yield* board.request(unit("u2")), "started");
+      assert.strictEqual(yield* board.request(unit("u2")), "running");
       // Ending u1 again (a late duplicate event) must not start anything else.
       yield* board.ended({ id: "u1", end: "completed", report: "again" });
       assert.strictEqual(recorded.launched.length, 1);

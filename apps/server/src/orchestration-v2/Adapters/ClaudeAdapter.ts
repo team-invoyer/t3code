@@ -14924,6 +14924,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             { concurrency: 1 },
           );
           const resolved = yield* awaitClaudeApprovalDecision(decision, signal).pipe(
+            // The gate gave up waiting (its timeout): the card must not stay answerable.
+            Effect.onInterrupt(() => cancelWithdrawnRequest(artifacts)),
             Effect.ensuring(
               Ref.update(pendingRuntimeRequests, (current) => {
                 const updated = new Map(current);

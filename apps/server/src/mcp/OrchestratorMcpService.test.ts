@@ -2755,7 +2755,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     Effect.gen(function* () {
       const commands: Array<OrchestrationV2ServerCommand> = [];
       const requests: Array<UnitRequest> = [];
-      let answer: "started" | "queued" = "queued";
+      let answer: "started" | "queued" | "running" = "queued";
       const board = Layer.succeed(
         UnitBoard,
         UnitBoard.of({
@@ -2792,6 +2792,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         answer = "started";
         yield* service.delegateTask(scope, { ...brief, clientRequestId: "unit-two-again" });
         assert.lengthOf(commands, 1);
+        // A retry while the unit already runs launches nothing a second time.
+        answer = "running";
+        const again = yield* service
+          .delegateTask(scope, { ...brief, clientRequestId: "unit-two-third" })
+          .pipe(Effect.flip);
+        assert.equal(again.code, "invalid_request");
+        assert.include(again.message, "already working");
+        assert.lengthOf(commands, 1, "a running unit does not launch twice");
         assert.equal(requests[1]?.id, requests[0]?.id, "the retry is the same unit");
         assert.deepInclude(requests[0], {
           ticket: "INVR-595",

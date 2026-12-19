@@ -10979,6 +10979,29 @@ describe("ClaudeAdapter Harness gate", () => {
     }).pipe(Effect.provide(withGate(root)));
   });
 
+  it.effect("a gate question no one answers in time withdraws its approval card", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Check the server.");
+      const hooks = (h.claude.latestOptions()?.hooks?.PreToolUse ?? []).flatMap((m) => m.hooks);
+      const asked = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-late").pipe(
+        Effect.forkScoped,
+      );
+      const request = yield* h.harness.awaitRequest((r) => r.status === "pending");
+      yield* TestClock.adjust("3600 seconds");
+      const verdict = (yield* Fiber.join(asked)) as {
+        readonly hookSpecificOutput?: { readonly permissionDecision?: string };
+      };
+      assert.equal(verdict.hookSpecificOutput?.permissionDecision, "deny");
+      // The card leaves the owner's screen: nothing can answer it any more.
+      yield* h.harness.awaitEventOf(
+        "runtime_request.updated",
+        (e) => e.runtimeRequest.id === request.id && e.runtimeRequest.status === "cancelled",
+      );
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
   it.effect("does not start Claude in a folder whose settings the owner has not approved", () => {
     const root = scratch();
     NodeFS.mkdirSync(NodePath.join(root, ".claude"));

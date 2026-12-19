@@ -3504,6 +3504,12 @@ const make = Effect.gen(function* () {
             branch: parent.thread.branch,
           })
           .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+        if (slot === "running") {
+          return yield* failure(
+            "invalid_request",
+            `"${title ?? "This unit"}" of ${ticket} is already working; it was not started again. Wait for it to end.`,
+          );
+        }
         if (slot === "queued") {
           return yield* failure(
             "invalid_request",

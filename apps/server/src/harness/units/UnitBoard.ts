@@ -28,6 +28,8 @@ const UnitSchema = Schema.Struct({
   parkedSent: Schema.Boolean,
   /** The unit's own thread, known once its task ends; absent on units recorded before. */
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The board moved it from the queue; the coordinator's next delegate_task launches it. */
+  launchPending: Schema.optionalKey(Schema.Boolean),
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
@@ -57,8 +59,13 @@ export interface TicketBoard {
 export class UnitBoard extends Context.Service<
   UnitBoard,
   {
-    /** `started`: launch it now. `queued`: the board launches it when the folder is free. */
-    readonly request: (unit: UnitRequest) => Effect.Effect<"started" | "queued", HarnessStateError>;
+    /**
+     * `started`: launch it now, which the board answers once per run. `queued`: the board
+     * launches it when the folder is free. `running`: it already runs; launch nothing.
+     */
+    readonly request: (
+      unit: UnitRequest,
+    ) => Effect.Effect<"started" | "queued" | "running", HarnessStateError>;
     /** A unit's run is over: the next queued unit of its folder starts, parked questions batch. */
     readonly ended: (input: {
       readonly id: string;
@@ -114,7 +121,7 @@ const make = Effect.gen(function* () {
     const started =
       next === undefined
         ? state
-        : replace(state, next.id, (unit) => ({ ...unit, state: "working" }));
+        : replace(state, next.id, (unit) => ({ ...unit, state: "working", launchPending: true }));
     const batch = parkedBatch(started.units, ticket);
     const sent =
       batch === null
@@ -182,9 +189,18 @@ const make = Effect.gen(function* () {
     request: Effect.fn("UnitBoard.request")(function* (input) {
       return yield* store.update((state) => {
         const known = state.units.find((unit) => unit.id === input.id);
-        // A retried request must not start a unit twice.
-        if (known !== undefined && known.state !== "ended") {
-          return Effect.succeed([known.state === "queued" ? "queued" : "started", state] as const);
+        // A retried request must not start a unit twice: only the launch the board itself
+        // asked for is answered `started`.
+        if (known?.state === "queued") return Effect.succeed(["queued" as const, state] as const);
+        if (known?.state === "working") {
+          return Effect.succeed(
+            known.launchPending === true
+              ? ([
+                  "started" as const,
+                  replace(state, known.id, (unit) => ({ ...unit, launchPending: false })),
+                ] as const)
+              : (["running" as const, state] as const),
+          );
         }
         const folder = folderOf(input.folder);
         const status = state.units.some((unit) => unit.folder === folder && busy(unit))
