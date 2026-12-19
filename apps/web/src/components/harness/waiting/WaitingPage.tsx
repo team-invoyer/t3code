@@ -1,0 +1,33 @@
+import { useGT } from "gt-react";
+
+import { SidebarInset } from "~/components/ui/sidebar";
+import { useNowMinute } from "~/hooks/useNowMinute";
+
+import { HarnessContentCard } from "../shell/HarnessContentCard";
+import { HarnessTopBar } from "../shell/HarnessTopBar";
+import { useHarnessWaitingServerData } from "./harnessWaitingMock";
+import { useWaitingItems } from "./waitingSources";
+import { WaitingView } from "./WaitingView";
+
+export function WaitingPage() {
+  const gt = useGT();
+  const server = useHarnessWaitingServerData();
+  const items = useWaitingItems(server);
+  // The minute store holds a UTC ISO string cut to minutes.
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  return (
+    <SidebarInset className="h-dvh">
+      <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
+        <HarnessTopBar title={gt`Waiting on you`} subtitle={gt`sorted by what each one holds up`} />
+        <HarnessContentCard>
+          <WaitingView
+            items={items}
+            now={now}
+            onCardAction={server.actOnCard}
+            onApproveSettings={server.approveSettings}
+          />
+        </HarnessContentCard>
+      </div>
+    </SidebarInset>
+  );
+}

@@ -131,6 +131,11 @@ export class AccountRouter extends Context.Service<
     /** The agent shell profile that unsets server-only keys, written when the service starts. */
     readonly agentShell: AgentShell;
     readonly list: () => Effect.Effect<ReadonlyArray<Account>, AccountStoreError>;
+    /** Thread id → the account it runs on; unplaced threads run on Main. */
+    readonly placements: () => Effect.Effect<
+      Readonly<Record<string, { readonly accountId: string; readonly pinned: boolean }>>,
+      AccountStoreError
+    >;
     readonly addTokenAccount: (input: {
       readonly label: string;
       readonly reservedFor: string | null;
@@ -285,6 +290,9 @@ export const make = Effect.gen(function* () {
     agentShell,
     list: Effect.fn("AccountRouter.list")(function* () {
       return (yield* read).accounts;
+    }),
+    placements: Effect.fn("AccountRouter.placements")(function* () {
+      return (yield* read).placements;
     }),
 
     addTokenAccount: Effect.fn("AccountRouter.addTokenAccount")(function* (input) {

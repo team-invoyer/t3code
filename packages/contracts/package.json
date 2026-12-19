@@ -34,6 +34,14 @@
     "./harnessUnits": {
       "types": "./src/harnessUnits.ts",
       "import": "./src/harnessUnits.ts"
+    },
+    "./harnessWaiting": {
+      "types": "./src/harnessWaiting.ts",
+      "import": "./src/harnessWaiting.ts"
+    },
+    "./harnessSessions": {
+      "types": "./src/harnessSessions.ts",
+      "import": "./src/harnessSessions.ts"
     }
   },
   "scripts": {
