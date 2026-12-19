@@ -2,6 +2,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -13,6 +14,9 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { AccountRouter } from "./accounts/AccountRouter.ts";
+import * as Keychain from "./accounts/keychain.ts";
+import { KEYCHAIN_SIGNING } from "./accounts/keychainSigning.ts";
 import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
@@ -25,7 +29,7 @@ import * as ProjectFolders from "./projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
 import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
-import { SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
+import { LEDGER_ITEM as SEAL_LEDGER_ITEM, SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
 import { layerUnitEnds } from "./units/delegation.ts";
 import * as EngineLive from "./units/engineLive.ts";
@@ -43,6 +47,57 @@ const isInstalled = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   return config.stateDir === path.join(home, ".harness", "userdata");
 });
+
+/**
+ * The installed server's Keychain lock: once the owner installs the helper signed for the team in
+ * `keychainSigning.ts` at `~/.harness/bin/harness-keychain`, every Harness item goes through it.
+ * Until then (and on any dev or test server) the Keychain stays on `security`, unlocked.
+ */
+export const layerKeychainLock = Layer.unwrap(
+  Effect.gen(function* () {
+    if (!(yield* isInstalled)) return Layer.empty;
+    const config = yield* ServerConfig;
+    const path = yield* Path.Path;
+    const helper = path.join(config.baseDir, "bin", "harness-keychain");
+    const lock = yield* Keychain.resolveKeychainLock(helper, KEYCHAIN_SIGNING);
+    return lock === null ? Layer.empty : Layer.succeed(Keychain.KeychainLock, lock);
+  }),
+);
+
+/**
+ * The owner's one-time move of existing items under the lock: `touch ~/.harness/keychain-relock`
+ * and restart. Idempotent; the request is removed once every item moved.
+ */
+const layerKeychainRelock = Layer.effectDiscard(
+  Effect.gen(function* () {
+    if (!(yield* isInstalled) || (yield* Keychain.KeychainLock).trustedApp === null) return;
+    const config = yield* ServerConfig;
+    const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const router = yield* AccountRouter;
+    const request = path.join(config.baseDir, "keychain-relock");
+    const relock = Effect.gen(function* () {
+      if (!(yield* fileSystem.exists(request))) return;
+      const tokens = (yield* router.list())
+        .filter((account) => account.kind === "token")
+        .map((account) => account.id);
+      const outcome = yield* Keychain.relockItems([
+        Keychain.LEDGER_KEY_ITEM,
+        ...HarnessGate.GATE_LEDGER_ITEMS,
+        SEAL_LEDGER_ITEM,
+        ...tokens,
+      ]);
+      yield* Effect.logInfo("Harness Keychain relock", { outcome });
+      if (Object.values(outcome).every((result) => result !== "failed")) {
+        yield* fileSystem.remove(request);
+      }
+    });
+    // Before the gate and ledgers start: an item not yet moved does not read through the lock.
+    yield* relock.pipe(
+      Effect.catchCause((cause) => Effect.logError("Harness Keychain relock failed", cause)),
+    );
+  }),
+);
 
 /**
  * The installed server listens where the native host looks (`~/.harness/run`); a dev or test
@@ -193,6 +248,7 @@ export const layerSupervision = Supervisor.layer.pipe(
       ),
     ),
   ),
+  Layer.provideMerge(layerKeychainRelock),
 );
 
 /**

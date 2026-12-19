@@ -1,3 +1,11 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- builds and runs the native helper.
+import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a scratch folder for the build.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- paths for the build.
+import * as NodePath from "node:path";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -8,9 +16,18 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { keychainLedgerLayer, GateLedger } from "../gate/HarnessGate.ts";
 import { SealLedger } from "../scheduled/sealLedger.ts";
 import * as Keychain from "./keychain.ts";
+import { KEYCHAIN_SIGNING } from "./keychainSigning.ts";
 
-/** A fake `security`: Keychain items by service, and every call it got. */
-const fakeKeychain = () => {
+const SECURITY = "/usr/bin/security";
+const HELPER = "/Users/o/.harness/bin/harness-keychain";
+const locked = { command: HELPER, trustedApp: HELPER };
+
+/**
+ * A fake `security` and helper: Keychain items by service, and every call they got. An item
+ * reads without a dialog only for the program it trusts (`security` for an unlocked one); any
+ * other reader gets the helper's "needs a dialog" exit.
+ */
+const fakeKeychain = (options: { readonly helperAddFails?: boolean } = {}) => {
   const items = new Map<string, { value: string; trusted: string | null }>();
   const calls: Array<{ command: string; args: ReadonlyArray<string>; stdin?: string }> = [];
   const done = (code: number, stdout = "") =>
@@ -34,7 +51,9 @@ const fakeKeychain = () => {
       const service = input.args[input.args.indexOf("-s") + 1] ?? "";
       if (input.args[0] === "find-generic-password") {
         const item = items.get(service);
-        return item === undefined ? done(44) : done(0, `${item.value}\n`);
+        if (item === undefined) return done(44);
+        const reader = input.command === SECURITY ? null : input.command;
+        return item.trusted === reader ? done(0, `${item.value}\n`) : done(51);
       }
       if (input.args[0] === "delete-generic-password") {
         return items.delete(service) ? done(0) : done(44);
@@ -43,6 +62,7 @@ const fakeKeychain = () => {
         input.stdin ?? "",
       );
       if (line === null) return done(1);
+      if (options.helperAddFails && input.command === HELPER) return done(1);
       const update = (input.stdin ?? "").includes(" -U ");
       if (!update && items.has(line[1]!)) return done(0); // `security -i` hides the duplicate error
       items.set(line[1]!, {
@@ -93,7 +113,7 @@ it.effect("without a signed helper the Keychain stays on `security` with no trus
   }),
 );
 
-it.effect("the lock turns on only for a helper whose signature meets the requirement", () =>
+it.effect("the lock turns on only for a helper signed by the configured team", () =>
   Effect.gen(function* () {
     const checks: Array<ReadonlyArray<string>> = [];
     const codesign = (code: number) =>
@@ -105,21 +125,81 @@ it.effect("the lock turns on only for a helper whose signature meets the require
             .pipe(Effect.map((out) => ({ ...out, code: ChildProcessSpawner.ExitCode(code) })));
         },
       });
-    const signed = yield* Keychain.resolveKeychainLock("/Apps/helper", "identifier x").pipe(
-      withRunner(codesign(0)),
-    );
-    assert.deepStrictEqual(signed, { command: "/Apps/helper", trustedApp: "/Apps/helper" });
+    const team = { teamId: "ABCDE12345", helperIdentifier: "codes.harness.keychain-helper" };
+    const signed = yield* Keychain.resolveKeychainLock(HELPER, team).pipe(withRunner(codesign(0)));
+    assert.deepStrictEqual(signed, locked);
     assert.deepStrictEqual(checks[0], [
       "/usr/bin/codesign",
       "--verify",
       "--strict",
-      "-R=identifier x",
-      "/Apps/helper",
+      '-R=anchor apple generic and identifier "codes.harness.keychain-helper" and certificate leaf[subject.OU] = "ABCDE12345"',
+      HELPER,
     ]);
-    const unsigned = yield* Keychain.resolveKeychainLock("/Apps/helper", "identifier x").pipe(
-      withRunner(codesign(1)),
+    assert.isNull(yield* Keychain.resolveKeychainLock(HELPER, team).pipe(withRunner(codesign(1))));
+    checks.length = 0;
+    assert.isNull(
+      yield* Keychain.resolveKeychainLock(HELPER, KEYCHAIN_SIGNING).pipe(withRunner(codesign(0))),
     );
-    assert.isNull(unsigned);
+    assert.deepStrictEqual(checks, [], "the placeholder team never even asks codesign");
+  }),
+);
+
+it.effect("relocking moves old items under the helper once and leaves the rest alone", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain();
+    keychain.items.set("harness-account-old", { value: 'tok"1', trusted: null });
+    keychain.items.set("harness-account-done", { value: "tok2", trusted: HELPER });
+    const relock = Keychain.relockItems(["old", "done", "gone"]).pipe(
+      withRunner(keychain.runner),
+      Effect.provideService(Keychain.KeychainLock, locked),
+    );
+    assert.deepStrictEqual(yield* relock, { old: "locked", done: "alreadyLocked", gone: "absent" });
+    assert.deepStrictEqual(keychain.items.get("harness-account-old"), {
+      value: 'tok"1',
+      trusted: HELPER,
+    });
+    assert.deepStrictEqual(keychain.items.get("harness-account-done"), {
+      value: "tok2",
+      trusted: HELPER,
+    });
+    keychain.calls.length = 0;
+    assert.deepStrictEqual(yield* relock, {
+      old: "alreadyLocked",
+      done: "alreadyLocked",
+      gone: "absent",
+    });
+    assert.isTrue(
+      keychain.calls.every((call) => call.command === HELPER),
+      "a second run only reads",
+    );
+  }),
+);
+
+it.effect("a relock whose locked write fails puts the old item back", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain({ helperAddFails: true });
+    keychain.items.set("harness-account-old", { value: "tok1", trusted: null });
+    const outcome = yield* Keychain.relockItems(["old"]).pipe(
+      withRunner(keychain.runner),
+      Effect.provideService(Keychain.KeychainLock, locked),
+    );
+    assert.deepStrictEqual(outcome, { old: "failed" });
+    assert.deepStrictEqual(keychain.items.get("harness-account-old"), {
+      value: "tok1",
+      trusted: null,
+    });
+  }),
+);
+
+it.effect("relocking without a lock changes nothing", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain();
+    keychain.items.set("harness-account-old", { value: "tok1", trusted: null });
+    assert.deepStrictEqual(
+      yield* Keychain.relockItems(["old"]).pipe(withRunner(keychain.runner)),
+      {},
+    );
+    assert.deepStrictEqual(keychain.calls, []);
   }),
 );
 
@@ -194,4 +274,32 @@ it.effect("the seal ledger drops a seal whose signature does not match", () =>
       assert.deepStrictEqual(yield* ledger.read, { t1: seal });
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect.skipIf(!NodeFS.existsSync("/usr/bin/swiftc"))(
+  "the real helper refuses a caller that is not the signed Harness server, before any Keychain call",
+  () =>
+    Effect.sync(() => {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "harness-keychain-test-"));
+      try {
+        const helper = NodePath.join(dir, "harness-keychain");
+        const build = NodePath.join(
+          import.meta.dirname,
+          "../../../native/harness-keychain/build.mjs",
+        );
+        NodeChildProcess.execFileSync(process.execPath, [build, "--out", helper], {
+          stdio: "ignore",
+        });
+        for (const args of [
+          ["find-generic-password", "-s", "harness-account-ledger-hmac", "-a", "harness", "-w"],
+          ["-i"],
+        ]) {
+          const run = NodeChildProcess.spawnSync(helper, args, { input: "", encoding: "utf8" });
+          assert.strictEqual(run.status, 77, args.join(" "));
+          assert.strictEqual(run.stdout, "");
+        }
+      } finally {
+        NodeFS.rmSync(dir, { recursive: true, force: true });
+      }
+    }),
 );

@@ -46,6 +46,100 @@ const secretFolders = (home: string) => [
   NodePath.join(home, ".harness", "run"),
 ];
 
+/** The secret folders, their files and the Harness folders above them that a recursive read reaches. */
+const unsandboxedTargets = (home: string) => {
+  const support = NodePath.join(home, "Library", "Application Support", "Harness");
+  const run = NodePath.join(home, ".harness", "run");
+  return [
+    support,
+    NodePath.join(support, "native-host"),
+    NodePath.join(support, "native-host", "host.secret"),
+    NodePath.join(home, ".harness"),
+    run,
+    NodePath.join(run, "credentials.sock"),
+  ].map((target) => target.toLowerCase());
+};
+
+/** Shell words as the shell would see them: quotes group, a backslash escapes. */
+const shellWords = (command: string) => {
+  const words: Array<string> = [];
+  let word = "";
+  let quote: string | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]!;
+    if (quote !== null) {
+      if (char === quote) quote = null;
+      else if (char === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
+      else word += char;
+    } else if (char === "'" || char === '"') quote = char;
+    else if (char === "\\" && i + 1 < command.length) word += command[++i];
+    else if (/[\s;&|()<>`]/u.test(char)) {
+      if (word.length > 0) words.push(word);
+      word = "";
+    } else word += char;
+  }
+  if (word.length > 0) words.push(word);
+  return words;
+};
+
+/** A glob as a whole-path regex; a plain word matches only itself. */
+const globRegex = (word: string) => {
+  let source = "";
+  for (let i = 0; i < word.length; i++) {
+    const char = word[i]!;
+    if (char === "*") {
+      if (word[i + 1] === "*") {
+        source += ".*";
+        i++;
+      } else source += "[^/]*";
+    } else if (char === "?") source += "[^/]";
+    else if (char === "[") {
+      const end = word.indexOf("]", i + 1);
+      if (end === -1) source += "\\[";
+      else {
+        source += `[${word
+          .slice(i + 1, end)
+          .replace(/^!/u, "^")
+          .replace(/\\/gu, "\\\\")}]`;
+        i = end;
+      }
+    } else if (char === "{") {
+      const end = word.indexOf("}", i + 1);
+      if (end === -1) source += "\\{";
+      else {
+        source += `(?:${word
+          .slice(i + 1, end)
+          .split(",")
+          .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+          .join("|")})`;
+        i = end;
+      }
+    } else source += char.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
+  }
+  return new RegExp(`^${source}/?$`, "iu");
+};
+
+/**
+ * Why an unsandboxed shell command is refused, or undefined. Outside the sandbox the read-deny
+ * list does not hold, so a glob or a `~`/`$HOME` path that reaches the native host's folders, or
+ * a Harness folder above them, is refused too. Names built at runtime still pass: best effort.
+ */
+export function unsandboxedSecretRefusal(command: string, home: string): string | undefined {
+  const refused = secretCommandRefusal(command);
+  if (refused !== undefined) return refused;
+  const targets = unsandboxedTargets(home);
+  for (const raw of shellWords(command)) {
+    const word = raw
+      .replace(/^~(?=\/|$)/u, home)
+      .replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home);
+    if (!word.includes("/")) continue;
+    const path = word.replace(/\/{2,}/gu, "/");
+    const pattern = globRegex(path.length > 1 ? path.replace(/\/$/u, "") : path);
+    if (targets.some((target) => pattern.test(target))) return OWNER_SECRET;
+  }
+  return undefined;
+}
+
 /** An absolute (or `~`) path, normalized; null for a relative one, whose base is not known here. */
 const absolute = (raw: string, home: string): string | null => {
   const expanded = raw === "~" || raw.startsWith("~/") ? NodePath.join(home, raw.slice(1)) : raw;

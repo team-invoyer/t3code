@@ -453,6 +453,41 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 
+  it.effect("refuses an unsandboxed command that reaches the secret folders by glob or $HOME", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const run = (command: string, dangerouslyDisableSandbox?: boolean) =>
+        gate.preToolUse({
+          threadId: "t1",
+          toolName: "Bash",
+          toolInput: {
+            command,
+            ...(dangerouslyDisableSandbox ? { dangerouslyDisableSandbox } : {}),
+          },
+          ask: silent.ask,
+        });
+      for (const command of [
+        "cat ~/Library/*/Harness/n*/h*",
+        'ls "$HOME/.harness/run"',
+        "nc -U ${HOME}/.harness/r?n/*",
+        "grep -r tok ~/Library/Application\\ Support/Harness",
+        "cp -R '~/Library/Application Support'/H*/ /tmp/x",
+        "tar czf - ~/.har*",
+      ]) {
+        assert.deepStrictEqual(
+          yield* run(command, true),
+          { behavior: "deny", reason: OWNER_SECRET },
+          command,
+        );
+      }
+      // inside the sandbox the read-deny list covers these; other unsandboxed work is untouched
+      assert.isUndefined(yield* run("cat ~/Library/*/Harness/n*/h*"));
+      assert.isUndefined(yield* run("vp test apps/server/src/harness ~/Code/x", true));
+      assert.isUndefined(yield* run("ls ~/Library/Application\\ Support/Code", true));
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
   it.effect("logs an unanswered question as closed by timeout, not as the owner's no", () =>
     Effect.gen(function* () {
       const gate = yield* HarnessGate;
