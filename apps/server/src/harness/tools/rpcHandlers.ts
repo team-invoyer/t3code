@@ -13,6 +13,7 @@ import { HarnessCards } from "../mcp/HarnessCards.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { NightQueue } from "../scheduled/NightQueue.ts";
 import { SealedTasks } from "../scheduled/SealedTasks.ts";
+import { HarnessRuns } from "../runs/HarnessRuns.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -55,6 +56,18 @@ export const harnessToolsRpcHandlers = (currentSession: {
       const sealed = yield* SealedTasks;
       const scheduled = yield* ScheduledTaskService;
       const cards = yield* HarnessCards;
+      const runs = yield* HarnessRuns;
+      // Running a command on the host is the owner's click, as the other writes here are.
+      const ownerOnly = (operation: string) =>
+        mintOwnerConfirmation(currentSession) === null
+          ? Effect.fail(
+              new HarnessToolsError({
+                operation,
+                reason: "owner-confirmation-required",
+                detail: "Only the owner's paired device can run commands.",
+              }),
+            )
+          : Effect.void;
 
       const codeOf = (operation: string, raw: string) => {
         const code = harnessTaskCode(raw);
@@ -202,6 +215,13 @@ export const harnessToolsRpcHandlers = (currentSession: {
         [M.draftsApprove]: ({ id, text }) => approveDraft(id, text),
         [M.draftsDiscard]: ({ id }) =>
           cards.take(id).pipe(Effect.as({}), Effect.mapError(toToolsError("draftsDiscard"))),
+
+        [M.runList]: () => runs.list(),
+        [M.runStart]: ({ id }) =>
+          ownerOnly("runStart").pipe(Effect.andThen(runs.start(id)), Effect.as({})),
+        [M.runStop]: ({ id }) =>
+          ownerOnly("runStop").pipe(Effect.andThen(runs.stop(id)), Effect.as({})),
+        [M.runLog]: ({ id }) => runs.log(id),
       });
     }),
   );

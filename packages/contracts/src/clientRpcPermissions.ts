@@ -149,6 +149,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_TOOLS_WS_METHODS.scheduledRevoke]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.draftsApprove]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.draftsDiscard]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.runStart]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.runStop]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

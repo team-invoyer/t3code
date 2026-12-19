@@ -31,7 +31,12 @@ const ENDS: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "
 /** The unit a domain event ends, if it ends a delegated task. */
 export const endedUnit = (
   event: OrchestrationV2DomainEvent,
-): { readonly unitId: string; readonly end: UnitEnd; readonly report: string | null } | null => {
+): {
+  readonly unitId: string;
+  readonly end: UnitEnd;
+  readonly report: string | null;
+  readonly threadId: string | null;
+} | null => {
   if (event.type !== "subagent.updated") return null;
   const task = event.payload;
   if (task.origin !== "app_owned" || !ENDS.has(task.status)) return null;
@@ -39,6 +44,7 @@ export const endedUnit = (
     unitId: unitIdFor({ parentThreadId: task.threadId, title: task.title, task: task.prompt }),
     end: task.status as UnitEnd,
     report: task.result,
+    threadId: task.childThreadId,
   };
 };
 

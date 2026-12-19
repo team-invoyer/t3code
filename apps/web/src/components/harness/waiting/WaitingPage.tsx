@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
@@ -12,7 +13,7 @@ import { WaitingView } from "./WaitingView";
 export function WaitingPage() {
   const gt = useGT();
   const server = useHarnessWaitingServerData();
-  const items = useWaitingItems(server);
+  const items = useWaitingItems(server, usePrimaryEnvironmentId());
   // The minute store holds a UTC ISO string cut to minutes.
   const now = Date.parse(`${useNowMinute()}:00Z`);
   return (

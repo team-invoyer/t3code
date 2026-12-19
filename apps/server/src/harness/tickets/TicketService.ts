@@ -101,6 +101,8 @@ export class TicketService extends Context.Service<
     ) => Write;
     /** The agent's own progress report: stage (never 12), flowchart and handoff. */
     readonly updateTicket: (input: UpdateTicketInput) => Write;
+    /** Whether an Invoyer token is stored; no request is made. */
+    readonly connected: () => Effect.Effect<boolean>;
   }
 >()("t3/harness/tickets/TicketService") {}
 
@@ -354,6 +356,12 @@ export const make = Effect.gen(function* () {
   });
 
   return TicketService.of({
+    connected: Effect.fn("TicketService.connected")(function* () {
+      return yield* token("connected").pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    }),
     today: Effect.fn("TicketService.today")(function* (date) {
       const rows = yield* api.listSchedule(date).pipe(Effect.mapError(fromTracker));
       return rows.flatMap((row) => {

@@ -26,7 +26,10 @@ const UnitSchema = Schema.Struct({
   merged: Schema.Boolean,
   parked: Schema.Array(Schema.String),
   parkedSent: Schema.Boolean,
+  /** The unit's own thread, known once its task ends; absent on units recorded before. */
+  threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
+export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
 const StateSchema = Schema.Struct({ units: Schema.Array(UnitSchema) });
 type State = typeof StateSchema.Type;
@@ -61,11 +64,14 @@ export class UnitBoard extends Context.Service<
       readonly id: string;
       readonly end: UnitEnd;
       readonly report: string | null;
+      readonly threadId?: string | null;
     }) => Effect.Effect<void, HarnessStateError>;
     readonly markMerged: (id: string) => Effect.Effect<void, HarnessStateError>;
     /** The owner answered the ticket's batch; its questions leave the open list. */
     readonly answerParked: (ticket: string) => Effect.Effect<void, HarnessStateError>;
     readonly board: () => Effect.Effect<ReadonlyArray<TicketBoard>, HarnessStateError>;
+    /** Every unit as stored, folder and thread included. */
+    readonly records: () => Effect.Effect<ReadonlyArray<UnitRecord>, HarnessStateError>;
   }
 >()("t3/harness/units/UnitBoard") {}
 
@@ -131,6 +137,7 @@ const make = Effect.gen(function* () {
         report: input.report,
         parked: parkedQuestions(input.report),
         parkedSent: false,
+        threadId: input.threadId ?? entry.threadId ?? null,
       }));
       const settled = settle(done, unit.ticket, unit.folder);
       return Effect.succeed([{ next: settled.next, batch: settled.batch }, settled.state] as const);
@@ -221,6 +228,10 @@ const make = Effect.gen(function* () {
           },
         ] as const),
       );
+    }),
+
+    records: Effect.fn("UnitBoard.records")(function* () {
+      return (yield* store.read).units;
     }),
 
     board: Effect.fn("UnitBoard.board")(function* () {

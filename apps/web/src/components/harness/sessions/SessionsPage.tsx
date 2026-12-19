@@ -1,8 +1,6 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
 import { useGT } from "gt-react";
-import { useState } from "react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -14,8 +12,7 @@ import { useEnvironmentQuery } from "~/state/query";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { MOCK_READY_TO_ARCHIVE } from "./harnessSessionsMock";
-import { buildSessionGroups } from "./sessionsModel";
+import { buildSessionGroups, readyToArchiveRows } from "./sessionsModel";
 import { SessionsView } from "./SessionsView";
 
 const sessionAccountsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -24,17 +21,27 @@ const sessionAccountsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomR
   refreshIntervalMs: 30_000,
 });
 
+const readyToArchiveQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:harness-sessions:ready-to-archive",
+  tag: HARNESS_SESSIONS_WS_METHODS.readyToArchive,
+  staleTimeMs: 15_000,
+});
+
 export function SessionsPage() {
   const gt = useGT();
   const shells = useQuietThreadShells();
   const { archiveThread } = useThreadActions();
   // The minute store holds a UTC ISO string cut to minutes.
   const now = Date.parse(`${useNowMinute()}:00Z`);
-  const [ready, setReady] = useState(MOCK_READY_TO_ARCHIVE);
   const environmentId = usePrimaryEnvironmentId();
   const router = useEnvironmentQuery(
     environmentId === null ? null : sessionAccountsQuery({ environmentId, input: {} }),
   );
+  const readyQuery = useEnvironmentQuery(
+    environmentId === null ? null : readyToArchiveQuery({ environmentId, input: {} }),
+  );
+  const ready =
+    environmentId === null ? [] : readyToArchiveRows(readyQuery.data ?? [], environmentId);
   const accounts = router.data?.accounts ?? [];
   const placements = router.data?.placements ?? [];
   const groups = buildSessionGroups(shells, accounts, placements);
@@ -53,19 +60,8 @@ export function SessionsPage() {
             ready={ready}
             now={now}
             onArchive={async (threads) => {
-              const archived = new Set<string>();
-              for (const thread of threads) {
-                if ((await archiveThread(thread))._tag === "Success")
-                  archived.add(scopedThreadKey(thread));
-              }
-              setReady((list) =>
-                list
-                  .map((entry) => ({
-                    ...entry,
-                    threads: entry.threads.filter((ref) => !archived.has(scopedThreadKey(ref))),
-                  }))
-                  .filter((entry) => entry.threads.length > 0),
-              );
+              for (const thread of threads) await archiveThread(thread);
+              readyQuery.refresh();
             }}
           />
         </HarnessContentCard>

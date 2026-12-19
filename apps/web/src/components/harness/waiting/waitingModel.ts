@@ -1,5 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { HarnessOwnerCard, HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
+import type {
+  HarnessCardAction,
+  HarnessOwnerCard,
+  HarnessSettingsCard,
+  HarnessWaitingServerItem,
+} from "@t3tools/contracts/harnessWaiting";
 
 /** Ordered by what each item holds up: idle sessions first, setup last and outside the badge. */
 const WAITING_GROUPS = ["coding", "shipping", "bookkeeping", "setup"] as const;
@@ -66,4 +71,13 @@ export function waitingCounts(items: ReadonlyArray<WaitingItem>) {
     null,
   );
   return { counts, decisions: items.length - setup, setup, oldest };
+}
+
+/** What the server holds for this screen; thread requests and pull requests come from shells. */
+export interface HarnessWaitingServerData {
+  readonly cards: ReadonlyArray<HarnessOwnerCard>;
+  readonly settings: ReadonlyArray<HarnessSettingsCard>;
+  readonly items: ReadonlyArray<HarnessWaitingServerItem>;
+  readonly actOnCard: (id: string, action: HarnessCardAction) => Promise<void>;
+  readonly approveSettings: (card: HarnessSettingsCard) => Promise<void>;
 }

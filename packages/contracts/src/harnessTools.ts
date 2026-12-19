@@ -1,6 +1,6 @@
 /**
  * Harness screens G1 New session, T1 Night queue, T2 Units board, T3 Client drafts and
- * T5 Scheduled. Reads need `orchestration:read`; every write is the owner's click and needs
+ * T5 Scheduled, T4 Run & preview. Reads need `orchestration:read`; every write is the owner's click and needs
  * `access:write`, which agent MCP sessions never hold.
  */
 import * as Schema from "effect/Schema";
@@ -40,6 +40,10 @@ export const HARNESS_TOOLS_WS_METHODS = {
   draftsList: "harnessDrafts.list",
   draftsApprove: "harnessDrafts.approve",
   draftsDiscard: "harnessDrafts.discard",
+  runList: "harnessRuns.list",
+  runStart: "harnessRuns.start",
+  runStop: "harnessRuns.stop",
+  runLog: "harnessRuns.log",
 } as const;
 
 const M = HARNESS_TOOLS_WS_METHODS;
@@ -57,7 +61,42 @@ export const HARNESS_TOOLS_RPC_SCOPES = {
   [M.draftsList]: AuthOrchestrationReadScope,
   [M.draftsApprove]: AuthAccessWriteScope,
   [M.draftsDiscard]: AuthAccessWriteScope,
+  [M.runList]: AuthOrchestrationReadScope,
+  [M.runStart]: AuthAccessWriteScope,
+  [M.runStop]: AuthAccessWriteScope,
+  [M.runLog]: AuthOrchestrationReadScope,
 } as const;
+
+export const HarnessRunCommand = Schema.Struct({
+  id: Schema.String,
+  project: Schema.String,
+  name: Schema.String,
+  command: Schema.String,
+  address: Schema.NullOr(Schema.String),
+  /** Runs under the shared heavy-test lock. */
+  heavy: Schema.Boolean,
+  status: Schema.Literals(["running", "failed", "stopped"]),
+  /** ISO time it started; null when it never ran here. */
+  startedAt: Schema.NullOr(Schema.String),
+  exitCode: Schema.NullOr(Schema.Number),
+  error: Schema.NullOr(Schema.String),
+});
+export type HarnessRunCommand = typeof HarnessRunCommand.Type;
+
+export const HarnessRunEnvironment = Schema.Struct({
+  lockFile: Schema.String,
+  lockHeld: Schema.Boolean,
+  /** Caught messages; null when Mailpit did not answer. */
+  mailCount: Schema.NullOr(Schema.Number),
+  mailUrl: Schema.String,
+});
+export type HarnessRunEnvironment = typeof HarnessRunEnvironment.Type;
+
+export const HarnessRunList = Schema.Struct({
+  commands: Schema.Array(HarnessRunCommand),
+  environment: HarnessRunEnvironment,
+});
+export type HarnessRunList = typeof HarnessRunList.Type;
 
 export const HarnessToolsErrorReason = Schema.Literals([
   "invalid",
@@ -255,6 +294,28 @@ export const HarnessToolsRpcs = RpcGroup.make(
   Rpc.make(M.draftsDiscard, {
     payload: Schema.Struct({ id: Schema.String }),
     success: Schema.Struct({}),
+    error: HarnessToolsError,
+  }),
+  Rpc.make(M.runList, {
+    payload: Schema.Struct({}),
+    success: HarnessRunList,
+    error: HarnessToolsError,
+  }),
+  /** Runs the listed command by id; the client never sends command text. */
+  Rpc.make(M.runStart, {
+    payload: Schema.Struct({ id: Schema.String }),
+    success: Schema.Struct({}),
+    error: HarnessToolsError,
+  }),
+  /** Stops only a process this server started; anything else is left alone. */
+  Rpc.make(M.runStop, {
+    payload: Schema.Struct({ id: Schema.String }),
+    success: Schema.Struct({}),
+    error: HarnessToolsError,
+  }),
+  Rpc.make(M.runLog, {
+    payload: Schema.Struct({ id: Schema.String }),
+    success: Schema.Array(Schema.String),
     error: HarnessToolsError,
   }),
 );

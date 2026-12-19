@@ -13,6 +13,7 @@ import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
+import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
 import { SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
@@ -21,6 +22,7 @@ import * as EngineLive from "./units/engineLive.ts";
 import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
 import * as Supervisor from "./units/Supervisor.ts";
 import * as UnitBoard from "./units/UnitBoard.ts";
+import * as UnitMerges from "./units/UnitMerges.ts";
 
 // The Harness services server.ts provides, built from T3's config and settings.
 
@@ -150,7 +152,8 @@ export const layerSupervision = Supervisor.layer.pipe(
 
 /**
  * Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue, and
- * links Invoyer projects to folders (T3 projects rooted there). Its services serve the RPCs too.
+ * links Invoyer projects to folders (T3 projects rooted there), and owns Run & preview's
+ * processes. Its services serve the RPCs too.
  */
 export const layerRuntime = Layer.mergeAll(
   Layer.effectDiscard(
@@ -162,4 +165,6 @@ export const layerRuntime = Layer.mergeAll(
   SealedTasks.layer,
   NightQueue.layer,
   layerUnitEnds,
+  HarnessRuns.layer,
+  UnitMerges.layer,
 ).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));
