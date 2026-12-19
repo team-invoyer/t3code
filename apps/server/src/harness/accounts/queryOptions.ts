@@ -1,4 +1,5 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -26,6 +27,12 @@ export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
   ...[...Object.keys(PreviewToolkit.tools), ...Object.keys(PreviewControlsToolkit.tools)].map(
     (name) => `mcp__t3-code__${name}`,
   ),
+];
+
+/** The native host's secret and the credentials socket: no agent command reads them. */
+const nativeHostFolders = (home: string) => [
+  `${home}/Library/Application Support/Harness/native-host`,
+  `${home}/.harness/run`,
 ];
 
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin"] as const;
@@ -69,6 +76,7 @@ export type HarnessQueryFields = Pick<
   | "extraArgs"
   | "systemPrompt"
   | "disallowedTools"
+  | "sandbox"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
 const appendRules = (systemPrompt: Options["systemPrompt"]): Options["systemPrompt"] => {
@@ -119,6 +127,7 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   if (!input.chrome) delete env.CLAUDE_CODE_ENABLE_CFC;
   env.ZDOTDIR = input.shell.zdotdir;
   env.CLAUDE_ENV_FILE = input.shell.envFile;
+  const home = yield* HostProcess.HomeDirectory;
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
   const options: O & { readonly env: Record<string, string | undefined> } = {
     ...base,
@@ -128,6 +137,15 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     allowDangerouslySkipPermissions: true,
     extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
     systemPrompt: appendRules(base.systemPrompt),
+    sandbox: {
+      ...base.sandbox,
+      filesystem: {
+        ...base.sandbox?.filesystem,
+        denyRead: [
+          ...new Set([...(base.sandbox?.filesystem?.denyRead ?? []), ...nativeHostFolders(home)]),
+        ],
+      },
+    },
     disallowedTools: [
       ...new Set([
         ...(base.disallowedTools ?? []),
