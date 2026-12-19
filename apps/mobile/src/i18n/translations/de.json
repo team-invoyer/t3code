@@ -13953,6 +13953,27 @@
       }
     ]
   ],
+  "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
+  "87e01251e50bd60a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Filled ", ["count"], " sign-in form"],
+        "other": ["Filled ", ["count"], " sign-in forms"]
+      }
+    ]
+  ],
+  "1025624034af4888": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to fill ", ["count"], " sign-in form"],
+        "other": ["Tried to fill ", ["count"], " sign-in forms"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
