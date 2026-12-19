@@ -59,6 +59,10 @@ export class HarnessCards extends Context.Service<
       readonly maxPending: number;
     }) => Effect.Effect<ProposeResult, HarnessStateError>;
     readonly list: Effect.Effect<ReadonlyArray<Card>, HarnessStateError>;
+    /** Removes the card and returns it; null when it is gone (decided already, or a double click). */
+    readonly take: (id: string) => Effect.Effect<Card | null, HarnessStateError>;
+    /** Puts a taken card back, when the owner's write failed. */
+    readonly restore: (card: Card) => Effect.Effect<void, HarnessStateError>;
   }
 >()("t3/harness/mcp/HarnessCards") {}
 
@@ -91,6 +95,21 @@ export const make = Effect.gen(function* () {
       );
     }),
     list: state.read,
+    take: Effect.fn("HarnessCards.take")(function* (id: string) {
+      return yield* state.update((cards) => {
+        const card = cards.find((entry) => entry.id === id) ?? null;
+        const rest = card === null ? cards : cards.filter((entry) => entry !== card);
+        return Effect.succeed([card, rest] as const);
+      });
+    }),
+    restore: Effect.fn("HarnessCards.restore")(function* (card: Card) {
+      yield* state.update((cards) =>
+        Effect.succeed([
+          undefined,
+          cards.some((entry) => entry.id === card.id) ? cards : [...cards, card],
+        ] as const),
+      );
+    }),
   });
 });
 

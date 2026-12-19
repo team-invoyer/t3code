@@ -5,12 +5,8 @@ import type { HarnessNavIconName } from "./HarnessNavIcons";
 /** Harness screens not built yet; each opens the coming-soon page at `/soon/<id>`. */
 const HARNESS_PLACEHOLDER_SCREENS = [
   "today",
-  "waiting",
   "tickets",
   "projects",
-  "sessions",
-  "smoke-runs",
-  "council",
   "accounts",
   "part-brainstorm",
   "part-coding",
@@ -33,6 +29,10 @@ export function isHarnessPlaceholderScreen(value: string): value is HarnessPlace
 
 /** Screens that already exist in the app. */
 export type HarnessRoutePath =
+  | "/waiting"
+  | "/sessions"
+  | "/smoke-runs"
+  | "/council"
   | "/usage"
   | "/settings"
   | "/settings/scheduled-tasks"
@@ -82,7 +82,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "waiting",
     label: msg("Waiting on you"),
-    target: soon("waiting"),
+    target: route("/waiting"),
     icon: "waiting",
     badge: "waiting",
     badgeEmphasis: true,
@@ -104,15 +104,15 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "sessions",
     label: msg("Sessions"),
-    target: soon("sessions"),
+    target: route("/sessions"),
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Smoke runs"), target: soon("smoke-runs"), icon: "smokeRuns" },
+  { id: "smoke-runs", label: msg("Smoke runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
   {
     id: "council",
     label: msg("Council"),
-    target: soon("council"),
+    target: route("/council"),
     icon: "council",
     badge: "council",
   },

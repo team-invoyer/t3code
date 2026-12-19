@@ -45,7 +45,7 @@ function currentRows(container: HTMLElement) {
 
 describe("Harness shell", () => {
   it("renders every nav row and follows the route with the active row", async () => {
-    await using screen = await render(<HarnessSidebar />, { router: "/soon/sessions" });
+    await using screen = await render(<HarnessSidebar />, { router: "/sessions" });
     const nav = page.getByRole("navigation", { name: "Harness" });
     await expect.element(nav).toBeVisible();
     const rows = [...screen.container.querySelectorAll("[data-harness-nav]")].map(
@@ -69,7 +69,7 @@ describe("Harness shell", () => {
     await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Settings"]));
 
     await userEvent.click(nav.getByRole("link", { name: "Council", exact: true }));
-    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/soon/council"));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/council"));
     expect(currentRows(screen.container)).toEqual(["Council"]);
   });
 

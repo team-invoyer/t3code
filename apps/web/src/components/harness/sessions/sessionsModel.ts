@@ -1,0 +1,63 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  HarnessSessionAccount,
+  HarnessSessionPlacement,
+} from "@t3tools/contracts/harnessSessions";
+
+/** The signed-in account; threads with no placement run on it. */
+export const MAIN_ACCOUNT_ID = "main";
+
+export interface SessionRow {
+  readonly key: string;
+  readonly thread: ScopedThreadRef;
+  readonly ticket: string | null;
+  readonly title: string;
+  /** A unit session works for a coordinator; coordinators and plain chats have no parent. */
+  readonly unit: boolean;
+  readonly status: ThreadListStatus;
+  readonly since: string;
+}
+
+export interface SessionGroup {
+  readonly account: HarnessSessionAccount;
+  readonly rows: ReadonlyArray<SessionRow>;
+}
+
+/** Live = anything but a settled, idle chat: working, waiting on the owner, failing. */
+export function buildSessionGroups(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  accounts: ReadonlyArray<HarnessSessionAccount>,
+  placements: ReadonlyArray<HarnessSessionPlacement>,
+): ReadonlyArray<SessionGroup> {
+  const placed = new Map(placements.map((entry) => [entry.threadId, entry.accountId]));
+  const known = new Set(accounts.map((account) => account.id));
+  const rows = new Map<string, Array<SessionRow>>();
+  for (const shell of shells) {
+    if (shell.archivedAt !== null) continue;
+    const status = resolveThreadListStatus(shell);
+    if (status === "ready") continue;
+    const placement = placed.get(shell.id);
+    const accountId = placement !== undefined && known.has(placement) ? placement : MAIN_ACCOUNT_ID;
+    const issue = shell.issues?.[0];
+    const row: SessionRow = {
+      key: `${shell.environmentId}:${shell.id}`,
+      thread: scopeThreadRef(shell.environmentId, shell.id),
+      ticket: issue?.displayKey ?? null,
+      title: shell.title,
+      unit: shell.lineage.parentThreadId !== null,
+      status,
+      since: shell.updatedAt,
+    };
+    rows.set(accountId, [...(rows.get(accountId) ?? []), row]);
+  }
+  return accounts.flatMap((account) => {
+    const list = rows.get(account.id);
+    return list === undefined ? [] : [{ account, rows: list }];
+  });
+}

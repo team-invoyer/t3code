@@ -30,6 +30,14 @@
     "./harnessProjects": {
       "types": "./src/harnessProjects.ts",
       "import": "./src/harnessProjects.ts"
+    },
+    "./harnessWaiting": {
+      "types": "./src/harnessWaiting.ts",
+      "import": "./src/harnessWaiting.ts"
+    },
+    "./harnessSessions": {
+      "types": "./src/harnessSessions.ts",
+      "import": "./src/harnessSessions.ts"
     }
   },
   "scripts": {
