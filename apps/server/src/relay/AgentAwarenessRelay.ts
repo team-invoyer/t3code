@@ -582,7 +582,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const now = yield* Clock.currentTimeMillis;
     if (now < publishPausedUntilMs) return;
     publishPausedUntilMs = now + retryAfterSeconds * 1_000;
-    yield* Effect.logWarning("T3 Connect is rate limiting agent activity; pausing publishes", {
+    yield* Effect.logWarning("Relay is rate limiting agent activity; pausing publishes", {
       retryAfterSeconds,
     });
     yield* Effect.sleep(retryAfterSeconds * 1_000).pipe(
@@ -1142,7 +1142,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           );
           break;
         case "disabled":
-          yield* Effect.logInfo("agent activity publishing disabled by T3 Connect configuration");
+          yield* Effect.logInfo("agent activity publishing disabled by relay configuration");
           break;
         case "enabled":
           yield* Effect.logInfo("agent activity publishing enabled", {
