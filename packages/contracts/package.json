@@ -42,6 +42,14 @@
     "./harnessSessions": {
       "types": "./src/harnessSessions.ts",
       "import": "./src/harnessSessions.ts"
+    },
+    "./harnessAccounts": {
+      "types": "./src/harnessAccounts.ts",
+      "import": "./src/harnessAccounts.ts"
+    },
+    "./harnessGate": {
+      "types": "./src/harnessGate.ts",
+      "import": "./src/harnessGate.ts"
     }
   },
   "scripts": {
