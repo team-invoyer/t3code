@@ -31,36 +31,6 @@ const mockThread = (id: string): ScopedThreadRef => ({
   threadId: ThreadId.make(id),
 });
 
-export const MOCK_WAITING_CARDS: ReadonlyArray<HarnessOwnerCard> = [
-  {
-    id: "card-brc-2497-time",
-    threadId: "mock-thread-brc-2497",
-    ticketCode: "BRC-2497",
-    createdAt: "2026-12-18T15:10:00.000Z",
-    proposal: {
-      kind: "timeEntry",
-      hours: 1.5,
-      description: "Verified the chat widget end to end after the deploy.",
-      chain: "expert 2.8h × 0.54 = 1.5h",
-      runningTotal: "2.5 of 3.0h quoted",
-    },
-  },
-];
-
-export const MOCK_SETTINGS_CARDS: ReadonlyArray<HarnessSettingsCard> = [
-  {
-    folder: "~/Code/akm-mobile",
-    sources: [
-      {
-        path: "~/Code/akm-mobile/.claude/settings.json",
-        text: '{\n  "permissions": { "allow": ["Bash(pnpm test:*)"] }\n}',
-      },
-    ],
-    seen: "mock-seen",
-    threadIds: ["mock-thread-akm-u3"],
-  },
-];
-
 /** Waiting items with no server source yet (parked batches, sign-offs, PR reviews, setup). */
 export function mockWaitingItems(
   now: number,

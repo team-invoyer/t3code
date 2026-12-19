@@ -16,7 +16,7 @@ import { ProjectWorkspaces, ProjectWorkspacesError } from "./ProjectWorkspaces.t
 const failWith = (operation: string) => (cause: { readonly message: string }) =>
   new ProjectWorkspacesError({ operation, detail: cause.message });
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const projects = yield* ProjectService;
   const threads = yield* ThreadManagementService;
 

@@ -29,7 +29,7 @@ export interface HarnessSettingsClient {
 
 const notWired = () => Promise.reject(new Error("This server does not serve it yet."));
 
-export const UNWIRED_SETTINGS_CLIENT: HarnessSettingsClient = {
+const UNWIRED_SETTINGS_CLIENT: HarnessSettingsClient = {
   invoyer: { kind: "unwired" },
   replaceInvoyerToken: notWired,
   projectsRoot: { kind: "unwired" },

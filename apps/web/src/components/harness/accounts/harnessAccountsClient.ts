@@ -26,7 +26,7 @@ export interface HarnessAccountsClient {
 
 const notWired = () => Promise.reject(new Error("Accounts are not served by this server yet."));
 
-export const UNWIRED_ACCOUNTS_CLIENT: HarnessAccountsClient = {
+const UNWIRED_ACCOUNTS_CLIENT: HarnessAccountsClient = {
   accounts: { kind: "unwired" },
   add: notWired,
   remove: notWired,

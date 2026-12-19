@@ -13,7 +13,7 @@ export interface HarnessGateClient {
 
 const notWired = () => Promise.reject(new Error("The gate is not served by this server yet."));
 
-export const UNWIRED_GATE_CLIENT: HarnessGateClient = {
+const UNWIRED_GATE_CLIENT: HarnessGateClient = {
   snapshot: { kind: "unwired" },
   distrust: notWired,
   revokeSession: notWired,
