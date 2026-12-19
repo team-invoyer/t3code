@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import { HARNESS_ACCOUNT_WS_METHODS, HarnessAccountRpcs } from "@t3tools/contracts/harnessAccounts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -10,7 +11,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import { ServerConfig } from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
-import { layer as accountRouterLayer } from "./AccountRouter.ts";
+import { AccountRouter, layer as accountRouterLayer, MAIN_ACCOUNT_ID } from "./AccountRouter.ts";
 import { harnessAccountRpcHandlers } from "./rpcHandlers.ts";
 
 const TOKEN = "sk-ant-oat01-SENTINEL-never-on-the-wire";
@@ -47,9 +48,12 @@ const fakeKeychain = (failStore: boolean) => {
   });
 };
 
-const clientLayer = (failStore: boolean) =>
-  harnessAccountRpcHandlers.pipe(
-    Layer.provide(accountRouterLayer),
+const OWNER = { sessionId: "owner", scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope] };
+const READER = { sessionId: "reader", scopes: [AuthOrchestrationReadScope] };
+
+const clientLayer = (failStore: boolean, session: typeof OWNER | typeof READER = OWNER) =>
+  harnessAccountRpcHandlers(session).pipe(
+    Layer.provideMerge(accountRouterLayer),
     Layer.provide(
       Layer.mergeAll(
         ServerConfig.layerTest(process.cwd(), { prefix: "harness-accounts-rpc-test-" }),
@@ -110,5 +114,39 @@ describe("harnessAccounts RPC", () => {
         ["main"],
       );
     }).pipe(Effect.scoped, Effect.provide(clientLayer(true))),
+  );
+
+  const statusOfMain = (router: AccountRouter["Service"]) =>
+    router
+      .list()
+      .pipe(
+        Effect.map((all) => all.find((account) => account.id === MAIN_ACCOUNT_ID)?.meter.status),
+      );
+
+  it.effect("the owner clears a signed-out mark at once", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      yield* router.markNeedsSignIn(MAIN_ACCOUNT_ID);
+      yield* client[HARNESS_ACCOUNT_WS_METHODS.markSignedIn]({ accountId: MAIN_ACCOUNT_ID });
+      assert.strictEqual(yield* statusOfMain(router), "usable");
+      const unknown = yield* client[HARNESS_ACCOUNT_WS_METHODS.markSignedIn]({
+        accountId: "nobody",
+      }).pipe(Effect.flip);
+      assert.strictEqual(unknown.reason, "invalid");
+    }).pipe(Effect.scoped, Effect.provide(clientLayer(false))),
+  );
+
+  it.effect("a session without access:write cannot clear the mark", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      yield* router.markNeedsSignIn(MAIN_ACCOUNT_ID);
+      const refused = yield* client[HARNESS_ACCOUNT_WS_METHODS.markSignedIn]({
+        accountId: MAIN_ACCOUNT_ID,
+      }).pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "refused");
+      assert.strictEqual(yield* statusOfMain(router), "needsSignIn");
+    }).pipe(Effect.scoped, Effect.provide(clientLayer(false, READER))),
   );
 });

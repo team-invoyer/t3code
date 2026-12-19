@@ -3410,7 +3410,7 @@ const layerWsRpc = (
     layerHarnessUnitRpcs,
     harnessWaitingRpcHandlers(currentSession),
     harnessSessionsRpcHandlers,
-    harnessAccountRpcHandlers,
+    harnessAccountRpcHandlers(currentSession),
     harnessGateRpcHandlers,
     harnessToolsRpcHandlers(currentSession),
     harnessChromeRpcHandlers,

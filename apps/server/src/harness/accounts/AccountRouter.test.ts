@@ -5,6 +5,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ServerConfig } from "../../config.ts";
@@ -186,6 +187,27 @@ describe("AccountRouter", () => {
         .pipe(Effect.flip);
       assert.instanceOf(error, AccountWait);
       assert.strictEqual((error as AccountWait).until, LATER);
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("a dry mark the stream never announced lapses after 15 minutes", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      yield* router.settleTurn({
+        threadId: "t1",
+        needs: needs("INVR-1"),
+        limitHit: true,
+        fill: null,
+      });
+      const waiting = router.placeThread({ threadId: "t2", needs: needs("INVR-2") });
+      const held = yield* Effect.flip(waiting);
+      assert.instanceOf(held, AccountWait);
+      yield* TestClock.adjust("14 minutes");
+      assert.instanceOf(yield* Effect.flip(waiting), AccountWait);
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual((yield* waiting).accountId, MAIN_ACCOUNT_ID);
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 

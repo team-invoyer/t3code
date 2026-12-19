@@ -1,4 +1,4 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type AtomCommand,
   createEnvironmentRpcCommand,
@@ -183,6 +183,10 @@ const command = {
   accountsSetIdentity: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_ACCOUNT_WS_METHODS.setIdentity),
     tag: HARNESS_ACCOUNT_WS_METHODS.setIdentity,
+  }),
+  accountsMarkSignedIn: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.markSignedIn),
+    tag: HARNESS_ACCOUNT_WS_METHODS.markSignedIn,
   }),
   gateDistrust: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_GATE_WS_METHODS.distrust),
@@ -407,6 +411,7 @@ function HarnessLiveProviders(props: {
   });
 
   const accounts = useEnvironmentQuery(accountsQuery({ environmentId, input: {} }));
+  const canMarkSignedIn = useAtomValue(command.accountsMarkSignedIn.permissionAtom(environmentId));
   const gate = useEnvironmentQuery(gateQuery({ environmentId, input: {} }));
   const projectList = useEnvironmentQuery(projectsQuery({ environmentId, input: {} }));
   const credentials = useEnvironmentQuery(credentialsQuery({ environmentId, input: {} }));
@@ -445,6 +450,15 @@ function HarnessLiveProviders(props: {
         accounts.refresh,
       );
     },
+    markSignedIn: canMarkSignedIn
+      ? async (accountId) => {
+          await write(
+            command.accountsMarkSignedIn,
+            { environmentId, input: { accountId } },
+            accounts.refresh,
+          );
+        }
+      : null,
   };
 
   const gateClient: HarnessGateClient = {

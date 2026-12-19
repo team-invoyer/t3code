@@ -106,6 +106,7 @@ function AccountCard(props: {
   readonly nowSeconds: number;
   readonly onRemove: () => void;
   readonly onIdentity: () => void;
+  readonly onSignedIn: (() => void) | null;
 }) {
   const gt = useGT();
   const { account } = props;
@@ -168,6 +169,11 @@ function AccountCard(props: {
             gt`moves at ${{ share: percent(props.switchAt) }}%`
           )}
         </p>
+        {account.meter.status === "needsSignIn" && props.onSignedIn !== null ? (
+          <Button size="xs" variant="outline" data-signed-in-again onClick={props.onSignedIn}>
+            <T>Signed in again</T>
+          </Button>
+        ) : null}
         {account.kind === "token" ? (
           <>
             <Button size="xs" variant="ghost" onClick={props.onIdentity}>
@@ -326,6 +332,7 @@ export function AccountsPage() {
   const [removing, setRemoving] = useState<HarnessAccountView | null>(null);
   const [identityOf, setIdentityOf] = useState<HarnessAccountView | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
   const list = client.accounts.kind === "ready" ? client.accounts.value : null;
 
   const remove = async (account: HarnessAccountView) => {
@@ -335,6 +342,17 @@ export function AccountsPage() {
       setRemoving(null);
     } catch (cause) {
       setRemoveError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const { markSignedIn } = client;
+  const signedIn = async (account: HarnessAccountView) => {
+    if (markSignedIn === null) return;
+    setSignInError(null);
+    try {
+      await markSignedIn(account.id);
+    } catch (cause) {
+      setSignInError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -354,6 +372,11 @@ export function AccountsPage() {
         {(ready) => (
           <>
             <Headline list={ready} nowSeconds={nowSeconds} />
+            {signInError ? (
+              <p role="alert" className="text-destructive">
+                {signInError}
+              </p>
+            ) : null}
             <div className="flex gap-3">
               {ready.accounts.map((account) => (
                 <AccountCard
@@ -364,6 +387,7 @@ export function AccountsPage() {
                   nowSeconds={nowSeconds}
                   onRemove={() => setRemoving(account)}
                   onIdentity={() => setIdentityOf(account)}
+                  onSignedIn={markSignedIn === null ? null : () => void signedIn(account)}
                 />
               ))}
             </div>

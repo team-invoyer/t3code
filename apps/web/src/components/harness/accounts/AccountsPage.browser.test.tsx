@@ -51,6 +51,7 @@ function FakeServer(props: {
     },
     remove: async () => undefined,
     setIdentity: async () => undefined,
+    markSignedIn: null,
   };
   return (
     <HarnessAccountsClientContext.Provider value={client}>
@@ -92,5 +93,52 @@ describe("Accounts & usage", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Add account" }));
     await expect.element(page.getByPlaceholder("sk-ant-oat01-…")).toHaveValue("");
+  });
+
+  it("offers Signed in again on a signed-out account only, to the owner", async () => {
+    const markSignedIn = vi.fn(async (_accountId: string) => undefined);
+    const spare: HarnessAccountView = {
+      ...MAIN,
+      id: "spare",
+      label: "Spare",
+      kind: "token",
+      meter: { ...MAIN.meter, fiveHour: null, sevenDay: null },
+    };
+    const signedOut: HarnessAccountView = {
+      ...MAIN,
+      meter: { ...MAIN.meter, status: "needsSignIn", updatedAt: 1 },
+    };
+    const client = (owner: boolean): HarnessAccountsClient => ({
+      accounts: {
+        kind: "ready",
+        value: { accounts: [signedOut, spare], switchAt: 0.98, rolloverAt: 0.8 },
+      },
+      add: async () => spare,
+      remove: async () => undefined,
+      setIdentity: async () => undefined,
+      markSignedIn: owner ? markSignedIn : null,
+    });
+    const button = () =>
+      document.querySelectorAll("[data-harness-account] button[data-signed-in-again]");
+
+    await using screen = await render(
+      <HarnessAccountsClientContext.Provider value={client(true)}>
+        <AccountsPage />
+      </HarnessAccountsClientContext.Provider>,
+    );
+    await expect.element(page.getByRole("button", { name: "Signed in again" })).toBeVisible();
+    expect(button()).toHaveLength(1);
+    expect(
+      button()[0]!.closest("[data-harness-account]")?.getAttribute("data-harness-account"),
+    ).toBe("main");
+    await userEvent.click(page.getByRole("button", { name: "Signed in again" }));
+    await vi.waitFor(() => expect(markSignedIn).toHaveBeenCalledExactlyOnceWith("main"));
+
+    await screen.rerender(
+      <HarnessAccountsClientContext.Provider value={client(false)}>
+        <AccountsPage />
+      </HarnessAccountsClientContext.Provider>,
+    );
+    await vi.waitFor(() => expect(button()).toHaveLength(0));
   });
 });

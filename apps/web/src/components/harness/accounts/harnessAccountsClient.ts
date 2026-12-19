@@ -22,6 +22,8 @@ export interface HarnessAccountsClient {
     accountId: string,
     identity: HarnessAccountIdentity | null,
   ) => Promise<void>;
+  /** Clears a signed-out mark at once; null when this device may not (owner only). */
+  readonly markSignedIn: ((accountId: string) => Promise<void>) | null;
 }
 
 const notWired = () => Promise.reject(new Error("Accounts are not served by this server yet."));
@@ -31,6 +33,7 @@ const UNWIRED_ACCOUNTS_CLIENT: HarnessAccountsClient = {
   add: notWired,
   remove: notWired,
   setIdentity: notWired,
+  markSignedIn: null,
 };
 
 export const HarnessAccountsClientContext =
