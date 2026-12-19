@@ -536,6 +536,7 @@ import { HarnessToolsRpcs } from "./harnessTools.ts";
 import { HarnessChromeRpcs } from "./harnessChrome.ts";
 import { HarnessUnitRpcs } from "./harnessUnits.ts";
 import { HarnessWaitingRpcs } from "./harnessWaiting.ts";
+import { AgentSessionImportRefusedError } from "./harnessImports.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -1939,6 +1940,7 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   payload: AgentSessionImportInput,
   success: AgentSessionImportResult,
   error: Schema.Union([
+    AgentSessionImportRefusedError,
     AgentSessionImportProjectChangedError,
     AgentSessionImportProjectNotFoundError,
     AgentSessionScanError,

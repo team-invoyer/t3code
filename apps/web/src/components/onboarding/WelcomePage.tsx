@@ -31,6 +31,7 @@ import {
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Option from "effect/Option";
+import { AgentSessionImportRefusedError } from "@t3tools/contracts/harnessImports";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import {
@@ -132,6 +133,7 @@ import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const isImportRefused = Schema.is(AgentSessionImportRefusedError);
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
@@ -1856,6 +1858,15 @@ function useProjectImport({
             importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
           }
         } else if (!isAtomCommandInterrupted(threadImportResult)) {
+          const cause = squashAtomCommandFailure(threadImportResult);
+          if (isImportRefused(cause)) {
+            toastManager.add({
+              id: "harness-import-refused",
+              type: "error",
+              title: gt`Harness does not import sessions`,
+              description: cause.message,
+            });
+          }
           projectAttempts.delete(candidate.key);
           refreshEnvironments.add(environmentId);
         }
