@@ -55,6 +55,8 @@ export const HarnessOwnerCard = Schema.Struct({
   threadId: Schema.String,
   ticketCode: Schema.String,
   createdAt: Schema.String,
+  /** Its write went out but Invoyer did not confirm it: check Invoyer before acting again. */
+  unconfirmedAt: Schema.NullOr(Schema.String),
   proposal: HarnessOwnerCardProposal,
   /** Sent back unchanged with the click, so the act names exactly the card the owner saw. */
   seen: Schema.String,

@@ -124,18 +124,9 @@ export function WaitingView({
       case "settings":
         setDialog({ type: "settings", card: action.card });
         return;
-      case "notice": {
-        const thread = action.thread;
-        void run(item.id, () => onDismissNotice(action.id)).then(() => {
-          if (thread !== null) {
-            void navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(thread),
-            });
-          }
-        });
+      case "notice":
+        void run(item.id, () => onDismissNotice(action.id));
         return;
-      }
     }
   };
 
@@ -257,7 +248,20 @@ export function WaitingView({
                     >
                       {age(item.since)}
                     </p>
-                    <div className="flex w-28 shrink-0 justify-end">
+                    <div className="flex min-w-28 shrink-0 justify-end gap-1">
+                      {item.dismissNotice === undefined ? null : (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={busy !== null}
+                          onClick={() => {
+                            const id = item.dismissNotice;
+                            if (id !== undefined) void run(item.id, () => onDismissNotice(id));
+                          }}
+                        >
+                          {gt`Dismiss`}
+                        </Button>
+                      )}
                       <Button
                         size="xs"
                         variant={setupRow ? "ghost" : item.id === firstId ? "default" : "outline"}
@@ -349,6 +353,14 @@ function CardDialogBody({
         {proposal.kind === "task" ? (
           <p className="text-sm font-medium text-label-primary">{proposal.title}</p>
         ) : null}
+        {card.unconfirmedAt === null ? null : (
+          <p
+            role="status"
+            className="rounded-md bg-warning-subtle px-2 py-1.5 text-xs text-warning"
+          >
+            {gt`Invoyer did not confirm the last write. Check Invoyer first.`}
+          </p>
+        )}
         <PlainText text={proposal.kind === "clientDraft" ? proposal.text : proposal.description} />
       </DialogPanel>
       <DialogFooter>

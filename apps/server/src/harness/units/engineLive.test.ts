@@ -107,10 +107,26 @@ describe("live HarnessEngine", () => {
         code: "INVR-7",
         title: "INVR-7 Night work",
         folder: "/work/invr",
+        unattended: true,
       });
       assert.deepStrictEqual(recorded.order, ["mark", "launch"]);
       assert.deepStrictEqual(recorded.unattended, [threadId]);
       assert.strictEqual(recorded.launched[0]?.threadId, ThreadId.make(threadId));
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("the owner's New session is not marked unattended, so it keeps Chrome", () => {
+    const recorded = services();
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      yield* engine.startTicketSession({
+        code: "INVR-7",
+        title: "INVR-7 Day work",
+        folder: "/work/invr",
+        unattended: false,
+      });
+      assert.deepStrictEqual(recorded.order, ["launch"]);
+      assert.deepStrictEqual(recorded.unattended, []);
     }).pipe(Effect.provide(recorded.layer));
   });
 });

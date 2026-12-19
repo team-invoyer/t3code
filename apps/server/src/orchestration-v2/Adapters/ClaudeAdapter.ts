@@ -259,7 +259,9 @@ import {
 import { contextFill } from "../../harness/accounts/rollover.ts";
 import {
   harnessGateOrRefuse,
+  harnessOwnerMessage,
   harnessThreadQueryOptions,
+  isMainSession,
   threadNeeds,
 } from "../../harness/accounts/threadQueryOptions.ts";
 import * as HarnessHooks from "../../harness/units/Supervisor.ts";
@@ -11658,6 +11660,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             limitRefused:
               input.context.rejectedRateLimitTypes.size > 0 ||
               input.context.latestAssistantRateLimit !== null,
+            mainSession: isMainSession(input.context.input.appThread),
           });
         });
 
@@ -16093,6 +16096,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ...receivedTurnInput,
               message: sanitizeInjected(receivedTurnInput.message),
             };
+            // The owner writing in an unattended (night) thread gives it Chrome from its next query.
+            yield* harnessOwnerMessage(
+              receivedTurnInput.threadId,
+              receivedTurnInput.message.createdBy,
+            ).pipe(
+              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            );
             modelCatalog = yield* loadModelCatalog;
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
@@ -16757,6 +16767,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ...receivedTurnInput,
               message: sanitizeInjected(receivedTurnInput.message),
             };
+            // The owner writing in an unattended (night) thread gives it Chrome from its next query.
+            yield* harnessOwnerMessage(
+              receivedTurnInput.threadId,
+              receivedTurnInput.message.createdBy,
+            ).pipe(
+              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            );
             modelCatalog = yield* loadModelCatalog;
             const existing = yield* Ref.get(queryContext);
             if (existing === null) {

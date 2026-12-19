@@ -341,6 +341,9 @@ describe("HarnessGate", () => {
         'echo x; security delete-generic-password -s "harness-account-scheduled-seals"',
         "security dump-keychain -d login.keychain",
         "security export -k login.keychain -o out.p12",
+        // An option first does not hide the verb.
+        "security -v dump-keychain -d",
+        "/usr/bin/security -q export -k login.keychain -o out.p12",
       ]) {
         const verdict = yield* gate.preToolUse({
           threadId: "t1",
@@ -363,6 +366,56 @@ describe("HarnessGate", () => {
       }
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
+
+  it.effect("refuses a file tool a folder that holds the native host's secret or socket", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      for (const [toolName, toolInput] of [
+        [
+          "Grep",
+          { pattern: "secret", path: NodePath.join(root, "Library", "Application Support") },
+        ],
+        ["Grep", { pattern: "secret", path: NodePath.join(root, "Library") }],
+        ["Grep", { pattern: "secret", path: root }],
+        ["Grep", { pattern: "secret", path: "/" }],
+        ["Grep", { pattern: "secret", path: "~/Library/Application Support/" }],
+        ["Glob", { pattern: "**/*", path: NodePath.join(root, ".harness") }],
+        ["Glob", { pattern: `${root}/Library/**/*` }],
+        ["Read", { file_path: `${root}/Library/Application Support/../Application Support` }],
+      ] as const) {
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName,
+          toolInput,
+          ask: silent.ask,
+        });
+        assert.deepStrictEqual(
+          verdict,
+          { behavior: "deny", reason: OWNER_SECRET },
+          JSON.stringify(toolInput),
+        );
+      }
+      for (const toolInput of [
+        { pattern: "x", path: NodePath.join(root, "Code", "project") },
+        { pattern: "x", path: NodePath.join(root, "Library", "Caches") },
+        { pattern: "x" },
+        // Grep's pattern is a regex, not a folder.
+        { pattern: "/" },
+      ]) {
+        assert.isUndefined(
+          yield* gate.preToolUse({
+            threadId: "t1",
+            toolName: "Grep",
+            toolInput,
+            ask: silent.ask,
+          }),
+          JSON.stringify(toolInput),
+        );
+      }
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
 
   it.effect("refuses the native host's secret, socket and folder to shell and file tools", () =>
     Effect.gen(function* () {

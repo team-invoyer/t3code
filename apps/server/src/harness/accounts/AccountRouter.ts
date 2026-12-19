@@ -204,8 +204,10 @@ export class AccountRouter extends Context.Service<
     ) => Effect.Effect<SessionNeeds, AccountStoreError>;
     /** Where a session with these needs could run now, under the same rules as placing it. */
     readonly chooseFor: (needs: SessionNeeds) => Effect.Effect<Choice, AccountStoreError>;
-    /** Marks a thread, before its first turn, as an unattended run that never gets Chrome. */
+    /** Marks a thread, before its first turn, as an unattended run that gets no Chrome. */
     readonly markUnattended: (threadId: string) => Effect.Effect<void, AccountStoreError>;
+    /** The owner wrote in the thread: it is attended again and gets Chrome. */
+    readonly markAttended: (threadId: string) => Effect.Effect<void, AccountStoreError>;
     /** Records (or clears, with null) that a thread waits for an account to have room. */
     readonly setWaiting: (
       threadId: string,
@@ -510,6 +512,17 @@ const make = Effect.gen(function* () {
           state.unattended.includes(threadId)
             ? state
             : { ...state, unattended: [...state.unattended, threadId] },
+        ] as const),
+      );
+    }),
+
+    markAttended: Effect.fn("AccountRouter.markAttended")(function* (threadId) {
+      yield* update((state) =>
+        Effect.succeed([
+          undefined,
+          state.unattended.includes(threadId)
+            ? { ...state, unattended: state.unattended.filter((id) => id !== threadId) }
+            : state,
         ] as const),
       );
     }),

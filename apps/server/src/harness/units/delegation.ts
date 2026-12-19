@@ -69,10 +69,14 @@ export const endedUnit = (
  */
 export const reconcileWorking = Effect.fn("HarnessUnits.reconcileWorking")(function* (
   engine: Orchestrator.OrchestratorV2["Service"],
+  /** Units that were working at boot; one started since is no restart's leftover. */
+  atBoot: ReadonlySet<string>,
 ) {
   const board = yield* Effect.serviceOption(UnitBoard);
   if (Option.isNone(board)) return;
-  const working = (yield* board.value.records()).filter((unit) => unit.state === "working");
+  const working = (yield* board.value.records()).filter(
+    (unit) => unit.state === "working" && atBoot.has(unit.id),
+  );
   for (const unit of working) {
     const { subagents } = yield* engine.getThreadRecords(ThreadId.make(unit.coordinatorThreadId), [
       "subagents",
@@ -106,9 +110,21 @@ export const layerUnitEnds = Layer.effectDiscard(
   Effect.gen(function* () {
     const engine = yield* Orchestrator.OrchestratorV2;
     const router = yield* Effect.serviceOption(AccountRouter);
+    // Taken before the watch starts, so a unit delegated after boot is never mistaken for one
+    // the restart cut short.
+    const board = yield* Effect.serviceOption(UnitBoard);
+    const atBoot = new Set(
+      Option.isNone(board)
+        ? []
+        : (yield* board.value
+            .records()
+            .pipe(Effect.orElseSucceed((): ReadonlyArray<{ id: string; state: string }> => [])))
+            .filter((unit) => unit.state === "working")
+            .map((unit) => unit.id),
+    );
     // Forked: ending a unit may launch the next, which waits for the engine to be bound.
     yield* forkParked(
-      reconcileWorking(engine).pipe(
+      reconcileWorking(engine, atBoot).pipe(
         Effect.catchCause((cause) => Effect.logError("Harness unit reconcile failed", cause)),
       ),
     );

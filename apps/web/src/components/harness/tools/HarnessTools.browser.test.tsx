@@ -86,6 +86,20 @@ describe("Harness tool screens", () => {
       ),
     );
     expect(discardDraft).not.toHaveBeenCalled();
+
+    // A draft whose last post Invoyer did not confirm says so before anything is clicked.
+    const unconfirmed = page.getByRole("article", { name: "Draft for GRD-008" });
+    await expect
+      .element(
+        unconfirmed.getByText("Invoyer did not confirm the last write. Check Invoyer first."),
+      )
+      .toBeVisible();
+    await userEvent.click(unconfirmed.getByRole("button", { name: "Discard" }));
+    await vi.waitFor(() =>
+      expect(discardDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "d2", seen: "draft-seen-d2" }),
+      ),
+    );
   });
 
   it("switches a scheduled task on only on the owner's click and shows an edited one as switched off", async () => {

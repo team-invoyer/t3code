@@ -18,7 +18,7 @@ import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
-import { approveDraft } from "./approveDraft.ts";
+import { approveDraft, discardDraft } from "./approveDraft.ts";
 import { scheduledRow } from "./scheduledRow.ts";
 
 const REASONS: Record<string, HarnessToolsErrorReason> = {
@@ -130,6 +130,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
                       code: ticket.code,
                       title: `${ticket.code} ${ticket.title}`,
                       folder: ticket.folder,
+                      unattended: false,
                     })
                     .pipe(
                       Effect.map((threadId) => ({ threadId })),
@@ -174,6 +175,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
                         label: card.proposal.label,
                         text: card.proposal.text,
                         createdAt: card.createdAt,
+                        unconfirmedAt: card.unconfirmedAt ?? null,
                         seen: cardDigest(card),
                       },
                     ]
@@ -184,8 +186,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
           ),
         [M.draftsApprove]: (input) =>
           approveDraft({ cards, tickets }, mintOwnerConfirmation(currentSession), input),
-        [M.draftsDiscard]: ({ id }) =>
-          cards.take(id).pipe(Effect.as({}), Effect.mapError(toToolsError("draftsDiscard"))),
+        [M.draftsDiscard]: (input) => discardDraft(cards, input),
 
         [M.runList]: () => runs.list(),
         [M.runStart]: ({ id }) =>

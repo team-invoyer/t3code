@@ -12,7 +12,7 @@ import "~/index.css";
 
 import { render } from "../../../../test/render";
 import type { WaitingItem } from "./waitingModel";
-import { pullRequestWaitingItems, serverWaitingItems } from "./waitingSources";
+import { cardWaitingItems, pullRequestWaitingItems, serverWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
@@ -23,6 +23,7 @@ const timeCard: HarnessOwnerCard = {
   threadId: "thread-brc",
   ticketCode: "BRC-2497",
   createdAt: "2026-12-19T10:00:00.000Z",
+  unconfirmedAt: null,
   proposal: {
     kind: "timeEntry",
     hours: 1.5,
@@ -37,6 +38,7 @@ const draftCard: HarnessOwnerCard = {
   threadId: "thread-brc",
   ticketCode: "BRC-2497",
   createdAt: "2026-12-19T11:00:00.000Z",
+  unconfirmedAt: null,
   proposal: { kind: "clientDraft", label: "Reply on the widget", text: DRAFT_TEXT },
   seen: "seen-draft",
 };
@@ -266,5 +268,80 @@ describe("Waiting on you", () => {
     expect(onDismissNotice).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await vi.waitFor(() => expect(onDismissNotice).toHaveBeenCalledWith("accounts_dry:x"));
+  });
+
+  it("an unconfirmed card says to check Invoyer and never books on one click", async () => {
+    const onCardAction = vi.fn(async () => {});
+    function Probe() {
+      const gt = useGT();
+      return (
+        <WaitingView
+          items={cardWaitingItems([{ ...timeCard, unconfirmedAt: "2026-12-19T11:30:00.000Z" }], gt)}
+          now={NOW}
+          onCardAction={onCardAction}
+          onApproveSettings={async () => {}}
+          onDismissNotice={async () => {}}
+        />
+      );
+    }
+    await using _screen = await render(<Probe />);
+    await expect.element(page.getByText(/did not confirm the last write/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Book 1.5h" }));
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    expect(onCardAction).not.toHaveBeenCalled();
+  });
+
+  it("a notice from a chat opens it without dismissing; Dismiss is its own button", async () => {
+    const onDismissNotice = vi.fn(async () => {});
+    const notice: HarnessWaitingServerItem = {
+      kind: "notice",
+      id: "thread t1: smoke-pass",
+      title: "INVR-595 · smoke-pass",
+      body: "Step 3 needs you",
+      threadId: "thread-1",
+      since: "2026-12-19T11:00:00.000Z",
+    };
+    function Probe() {
+      const gt = useGT();
+      return (
+        <WaitingView
+          items={serverWaitingItems([notice], [], EnvironmentId.make("env-1"), gt)}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+          onDismissNotice={onDismissNotice}
+        />
+      );
+    }
+    await using _screen = await render(<Probe />, { router: "/waiting" });
+    await userEvent.click(page.getByRole("button", { name: "Open in chat" }));
+    expect(onDismissNotice).not.toHaveBeenCalled();
+  });
+
+  it("dismisses a chat's notice only from its own Dismiss button", async () => {
+    const onDismissNotice = vi.fn(async () => {});
+    const notice: HarnessWaitingServerItem = {
+      kind: "notice",
+      id: "thread t1: smoke-pass",
+      title: "INVR-595 · smoke-pass",
+      body: "Step 3 needs you",
+      threadId: "thread-1",
+      since: "2026-12-19T11:00:00.000Z",
+    };
+    function Probe() {
+      const gt = useGT();
+      return (
+        <WaitingView
+          items={serverWaitingItems([notice], [], EnvironmentId.make("env-1"), gt)}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+          onDismissNotice={onDismissNotice}
+        />
+      );
+    }
+    await using _screen = await render(<Probe />);
+    await userEvent.click(page.getByRole("button", { name: "Dismiss" }));
+    await vi.waitFor(() => expect(onDismissNotice).toHaveBeenCalledWith("thread t1: smoke-pass"));
   });
 });

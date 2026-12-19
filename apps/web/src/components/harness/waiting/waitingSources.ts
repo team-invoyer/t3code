@@ -53,8 +53,16 @@ function threadWaitingItems(
   return items;
 }
 
-function cardWaitingItems(cards: ReadonlyArray<HarnessOwnerCard>, gt: GT): Array<WaitingItem> {
+export function cardWaitingItems(
+  cards: ReadonlyArray<HarnessOwnerCard>,
+  gt: GT,
+): Array<WaitingItem> {
   return cards.map((card): WaitingItem => {
+    // A write Invoyer did not confirm: the owner checks there before acting, never on one click.
+    const unconfirmed =
+      card.unconfirmedAt === null
+        ? null
+        : gt`Invoyer did not confirm the last write. Check Invoyer first.`;
     const base = {
       id: `card:${card.id}`,
       group: "bookkeeping",
@@ -70,8 +78,14 @@ function cardWaitingItems(cards: ReadonlyArray<HarnessOwnerCard>, gt: GT): Array
           filter: "hours",
           icon: "clock",
           title: gt`Time entry proposed`,
-          detail: [`${proposal.hours}h`, proposal.runningTotal].filter(Boolean).join(" · "),
-          action: { type: "book", label: gt`Book ${{ hours: proposal.hours }}h`, card },
+          detail:
+            unconfirmed ??
+            [`${proposal.hours}h`, proposal.runningTotal].filter(Boolean).join(" · "),
+          action: {
+            type: unconfirmed === null ? "book" : "card",
+            label: gt`Book ${{ hours: proposal.hours }}h`,
+            card,
+          },
         };
       case "clientDraft":
         return {
@@ -79,7 +93,7 @@ function cardWaitingItems(cards: ReadonlyArray<HarnessOwnerCard>, gt: GT): Array
           filter: null,
           icon: "draft",
           title: gt`Client reply drafted`,
-          detail: proposal.label,
+          detail: unconfirmed ?? proposal.label,
           action: { type: "card", label: gt`Review draft`, card },
         };
       case "task":
@@ -88,7 +102,7 @@ function cardWaitingItems(cards: ReadonlyArray<HarnessOwnerCard>, gt: GT): Array
           filter: null,
           icon: "task",
           title: gt`Task proposed`,
-          detail: proposal.title,
+          detail: unconfirmed ?? proposal.title,
           action: { type: "card", label: gt`Review task`, card },
         };
     }
@@ -253,12 +267,12 @@ export function serverWaitingItems(
           detail: item.body,
           since: item.since,
           urgent: false,
-          action: {
-            type: "notice",
-            label: item.threadId === null ? gt`Dismiss` : gt`Open in chat`,
-            id: item.id,
-            thread: item.threadId === null ? null : thread(item.threadId),
-          },
+          ...(item.threadId === null
+            ? { action: { type: "notice", label: gt`Dismiss`, id: item.id } }
+            : {
+                action: { type: "thread", label: gt`Open in chat`, thread: thread(item.threadId) },
+                dismissNotice: item.id,
+              }),
         };
       case "mergedBranch":
         return {

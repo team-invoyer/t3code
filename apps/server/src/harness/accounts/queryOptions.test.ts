@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
-import { AccountRefused } from "./AccountRouter.ts";
+import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import {
   harnessQueryOptions,
   MAIN_SESSION_DISALLOWED_TOOLS,
@@ -16,6 +16,7 @@ import {
 import { SharedHomeViolation } from "./sharedHome.ts";
 import {
   harnessGateOrRefuse,
+  harnessOwnerMessage,
   harnessThreadQueryOptions,
   isMainSession,
   threadNeeds,
@@ -44,6 +45,7 @@ it.effect("a token account runs on the shared home with the owner's settings and
     const options = yield* harnessQueryOptions(t3Options, {
       token: "tok-a",
       mainSession: false,
+      chrome: false,
       shell,
       hostEnvironment: host,
     });
@@ -78,12 +80,14 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
     const options = yield* harnessQueryOptions(leaky, {
       token: null,
       mainSession: true,
+      chrome: true,
       shell,
       hostEnvironment: host,
     });
     assert.deepStrictEqual(options.extraArgs, { "thinking-display": "summarized", chrome: null });
     // Smoke runs use the owner's real Chrome only: no Playwright, no T3 browser panel.
     for (const tool of [
+      "mcp__playwright",
       "mcp__playwright__*",
       "mcp__t3-code__preview_open",
       "mcp__t3-code__preview_act",
@@ -104,6 +108,7 @@ it.effect("without a T3 env the host env is the base, stripped of secrets", () =
     const options = yield* harnessQueryOptions(noEnv, {
       token: "tok-a",
       mainSession: false,
+      chrome: false,
       shell,
       hostEnvironment: host,
     });
@@ -119,6 +124,7 @@ it.effect("adds the session rules when T3 set no system prompt", () =>
     const options = yield* harnessQueryOptions(noPrompt, {
       token: "tok-a",
       mainSession: false,
+      chrome: false,
       shell,
       hostEnvironment: host,
     });
@@ -135,6 +141,7 @@ it.effect("a blank token never reaches query()", () =>
     const error = yield* harnessQueryOptions(t3Options, {
       token: " ",
       mainSession: false,
+      chrome: false,
       shell,
       hostEnvironment: host,
     }).pipe(Effect.flip);
@@ -199,4 +206,35 @@ it.effect(
       );
       assert.isTrue(gate._tag === "Some");
     }),
+);
+
+it.effect("an unattended main session runs without Chrome but still without other browsers", () =>
+  Effect.gen(function* () {
+    const options = yield* harnessQueryOptions(t3Options, {
+      token: "tok-a",
+      mainSession: true,
+      chrome: false,
+      shell,
+      hostEnvironment: host,
+    });
+    assert.deepStrictEqual(options.extraArgs, {
+      "thinking-display": "summarized",
+      "no-chrome": null,
+    });
+    assert.isUndefined(options.env.CLAUDE_CODE_ENABLE_CFC);
+    assert.include(options.disallowedTools ?? [], "mcp__playwright__*");
+  }),
+);
+
+it.effect("the owner's own message makes an unattended thread attended", () =>
+  Effect.gen(function* () {
+    const attended: Array<string> = [];
+    const router = Layer.succeed(AccountRouter, {
+      markAttended: (threadId: string) => Effect.sync(() => void attended.push(threadId)),
+    } as never);
+    yield* harnessOwnerMessage("t1", "agent").pipe(Effect.provide(router));
+    assert.deepStrictEqual(attended, []);
+    yield* harnessOwnerMessage("t1", "user").pipe(Effect.provide(router));
+    assert.deepStrictEqual(attended, ["t1"]);
+  }),
 );

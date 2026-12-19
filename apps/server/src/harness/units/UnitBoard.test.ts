@@ -42,6 +42,23 @@ describe("parkedQuestions", () => {
     );
   });
 
+  it("reads the other ways reports name their parked questions", () => {
+    assert.deepStrictEqual(
+      parkedQuestions("Done.\n2 parked questions:\n- CSV or XLSX?\n- Which list?"),
+      ["CSV or XLSX?", "Which list?"],
+    );
+    assert.deepStrictEqual(parkedQuestions("Open questions (parked):\n1. Round up?"), [
+      "Round up?",
+    ]);
+    assert.deepStrictEqual(parkedQuestions("Questions parked: Ship Friday?"), ["Ship Friday?"]);
+    // The none rules hold for these headers too.
+    assert.deepStrictEqual(parkedQuestions("0 parked questions: none"), []);
+    assert.deepStrictEqual(parkedQuestions("Questions parked: none"), []);
+    assert.deepStrictEqual(parkedQuestions("Open questions (parked):\n- none"), []);
+    // A line that only talks about questions parks nothing.
+    assert.deepStrictEqual(parkedQuestions("Questions: none of them were parked."), []);
+  });
+
   it("parks nothing for a line that only mentions parking, and keeps a question about none", () => {
     assert.deepStrictEqual(parkedQuestions("Done.\nNothing was parked."), []);
     assert.deepStrictEqual(parkedQuestions("Tests green; nothing parked this time."), []);
@@ -135,6 +152,19 @@ describe("UnitBoard", () => {
           ["u3", "working"],
         ],
       );
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a unit asked for again under its id keeps its open parked questions", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request(unit("u1"));
+      yield* board.ended({ id: "u1", end: "completed", report: "Done.\nParked: CSV or XLSX?" });
+      assert.strictEqual(yield* board.request(unit("u1")), "started");
+      const [record] = yield* board.records();
+      assert.deepStrictEqual(record?.parked, ["CSV or XLSX?"]);
+      assert.isTrue(record?.parkedSent);
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -232,7 +262,12 @@ describe("reconcileWorking", () => {
       ] as const) {
         yield* board.request({ ...unit(idOf(title), folder), title });
       }
-      yield* reconcileWorking(engine).pipe(
+      // Started after boot: not in the snapshot, so a missing task means nothing yet.
+      yield* board.request({ ...unit(idOf("After boot"), "/d"), title: "After boot" });
+      yield* reconcileWorking(
+        engine,
+        new Set([idOf("Done"), idOf("Running"), idOf("Never delegated")]),
+      ).pipe(
         Effect.provideService(HarnessSupervisor, {
           onUnitEnded: (input: { unitId: string; end: string; report: string | null }) =>
             Effect.sync(() => {

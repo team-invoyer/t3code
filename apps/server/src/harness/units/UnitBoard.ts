@@ -203,6 +203,9 @@ const make = Effect.gen(function* () {
           );
         }
         const folder = folderOf(input.folder);
+        // Its open questions stay with it: asking again must not lose what waits on the owner.
+        const carried =
+          known === undefined ? null : { parked: known.parked, parkedSent: known.parkedSent };
         const status = state.units.some((unit) => unit.folder === folder && busy(unit))
           ? ("queued" as const)
           : ("started" as const);
@@ -214,8 +217,8 @@ const make = Effect.gen(function* () {
           end: null,
           report: null,
           merged: false,
-          parked: [],
-          parkedSent: false,
+          parked: carried?.parked ?? [],
+          parkedSent: carried?.parkedSent ?? false,
         };
         return Effect.succeed([
           status,

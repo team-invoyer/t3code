@@ -353,8 +353,8 @@ function makeSource(
     drafts: () => run(command.draftsList, {}),
     approveDraft: (draft, text) =>
       run(command.draftsApprove, { id: draft.id, text, seen: draft.seen }),
-    discardDraft: async (id) => {
-      await run(command.draftsDiscard, { id });
+    discardDraft: async (draft) => {
+      await run(command.draftsDiscard, { id: draft.id, seen: draft.seen });
     },
     runCommands: () => run(command.runList, {}),
     startRun: async (id) => {

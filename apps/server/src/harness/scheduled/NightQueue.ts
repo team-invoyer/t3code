@@ -162,7 +162,12 @@ export const makeWith = Effect.fn("NightQueue.make")(function* (tickets: TicketR
               continue;
             }
             const started = yield* engine
-              .startTicketSession({ code, title: `${code} ${row.title}`, folder: row.folder })
+              .startTicketSession({
+                code,
+                title: `${code} ${row.title}`,
+                folder: row.folder,
+                unattended: true,
+              })
               .pipe(Effect.result);
             if (started._tag === "Failure") {
               results.push(skipped(code, started.failure.message));

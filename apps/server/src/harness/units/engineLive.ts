@@ -147,7 +147,7 @@ export const make = Effect.gen(function* () {
       }
       // Marked before it exists, so its first turn already runs without Chrome on a token account.
       const threadId = ThreadId.make(`thread:harness-night:${NodeCrypto.randomUUID()}`);
-      if (Option.isSome(router)) {
+      if (input.unattended && Option.isSome(router)) {
         yield* router.value
           .markUnattended(threadId)
           .pipe(Effect.mapError(failWith("startTicketSession")));

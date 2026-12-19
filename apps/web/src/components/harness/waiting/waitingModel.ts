@@ -32,13 +32,8 @@ export type WaitingAction =
   | { readonly type: "book"; readonly label: string; readonly card: HarnessOwnerCard }
   | { readonly type: "card"; readonly label: string; readonly card: HarnessOwnerCard }
   | { readonly type: "settings"; readonly label: string; readonly card: HarnessSettingsCard }
-  /** Dismisses the notice, then opens its chat when it came from one. */
-  | {
-      readonly type: "notice";
-      readonly label: string;
-      readonly id: string;
-      readonly thread: ScopedThreadRef | null;
-    };
+  /** Dismisses an owner notice. */
+  | { readonly type: "notice"; readonly label: string; readonly id: string };
 
 export interface WaitingItem {
   readonly id: string;
@@ -53,6 +48,8 @@ export interface WaitingItem {
   /** Sessions idle behind it: the age shows in warning colour. */
   readonly urgent: boolean;
   readonly action: WaitingAction;
+  /** A notice whose main action opens its chat: its own Dismiss button removes it. */
+  readonly dismissNotice?: string;
 }
 
 export function visibleWaitingItems(

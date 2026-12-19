@@ -20,14 +20,20 @@ export const recordingEngine = (
   const launched: Array<QueuedUnit> = [];
   const notified: Array<WaitingItem> = [];
   const withdrawn: Array<string> = [];
+  /** Every send and withdrawal, in order. */
+  const log: Array<string> = [];
+  let notifiedOnce = () => {};
+  /** Resolves at the first owner notice. */
+  const firstNotice = new Promise<void>((resolve) => (notifiedOnce = resolve));
   const rolled: Array<{ fromThreadId: string; prompt: string }> = [];
   const stopped: Array<string> = [];
   const reopened: Array<string> = [];
-  const sessions: Array<{ code: string; title: string; folder: string }> = [];
+  const sessions: Array<{ code: string; title: string; folder: string; unattended: boolean }> = [];
   const engine = HarnessEngine.of({
     sendMessage: (input) =>
       Effect.sync(() => {
         sent.push({ ...input });
+        log.push(`send ${input.kind}`);
       }),
     reopenSession: (threadId) =>
       Effect.sync(() => {
@@ -59,17 +65,31 @@ export const recordingEngine = (
         return yield* new HarnessEngineError({ operation: "notifyOwner", detail: "offline" });
       }
       notified.push(item);
+      notifiedOnce();
     }),
     withdrawOwnerNotice: (topic) =>
       Effect.sync(() => {
         withdrawn.push(topic);
+        log.push(`withdraw ${topic}`);
       }),
     projectFolder: (id) =>
       Effect.sync(() => {
         return id === 10 ? "/work/brc" : null;
       }),
   });
-  return { sent, launched, notified, withdrawn, rolled, stopped, reopened, sessions, engine };
+  return {
+    sent,
+    launched,
+    notified,
+    withdrawn,
+    log,
+    firstNotice,
+    rolled,
+    stopped,
+    reopened,
+    sessions,
+    engine,
+  };
 };
 
 export const baseLayer = (prefix: string) =>

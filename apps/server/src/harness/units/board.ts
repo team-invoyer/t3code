@@ -8,8 +8,11 @@ export type UnitEnd = "completed" | "failed" | "cancelled" | "interrupted";
 const NOTE_CHARS = 140;
 /** A "Parked…" answer that parks nothing, as the whole text after the colon or a whole item. */
 const NONE = /^(?:none|nothing|no|no questions|n\/a|na|-|–|—|0)\.?$/iu;
-/** The line that opens the parked section: it starts with "Parked", never merely mentions it. */
-const HEADER = /^parked\b/iu;
+/**
+ * The line that opens the parked section, never one that merely mentions parking: "Parked…",
+ * "2 parked questions:", "Questions parked:" or "Open questions (parked):".
+ */
+const HEADER = /^(?:\d+\s+)?parked\b|^(?:open\s+)?questions?\s*(?:\(parked\)|parked)\s*:/iu;
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+(.*\S)\s*$/u;
 
 const clip = (text: string, chars = NOTE_CHARS) => {

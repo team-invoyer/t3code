@@ -121,7 +121,7 @@ function DraftCard(props: {
   const discard = () => {
     setBusy(true);
     setError(null);
-    source.discardDraft(draft.id).then(
+    source.discardDraft(draft).then(
       () =>
         props.onDecided({ id: draft.id, ticketCode: draft.ticketCode, text, outcome: "discarded" }),
       (failure: Error) => {
@@ -163,6 +163,11 @@ function DraftCard(props: {
           </p>
         )}
       </div>
+      {draft.unconfirmedAt === null ? null : (
+        <p role="status" className="rounded-md bg-warning-subtle px-2 py-1.5 text-xs text-warning">
+          {gt`Invoyer did not confirm the last write. Check Invoyer first.`}
+        </p>
+      )}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <div className="flex items-center gap-2">
         <PillButton tone="primary" disabled={busy || text.trim() === ""} onClick={approve}>

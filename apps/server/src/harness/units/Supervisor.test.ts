@@ -4,6 +4,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import {
@@ -79,6 +80,7 @@ const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   cwd: "/work/invr",
   authFailed: false,
   limitRefused: false,
+  mainSession: false,
   ...patch,
 });
 
@@ -170,6 +172,21 @@ describe("HarnessSupervisor", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("an unattended night run is still a main session and rolls over", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { supervisor } = yield* setUp;
+      // No Chrome (unattended), but it is the ticket's main session.
+      yield* supervisor.onTurnSettled(turn({ fill: 0.85, mainSession: true }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.86, result: "Handoff.", mainSession: true }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(
+        recorded.sent.map((entry) => entry.kind),
+        ["handoffRequest"],
+      );
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a unit at 85% context does not roll over; it ends on its own", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
@@ -178,6 +195,31 @@ describe("HarnessSupervisor", () => {
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
       assert.deepStrictEqual(recorded.rolled, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a wait ends when its thread is archived", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      // Every account is out until long after the test.
+      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
+        status: "rejected",
+        rateLimitType: "five_hour",
+        utilization: 1,
+        resetsAt: LATER,
+      });
+      yield* router.setWaiting("t9", needs);
+      yield* Effect.gen(function* () {
+        const supervisor = yield* HarnessSupervisor;
+        yield* Effect.promise(() => recorded.firstNotice);
+        yield* router.dropThread("t9");
+        for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+        yield* TestClock.adjust("61 seconds");
+        yield* supervisor.idle;
+      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+      assert.deepStrictEqual(recorded.sent, []);
+      assert.deepStrictEqual(recorded.withdrawn, ["accounts_dry:t9"]);
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -194,8 +236,9 @@ describe("HarnessSupervisor", () => {
       assert.deepStrictEqual(recorded.sent, [
         { threadId: "t9", text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" },
       ]);
-      // The notice from before the restart leaves Waiting on you once the session goes on.
-      assert.deepStrictEqual(recorded.withdrawn, ["accounts_dry:t9"]);
+      // The notice from before the restart leaves Waiting on you once the session goes on,
+      // and only after the continuation went out.
+      assert.deepStrictEqual(recorded.log, ["send continueAfterLimit", "withdraw accounts_dry:t9"]);
       assert.deepStrictEqual(yield* router.waits(), {});
     }).pipe(Effect.provide(testLayer(recorded)));
   });
@@ -206,10 +249,10 @@ describe("HarnessSupervisor", () => {
       const recorded = recordingEngine();
       return Effect.gen(function* () {
         const { supervisor } = yield* setUp;
-        yield* supervisor.onTurnSettled(turn({ fill: 0.82, needs: mainNeeds }));
+        yield* supervisor.onTurnSettled(turn({ fill: 0.82, needs: mainNeeds, mainSession: true }));
         // The handoff turn answers the request; it is not planned as a turn of its own.
         yield* supervisor.onTurnSettled(
-          turn({ fill: 0.84, result: "Goal: X. Next: Y.", needs: mainNeeds }),
+          turn({ fill: 0.84, result: "Goal: X. Next: Y.", needs: mainNeeds, mainSession: true }),
         );
         yield* supervisor.idle;
 
@@ -223,7 +266,7 @@ describe("HarnessSupervisor", () => {
         assert.include(prompt, "/home/owner/.claude/projects/-work-invr/claude-1.jsonl");
         assert.deepStrictEqual(recorded.stopped, ["t1"]);
         // The old thread never rolls over twice.
-        yield* supervisor.onTurnSettled(turn({ fill: 0.9, needs: mainNeeds }));
+        yield* supervisor.onTurnSettled(turn({ fill: 0.9, needs: mainNeeds, mainSession: true }));
         yield* supervisor.idle;
         assert.strictEqual(recorded.sent.length, 1);
       }).pipe(Effect.provide(testLayer(recorded)));
@@ -241,8 +284,8 @@ describe("HarnessSupervisor", () => {
         text: "smoke-step a1b2c3d4 2/5 Open the page",
       });
       yield* supervisor.onPromptClosed({ threadId: "t1", requestId: "q1" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.85, needs: mainNeeds }));
-      yield* supervisor.onTurnSettled(turn({ fill: 0.86, needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.85, needs: mainNeeds, mainSession: true }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.86, needs: mainNeeds, mainSession: true }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
 
@@ -253,11 +296,13 @@ describe("HarnessSupervisor", () => {
         text: "smoke-step a1b2c3d4 5/5 Last",
       });
       yield* supervisor.onPromptClosed({ threadId: "t1", requestId: "q5" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.87, needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.87, needs: mainNeeds, mainSession: true }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
-      yield* supervisor.onTurnSettled(turn({ fill: 0.88, needs: mainNeeds }));
-      yield* supervisor.onTurnSettled(turn({ fill: 0.89, result: "Handoff.", needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.88, needs: mainNeeds, mainSession: true }));
+      yield* supervisor.onTurnSettled(
+        turn({ fill: 0.89, result: "Handoff.", needs: mainNeeds, mainSession: true }),
+      );
       yield* supervisor.idle;
       assert.deepStrictEqual(
         recorded.sent.map((entry) => entry.kind),
@@ -271,7 +316,7 @@ describe("HarnessSupervisor", () => {
     return Effect.gen(function* () {
       const { supervisor } = yield* setUp;
       yield* supervisor.onPrompt({ threadId: "t1", requestId: "q1", text: "Which list?" });
-      yield* supervisor.onTurnSettled(turn({ fill: 0.95, needs: mainNeeds }));
+      yield* supervisor.onTurnSettled(turn({ fill: 0.95, needs: mainNeeds, mainSession: true }));
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
     }).pipe(Effect.provide(testLayer(recorded)));

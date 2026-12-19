@@ -10,7 +10,9 @@ import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -25,7 +27,14 @@ const OWNER = { sessionId: "owner", scopes: [AuthOrchestrationReadScope, AuthAcc
 const READER = { sessionId: "reader", scopes: [AuthOrchestrationReadScope] };
 
 /** Real TicketService over a fake Invoyer; `fail` answers every write with a 500 (not confirmed). */
-const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly fail: boolean }) {
+const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
+  readonly fail: boolean;
+  /** Holds every write until `release`, after telling `started`. */
+  readonly hold?: {
+    readonly started: Deferred.Deferred<void>;
+    readonly release: Deferred.Deferred<void>;
+  };
+}) {
   const writes: Array<{ url: string; body: unknown }> = [];
   const http = Layer.succeed(
     HttpClient.HttpClient,
@@ -36,7 +45,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly f
           body: JSON.parse(new TextDecoder().decode(request.body.body)),
         });
       }
-      return Effect.sync(() =>
+      const respond = Effect.sync(() =>
         HttpClientResponse.fromWeb(
           request,
           options.fail
@@ -44,6 +53,13 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly f
             : Response.json({ success: true, data: {} }),
         ),
       );
+      const hold = options.hold;
+      return hold === undefined || request.method === "GET"
+        ? respond
+        : Deferred.succeed(hold.started, undefined).pipe(
+            Effect.andThen(Deferred.await(hold.release)),
+            Effect.andThen(respond),
+          );
     }),
   );
   const host = Layer.succeed(
@@ -127,14 +143,42 @@ describe("Waiting on you handlers", () => {
         const act = (yield* failing.handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
         const unconfirmed = yield* act({ id: failing.id, action: "accept", seen: failing.seen });
         assert.strictEqual(unconfirmed?.outcome, "not_confirmed");
-        assert.strictEqual((yield* failing.cards.list).length, 1);
+        const [kept] = yield* failing.cards.list;
+        assert.isString(kept?.unconfirmedAt, "marked, so the screen reads it again");
         const attempted = failing.writes.length;
+        // The old view is stale now: the owner must see "check Invoyer first" before acting.
+        const stale = yield* Effect.flip(
+          act({ id: failing.id, action: "accept", seen: failing.seen }),
+        );
+        assert.strictEqual(stale.reason, "stale");
+        assert.strictEqual(failing.writes.length, attempted);
 
-        const dismissed = yield* act({ id: failing.id, action: "dismiss", seen: failing.seen });
+        const dismissed = yield* act({
+          id: failing.id,
+          action: "dismiss",
+          seen: HarnessCards.cardDigest(kept!),
+        });
         assert.isNull(dismissed);
         assert.strictEqual(failing.writes.length, attempted);
         assert.deepStrictEqual(yield* failing.cards.list, []);
       }),
+  );
+
+  it.effect("an interrupt during the booking never puts a booked card back", () =>
+    Effect.gen(function* () {
+      const hold = { started: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+      const { writes, cards, handlers, id, seen } = yield* setup({ fail: false, hold });
+      const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+      const fiber = yield* Effect.forkChild(act({ id, action: "accept", seen }));
+      yield* Deferred.await(hold.started);
+      const interrupting = yield* Effect.forkChild(Fiber.interrupt(fiber));
+      // The interrupt reaches the fiber while the write is still in flight.
+      for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+      yield* Deferred.succeed(hold.release, undefined);
+      yield* Fiber.join(interrupting);
+      assert.strictEqual(writes.length, 1);
+      assert.deepStrictEqual(yield* cards.list, []);
+    }),
   );
 
   it.effect("only the owner dismisses a notice", () =>

@@ -57,11 +57,16 @@ export class HarnessEngine extends Context.Service<
     readonly stopThread: (threadId: string) => Run;
     /** Starts a unit that waited in the queue, as `delegate_task` would have. */
     readonly launchUnit: (unit: QueuedUnit) => Run;
-    /** A coordinator session for a ticket with the ticket code as its prompt; no Chrome. */
+    /**
+     * A coordinator session for a ticket with the ticket code as its prompt. `unattended` (the
+     * night queue) runs it without Chrome until the owner writes in it; the owner's own New
+     * session keeps Chrome.
+     */
     readonly startTicketSession: (input: {
       readonly code: string;
       readonly title: string;
       readonly folder: string;
+      readonly unattended: boolean;
     }) => Run<string>;
     /** Lists the item under Waiting on you; it never goes into a thread. */
     readonly notifyOwner: (item: WaitingItem) => Run;

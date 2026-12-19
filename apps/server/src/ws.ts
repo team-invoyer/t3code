@@ -47,7 +47,6 @@ import {
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
-  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -314,6 +313,7 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
+import { refusesNonOwnerAnswer } from "./harness/tickets/ownerConfirmation.ts";
 import { HarnessSessionRule } from "./harness/tickets/sessionRule.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
@@ -3204,11 +3204,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const analytics = yield* AnalyticsService.AnalyticsService;
       // Harness: an answer can be an owner sign-off, so only a session that holds the owner's
       // access:write answers one. The orchestrator refuses agents' answers too.
-      const ownerAnswersOnly =
-        Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)) &&
-        !currentSession.scopes.includes(AuthAccessWriteScope);
+      const harnessMode = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
       const refuseNonOwnerAnswer = (command: OrchestrationV2Command) =>
-        ownerAnswersOnly && command.type === "runtime-request.respond"
+        refusesNonOwnerAnswer({
+          harness: harnessMode,
+          scopes: currentSession.scopes,
+          commandType: command.type,
+        })
           ? Effect.fail(
               new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,

@@ -391,6 +391,17 @@ describe("AccountRouter", () => {
       });
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full("allowed"));
       yield* router.markUnattended("night");
+      yield* router.markUnattended("owned");
+      // The owner's first message in an unattended thread makes it attended again.
+      yield* router.markAttended("owned");
+      assert.deepStrictEqual(
+        yield* router.resolveNeeds("owned", needs("INVR-1", true)),
+        needs("INVR-1", true),
+      );
+      assert.deepStrictEqual(
+        yield* router.resolveNeeds("night", needs("INVR-1", true)),
+        needs("INVR-1"),
+      );
       const placement = yield* router.placeThread({
         threadId: "night",
         needs: needs("INVR-1", true),
@@ -431,6 +442,32 @@ describe("AccountRouter", () => {
       assert.deepStrictEqual(yield* router.waits(), { t1: needs("INVR-1", true) });
       yield* router.setWaiting("t1", null);
       assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
+  it.effect("waits and unattended marks survive a restart through the state file", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { stateDir } = yield* ServerConfig;
+      const file = `${stateDir}/harness-accounts.json`;
+      // A file written before waits and marks existed still loads, with none of either.
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* fs.writeFileString(file, JSON.stringify({ accounts: [], placements: {} }));
+      const first = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
+      assert.deepStrictEqual(yield* first.waits(), {});
+      yield* first.setWaiting("t1", needs("INVR-1", true));
+      yield* first.markUnattended("night");
+      const stored = JSON.parse(yield* fs.readFileString(file)) as Record<string, unknown>;
+      assert.deepStrictEqual(stored.waits, { t1: { ticketCode: "INVR-1", chrome: true } });
+      assert.deepStrictEqual(stored.unattended, ["night"]);
+      // A new router over the same file: the server after a restart.
+      const second = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
+      assert.deepStrictEqual(yield* second.waits(), { t1: needs("INVR-1", true) });
+      assert.deepStrictEqual(
+        yield* second.resolveNeeds("night", needs("INVR-1", true)),
+        needs("INVR-1"),
+      );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 

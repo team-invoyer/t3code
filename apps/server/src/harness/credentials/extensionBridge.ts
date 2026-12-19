@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as Context from "effect/Context";
@@ -171,8 +172,15 @@ export const pidConnectedTo = (listing: string, device: string, self: number): n
   return null;
 };
 
-export const isChromeExecutable = (command: string) =>
-  NodePath.basename(command.trim()) === "Google Chrome";
+/** Where Chrome lives; the same list the native host checks its own launch against (host/launch.js). */
+export const chromeExecutables = (home: string) => [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  NodePath.join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+];
+
+/** The full path must be Chrome's own: a copy named "Google Chrome" elsewhere is not Chrome. */
+export const isChromeExecutable = (command: string, home: string = NodeOS.homedir()) =>
+  chromeExecutables(home).includes(command.trim());
 
 const commandText = (file: string, args: ReadonlyArray<string>) =>
   new Promise<string>((resolve) =>
@@ -181,13 +189,16 @@ const commandText = (file: string, args: ReadonlyArray<string>) =>
     ),
   );
 
-/**
- * Whether the process at the other end of `socket` was started by Google Chrome, as the native
- * host is. The host secret alone is a file an agent could read. Any doubt refuses.
- */
-export const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean> => {
+export interface PeerProcess {
+  readonly pid: number;
+  /** The executable of the process that started the peer. */
+  readonly parentPath: string;
+}
+
+/** The process at the other end of `socket` and its parent's executable; null when unknown. */
+export const peerProcess = async (socket: NodeNet.Socket): Promise<PeerProcess | null> => {
   const fd = (socket as unknown as { readonly _handle?: { readonly fd?: number } })._handle?.fd;
-  if (typeof fd !== "number" || fd < 0) return false;
+  if (typeof fd !== "number" || fd < 0) return null;
   const own = await commandText("/usr/sbin/lsof", [
     "-a",
     "-p",
@@ -199,16 +210,27 @@ export const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean>
     "d",
   ]);
   const device = socketDevice(own);
-  if (device === null) return false;
+  if (device === null) return null;
   const peer = pidConnectedTo(
     await commandText("/usr/sbin/lsof", ["-U", "-F", "pn"]),
     device,
     process.pid,
   );
-  if (peer === null) return false;
+  if (peer === null) return null;
   const parent = Number((await commandText("/bin/ps", ["-o", "ppid=", "-p", String(peer)])).trim());
-  if (!Number.isInteger(parent) || parent <= 1) return false;
-  return isChromeExecutable(await commandText("/bin/ps", ["-o", "comm=", "-p", String(parent)]));
+  if (!Number.isInteger(parent) || parent <= 1) return null;
+  const parentPath = (await commandText("/bin/ps", ["-o", "comm=", "-p", String(parent)])).trim();
+  return parentPath === "" ? null : { pid: peer, parentPath };
+};
+
+/**
+ * Whether the process at the other end of `socket` was started by Google Chrome, as the native
+ * host is. The host secret alone is a file an agent could read. Any doubt (an lsof that times
+ * out included) refuses.
+ */
+export const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean> => {
+  const peer = await peerProcess(socket);
+  return peer !== null && isChromeExecutable(peer.parentPath);
 };
 
 export const layerUnixSocket = (
@@ -238,13 +260,9 @@ export const layerUnixSocket = (
       const onConnection = (socket: NodeNet.Socket) => {
         let buffer = "";
         socket.setEncoding("utf8");
-        socket.on("data", (chunk: string) => {
-          buffer += chunk;
-          // Only the new chunk can hold a newline the last scan missed (frame lines are ~1 MiB).
-          if (buffer.length > MAX_LINE && !chunk.includes("\n")) {
-            socket.destroy();
-            return;
-          }
+        let checking = false;
+        // Reads every whole line in the buffer; stops while the peer check holds the socket.
+        const drain = () => {
           let newline = buffer.indexOf("\n");
           while (newline !== -1) {
             const line = buffer.slice(0, newline);
@@ -264,15 +282,19 @@ export const layerUnixSocket = (
                 return;
               }
               // Nothing else is read from this socket until its peer is known.
+              checking = true;
               socket.pause();
               void peerIsHost(socket).then(
                 (isHost) => {
+                  checking = false;
                   if (socket.destroyed) return;
                   if (!isHost) return reject("peer is not started by Google Chrome");
                   if (host !== null && host !== socket) host.destroy();
                   host = socket;
                   socket.write(READY_LINE);
                   emitMirror({ type: "host", connected: true });
+                  // Lines that came with the hello wait in the buffer; read them now.
+                  drain();
                   socket.resume();
                 },
                 () => reject("peer check failed"),
@@ -289,6 +311,15 @@ export const layerUnixSocket = (
             pending.delete(message.value.id);
             resolve(toReply(message.value));
           }
+        };
+        socket.on("data", (chunk: string) => {
+          buffer += chunk;
+          // Only the new chunk can hold a newline the last scan missed (frame lines are ~1 MiB).
+          if (buffer.length > MAX_LINE && !chunk.includes("\n")) {
+            socket.destroy();
+            return;
+          }
+          if (!checking) drain();
         });
         socket.on("close", () => dropHost(socket));
         socket.on("error", () => socket.destroy());

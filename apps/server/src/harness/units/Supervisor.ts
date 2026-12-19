@@ -69,6 +69,8 @@ export interface TurnSettled {
   readonly authFailed: boolean;
   /** The SDK refused the turn for a limit: a rejected rate-limit event or a `rate_limit` error. */
   readonly limitRefused: boolean;
+  /** The ticket's main session (attended or not); only it rolls over. */
+  readonly mainSession: boolean;
 }
 
 export class HarnessSupervisor extends Context.Service<
@@ -162,11 +164,17 @@ const make = Effect.gen(function* () {
     yield* router.setWaiting(threadId, needs);
     let told = false;
     while (true) {
+      // An archived or deleted thread gave up its wait: nothing goes on.
+      if ((yield* router.waits())[threadId] === undefined) {
+        yield* engine.withdrawOwnerNotice(dryTopic(threadId));
+        return;
+      }
       const choice = yield* router.chooseFor(needs);
       if (choice._tag !== "Wait") {
+        // Continue first: if that fails, the wait stays and a restart tries again.
+        if (choice._tag === "Account") yield* continueOn(threadId);
         yield* router.setWaiting(threadId, null);
         yield* engine.withdrawOwnerNotice(dryTopic(threadId));
-        if (choice._tag === "Account") yield* continueOn(threadId);
         return;
       }
       if (!told) {
@@ -348,9 +356,9 @@ const make = Effect.gen(function* () {
       }
       yield* background("moving to a roomier account", reopen);
     }
-    // Only a ticket's main session rolls over; units and unattended runs end on their own.
+    // Only a ticket's main session rolls over, night runs included; units end on their own.
     if (
-      needs.chrome &&
+      input.mainSession &&
       plan.rollover !== null &&
       (yield* mayRollOver(input.threadId, state, plan.rollover, now))
     ) {

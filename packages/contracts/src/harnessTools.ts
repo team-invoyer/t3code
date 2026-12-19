@@ -223,6 +223,8 @@ export const HarnessClientDraft = Schema.Struct({
   label: Schema.String,
   text: Schema.String,
   createdAt: Schema.String,
+  /** Its post went out but Invoyer did not confirm it: check Invoyer before posting again. */
+  unconfirmedAt: Schema.NullOr(Schema.String),
   /** Sent back unchanged on approve, so the post names exactly the draft the owner saw. */
   seen: Schema.String,
 });
@@ -293,8 +295,9 @@ export const HarnessToolsRpcs = RpcGroup.make(
     success: TicketWriteResult,
     error: HarnessToolsError,
   }),
+  /** Drops the draft; "stale" when it changed since `seen`, "invalid" for a card that is no draft. */
   Rpc.make(M.draftsDiscard, {
-    payload: Schema.Struct({ id: Schema.String }),
+    payload: Schema.Struct({ id: Schema.String, seen: Schema.String }),
     success: Schema.Struct({}),
     error: HarnessToolsError,
   }),

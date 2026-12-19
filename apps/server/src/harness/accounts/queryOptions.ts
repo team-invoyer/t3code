@@ -19,7 +19,9 @@ export const SESSION_RULES =
 
 const DISALLOWED_TOOLS: ReadonlyArray<string> = ["EnterWorktree", "ExitWorktree"];
 /** A main session smoke-tests in the owner's real Chrome only: no Playwright, no T3 browser panel. */
+// The SDK reads both server-level forms as "every tool of that server" (sdk.d.ts, AgentDefinition.disallowedTools).
 export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
+  "mcp__playwright",
   "mcp__playwright__*",
   ...[...Object.keys(PreviewToolkit.tools), ...Object.keys(PreviewControlsToolkit.tools)].map(
     (name) => `mcp__t3-code__${name}`,
@@ -100,7 +102,10 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   base: O,
   input: {
     readonly token: string | null;
+    /** A ticket's main session: smoke runs there use the owner's real Chrome only. */
     readonly mainSession: boolean;
+    /** Chrome runs: a main session the owner attends; never a unit or a night run. */
+    readonly chrome: boolean;
     readonly shell: AgentShell;
     /** Used when T3 set no env: the SDK would hand the agent the server's own process.env. */
     readonly hostEnvironment: Record<string, string | undefined>;
@@ -111,7 +116,7 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     base: { ...(base.env ?? input.hostEnvironment) },
   });
   // Units and night runs never start Chrome, whatever T3 inferred for the machine.
-  if (!input.mainSession) delete env.CLAUDE_CODE_ENABLE_CFC;
+  if (!input.chrome) delete env.CLAUDE_CODE_ENABLE_CFC;
   env.ZDOTDIR = input.shell.zdotdir;
   env.CLAUDE_ENV_FILE = input.shell.envFile;
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
@@ -121,7 +126,7 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     settingSources: ["user", "project", "local"],
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
-    extraArgs: { ...extraArgs, [input.mainSession ? "chrome" : "no-chrome"]: null },
+    extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
     systemPrompt: appendRules(base.systemPrompt),
     disallowedTools: [
       ...new Set([

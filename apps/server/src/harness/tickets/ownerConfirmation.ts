@@ -27,3 +27,16 @@ export function mintOwnerConfirmation(session: {
 
 export const isOwnerConfirmation = (value: unknown): value is OwnerConfirmation =>
   typeof value === "object" && value !== null && minted.has(value);
+
+/**
+ * In Harness an answer can be the owner's sign-off, so a client connection without the owner's
+ * `access:write` may not send `runtime-request.respond`.
+ */
+export const refusesNonOwnerAnswer = (input: {
+  readonly harness: boolean;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly commandType: string;
+}): boolean =>
+  input.harness &&
+  input.commandType === "runtime-request.respond" &&
+  !input.scopes.includes(AuthAccessWriteScope);

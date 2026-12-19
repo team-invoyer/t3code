@@ -58,6 +58,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 
 // A linked environment's session drives this one's real orchestrator through
 // its real T3 tools. What the link starts carries its origin, and the link
@@ -848,6 +849,20 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           ],
         },
       });
+
+      // In Harness an answer can be the owner's sign-off: an agent's is refused, nothing answered.
+      const refused = yield* call(trusted, "t3_pending_request", {
+        action: "respond",
+        threadId,
+        requestId,
+        answers: { colour: "Green" },
+      }).pipe(Effect.provide(HarnessSessionRule.layer));
+      assert.equal(failureCode(refused), "capability_denied");
+      assert.isUndefined(
+        (yield* projections.getThreadProjection(threadId)).messages.find(
+          (message) => message.role === "user",
+        ),
+      );
 
       const answered = yield* call(trusted, "t3_pending_request", {
         action: "respond",

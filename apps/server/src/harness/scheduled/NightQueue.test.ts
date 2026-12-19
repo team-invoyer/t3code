@@ -91,7 +91,7 @@ describe("NightQueue", () => {
         assert.include(results[2]!.reason, "Stage is 2");
         assert.include(results[3]!.reason, "no local project is linked");
         assert.deepStrictEqual(recorded.sessions, [
-          { code: "BRC-1", title: "BRC-1 Title BRC-1", folder: "/work/brc" },
+          { code: "BRC-1", title: "BRC-1 Title BRC-1", folder: "/work/brc", unattended: true },
         ]);
 
         // A second click the same day starts nothing twice.

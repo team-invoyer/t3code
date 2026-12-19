@@ -39,6 +39,16 @@ export const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null>
   thread.delegatedFrom?.threadId ?? null,
 ];
 
+/** The owner's own message makes an unattended thread attended: it gets Chrome again. */
+export const harnessOwnerMessage = Effect.fn("HarnessAccounts.ownerMessage")(function* (
+  threadId: string,
+  createdBy: string,
+) {
+  if (createdBy !== "user") return;
+  const router = yield* Effect.serviceOption(AccountRouter);
+  if (Option.isSome(router)) yield* router.value.markAttended(threadId);
+});
+
 /**
  * Places the thread on an account and applies the Harness launch rules; T3 alone when Harness
  * is off. In Harness mode a missing router refuses the session instead of running it unplaced.
@@ -59,7 +69,8 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
   yield* onQueryPlaced({ threadId: thread.id, accountId: placement.accountId });
   return yield* harnessQueryOptions(base, {
     token: placement.token,
-    mainSession: placement.needs.chrome,
+    mainSession: isMainSession(thread),
+    chrome: placement.needs.chrome,
     shell: router.value.agentShell,
     hostEnvironment,
   });

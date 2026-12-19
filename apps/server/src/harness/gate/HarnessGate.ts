@@ -423,7 +423,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
           : undefined;
       }
       if (FILE_TOOLS.includes(toolName)) {
-        const secretPath = secretFilePath(toolInput);
+        const secretPath = secretFilePath(toolInput, input.home, toolName === "Glob");
         if (secretPath === undefined) return undefined;
         yield* record({
           threadId,

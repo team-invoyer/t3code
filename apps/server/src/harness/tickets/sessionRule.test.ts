@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AuthAccessWriteScope,
+  AuthOrchestrationReadScope,
   CommandId,
   IssueTrackerKind,
   MessageId,
@@ -23,6 +25,7 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as SessionRule from "./sessionRule.ts";
+import { refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
 
 describe("inheritTicketLink", () => {
   const code = (key: string) =>
@@ -342,4 +345,34 @@ describe("thread.create under the Harness session rule", () => {
       assert.lengthOf(yield* issuesOf("thread:t3"), 0);
     }).pipe(Effect.provide(layerWith("session-rule-off", false))),
   );
+});
+
+describe("refusesNonOwnerAnswer", () => {
+  it("refuses an answer from a connection without access:write, only in Harness", () => {
+    const answer = "runtime-request.respond";
+    assert.isTrue(
+      refusesNonOwnerAnswer({
+        harness: true,
+        scopes: [AuthOrchestrationReadScope],
+        commandType: answer,
+      }),
+    );
+    assert.isFalse(
+      refusesNonOwnerAnswer({ harness: true, scopes: [AuthAccessWriteScope], commandType: answer }),
+    );
+    assert.isFalse(
+      refusesNonOwnerAnswer({
+        harness: true,
+        scopes: [AuthOrchestrationReadScope],
+        commandType: "message.dispatch",
+      }),
+    );
+    assert.isFalse(
+      refusesNonOwnerAnswer({
+        harness: false,
+        scopes: [AuthOrchestrationReadScope],
+        commandType: answer,
+      }),
+    );
+  });
 });

@@ -1,10 +1,12 @@
 import type { AuthEnvironmentScope } from "@t3tools/contracts";
 import {
   HARNESS_WAITING_WS_METHODS,
+  type HarnessCardAction,
   HarnessWaitingError,
   HarnessWaitingRpcs,
 } from "@t3tools/contracts/harnessWaiting";
 import type { TicketError } from "@t3tools/contracts/tickets";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { HarnessGate } from "../gate/HarnessGate.ts";
@@ -76,6 +78,44 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       }
       return confirmation;
     });
+    const decideCard = Effect.fn("HarnessWaitingRpcs.decideCard")(function* (
+      confirmation: OwnerConfirmation,
+      id: string,
+      action: HarnessCardAction,
+      seen: string,
+    ) {
+      const card = yield* cards.take(id, seen).pipe(Effect.mapError(stateError("actOnCard")));
+      if (card === "stale") {
+        return yield* new HarnessWaitingError({
+          operation: "actOnCard",
+          reason: "stale",
+          detail: "The card changed since you opened it. Read it again first.",
+        });
+      }
+      if (card === null) {
+        return yield* new HarnessWaitingError({
+          operation: "actOnCard",
+          reason: "not-found",
+          detail: "The card was already decided.",
+        });
+      }
+      if (action === "dismiss") return null;
+      const putBack = (back: Card) =>
+        cards
+          .restore(back)
+          .pipe(
+            Effect.catch((error) => Effect.logError("Harness card not restored", { id, error })),
+          );
+      const result = yield* accept(tickets, confirmation, card).pipe(
+        Effect.mapError(ticketError("actOnCard")),
+        Effect.onError(() => putBack(card)),
+      );
+      // Unknown whether Invoyer wrote it: the card stays, marked, and the result tells the owner to check first.
+      if (result.outcome === "not_confirmed") {
+        yield* putBack({ ...card, unconfirmedAt: DateTime.formatIso(yield* DateTime.now) });
+      }
+      return result;
+    });
     return HarnessWaitingRpcs.of({
       [HARNESS_WAITING_WS_METHODS.cards]: () =>
         cards.list.pipe(
@@ -85,6 +125,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
               threadId: card.threadId,
               ticketCode: card.ticketCode,
               createdAt: card.createdAt,
+              unconfirmedAt: card.unconfirmedAt ?? null,
               proposal: card.proposal,
               seen: cardDigest(card),
             })),
@@ -97,34 +138,8 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
         seen,
       }) {
         const confirmation = yield* owner("actOnCard");
-        const card = yield* cards.take(id, seen).pipe(Effect.mapError(stateError("actOnCard")));
-        if (card === "stale") {
-          return yield* new HarnessWaitingError({
-            operation: "actOnCard",
-            reason: "stale",
-            detail: "The card changed since you opened it. Read it again first.",
-          });
-        }
-        if (card === null) {
-          return yield* new HarnessWaitingError({
-            operation: "actOnCard",
-            reason: "not-found",
-            detail: "The card was already decided.",
-          });
-        }
-        if (action === "dismiss") return null;
-        const putBack = cards
-          .restore(card)
-          .pipe(
-            Effect.catch((error) => Effect.logError("Harness card not restored", { id, error })),
-          );
-        const result = yield* accept(tickets, confirmation, card).pipe(
-          Effect.mapError(ticketError("actOnCard")),
-          Effect.onError(() => putBack),
-        );
-        // Unknown whether Invoyer wrote it: the card stays, and the result tells the owner to check first.
-        if (result.outcome === "not_confirmed") yield* putBack;
-        return result;
+        // Take, write and put-back run uninterruptibly: an interrupt never puts a booked card back.
+        return yield* Effect.uninterruptible(decideCard(confirmation, id, action, seen));
       }),
       [HARNESS_WAITING_WS_METHODS.settingsCards]: () => gate.settingsCards(),
       [HARNESS_WAITING_WS_METHODS.approveSettings]: ({ folder, seen }) =>

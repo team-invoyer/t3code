@@ -107,7 +107,8 @@ export interface HarnessSource {
 
   readonly drafts: () => Promise<ReadonlyArray<HarnessClientDraft>>;
   readonly approveDraft: (draft: HarnessClientDraft, text: string) => Promise<TicketWriteResult>;
-  readonly discardDraft: (id: string) => Promise<void>;
+  /** `seen` binds the discard to the draft the owner saw. */
+  readonly discardDraft: (draft: HarnessClientDraft) => Promise<void>;
 
   readonly runCommands: () => Promise<HarnessRunList>;
   readonly startRun: (id: string) => Promise<void>;

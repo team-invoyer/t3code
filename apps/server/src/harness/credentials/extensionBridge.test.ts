@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fake native host is a plain Node socket client, as the real host is.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -283,14 +284,76 @@ describe("ExtensionBridge (unix socket)", () => {
     ),
   );
 
-  it.live("the real peer check finds this test's connection and refuses it", () =>
-    withBridge(
+  it.live("the real peer check finds the connecting process and its parent", () => {
+    const found: Array<ExtensionBridge.PeerProcess | null> = [];
+    let child: NodeChildProcess.ChildProcess | null = null;
+    return withBridge(
       (socketPath) =>
         Effect.gen(function* () {
-          assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+          // A separate process says hello, as the native host does; its parent is this test.
+          child = NodeChildProcess.spawn(process.execPath, [
+            "-e",
+            `const s=require("node:net").createConnection(${JSON.stringify(socketPath)},()=>s.write(${JSON.stringify(
+              `${JSON.stringify({ type: "hello", version: 1, secret: SECRET })}\n`,
+            )}));s.on("close",()=>process.exit(0));`,
+          ]);
+          yield* Effect.callback<void>((resume) => {
+            child!.on("exit", () => resume(Effect.void));
+          });
+          assert.lengthOf(found, 1);
+          assert.strictEqual(found[0]?.pid, child!.pid, "lsof found the connecting process");
+          assert.strictEqual(found[0]?.parentPath, process.execPath);
         }),
-      ExtensionBridge.peerIsChromeHost,
-    ),
+      async (socket) => {
+        const peer = await ExtensionBridge.peerProcess(socket);
+        found.push(peer);
+        return peer !== null && ExtensionBridge.isChromeExecutable(peer.parentPath);
+      },
+    );
+  });
+
+  it.live("lines that arrive with the hello are read once the host is accepted", () => {
+    const frames: Array<ExtensionBridge.MirrorHostEvent> = [];
+    let arrived = () => {};
+    return withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        yield* bridge.onMirror((event) => {
+          frames.push(event);
+          if (event.type === "mirror_frame") arrived();
+        });
+        const frame: ExtensionBridge.MirrorHostEvent = {
+          type: "mirror_frame",
+          tabId: 3,
+          jpeg: "AA==",
+          url: "http://a.test",
+          title: "A",
+        };
+        const socket = NodeNet.createConnection(socketPath, () =>
+          socket.write(
+            `${JSON.stringify({ type: "hello", version: 1, secret: SECRET })}\n${JSON.stringify(frame)}\n`,
+          ),
+        );
+        yield* Effect.callback<void>((resume) => {
+          arrived = () => resume(Effect.void);
+        }).pipe(Effect.timeout("3 seconds"));
+        assert.deepInclude(frames, frame);
+        socket.destroy();
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect("names the same Chrome executables as the native host's own launch check", () =>
+    Effect.gen(function* () {
+      const launch = new URL("../../../../harness-chrome-extension/host/launch.js", import.meta.url)
+        .href;
+      const host = (yield* Effect.promise(() => import(launch))) as {
+        readonly chromeExecutables: (home: string) => ReadonlyArray<string>;
+      };
+      assert.deepStrictEqual(
+        ExtensionBridge.chromeExecutables(NodeOS.homedir()),
+        host.chromeExecutables(NodeOS.homedir()),
+      );
+    }),
   );
 
   it("reads the peer's pid from lsof's listing and knows Chrome's executable", () => {
@@ -310,5 +373,10 @@ describe("ExtensionBridge (unix socket)", () => {
     );
     assert.isFalse(ExtensionBridge.isChromeExecutable("/usr/local/bin/node"));
     assert.isFalse(ExtensionBridge.isChromeExecutable("/tmp/Google Chrome Helper"));
+    // A copy named like Chrome anywhere else is not Chrome.
+    assert.isFalse(ExtensionBridge.isChromeExecutable("/tmp/x/Google Chrome"));
+    assert.isFalse(
+      ExtensionBridge.isChromeExecutable("/tmp/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    );
   });
 });

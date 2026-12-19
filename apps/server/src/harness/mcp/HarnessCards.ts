@@ -42,6 +42,8 @@ export const Card = Schema.Struct({
   createdAt: Schema.String,
   status: Schema.Literal("pending"),
   proposal: CardProposal,
+  /** Its write went out but Invoyer did not confirm it: check Invoyer before acting again. */
+  unconfirmedAt: Schema.optionalKey(Schema.String),
 });
 export type Card = typeof Card.Type;
 
@@ -76,7 +78,7 @@ export class HarnessCards extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<Card>, HarnessStateError>;
     /** Removes the card and returns it; with `seen`, only when it is still what the owner saw. */
     readonly take: (id: string, seen?: string) => Effect.Effect<TakeResult, HarnessStateError>;
-    /** Puts a taken card back, when the owner's write failed. */
+    /** Puts a taken card back, when the owner's write failed or was not confirmed. */
     readonly restore: (card: Card) => Effect.Effect<void, HarnessStateError>;
   }
 >()("t3/harness/mcp/HarnessCards") {}
