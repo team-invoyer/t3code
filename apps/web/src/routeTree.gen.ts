@@ -27,6 +27,7 @@ import { Route as ChatTicketsIndexRouteImport } from './routes/_chat.tickets.ind
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatTicketsCodeRouteImport } from './routes/_chat.tickets.$code'
 import { Route as ChatSoonScreenRouteImport } from './routes/_chat.soon.$screen'
+import { Route as ChatSmokeRunsRunIdRouteImport } from './routes/_chat.smoke-runs.$runId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -147,6 +148,11 @@ const ChatTicketsCodeRoute = ChatTicketsCodeRouteImport.update({
 const ChatSoonScreenRoute = ChatSoonScreenRouteImport.update({
   id: '/soon/$screen',
   path: '/soon/$screen',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatSmokeRunsRunIdRoute = ChatSmokeRunsRunIdRouteImport.update({
+  id: '/smoke-runs/$runId',
+  path: '/smoke-runs/$runId',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
@@ -357,6 +363,7 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
@@ -407,6 +414,7 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
@@ -459,6 +467,7 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/_chat/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
   '/_chat/soon/$screen': typeof ChatSoonScreenRoute
   '/_chat/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
@@ -511,6 +520,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/smoke-runs/$runId'
     | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
@@ -561,6 +571,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/smoke-runs/$runId'
     | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
@@ -612,6 +623,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/_chat/smoke-runs/$runId'
     | '/_chat/soon/$screen'
     | '/_chat/tickets/$code'
     | '/threads/$environmentId/$threadId'
@@ -755,6 +767,13 @@ declare module '@tanstack/react-router' {
       path: '/soon/$screen'
       fullPath: '/soon/$screen'
       preLoaderRoute: typeof ChatSoonScreenRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/smoke-runs/$runId': {
+      id: '/_chat/smoke-runs/$runId'
+      path: '/smoke-runs/$runId'
+      fullPath: '/smoke-runs/$runId'
+      preLoaderRoute: typeof ChatSmokeRunsRunIdRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
@@ -1054,6 +1073,7 @@ interface ChatRouteChildren {
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
+  ChatSmokeRunsRunIdRoute: typeof ChatSmokeRunsRunIdRoute
   ChatSoonScreenRoute: typeof ChatSoonScreenRoute
   ChatTicketsCodeRoute: typeof ChatTicketsCodeRoute
   ChatTicketsIndexRoute: typeof ChatTicketsIndexRoute
@@ -1071,6 +1091,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
+  ChatSmokeRunsRunIdRoute: ChatSmokeRunsRunIdRoute,
   ChatSoonScreenRoute: ChatSoonScreenRoute,
   ChatTicketsCodeRoute: ChatTicketsCodeRoute,
   ChatTicketsIndexRoute: ChatTicketsIndexRoute,
