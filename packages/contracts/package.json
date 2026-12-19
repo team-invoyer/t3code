@@ -54,6 +54,10 @@
     "./harnessTools": {
       "types": "./src/harnessTools.ts",
       "import": "./src/harnessTools.ts"
+    },
+    "./harnessChrome": {
+      "types": "./src/harnessChrome.ts",
+      "import": "./src/harnessChrome.ts"
     }
   },
   "scripts": {

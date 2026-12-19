@@ -128,6 +128,64 @@ describe("ExtensionBridge (unix socket)", () => {
     ),
   );
 
+  it.live(
+    "v3 mirror: start/stop go to the host; frames over 64 KiB and host changes come back",
+    () =>
+      withBridge((socketPath, bridge) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const events: ExtensionBridge.MirrorHostEvent[] = [];
+            let waiter: { count: number; resolve: () => void } | null = null;
+            yield* bridge.onMirror((event) => {
+              events.push(event);
+              if (waiter !== null && events.length >= waiter.count) waiter.resolve();
+            });
+            const eventsReach = (count: number) =>
+              Effect.promise(
+                () =>
+                  new Promise<void>((resolve) => {
+                    if (events.length >= count) resolve();
+                    else waiter = { count, resolve };
+                  }),
+              );
+            assert.isFalse(yield* bridge.mirror({ type: "mirror_start", tabId: 7 }));
+
+            const host = yield* connectHost(socketPath, () => null);
+            assert.deepStrictEqual(events, [{ type: "host", connected: true }]);
+            const started = host.nextFill();
+            assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 7 }));
+            yield* Effect.promise(() => started);
+            assert.deepStrictEqual(host.seen, [{ type: "mirror_start", tabId: 7 }]);
+
+            const frame = {
+              type: "mirror_frame",
+              tabId: 7,
+              jpeg: "A".repeat(300_000),
+              url: "https://shop.test/a",
+              title: "A",
+            } as const;
+            host.socket.write(`${JSON.stringify(frame)}\n`);
+            host.socket.write(
+              `${JSON.stringify({ type: "mirror_state", tabId: 7, state: "paused" })}\n`,
+            );
+            host.socket.write(
+              `${JSON.stringify({ type: "mirror_state", tabId: 7, state: "evil" })}\n`,
+            );
+            // The bad state line is dropped, so the paused state is the third event.
+            yield* eventsReach(3);
+            assert.deepStrictEqual(events.slice(1), [
+              frame,
+              { type: "mirror_state", tabId: 7, state: "paused" },
+            ]);
+
+            host.socket.destroy();
+            yield* eventsReach(4);
+            assert.deepStrictEqual(events.at(-1), { type: "host", connected: false });
+          }),
+        ),
+      ),
+  );
+
   it.live("maps the extension's statuses and a vanished host", () =>
     withBridge((socketPath, bridge) =>
       Effect.gen(function* () {

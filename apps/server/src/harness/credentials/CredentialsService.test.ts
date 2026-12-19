@@ -94,6 +94,8 @@ function fakeBridge(reply: ExtensionBridge.FillReply = { status: "filled", fille
   const requests: ExtensionBridge.FillRequest[] = [];
   const bridge = ExtensionBridge.ExtensionBridge.of({
     send: (request) => Effect.sync(() => (requests.push(request), reply)),
+    mirror: () => Effect.succeed(false),
+    onMirror: () => Effect.void,
   });
   return { requests, bridge };
 }

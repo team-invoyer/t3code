@@ -11,7 +11,8 @@ describe("installer", () => {
 
   it("keeps the extension's permissions minimal", () => {
     expect(manifest.permissions).toEqual(["nativeMessaging", "scripting"]);
-    expect(manifest.host_permissions).toEqual(["http://*/*", "https://*/*"]);
+    // captureVisibleTab (v3 mirror) requires <all_urls>; http/https alone are refused.
+    expect(manifest.host_permissions).toEqual(["<all_urls>"]);
     expect(Object.keys(manifest)).not.toContain("content_scripts");
   });
 
