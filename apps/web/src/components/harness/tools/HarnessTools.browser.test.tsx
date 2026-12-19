@@ -134,6 +134,55 @@ describe("Harness tool screens", () => {
     expect(screen.container.textContent).not.toContain("Scratch notes");
   });
 
+  it("lists old Harness sessions read-only, a page at a time", async () => {
+    const oldHarnessArchive = vi.fn(async (cursor: number | null) =>
+      cursor === null
+        ? {
+            sessions: [
+              {
+                oldId: 9,
+                ticketCode: "ABC-9",
+                title: "Old checkout",
+                state: 6,
+                createdAt: "2026-12-09",
+              },
+            ],
+            nextCursor: 9,
+            total: 2,
+          }
+        : {
+            sessions: [
+              { oldId: 3, ticketCode: null, title: "Old notes", state: 7, createdAt: null },
+            ],
+            nextCursor: null,
+            total: 2,
+          },
+    );
+    await using _screen = await render(withSource({ oldHarnessArchive }, <ArchivedScreen />));
+    const section = page.getByRole("region", { name: "Old Harness" });
+    await expect.element(section.getByText("Old checkout")).toBeVisible();
+    await expect.element(section.getByText("Old notes")).not.toBeInTheDocument();
+    expect(section.getByRole("button", { name: "Unarchive" }).elements()).toHaveLength(0);
+
+    await userEvent.click(section.getByRole("button", { name: "Show more" }));
+    await expect.element(section.getByText("Old notes")).toBeVisible();
+    expect(oldHarnessArchive).toHaveBeenLastCalledWith(9);
+    await expect
+      .element(section.getByRole("button", { name: "Show more" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("says when nothing came from old Harness", async () => {
+    await using _screen = await render(
+      withSource(
+        { oldHarnessArchive: async () => ({ sessions: [], nextCursor: null, total: 0 }) },
+        <ArchivedScreen />,
+      ),
+    );
+    const section = page.getByRole("region", { name: "Old Harness" });
+    await expect.element(section.getByText("Nothing was imported from old Harness.")).toBeVisible();
+  });
+
   it("starts and stops commands only on click, and says when Mailpit is down", async () => {
     const startRun = vi.fn(async () => {});
     const stopRun = vi.fn(async () => {});

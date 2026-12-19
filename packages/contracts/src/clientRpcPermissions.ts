@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
@@ -19,6 +20,7 @@ import { HARNESS_GATE_WS_METHODS } from "./harnessGate.ts";
 import { HARNESS_PROJECT_WS_METHODS } from "./harnessProjects.ts";
 import { HARNESS_TOOLS_WS_METHODS } from "./harnessTools.ts";
 import { HARNESS_CHROME_WS_METHODS } from "./harnessChrome.ts";
+import { HARNESS_ARCHIVE_WS_METHODS } from "./harnessArchive.ts";
 import { HARNESS_UNIT_WS_METHODS } from "./harnessUnits.ts";
 import { HARNESS_WAITING_WS_METHODS } from "./harnessWaiting.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
@@ -155,6 +157,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_TOOLS_WS_METHODS.runStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.runStop]: AuthAccessWriteScope,
   [HARNESS_CHROME_WS_METHODS.mirror]: AuthAccessWriteScope,
+  [HARNESS_ARCHIVE_WS_METHODS.list]: AuthAccessReadScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

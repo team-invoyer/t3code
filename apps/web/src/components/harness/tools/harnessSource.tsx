@@ -1,3 +1,4 @@
+import type { HarnessArchivePage } from "@t3tools/contracts/harnessArchive";
 import type { HarnessProjectList, HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
 import type {
   HarnessClientDraft,
@@ -120,6 +121,8 @@ export interface HarnessSource {
 
   readonly archived: () => Promise<ReadonlyArray<HarnessArchivedThread>>;
   readonly unarchive: (threadIds: ReadonlyArray<string>) => Promise<void>;
+  /** Sessions imported from old Harness, read-only, a page after `cursor` (null: first page). */
+  readonly oldHarnessArchive: (cursor: number | null) => Promise<HarnessArchivePage>;
 }
 
 const HarnessSourceContext = createContext<HarnessSource>(mockHarnessSource);

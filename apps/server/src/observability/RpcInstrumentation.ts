@@ -6,6 +6,7 @@ import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
 import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
 import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
+import { HARNESS_ARCHIVE_WS_METHODS } from "@t3tools/contracts/harnessArchive";
 import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
@@ -38,6 +39,7 @@ const RPC_AGGREGATES = {
   ...harnessAggregates(HARNESS_GATE_WS_METHODS),
   ...harnessAggregates(HARNESS_TOOLS_WS_METHODS),
   ...harnessAggregates(HARNESS_CHROME_WS_METHODS),
+  ...harnessAggregates(HARNESS_ARCHIVE_WS_METHODS),
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",

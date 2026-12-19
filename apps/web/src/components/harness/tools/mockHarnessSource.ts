@@ -482,4 +482,18 @@ export const mockHarnessSource: HarnessSource = {
       },
     ]),
   unarchive: () => Promise.resolve(),
+  oldHarnessArchive: () =>
+    Promise.resolve({
+      sessions: [
+        {
+          oldId: 42,
+          ticketCode: "KAS-031",
+          title: "Checkout totals",
+          state: 6,
+          createdAt: "2026-12-08",
+        },
+      ],
+      nextCursor: null,
+      total: 1,
+    }),
 };
