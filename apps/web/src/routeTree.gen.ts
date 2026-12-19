@@ -21,7 +21,6 @@ import { Route as ChatWaitingRouteImport } from './routes/_chat.waiting'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatUnitsRouteImport } from './routes/_chat.units'
 import { Route as ChatTodayRouteImport } from './routes/_chat.today'
-import { Route as ChatSmokeRunsRouteImport } from './routes/_chat.smoke-runs'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatSessionsRouteImport } from './routes/_chat.sessions'
 import { Route as ChatServersRouteImport } from './routes/_chat.servers'
@@ -41,6 +40,7 @@ import { Route as ChatClientDraftsRouteImport } from './routes/_chat.client-draf
 import { Route as ChatArchivedRouteImport } from './routes/_chat.archived'
 import { Route as ChatAccountsRouteImport } from './routes/_chat.accounts'
 import { Route as ChatTicketsIndexRouteImport } from './routes/_chat.tickets.index'
+import { Route as ChatSmokeRunsIndexRouteImport } from './routes/_chat.smoke-runs.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatTicketsCodeRouteImport } from './routes/_chat.tickets.$code'
 import { Route as ChatSoonScreenRouteImport } from './routes/_chat.soon.$screen'
@@ -139,11 +139,6 @@ const ChatTodayRoute = ChatTodayRouteImport.update({
   path: '/today',
   getParentRoute: () => ChatRoute,
 } as any)
-const ChatSmokeRunsRoute = ChatSmokeRunsRouteImport.update({
-  id: '/smoke-runs',
-  path: '/smoke-runs',
-  getParentRoute: () => ChatRoute,
-} as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -239,6 +234,11 @@ const ChatTicketsIndexRoute = ChatTicketsIndexRouteImport.update({
   path: '/tickets/',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSmokeRunsIndexRoute = ChatSmokeRunsIndexRouteImport.update({
+  id: '/smoke-runs/',
+  path: '/smoke-runs/',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ThreadsEnvironmentIdThreadIdRoute =
   ThreadsEnvironmentIdThreadIdRouteImport.update({
     id: '/threads/$environmentId/$threadId',
@@ -256,9 +256,9 @@ const ChatSoonScreenRoute = ChatSoonScreenRouteImport.update({
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSmokeRunsRunIdRoute = ChatSmokeRunsRunIdRouteImport.update({
-  id: '/$runId',
-  path: '/$runId',
-  getParentRoute: () => ChatSmokeRunsRoute,
+  id: '/smoke-runs/$runId',
+  path: '/smoke-runs/$runId',
+  getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
   id: '/worktrees',
@@ -463,7 +463,6 @@ export interface FileRoutesByFullPath {
   '/servers': typeof ChatServersRoute
   '/sessions': typeof ChatSessionsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
-  '/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/today': typeof ChatTodayRoute
   '/units': typeof ChatUnitsRoute
   '/usage': typeof ChatUsageRoute
@@ -507,6 +506,7 @@ export interface FileRoutesByFullPath {
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/smoke-runs/': typeof ChatSmokeRunsIndexRoute
   '/tickets/': typeof ChatTicketsIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -533,7 +533,6 @@ export interface FileRoutesByTo {
   '/servers': typeof ChatServersRoute
   '/sessions': typeof ChatSessionsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
-  '/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/today': typeof ChatTodayRoute
   '/units': typeof ChatUnitsRoute
   '/usage': typeof ChatUsageRoute
@@ -578,6 +577,7 @@ export interface FileRoutesByTo {
   '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/smoke-runs': typeof ChatSmokeRunsIndexRoute
   '/tickets': typeof ChatTicketsIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -606,7 +606,6 @@ export interface FileRoutesById {
   '/_chat/servers': typeof ChatServersRoute
   '/_chat/sessions': typeof ChatSessionsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
-  '/_chat/smoke-runs': typeof ChatSmokeRunsRouteWithChildren
   '/_chat/today': typeof ChatTodayRoute
   '/_chat/units': typeof ChatUnitsRoute
   '/_chat/usage': typeof ChatUsageRoute
@@ -651,6 +650,7 @@ export interface FileRoutesById {
   '/_chat/soon/$screen': typeof ChatSoonScreenRoute
   '/_chat/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/_chat/smoke-runs/': typeof ChatSmokeRunsIndexRoute
   '/_chat/tickets/': typeof ChatTicketsIndexRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -680,7 +680,6 @@ export interface FileRouteTypes {
     | '/servers'
     | '/sessions'
     | '/settings'
-    | '/smoke-runs'
     | '/today'
     | '/units'
     | '/usage'
@@ -724,6 +723,7 @@ export interface FileRouteTypes {
     | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
+    | '/smoke-runs/'
     | '/tickets/'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
@@ -750,7 +750,6 @@ export interface FileRouteTypes {
     | '/servers'
     | '/sessions'
     | '/settings'
-    | '/smoke-runs'
     | '/today'
     | '/units'
     | '/usage'
@@ -795,6 +794,7 @@ export interface FileRouteTypes {
     | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
+    | '/smoke-runs'
     | '/tickets'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
@@ -822,7 +822,6 @@ export interface FileRouteTypes {
     | '/_chat/servers'
     | '/_chat/sessions'
     | '/_chat/settings'
-    | '/_chat/smoke-runs'
     | '/_chat/today'
     | '/_chat/units'
     | '/_chat/usage'
@@ -867,6 +866,7 @@ export interface FileRouteTypes {
     | '/_chat/soon/$screen'
     | '/_chat/tickets/$code'
     | '/threads/$environmentId/$threadId'
+    | '/_chat/smoke-runs/'
     | '/_chat/tickets/'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
@@ -965,13 +965,6 @@ declare module '@tanstack/react-router' {
       path: '/today'
       fullPath: '/today'
       preLoaderRoute: typeof ChatTodayRouteImport
-      parentRoute: typeof ChatRoute
-    }
-    '/_chat/smoke-runs': {
-      id: '/_chat/smoke-runs'
-      path: '/smoke-runs'
-      fullPath: '/smoke-runs'
-      preLoaderRoute: typeof ChatSmokeRunsRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings': {
@@ -1107,6 +1100,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatTicketsIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/smoke-runs/': {
+      id: '/_chat/smoke-runs/'
+      path: '/smoke-runs'
+      fullPath: '/smoke-runs/'
+      preLoaderRoute: typeof ChatSmokeRunsIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/threads/$environmentId/$threadId': {
       id: '/threads/$environmentId/$threadId'
       path: '/threads/$environmentId/$threadId'
@@ -1130,10 +1130,10 @@ declare module '@tanstack/react-router' {
     }
     '/_chat/smoke-runs/$runId': {
       id: '/_chat/smoke-runs/$runId'
-      path: '/$runId'
+      path: '/smoke-runs/$runId'
       fullPath: '/smoke-runs/$runId'
       preLoaderRoute: typeof ChatSmokeRunsRunIdRouteImport
-      parentRoute: typeof ChatSmokeRunsRoute
+      parentRoute: typeof ChatRoute
     }
     '/_chat/settings/worktrees': {
       id: '/_chat/settings/worktrees'
@@ -1442,18 +1442,6 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
   ChatSettingsRouteChildren,
 )
 
-interface ChatSmokeRunsRouteChildren {
-  ChatSmokeRunsRunIdRoute: typeof ChatSmokeRunsRunIdRoute
-}
-
-const ChatSmokeRunsRouteChildren: ChatSmokeRunsRouteChildren = {
-  ChatSmokeRunsRunIdRoute: ChatSmokeRunsRunIdRoute,
-}
-
-const ChatSmokeRunsRouteWithChildren = ChatSmokeRunsRoute._addFileChildren(
-  ChatSmokeRunsRouteChildren,
-)
-
 interface ChatRouteChildren {
   ChatAccountsRoute: typeof ChatAccountsRoute
   ChatArchivedRoute: typeof ChatArchivedRoute
@@ -1473,7 +1461,6 @@ interface ChatRouteChildren {
   ChatServersRoute: typeof ChatServersRoute
   ChatSessionsRoute: typeof ChatSessionsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
-  ChatSmokeRunsRoute: typeof ChatSmokeRunsRouteWithChildren
   ChatTodayRoute: typeof ChatTodayRoute
   ChatUnitsRoute: typeof ChatUnitsRoute
   ChatUsageRoute: typeof ChatUsageRoute
@@ -1485,8 +1472,10 @@ interface ChatRouteChildren {
   ChatHarnessSettingsRoute: typeof ChatHarnessSettingsRoute
   ChatHarnessUsageRoute: typeof ChatHarnessUsageRoute
   ChatProjectsNewRoute: typeof ChatProjectsNewRoute
+  ChatSmokeRunsRunIdRoute: typeof ChatSmokeRunsRunIdRoute
   ChatSoonScreenRoute: typeof ChatSoonScreenRoute
   ChatTicketsCodeRoute: typeof ChatTicketsCodeRoute
+  ChatSmokeRunsIndexRoute: typeof ChatSmokeRunsIndexRoute
   ChatTicketsIndexRoute: typeof ChatTicketsIndexRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -1510,7 +1499,6 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatServersRoute: ChatServersRoute,
   ChatSessionsRoute: ChatSessionsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
-  ChatSmokeRunsRoute: ChatSmokeRunsRouteWithChildren,
   ChatTodayRoute: ChatTodayRoute,
   ChatUnitsRoute: ChatUnitsRoute,
   ChatUsageRoute: ChatUsageRoute,
@@ -1522,8 +1510,10 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatHarnessSettingsRoute: ChatHarnessSettingsRoute,
   ChatHarnessUsageRoute: ChatHarnessUsageRoute,
   ChatProjectsNewRoute: ChatProjectsNewRoute,
+  ChatSmokeRunsRunIdRoute: ChatSmokeRunsRunIdRoute,
   ChatSoonScreenRoute: ChatSoonScreenRoute,
   ChatTicketsCodeRoute: ChatTicketsCodeRoute,
+  ChatSmokeRunsIndexRoute: ChatSmokeRunsIndexRoute,
   ChatTicketsIndexRoute: ChatTicketsIndexRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
