@@ -47,6 +47,7 @@ import {
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -313,6 +314,7 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
+import { HarnessSessionRule } from "./harness/tickets/sessionRule.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { credentialsRpcHandlers } from "./harness/credentials/rpcHandlers.ts";
@@ -3200,6 +3202,21 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      // Harness: an answer can be an owner sign-off, so only a session that holds the owner's
+      // access:write answers one. The orchestrator refuses agents' answers too.
+      const ownerAnswersOnly =
+        Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)) &&
+        !currentSession.scopes.includes(AuthAccessWriteScope);
+      const refuseNonOwnerAnswer = (command: OrchestrationV2Command) =>
+        ownerAnswersOnly && command.type === "runtime-request.respond"
+          ? Effect.fail(
+              new OrchestrationV2DispatchCommandError({
+                commandId: command.commandId,
+                commandType: command.type,
+                message: "Only the owner answers questions in Harness.",
+              }),
+            )
+          : Effect.void;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -3236,6 +3253,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            Effect.andThen(refuseNonOwnerAnswer(command)),
             Effect.andThen(
               startup
                 .enqueueCommand(

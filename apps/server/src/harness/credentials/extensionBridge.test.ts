@@ -81,12 +81,16 @@ const rejectedHello = (socketPath: string, secret: string) =>
     socket.on("close", () => resume(Effect.succeed("closed")));
   });
 
+// This test process is no child of Chrome; each test says what the peer check answers.
+const chromeHost = () => Promise.resolve(true);
+
 const withBridge = <A, E>(
   body: (
     socketPath: string,
     bridge: ExtensionBridge.ExtensionBridge["Service"],
     secretPath: string,
   ) => Effect.Effect<A, E>,
+  peerIsHost: (socket: NodeNet.Socket) => Promise<boolean> = chromeHost,
 ) =>
   Effect.gen(function* () {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "u22-"));
@@ -98,7 +102,11 @@ const withBridge = <A, E>(
       assert.strictEqual(NodeFS.statSync(socketPath).mode & 0o777, 0o600);
       assert.strictEqual(NodeFS.statSync(NodePath.dirname(socketPath)).mode & 0o777, 0o700);
       return yield* body(socketPath, bridge, secretPath);
-    }).pipe(Effect.provide(Layer.fresh(ExtensionBridge.layerUnixSocket(socketPath, secretPath))));
+    }).pipe(
+      Effect.provide(
+        Layer.fresh(ExtensionBridge.layerUnixSocket(socketPath, secretPath, peerIsHost)),
+      ),
+    );
     assert.isFalse(NodeFS.existsSync(socketPath), "socket removed on stop");
     NodeFS.rmSync(dir, { recursive: true, force: true });
     return result;
@@ -263,4 +271,44 @@ describe("ExtensionBridge (unix socket)", () => {
       for (const line of lines) assert.notInclude(line, SECRET);
     }),
   );
+
+  it.live("refuses the right secret from a process Chrome did not start", () =>
+    withBridge(
+      (socketPath, bridge) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+          assert.deepStrictEqual(yield* bridge.send(request), { status: "extension_unavailable" });
+        }),
+      () => Promise.resolve(false),
+    ),
+  );
+
+  it.live("the real peer check finds this test's connection and refuses it", () =>
+    withBridge(
+      (socketPath) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+        }),
+      ExtensionBridge.peerIsChromeHost,
+    ),
+  );
+
+  it("reads the peer's pid from lsof's listing and knows Chrome's executable", () => {
+    // Shapes as macOS lsof 4.91 prints them: our accepted socket, then every Unix socket.
+    const own = "p100\nf13\nd0xdf67cd79ddad33bc\nn/tmp/run/credentials.sock\n";
+    const all =
+      "p100\nf12\nd0xbe92\nn/tmp/run/credentials.sock\nf13\nd0xdf67cd79ddad33bc\nn/tmp/run/credentials.sock\n" +
+      "p100\nf17\nd0x32f0\nn->0xdf67cd79ddad33bc\np200\nf3\nd0x6be7\nn->0xdf67cd79ddad33bc\np300\nf0\nd0xb0b0\nn->0x32f0\n";
+    const device = ExtensionBridge.socketDevice(own);
+    assert.strictEqual(device, "0xdf67cd79ddad33bc");
+    assert.strictEqual(ExtensionBridge.pidConnectedTo(all, device!, 100), 200);
+    assert.isNull(ExtensionBridge.pidConnectedTo(all, "0xnone", 100));
+    assert.isTrue(
+      ExtensionBridge.isChromeExecutable(
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n",
+      ),
+    );
+    assert.isFalse(ExtensionBridge.isChromeExecutable("/usr/local/bin/node"));
+    assert.isFalse(ExtensionBridge.isChromeExecutable("/tmp/Google Chrome Helper"));
+  });
 });

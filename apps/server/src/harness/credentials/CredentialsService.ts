@@ -57,6 +57,8 @@ const RELOAD_ON_MISS_AFTER = Duration.minutes(5);
 interface Cache {
   readonly items: ReadonlyArray<LoadedItem>;
   readonly loadedAt: number;
+  /** The `op` binary and vault the items came from; a change in settings wipes them. */
+  readonly source: CredentialsConfig;
 }
 
 export class CredentialsService extends Context.Service<
@@ -111,16 +113,23 @@ export const make = Effect.fn("CredentialsService.make")(function* (
     Semaphore.withPermit(
       loading,
       Effect.gen(function* () {
-        const cache = yield* current;
+        const opConfig = Effect.isEffect(config) ? yield* config : config;
+        let cache = yield* current;
+        if (
+          cache !== null &&
+          (cache.source.opPath !== opConfig.opPath || cache.source.vaultId !== opConfig.vaultId)
+        ) {
+          yield* wipe;
+          cache = null;
+        }
         const now = yield* Clock.currentTimeMillis;
         if (cache !== null && now - cache.loadedAt < Duration.toMillis(maxAge)) return cache;
         const startedAt = yield* Ref.get(generation);
-        const opConfig = Effect.isEffect(config) ? yield* config : config;
         const items = yield* loadVault(opConfig).pipe(
           Effect.ensuring(signOut(opConfig)),
           Effect.provideService(ProcessRunner.ProcessRunner, runner),
         );
-        const loaded = { items, loadedAt: yield* Clock.currentTimeMillis };
+        const loaded = { items, loadedAt: yield* Clock.currentTimeMillis, source: opConfig };
         if ((yield* Ref.get(generation)) !== startedAt) {
           return yield* new OpFailure({ status: "touch_id_refused", stage: "get", code: null });
         }

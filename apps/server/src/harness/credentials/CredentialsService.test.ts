@@ -193,6 +193,38 @@ describe("CredentialsService", () => {
     }),
   );
 
+  it.effect("wipes the cache when the op path or vault changes in settings", () =>
+    Effect.gen(function* () {
+      const op = fakeOp({
+        vault: [
+          item(1, "Shop", "http://shop.test"),
+          item(2, "Other shop", "http://shop.test", { vault: OTHER_VAULT }),
+        ],
+      });
+      let current: CredentialsService.CredentialsConfig = { opPath: OP, vaultId: VAULT };
+      const service = yield* CredentialsService.make(Effect.sync(() => current)).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(ProcessRunner.ProcessRunner, op.runner),
+            Layer.succeed(ExtensionBridge.ExtensionBridge, fakeBridge().bridge),
+          ),
+        ),
+      );
+
+      assert.propertyVal(yield* service.fillSignIn(fill("http://shop.test/")), "itemTitle", "Shop");
+      current = { opPath: OP, vaultId: OTHER_VAULT };
+      const after = yield* service.fillSignIn(fill("http://shop.test/"));
+
+      assert.propertyVal(after, "itemTitle", "Other shop");
+      assert.deepStrictEqual(
+        op.calls
+          .filter((call) => call.args[1] === "list")
+          .map((call) => call.args[call.args.indexOf("--vault") + 1]),
+        [VAULT, OTHER_VAULT],
+      );
+    }),
+  );
+
   it.effect("matches scheme, host and port, and reloads once on a miss after 5 minutes", () =>
     Effect.gen(function* () {
       const vault = [item(1, "Shop", "http://shop.test:8080")];

@@ -2529,6 +2529,10 @@ export function requiredScopesForServerSettingsPatch(
     if (value === undefined) continue;
     if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
+    } else if (key === "harnessOpPath" || key === "harnessVaultId") {
+      // Which `op` binary and vault hands agents' fills their passwords: an owner decision.
+      changesAccess = true;
+      changesSettings = true;
     } else if (
       key === "providers" ||
       key === "providerInstances" ||

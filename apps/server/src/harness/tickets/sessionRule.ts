@@ -31,6 +31,7 @@ export const HarnessSessionRuleReason = Schema.Literals([
   "ticket_code_required",
   "ticket_code_invalid",
   "provider_not_allowed",
+  "owner_only",
 ]);
 export type HarnessSessionRuleReason = typeof HarnessSessionRuleReason.Type;
 
@@ -38,6 +39,7 @@ const MESSAGES: Record<HarnessSessionRuleReason, string> = {
   ticket_code_required: "A Harness session needs an Invoyer task code.",
   ticket_code_invalid: "That is not an Invoyer task code, such as INVR-595.",
   provider_not_allowed: "Harness sessions run on Claude only.",
+  owner_only: "Only the owner can do that in Harness.",
 };
 
 /** Why the server refused a Harness session. `reason` is the code clients show copy for. */
@@ -58,7 +60,8 @@ export const instanceDriver = (
   instanceId: ProviderInstanceId,
 ): string => settings.providerInstances[instanceId]?.driver ?? instanceId;
 
-const isInvoyerLink = (link: ThreadIssueKey): boolean => link.tracker === INVOYER_KIND;
+/** An Invoyer link carries a session's task code, which only the owner changes. */
+export const isInvoyerLink = (link: ThreadIssueKey): boolean => link.tracker === INVOYER_KIND;
 
 /** The thread's Invoyer task code, or null when it has none. */
 export const ticketCodeOf = (thread: {
@@ -107,6 +110,23 @@ export const invoyerIssueLink = (input: {
   displayKey: input.code,
   title: input.code,
 });
+
+/**
+ * A fork or child session runs under its source's code: adds the source's Invoyer link when the
+ * new thread has none.
+ */
+export const inheritTicketLink = <
+  T extends { readonly issues?: ReadonlyArray<ThreadIssueLink> | undefined },
+>(
+  thread: T,
+  source: { readonly issues?: ReadonlyArray<ThreadIssueLink> | undefined },
+): T => {
+  if (ticketCodeOf(thread) !== null) return thread;
+  const link = (source.issues ?? []).find(
+    (candidate) => ticketCodeOf({ issues: [candidate] }) !== null,
+  );
+  return link === undefined ? thread : { ...thread, issues: [...(thread.issues ?? []), link] };
+};
 
 /** Whether unlinking `key` leaves a root session without any task code. */
 export const unlinkDropsTicketCode = (

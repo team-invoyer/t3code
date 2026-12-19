@@ -549,6 +549,12 @@ describe("settings mutation authorization", () => {
             patch: { requireConnectDeviceApproval: false },
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+        // Harness: the `op` binary and vault that hand agents' fills their passwords are the owner's.
+        for (const patch of [{ harnessOpPath: "/tmp/op" }, { harnessVaultId: "vault-2" }]) {
+          expect(
+            yield* client[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+          ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+        }
         // A reference names any secret the store holds, and the host entry names where it goes.
         expect(
           yield* client[WS_METHODS.serverUpdateSettings]({

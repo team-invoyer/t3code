@@ -37,6 +37,7 @@ import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOr
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 import { mayRunScheduled } from "../../../harness/scheduled/sealLedger.ts";
+import { HarnessSessionRule } from "../../../harness/tickets/sessionRule.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -377,6 +378,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        // Harness: a question can be the owner's sign-off, so an agent never answers one.
+        if (Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)))
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the owner answers questions in Harness. Ask the user to answer it.",
+          });
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const { threads, projection, item } = yield* readQuestion({
