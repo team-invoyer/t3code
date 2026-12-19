@@ -242,6 +242,24 @@ export function serverWaitingItems(
           urgent: false,
           action: { type: "route", label: gt`Open settings`, to: "/harness/settings" },
         };
+      case "notice":
+        return {
+          id: `notice:${item.id}`,
+          group: "coding",
+          filter: "questions",
+          icon: "question",
+          ticket: item.threadId === null ? null : ticketOf(item.threadId),
+          title: item.title,
+          detail: item.body,
+          since: item.since,
+          urgent: false,
+          action: {
+            type: "notice",
+            label: item.threadId === null ? gt`Dismiss` : gt`Open in chat`,
+            id: item.id,
+            thread: item.threadId === null ? null : thread(item.threadId),
+          },
+        };
       case "mergedBranch":
         return {
           id: `branch:${item.ticket}:${item.branch}`,

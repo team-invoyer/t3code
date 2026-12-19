@@ -43,6 +43,11 @@ const approveSettingsCommand = createEnvironmentRpcCommand(connectionAtomRuntime
   tag: HARNESS_WAITING_WS_METHODS.approveSettings,
 });
 
+const dismissNoticeCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:harness-waiting:dismiss-notice",
+  tag: HARNESS_WAITING_WS_METHODS.dismissNotice,
+});
+
 /** Owner cards, settings cards and the board, sign-off and connection items. */
 export function useHarnessWaitingServerData(): HarnessWaitingServerData {
   const environmentId = usePrimaryEnvironmentId();
@@ -66,6 +71,7 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
   );
   const actOnCard = useAtomCommand(actOnCardCommand);
   const approveSettings = useAtomCommand(approveSettingsCommand);
+  const dismissNotice = useAtomCommand(dismissNoticeCommand);
   return {
     cards: cards.data ?? [],
     settings: settings.data ?? [],
@@ -85,6 +91,11 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
       if (environmentId === null) return;
       await approveSettings({ environmentId, input: { folder: card.folder, seen: card.seen } });
       settings.refresh();
+    },
+    dismissNotice: async (id) => {
+      if (environmentId === null) return;
+      await dismissNotice({ environmentId, input: { id } });
+      items.refresh();
     },
   };
 }

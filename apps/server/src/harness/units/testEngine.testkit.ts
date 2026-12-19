@@ -19,6 +19,7 @@ export const recordingEngine = (
   const sent: Array<{ threadId: string; text: string; kind: InjectedKind }> = [];
   const launched: Array<QueuedUnit> = [];
   const notified: Array<WaitingItem> = [];
+  const withdrawn: Array<string> = [];
   const rolled: Array<{ fromThreadId: string; prompt: string }> = [];
   const stopped: Array<string> = [];
   const reopened: Array<string> = [];
@@ -59,12 +60,16 @@ export const recordingEngine = (
       }
       notified.push(item);
     }),
+    withdrawOwnerNotice: (topic) =>
+      Effect.sync(() => {
+        withdrawn.push(topic);
+      }),
     projectFolder: (id) =>
       Effect.sync(() => {
         return id === 10 ? "/work/brc" : null;
       }),
   });
-  return { sent, launched, notified, rolled, stopped, reopened, sessions, engine };
+  return { sent, launched, notified, withdrawn, rolled, stopped, reopened, sessions, engine };
 };
 
 export const baseLayer = (prefix: string) =>

@@ -2,7 +2,9 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { AccountRouter } from "./AccountRouter.ts";
+import { HarnessGate, HarnessGateError } from "../gate/HarnessGate.ts";
+import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
+import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import { harnessQueryOptions } from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
 import { onQueryPlaced } from "../units/Supervisor.ts";
@@ -12,12 +14,9 @@ type ThreadFacts = Pick<
   "id" | "issues" | "lineage" | "delegatedFrom" | "workflowRun"
 >;
 
-/** The thread's Invoyer task code, from its linked Invoyer issue. */
+/** The thread's own Invoyer task code, from its linked Invoyer issue. */
 export const threadTicketCode = (thread: Pick<ThreadFacts, "issues">): string | null =>
-  thread.issues
-    ?.find((issue) => issue.tracker === "invoyer")
-    ?.key.trim()
-    .toUpperCase() ?? null;
+  ticketCodeOf(thread);
 
 /** A ticket's main session: not a unit, subagent, side chat, fork or workflow step. */
 export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues">): boolean =>
@@ -28,24 +27,51 @@ export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues">): boole
   thread.delegatedFrom == null &&
   thread.workflowRun == null;
 
+/** What the thread's shell says; the router fills in the inherited ticket and unattended runs. */
 export const threadNeeds = (thread: ThreadFacts): SessionNeeds => ({
   ticketCode: threadTicketCode(thread),
   chrome: isMainSession(thread),
 });
 
-/** Places the thread on an account and applies the Harness launch rules; T3 alone when no router runs. */
+/** The threads whose ticket a unit or fork without its own runs under, nearest first. */
+export const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null> => [
+  thread.lineage.parentThreadId,
+  thread.delegatedFrom?.threadId ?? null,
+];
+
+/**
+ * Places the thread on an account and applies the Harness launch rules; T3 alone when Harness
+ * is off. In Harness mode a missing router refuses the session instead of running it unplaced.
+ */
 export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryOptions")(function* <
   O extends Parameters<typeof harnessQueryOptions>[0],
 >(base: O, thread: ThreadFacts, hostEnvironment: Record<string, string | undefined>) {
   const router = yield* Effect.serviceOption(AccountRouter);
-  if (Option.isNone(router)) return base;
-  const needs = threadNeeds(thread);
-  const placement = yield* router.value.placeThread({ threadId: thread.id, needs });
+  if (Option.isNone(router)) {
+    if (Option.isNone(yield* Effect.serviceOption(HarnessSessionRule))) return base;
+    return yield* new AccountRefused({ detail: "the Harness account router is not running" });
+  }
+  const placement = yield* router.value.placeThread({
+    threadId: thread.id,
+    needs: threadNeeds(thread),
+    parents: threadParents(thread),
+  });
   yield* onQueryPlaced({ threadId: thread.id, accountId: placement.accountId });
   return yield* harnessQueryOptions(base, {
     token: placement.token,
-    mainSession: needs.chrome,
+    mainSession: placement.needs.chrome,
     shell: router.value.agentShell,
     hostEnvironment,
   });
+});
+
+/** The gate; in Harness mode a session without it is refused instead of running ungated. */
+export const harnessGateOrRefuse = Effect.fn("HarnessAccounts.gateOrRefuse")(function* () {
+  const gate = yield* Effect.serviceOption(HarnessGate);
+  if (Option.isNone(gate) && Option.isSome(yield* Effect.serviceOption(HarnessSessionRule))) {
+    return yield* new HarnessGateError({
+      detail: "The Harness gate is not running, so this session may not start.",
+    });
+  }
+  return gate;
 });

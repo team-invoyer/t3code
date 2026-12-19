@@ -7,8 +7,9 @@ import { ChromeMirror } from "../chrome/ChromeMirror.ts";
 import { markMerged } from "../sessions/readyToArchive.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { TicketService } from "../tickets/TicketService.ts";
-import { UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
+import { PARKED_TOPIC, UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
 import { UnitMerges } from "../units/UnitMerges.ts";
+import { OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
 
 // Tokens the smoke and push gates ask the owner to click (CLAUDE.md, Gate 3 / protected push).
 const SIGNOFF =
@@ -42,6 +43,13 @@ export function parkedItems(units: ReadonlyArray<UnitRecord>): Array<HarnessWait
       },
     ];
   });
+}
+
+/** The owner's notices; a parked batch shows as its ticket's parked item instead. */
+export function noticeItems(notices: ReadonlyArray<OwnerNotice>): Array<HarnessWaitingServerItem> {
+  return notices
+    .filter((notice) => !notice.id.startsWith(PARKED_TOPIC))
+    .map((notice) => ({ kind: "notice" as const, ...notice }));
 }
 
 /** Ended units' branches, one per folder and branch, with the ticket's latest coordinator. */
@@ -144,10 +152,18 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
       )
       .map((unit) => unit.id),
   );
+  const notices = yield* (yield* OwnerNotices)
+    .list()
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Harness waiting: notices unreadable", { error }).pipe(Effect.as([])),
+      ),
+    );
   const connected = yield* tickets.connected();
   const chromeConnected = yield* (yield* ChromeMirror).connected;
   return [
     ...parkedItems(units),
+    ...noticeItems(notices),
     ...signoffs.flat(),
     ...(connected ? [] : [{ kind: "invoyerDisconnected" as const }]),
     ...(chromeConnected ? [] : [{ kind: "chromeDisconnected" as const }]),

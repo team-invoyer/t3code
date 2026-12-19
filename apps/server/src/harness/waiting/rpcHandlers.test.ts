@@ -17,6 +17,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
 import * as HarnessCards from "../mcp/HarnessCards.ts";
 import * as TicketService from "../tickets/TicketService.ts";
+import * as OwnerNotices from "./OwnerNotices.ts";
 import { baseLayer } from "../units/testEngine.testkit.ts";
 import { makeHarnessWaitingHandlers } from "./rpcHandlers.ts";
 
@@ -69,7 +70,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly f
         Layer.provide(InvoyerApi.layer.pipe(Layer.provideMerge(Layer.merge(http, host)))),
       ),
       gate,
-      HarnessCards.layer.pipe(
+      Layer.merge(HarnessCards.layer, OwnerNotices.layer).pipe(
         Layer.provideMerge(Layer.merge(baseLayer("t3-harness-waiting-"), NodeCrypto.layer)),
       ),
     ),
@@ -92,7 +93,8 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: { readonly f
     makeHarnessWaitingHandlers(session).pipe(Effect.provideContext(context));
   const id = proposed._tag === "proposed" ? proposed.card.id : "";
   const seen = proposed._tag === "proposed" ? HarnessCards.cardDigest(proposed.card) : "";
-  return { writes, cards, handlers, id, seen };
+  const notices = yield* OwnerNotices.OwnerNotices.pipe(Effect.provideContext(context));
+  return { writes, cards, notices, handlers, id, seen };
 });
 
 describe("Waiting on you handlers", () => {
@@ -133,6 +135,18 @@ describe("Waiting on you handlers", () => {
         assert.strictEqual(failing.writes.length, attempted);
         assert.deepStrictEqual(yield* failing.cards.list, []);
       }),
+  );
+
+  it.effect("only the owner dismisses a notice", () =>
+    Effect.gen(function* () {
+      const { notices, handlers } = yield* setup({ fail: false });
+      yield* notices.put({ topic: "n1", title: "Blocked", body: "Needs you", threadId: "t1" });
+      const asReader = (yield* handlers(READER))[HARNESS_WAITING_WS_METHODS.dismissNotice];
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(asReader({ id: "n1" }))));
+      assert.strictEqual((yield* notices.list()).length, 1);
+      yield* (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.dismissNotice]({ id: "n1" });
+      assert.deepStrictEqual(yield* notices.list(), []);
+    }),
   );
 
   it.effect("refuses card actions from a session without access:write", () =>

@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { column, parkedQuestions } from "./board.ts";
+import { reconcileWorking, unitIdFor } from "./delegation.ts";
+import { HarnessSupervisor } from "./Supervisor.ts";
 import { HarnessEngine } from "./HarnessEngine.ts";
 import { layer as unitBoardLayer, UnitBoard, type UnitRequest } from "./UnitBoard.ts";
 import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
@@ -37,6 +39,38 @@ describe("parkedQuestions", () => {
         "Implemented.\n## Parked questions\n1. CSV or XLSX?\n2. **Which list?**\n\nEnd",
       ),
       ["CSV or XLSX?", "Which list?"],
+    );
+  });
+
+  it("parks nothing for a line that only mentions parking, and keeps a question about none", () => {
+    assert.deepStrictEqual(parkedQuestions("Done.\nNothing was parked."), []);
+    assert.deepStrictEqual(parkedQuestions("Tests green; nothing parked this time."), []);
+    assert.deepStrictEqual(parkedQuestions("Parked: -"), []);
+    assert.deepStrictEqual(parkedQuestions("Parked:\n- none"), []);
+    // "none" inside a question is part of the question, not an answer.
+    assert.deepStrictEqual(parkedQuestions("Parked: none of the two lists fit; which one?"), [
+      "none of the two lists fit; which one?",
+    ]);
+  });
+
+  it("a unit keeps its id when its coordinator re-types the brief under the same title", () => {
+    const first = unitIdFor({ parentThreadId: "c", title: "Unit A", task: "Do X." });
+    assert.strictEqual(
+      unitIdFor({ parentThreadId: "c", title: " Unit A ", task: "Do X, as before." }),
+      first,
+    );
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "c", title: "Unit B", task: "Do X." }),
+      first,
+    );
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "d", title: "Unit A", task: "Do X." }),
+      first,
+    );
+    // Without a title the brief is all there is to tell units apart.
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "c", title: null, task: "Do X." }),
+      unitIdFor({ parentThreadId: "c", title: null, task: "Do Y." }),
     );
   });
 
@@ -161,6 +195,54 @@ describe("UnitBoard", () => {
       yield* board.ended({ id: "u5", end: "completed", report: "Done.\nParked: Ship Friday?" });
       assert.strictEqual(recorded.notified.length, 2);
       assert.strictEqual(recorded.notified[1]?.title, "INVR-595: 1 parked question");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+});
+
+describe("reconcileWorking", () => {
+  it.effect("after a restart a working unit ends as its task did, or frees its folder", () => {
+    const recorded = recordingEngine();
+    const ended: Array<{ unitId: string; end: string; report: string | null }> = [];
+    const task = (title: string, status: string) => ({
+      origin: "app_owned",
+      threadId: "coordinator",
+      title,
+      prompt: `Brief for ${title}`,
+      status,
+      result: `${title} report`,
+      childThreadId: `child-${title}`,
+    });
+    const tasks = [task("Done", "completed"), task("Running", "running")];
+    const engine = {
+      getThreadRecords: () => Effect.succeed({ subagents: tasks }),
+    } as never;
+    const idOf = (title: string) =>
+      unitIdFor({ parentThreadId: "coordinator", title, task: `Brief for ${title}` });
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      for (const [title, folder] of [
+        ["Done", "/a"],
+        ["Running", "/b"],
+        ["Never delegated", "/c"],
+      ] as const) {
+        yield* board.request({ ...unit(idOf(title), folder), title });
+      }
+      yield* reconcileWorking(engine).pipe(
+        Effect.provideService(HarnessSupervisor, {
+          onUnitEnded: (input: { unitId: string; end: string; report: string | null }) =>
+            Effect.sync(() => {
+              ended.push({ unitId: input.unitId, end: input.end, report: input.report });
+            }),
+        } as never),
+      );
+      assert.deepStrictEqual(ended, [
+        { unitId: idOf("Done"), end: "completed", report: "Done report" },
+        {
+          unitId: idOf("Never delegated"),
+          end: "cancelled",
+          report: "It never started: Harness restarted before it was delegated again.",
+        },
+      ]);
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 });

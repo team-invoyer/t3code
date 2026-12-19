@@ -38,6 +38,8 @@ export interface WaitingViewProps {
   /** The owner's click on a card: books, posts or creates (accept), or drops it (dismiss). */
   readonly onCardAction: (card: HarnessOwnerCard, action: HarnessCardAction) => Promise<void>;
   readonly onApproveSettings: (card: HarnessSettingsCard) => Promise<void>;
+  /** The owner read a notice: it leaves the list. */
+  readonly onDismissNotice: (id: string) => Promise<void>;
 }
 
 const GROUP_DOT: Record<WaitingGroup, string> = {
@@ -60,7 +62,13 @@ type OpenDialog =
   | { readonly type: "settings"; readonly card: HarnessSettingsCard }
   | null;
 
-export function WaitingView({ items, now, onCardAction, onApproveSettings }: WaitingViewProps) {
+export function WaitingView({
+  items,
+  now,
+  onCardAction,
+  onApproveSettings,
+  onDismissNotice,
+}: WaitingViewProps) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
@@ -116,6 +124,18 @@ export function WaitingView({ items, now, onCardAction, onApproveSettings }: Wai
       case "settings":
         setDialog({ type: "settings", card: action.card });
         return;
+      case "notice": {
+        const thread = action.thread;
+        void run(item.id, () => onDismissNotice(action.id)).then(() => {
+          if (thread !== null) {
+            void navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(thread),
+            });
+          }
+        });
+        return;
+      }
     }
   };
 

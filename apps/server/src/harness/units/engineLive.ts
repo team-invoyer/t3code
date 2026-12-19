@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- randomUUID only makes dispatch command ids unique; nothing replays or seeds them.
+// oxlint-disable effecttsgo/node-builtin-import -- randomUUID only makes dispatch command and night-run thread ids unique; nothing replays or seeds them.
 import * as NodeCrypto from "node:crypto";
 
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
@@ -11,12 +11,15 @@ import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
+import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { HarnessEngine, HarnessEngineError } from "./HarnessEngine.ts";
 
 // HarnessEngine over T3's orchestration: the supervisor's messages, rollovers, stops and queued
-// units become ordinary thread commands, sent as the server (never as the owner).
+// units become ordinary thread commands, sent as the server (never as the owner). What is meant
+// for the owner goes to Waiting on you, never into a thread.
 
 const failWith = (operation: string) => (cause: { readonly message: string }) =>
   new HarnessEngineError({ operation, detail: cause.message });
@@ -29,6 +32,8 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService;
   const settings = yield* ServerSettingsService;
   const folders = yield* ProjectFolders;
+  const notices = yield* OwnerNotices;
+  const router = yield* Effect.serviceOption(AccountRouter);
 
   const thread = (threadId: string, operation: string) =>
     threads.getThreadProjection(ThreadId.make(threadId)).pipe(Effect.mapError(failWith(operation)));
@@ -140,9 +145,17 @@ export const make = Effect.gen(function* () {
           detail: "no default model is set",
         });
       }
+      // Marked before it exists, so its first turn already runs without Chrome on a token account.
+      const threadId = ThreadId.make(`thread:harness-night:${NodeCrypto.randomUUID()}`);
+      if (Option.isSome(router)) {
+        yield* router.value
+          .markUnattended(threadId)
+          .pipe(Effect.mapError(failWith("startTicketSession")));
+      }
       const launched = yield* launches
         .launch({
           commandId: CommandId.make(`harness:ticket:${input.code}:${NodeCrypto.randomUUID()}`),
+          threadId,
           projectId: project.value.id,
           title: input.title,
           modelSelection: current.defaultModelSelection,
@@ -158,17 +171,12 @@ export const make = Effect.gen(function* () {
       return launched.threadId as string;
     }),
 
-    // shortcut: no Waiting-on-you surface yet, so an item goes to its thread or only to the
-    // log; move it there once that screen exists.
     notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
-      if (item.threadId === null) {
-        yield* Effect.logWarning("Harness item for the owner", {
-          topic: item.topic,
-          title: item.title,
-        });
-        return;
-      }
-      yield* send(item.threadId, `[Harness: ${item.title}]\n\n${item.body}`, "notify");
+      yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
+    }),
+
+    withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
+      yield* notices.withdraw(topic).pipe(Effect.mapError(failWith("withdrawOwnerNotice")));
     }),
 
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {

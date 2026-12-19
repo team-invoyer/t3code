@@ -2,7 +2,15 @@ import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 
 // Ported from Harness `ic-core/src/meter.rs` and the standing half of `router.rs`.
 
-const LOW_AT = 0.98;
+/** The fill at which a session moves to a roomier account; `IC_SWITCH_AT` overrides it, as in Harness. */
+export function switchAtOf(raw: string | undefined): number {
+  const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return Number.isFinite(value) && value > 0 && value <= 1 ? value : 0.98;
+}
+export const SWITCH_AT = switchAtOf(globalThis.process?.env.IC_SWITCH_AT);
+const LOW_AT = SWITCH_AT;
+/** A sign-in failure keeps the account out this long; then one session tries it again. */
+export const SIGN_IN_RETRY_SECONDS = 5 * 60;
 
 export type AccountStatus = "usable" | "low" | "dry" | "needsSignIn";
 
@@ -30,7 +38,21 @@ export const EMPTY_METER: Meter = {
 const windowsOf = (meter: Meter): ReadonlyArray<Window> =>
   [meter.fiveHour, meter.sevenDay].filter((window): window is Window => window !== null);
 
-/** A rate_limit_event reports one window; an event without one keeps the last measured windows. */
+/** Overage that still pays for the turn: the limit refused nothing. */
+export const overageAllowed = (info: SDKRateLimitInfo) =>
+  info.overageStatus === "allowed" ||
+  info.overageStatus === "allowed_warning" ||
+  info.isUsingOverage === true ||
+  info.overageInUse === true;
+
+/** The stream refused the turn for this limit. */
+export const refusedBy = (info: SDKRateLimitInfo) =>
+  !info.status.startsWith("allowed") && !overageAllowed(info);
+
+/**
+ * A rate_limit_event reports one window; an event without one keeps the last measured windows.
+ * An event that lets the turn through proves the account is signed in again.
+ */
 export function applyRateLimit(meter: Meter, info: SDKRateLimitInfo, now: number): Meter {
   const reported: Window | null =
     info.utilization === undefined || info.resetsAt === undefined
@@ -39,12 +61,12 @@ export function applyRateLimit(meter: Meter, info: SDKRateLimitInfo, now: number
   const fiveHour = info.rateLimitType === "five_hour" && reported ? reported : meter.fiveHour;
   const sevenDay = info.rateLimitType === "seven_day" && reported ? reported : meter.sevenDay;
   const next = { ...meter, fiveHour, sevenDay, updatedAt: now };
-  if (meter.status === "needsSignIn") return next;
+  const refused = refusedBy(info);
+  if (meter.status === "needsSignIn" && refused) return next;
   const fullest = Math.max(0, ...windowsOf(next).map((window) => window.utilization));
-  // "allowed_warning" still lets the turn through: only a refusal or a full window is dry.
-  const allowed = info.status.startsWith("allowed");
+  // "allowed_warning" and paid overage still let the turn through: only a refusal is dry.
   const status: AccountStatus =
-    !allowed || fullest >= 1
+    refused || (fullest >= 1 && !overageAllowed(info))
       ? "dry"
       : fullest >= LOW_AT || info.status !== "allowed"
         ? "low"
@@ -65,24 +87,41 @@ export type Standing = "usable" | "strained" | "out";
 const RANK: Record<Standing, number> = { usable: 0, strained: 1, out: 2 };
 const worse = (a: Standing, b: Standing): Standing => (RANK[a] >= RANK[b] ? a : b);
 
-/** A window that has reset since the last report no longer counts, and neither does a status it caused. */
+/** A failed sign-in holds until its retry time, then the account may be tried once more. */
+const signInHolds = (meter: Meter, now: number) =>
+  meter.status === "needsSignIn" &&
+  (meter.updatedAt === null || now < meter.updatedAt + SIGN_IN_RETRY_SECONDS);
+
+/**
+ * A window that has reset since the last report no longer counts, and neither does a status
+ * set before it reset. A status set after (a dry mark from a cut turn) still holds.
+ */
 export function standing(meter: Meter, now: number, switchAt: number): Standing {
-  if (meter.status === "needsSignIn") return "out";
+  if (signInHolds(meter, now)) return "out";
   const byStatus: Standing =
     meter.status === "dry" ? "out" : meter.status === "low" ? "strained" : "usable";
   const windows = windowsOf(meter);
-  if (windows.length === 0) return byStatus;
+  if (windows.length === 0) return meter.status === "needsSignIn" ? "usable" : byStatus;
   const fill = Math.max(
     0,
     ...windows.filter((window) => window.resetsAt > now).map((window) => window.utilization),
   );
   const byFill: Standing = fill >= 1 ? "out" : fill >= switchAt ? "strained" : "usable";
-  return windows.some((window) => window.resetsAt <= now) ? byFill : worse(byFill, byStatus);
+  const lastReset = Math.max(
+    Number.NEGATIVE_INFINITY,
+    ...windows.filter((window) => window.resetsAt <= now).map((window) => window.resetsAt),
+  );
+  const statusStale =
+    meter.status === "needsSignIn" ||
+    (lastReset > Number.NEGATIVE_INFINITY && (meter.updatedAt ?? 0) < lastReset);
+  return statusStale ? byFill : worse(byFill, byStatus);
 }
 
 /** When an out account becomes usable again: its full windows must reset. Null when unknown. */
 export function availableAt(meter: Meter, now: number): number | null {
-  if (meter.status === "needsSignIn") return null;
+  if (meter.status === "needsSignIn") {
+    return meter.updatedAt === null ? null : meter.updatedAt + SIGN_IN_RETRY_SECONDS;
+  }
   const live = windowsOf(meter).filter((window) => window.resetsAt > now);
   const full = live.filter((window) => window.utilization >= 0.999);
   const from = full.length > 0 ? full : live;

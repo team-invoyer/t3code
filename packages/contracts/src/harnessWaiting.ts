@@ -17,6 +17,7 @@ export const HARNESS_WAITING_WS_METHODS = {
   approveSettings: "harnessWaiting.approveSettings",
   gateLog: "harnessWaiting.gateLog",
   items: "harnessWaiting.items",
+  dismissNotice: "harnessWaiting.dismissNotice",
 } as const;
 
 export const HARNESS_WAITING_RPC_SCOPES = {
@@ -26,6 +27,7 @@ export const HARNESS_WAITING_RPC_SCOPES = {
   [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.gateLog]: AuthOrchestrationReadScope,
   [HARNESS_WAITING_WS_METHODS.items]: AuthOrchestrationReadScope,
+  [HARNESS_WAITING_WS_METHODS.dismissNotice]: AuthAccessWriteScope,
 } as const;
 
 export const HarnessOwnerCardProposal = Schema.Union([
@@ -119,6 +121,19 @@ export const HarnessWaitingServerItem = Schema.Union([
     branch: Schema.String,
     threadId: Schema.String,
   }),
+  /**
+   * Something Harness or an agent tells the owner (an agent's notify_user, every account out of
+   * room). Agent-written text: clients render it as plain text. It stays until dismissed or
+   * withdrawn.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("notice"),
+    id: Schema.String,
+    title: Schema.String,
+    body: Schema.String,
+    threadId: Schema.NullOr(Schema.String),
+    since: Schema.String,
+  }),
 ]);
 export type HarnessWaitingServerItem = typeof HarnessWaitingServerItem.Type;
 
@@ -176,6 +191,12 @@ export const HarnessWaitingRpcs = RpcGroup.make(
       threadIds: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
     }),
     success: Schema.Array(HarnessWaitingServerItem),
+    error: HarnessWaitingError,
+  }),
+  /** The owner read a notice: it leaves the list. */
+  Rpc.make(HARNESS_WAITING_WS_METHODS.dismissNotice, {
+    payload: Schema.Struct({ id: Schema.String }),
+    success: Schema.Void,
     error: HarnessWaitingError,
   }),
 );

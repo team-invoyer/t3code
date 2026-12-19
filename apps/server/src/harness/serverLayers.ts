@@ -132,6 +132,9 @@ const layerEnginePort = Layer.effectContext(
       notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
         return yield* (yield* engine).notifyOwner(item);
       }),
+      withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
+        return yield* (yield* engine).withdrawOwnerNotice(topic);
+      }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);
       }),

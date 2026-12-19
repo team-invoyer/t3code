@@ -31,7 +31,14 @@ export type WaitingAction =
   | { readonly type: "route"; readonly label: string; readonly to: string }
   | { readonly type: "book"; readonly label: string; readonly card: HarnessOwnerCard }
   | { readonly type: "card"; readonly label: string; readonly card: HarnessOwnerCard }
-  | { readonly type: "settings"; readonly label: string; readonly card: HarnessSettingsCard };
+  | { readonly type: "settings"; readonly label: string; readonly card: HarnessSettingsCard }
+  /** Dismisses the notice, then opens its chat when it came from one. */
+  | {
+      readonly type: "notice";
+      readonly label: string;
+      readonly id: string;
+      readonly thread: ScopedThreadRef | null;
+    };
 
 export interface WaitingItem {
   readonly id: string;
@@ -80,4 +87,5 @@ export interface HarnessWaitingServerData {
   readonly items: ReadonlyArray<HarnessWaitingServerItem>;
   readonly actOnCard: (card: HarnessOwnerCard, action: HarnessCardAction) => Promise<void>;
   readonly approveSettings: (card: HarnessSettingsCard) => Promise<void>;
+  readonly dismissNotice: (id: string) => Promise<void>;
 }

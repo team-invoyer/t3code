@@ -39,6 +39,7 @@ import * as ProjectFolders from "../harness/projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "../harness/projects/workspacesLive.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
 import * as EngineLive from "../harness/units/engineLive.ts";
+import * as OwnerNotices from "../harness/waiting/OwnerNotices.ts";
 import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
 import * as IssueTrackerHostLive from "../issue/IssueTrackerHostLive.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -322,6 +323,7 @@ const layerHarness = Layer.mergeAll(
   TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer)),
   Layer.effect(HarnessEngine, EngineLive.make).pipe(
     Layer.provide(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
+    Layer.provide(OwnerNotices.layer),
   ),
 );
 

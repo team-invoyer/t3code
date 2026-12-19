@@ -13,6 +13,7 @@ import { mintOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerC
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
 import type { HarnessStateError } from "../units/jsonState.ts";
 import { waitingItems } from "./items.ts";
+import { OwnerNotices } from "./OwnerNotices.ts";
 
 // Invoyer type of a task an agent proposed (Harness task_drafts.rs).
 const PROPOSED_TASK_TYPE = 3;
@@ -63,6 +64,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
     const cards = yield* HarnessCards;
     const tickets = yield* TicketService;
     const gate = yield* HarnessGate;
+    const notices = yield* OwnerNotices;
     const owner = Effect.fn("HarnessWaitingRpcs.owner")(function* (operation: string) {
       const confirmation = mintOwnerConfirmation(currentSession);
       if (confirmation === null) {
@@ -139,6 +141,10 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
           ),
         ),
       [HARNESS_WAITING_WS_METHODS.items]: ({ threadIds }) => waitingItems(threadIds),
+      [HARNESS_WAITING_WS_METHODS.dismissNotice]: ({ id }) =>
+        owner("dismissNotice").pipe(
+          Effect.andThen(notices.withdraw(id).pipe(Effect.mapError(stateError("dismissNotice")))),
+        ),
       [HARNESS_WAITING_WS_METHODS.gateLog]: () =>
         gate.snapshot().pipe(Effect.map((snapshot) => snapshot.log)),
     });

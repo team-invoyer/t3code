@@ -109,12 +109,14 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
 function setup() {
   const onCardAction = vi.fn(async () => {});
   const onApproveSettings = vi.fn(async () => {});
+  const onDismissNotice = vi.fn(async () => {});
   const ui = (
     <WaitingView
       items={ITEMS}
       now={NOW}
       onCardAction={onCardAction}
       onApproveSettings={onApproveSettings}
+      onDismissNotice={onDismissNotice}
     />
   );
   return { ui, onCardAction, onApproveSettings };
@@ -226,7 +228,16 @@ describe("Waiting on you", () => {
       },
       { kind: "invoyerDisconnected" },
       { kind: "mergedBranch", ticket: "KAS-042", branch: "unit/u3", threadId: "coord" },
+      {
+        kind: "notice",
+        id: "accounts_dry:x",
+        title: "Every account is out of room",
+        body: "A session waits.",
+        threadId: null,
+        since: "2026-12-19T11:00:00.000Z",
+      },
     ];
+    const onDismissNotice = vi.fn(async () => {});
     function Probe() {
       const gt = useGT();
       const items = [
@@ -239,6 +250,7 @@ describe("Waiting on you", () => {
           now={NOW}
           onCardAction={async () => {}}
           onApproveSettings={async () => {}}
+          onDismissNotice={onDismissNotice}
         />
       );
     }
@@ -249,5 +261,10 @@ describe("Waiting on you", () => {
     await expect.element(page.getByText(/Merged branch can be deleted/)).toBeVisible();
     await expect.element(page.getByText(/#48 · Checkout fix/)).toBeVisible();
     expect(screen.container.textContent).not.toContain("Draft work");
+    // An owner notice shows its own words and leaves only on the owner's click.
+    await expect.element(page.getByText(/Every account is out of room/)).toBeVisible();
+    expect(onDismissNotice).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await vi.waitFor(() => expect(onDismissNotice).toHaveBeenCalledWith("accounts_dry:x"));
   });
 });
