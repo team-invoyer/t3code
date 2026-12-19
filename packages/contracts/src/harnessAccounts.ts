@@ -15,6 +15,7 @@ export const HARNESS_ACCOUNT_WS_METHODS = {
   remove: "harnessAccounts.remove",
   setIdentity: "harnessAccounts.setIdentity",
   pin: "harnessAccounts.pin",
+  markSignedIn: "harnessAccounts.markSignedIn",
 } as const;
 
 export const HARNESS_ACCOUNT_RPC_SCOPES = {
@@ -23,6 +24,7 @@ export const HARNESS_ACCOUNT_RPC_SCOPES = {
   [HARNESS_ACCOUNT_WS_METHODS.remove]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.setIdentity]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.pin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.markSignedIn]: AuthAccessWriteScope,
 } as const;
 
 /** `utilization` is 0..1, `resetsAt` epoch seconds. */
@@ -120,6 +122,12 @@ export const HarnessAccountRpcs = RpcGroup.make(
   /** Pins a session to an account while it has room; null unpins. */
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.pin, {
     payload: Schema.Struct({ threadId: Schema.String, accountId: Schema.NullOr(Schema.String) }),
+    success: Schema.Void,
+    error: HarnessAccountError,
+  }),
+  /** The owner signed the account in again: its signed-out mark clears now, not at the next retry. */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.markSignedIn, {
+    payload: AccountIdInput,
     success: Schema.Void,
     error: HarnessAccountError,
   }),

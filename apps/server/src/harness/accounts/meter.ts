@@ -11,6 +11,8 @@ export const SWITCH_AT = switchAtOf(globalThis.process?.env.IC_SWITCH_AT);
 const LOW_AT = SWITCH_AT;
 /** A sign-in failure keeps the account out this long; then one session tries it again. */
 export const SIGN_IN_RETRY_SECONDS = 5 * 60;
+/** A dry mark with no live window to say when it ends lapses this long after it was made (owner, 2026-12-19). */
+export const DRY_MARK_SECONDS = 15 * 60;
 
 export type AccountStatus = "usable" | "low" | "dry" | "needsSignIn";
 
@@ -74,7 +76,20 @@ export function applyRateLimit(meter: Meter, info: SDKRateLimitInfo, now: number
   return { ...next, status };
 }
 
-export function headroom(meter: Meter, now: number): number {
+const liveWindows = (meter: Meter, now: number) =>
+  windowsOf(meter).filter((window) => window.resetsAt > now);
+
+/** The dry mark of a cut turn the stream never announced: no live window says when it ends. */
+const unmeasuredDry = (meter: Meter, now: number) =>
+  meter.status === "dry" && meter.updatedAt !== null && liveWindows(meter, now).length === 0;
+
+const lapsed = (meter: Meter, now: number): Meter =>
+  unmeasuredDry(meter, now) && now >= meter.updatedAt! + DRY_MARK_SECONDS
+    ? { ...meter, status: "usable" }
+    : meter;
+
+export function headroom(raw: Meter, now: number): number {
+  const meter = lapsed(raw, now);
   // Dry with nothing measured: unknown is not room.
   if (meter.status === "dry" && windowsOf(meter).length === 0) return 0;
   const used = (window: Window | null) =>
@@ -96,7 +111,8 @@ const signInHolds = (meter: Meter, now: number) =>
  * A window that has reset since the last report no longer counts, and neither does a status
  * set before it reset. A status set after (a dry mark from a cut turn) still holds.
  */
-export function standing(meter: Meter, now: number, switchAt: number): Standing {
+export function standing(raw: Meter, now: number, switchAt: number): Standing {
+  const meter = lapsed(raw, now);
   if (signInHolds(meter, now)) return "out";
   const byStatus: Standing =
     meter.status === "dry" ? "out" : meter.status === "low" ? "strained" : "usable";
@@ -122,7 +138,8 @@ export function availableAt(meter: Meter, now: number): number | null {
   if (meter.status === "needsSignIn") {
     return meter.updatedAt === null ? null : meter.updatedAt + SIGN_IN_RETRY_SECONDS;
   }
-  const live = windowsOf(meter).filter((window) => window.resetsAt > now);
+  if (unmeasuredDry(meter, now)) return meter.updatedAt! + DRY_MARK_SECONDS;
+  const live = liveWindows(meter, now);
   const full = live.filter((window) => window.utilization >= 0.999);
   const from = full.length > 0 ? full : live;
   return from.length === 0 ? null : Math.max(...from.map((window) => window.resetsAt));

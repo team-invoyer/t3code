@@ -4,6 +4,7 @@ import {
   applyRateLimit,
   applyUsageSnapshot,
   availableAt,
+  DRY_MARK_SECONDS,
   earliestReset,
   EMPTY_METER,
   headroom,
@@ -229,6 +230,21 @@ describe("meter updates", () => {
     const markedBefore: Meter = { ...markedAfter, updatedAt: NOW - 20 };
     assert.strictEqual(standing(markedAfter, NOW, 0.98), "out");
     assert.strictEqual(standing(markedBefore, NOW, 0.98), "usable");
+  });
+
+  it("a dry mark with no live window lapses 15 minutes after it was made", () => {
+    const cut: Meter = { ...EMPTY_METER, status: "dry", updatedAt: NOW };
+    assert.strictEqual(DRY_MARK_SECONDS, 15 * 60);
+    assert.strictEqual(standing(cut, NOW + 14 * 60, 0.98), "out");
+    assert.strictEqual(headroom(cut, NOW + 14 * 60), 0);
+    assert.strictEqual(availableAt(cut, NOW), NOW + DRY_MARK_SECONDS);
+    assert.strictEqual(standing(cut, NOW + 16 * 60, 0.98), "usable");
+    assert.strictEqual(headroom(cut, NOW + 16 * 60), 1);
+    // A reset window is no live window either; a live one still decides.
+    const afterReset: Meter = { ...cut, fiveHour: { utilization: 1, resetsAt: NOW - 10 } };
+    assert.strictEqual(standing(afterReset, NOW + 16 * 60, 0.98), "usable");
+    const live: Meter = { ...cut, fiveHour: { utilization: 0.4, resetsAt: LATER } };
+    assert.strictEqual(standing(live, NOW + 16 * 60, 0.98), "out");
   });
 
   it("IC_SWITCH_AT overrides the 98% switch point when it is a fraction", () => {
