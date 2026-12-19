@@ -256,7 +256,12 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
-import { harnessThreadQueryOptions } from "../../harness/accounts/threadQueryOptions.ts";
+import { contextFill } from "../../harness/accounts/rollover.ts";
+import {
+  harnessThreadQueryOptions,
+  threadNeeds,
+} from "../../harness/accounts/threadQueryOptions.ts";
+import * as HarnessHooks from "../../harness/units/Supervisor.ts";
 import {
   HOOK_MATCHER as HARNESS_GATE_MATCHER,
   HOOK_SECONDS as HARNESS_GATE_HOOK_SECONDS,
@@ -6930,6 +6935,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
+        // The turn's last context reading, for the Harness supervisor's rollover check.
+        const harnessContextFill = new WeakMap<ActiveClaudeTurnContext, number | null>();
         // A worktree handoff changes the project settings even within one session.
         let bypassCache: { cwd: string | null; availability: ClaudeBypassAvailability } | null =
           null;
@@ -7743,6 +7750,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
             }
           }
+          harnessContextFill.set(
+            context,
+            contextFill(
+              {
+                inputTokens: 0,
+                cacheCreationInputTokens: 0,
+                cacheReadInputTokens: 0,
+                outputTokens: 0,
+                contextTokens: tokenUsage.usedTokens,
+              },
+              tokenUsage.maxTokens,
+            ),
+          );
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver: CLAUDE_PROVIDER,
@@ -11615,6 +11635,25 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             next.delete(input.context.providerTurnId);
             return next;
           });
+          yield* HarnessHooks.onTurnSettled({
+            threadId: input.context.input.threadId,
+            needs: threadNeeds(input.context.input.appThread),
+            isError: input.status === "failed" || input.result?.is_error === true,
+            result:
+              input.result === undefined
+                ? (input.failure?.message ?? null)
+                : input.result.subtype === "success"
+                  ? input.result.result
+                  : input.result.errors.join("\n"),
+            fill: harnessContextFill.get(input.context) ?? null,
+            backgroundWork:
+              rosterForNativeThread(
+                yield* Ref.get(pendingBackgroundTasksByNativeThread),
+                input.context.nativeThreadId,
+              ).size > 0,
+            claudeSessionId: input.context.nativeThreadId,
+            cwd: input.context.input.runtimePolicy.cwd ?? null,
+          });
         });
 
         const emitAssistantTextArtifacts = Effect.fnUntraced(function* (input: {
@@ -12582,6 +12621,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
               return;
             }
+            yield* HarnessHooks.onRateLimitEvent({
+              threadId: context.input.threadId,
+              info: rateLimitInfo,
+            });
             const overageAllowed =
               rateLimitInfo.overageStatus === "allowed" ||
               rateLimitInfo.overageStatus === "allowed_warning" ||
@@ -14596,6 +14639,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           if (toolName === "AskUserQuestion") {
             const questions = claudeUserInputQuestions(nativeToolInput);
+            // Harness: a smoke-step question keeps the thread from rolling over while it waits.
+            yield* HarnessHooks.onPrompt({
+              threadId: context.input.threadId,
+              requestId: nativeRequestId,
+              text: questions.map((question) => question.question).join("\n"),
+            });
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: nativeRequestId,
@@ -14645,6 +14694,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   const updated = new Map(current);
                   updated.delete(String(artifacts.request.id));
                   return updated;
+                }),
+              ),
+              Effect.ensuring(
+                HarnessHooks.onPromptClosed({
+                  threadId: context.input.threadId,
+                  requestId: nativeRequestId,
                 }),
               ),
             );

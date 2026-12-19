@@ -99,6 +99,9 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import { invoyerIssueLink } from "../harness/tickets/sessionRule.ts";
+import { endedUnit } from "../harness/units/delegation.ts";
+import { UnitBoard, type UnitRequest } from "../harness/units/UnitBoard.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -2746,6 +2749,121 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
         );
       }),
+  );
+
+  it.effect("asks the Harness unit board first and launches only a started unit", () =>
+    Effect.gen(function* () {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const requests: Array<UnitRequest> = [];
+      let answer: "started" | "queued" = "queued";
+      const board = Layer.succeed(
+        UnitBoard,
+        UnitBoard.of({
+          request: (unit) =>
+            Effect.sync(() => {
+              requests.push(unit);
+              return answer;
+            }),
+          ended: () => Effect.void,
+          markMerged: () => Effect.void,
+          answerParked: () => Effect.void,
+          board: () => Effect.succeed([]),
+        }),
+      );
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+      });
+      const brief = { task: "Build unit two.", title: "Unit two", mode: "async" } as const;
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const queued = yield* service
+          .delegateTask(scope, { ...brief, clientRequestId: "unit-two" })
+          .pipe(Effect.flip);
+        assert.equal(queued.code, "invalid_request");
+        assert.include(queued.message, "Queued");
+        assert.lengthOf(commands, 0, "a queued unit does not launch");
+
+        answer = "started";
+        yield* service.delegateTask(scope, { ...brief, clientRequestId: "unit-two-again" });
+        assert.lengthOf(commands, 1);
+        assert.equal(requests[1]?.id, requests[0]?.id, "the retry is the same unit");
+        assert.deepInclude(requests[0], {
+          ticket: "INVR-595",
+          folder: "/work/task-folders/parent",
+          coordinatorThreadId: parentThreadId,
+          branch: "feature/parent",
+        });
+        const sent = commands[0] as { readonly task: string; readonly title?: string };
+        const ended = endedUnit(
+          subagentUpdatedEvent(2, {
+            ...task,
+            title: sent.title ?? null,
+            prompt: sent.task,
+            status: "completed",
+            result: "done",
+          }).event,
+        );
+        assert.equal(ended?.unitId, requests[0]?.id, "the ended task maps back to its unit");
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId
+                        ? (() => {
+                            const parent = parentProjection(commands.length > 0 ? [task] : []);
+                            return {
+                              ...parent,
+                              thread: {
+                                ...parent.thread,
+                                worktreePath: "/work/task-folders/parent",
+                                branch: "feature/parent",
+                                issues: [
+                                  invoyerIssueLink({
+                                    code: "INVR-595",
+                                    projectId,
+                                    createdBy: "user",
+                                    linkedAt: "2026-12-19T00:00:00.000Z",
+                                  }),
+                                ],
+                              },
+                            };
+                          })()
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return {
+                        sequence: 1,
+                        storedEvents: [subagentUpdatedEvent(1, task)],
+                      };
+                    }),
+                }),
+            }),
+            board,
+          ),
+        ),
+      );
+    }),
   );
 
   // docs/user/multi-repo-projects.md: each repository starts from the thread's base branch

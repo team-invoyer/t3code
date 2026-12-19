@@ -1,0 +1,160 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import { ServerConfig } from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import * as CredentialsService from "./credentials/CredentialsService.ts";
+import * as ExtensionBridge from "./credentials/extensionBridge.ts";
+import * as HarnessGate from "./gate/HarnessGate.ts";
+import * as NightQueue from "./scheduled/NightQueue.ts";
+import { SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
+import * as SealedTasks from "./scheduled/SealedTasks.ts";
+import { layerUnitEnds } from "./units/delegation.ts";
+import * as EngineLive from "./units/engineLive.ts";
+import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
+import * as Supervisor from "./units/Supervisor.ts";
+import * as UnitBoard from "./units/UnitBoard.ts";
+
+// The Harness services server.ts provides, built from T3's config and settings.
+
+/** The installed server's own data (`~/.harness/userdata`), not a dev or test server's. */
+const isInstalled = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  return config.stateDir === path.join(home, ".harness", "userdata");
+});
+
+/**
+ * The installed server listens where the native host looks (`~/.harness/run`); a dev or test
+ * server keeps its socket under its own state dir, so it never replaces the live one.
+ */
+const credentialsSocketPath = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const path = yield* Path.Path;
+  const runDir = (yield* isInstalled)
+    ? path.join(config.baseDir, "run")
+    : path.join(config.stateDir, "run");
+  return path.join(runDir, "credentials.sock");
+});
+
+/** The 1Password bridge. `op` path and vault id come from settings, read at start. */
+export const layerCredentials = Layer.unwrap(
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const socketPath = yield* credentialsSocketPath;
+    const secretPath = ExtensionBridge.secretFilePath(
+      yield* HostProcess.HomeDirectory,
+      yield* HostProcess.Environment,
+    );
+    const bridge = ExtensionBridge.layerUnixSocket(socketPath, secretPath).pipe(
+      // No socket (path too long, folder not writable): fills answer extension_unavailable.
+      Layer.catchCause((cause) =>
+        Layer.unwrap(
+          Effect.logWarning("Harness credentials socket unavailable", cause).pipe(
+            Effect.as(ExtensionBridge.layerUnavailable),
+          ),
+        ),
+      ),
+    );
+    return CredentialsService.layer({
+      opPath: current?.harnessOpPath ?? "",
+      vaultId: current?.harnessVaultId ?? "",
+    }).pipe(Layer.provide(bridge));
+  }),
+);
+
+/** Filled by `layerRuntime` once T3's orchestration exists; the engine port waits for it. */
+export class EngineBinding extends Context.Service<
+  EngineBinding,
+  Deferred.Deferred<HarnessEngine["Service"]>
+>()("t3/harness/serverLayers/EngineBinding") {}
+
+const ENGINE_WAIT = "30 seconds";
+
+/**
+ * The supervisor and the unit board sit above the Claude adapter and the MCP service, which
+ * the engine drives in turn; the port breaks that cycle by binding the engine after startup.
+ */
+const layerEnginePort = Layer.effectContext(
+  Effect.gen(function* () {
+    const bound = yield* Deferred.make<HarnessEngine["Service"]>();
+    const engine = Deferred.await(bound).pipe(
+      Effect.timeoutOption(ENGINE_WAIT),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              new HarnessEngineError({ operation: "bind", detail: "the engine is not running" }),
+            ),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    const port = HarnessEngine.of({
+      sendMessage: Effect.fn("HarnessEngine.sendMessage")(function* (input) {
+        return yield* (yield* engine).sendMessage(input);
+      }),
+      reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {
+        return yield* (yield* engine).reopenSession(threadId);
+      }),
+      startRolledThread: Effect.fn("HarnessEngine.startRolledThread")(function* (input) {
+        return yield* (yield* engine).startRolledThread(input);
+      }),
+      stopThread: Effect.fn("HarnessEngine.stopThread")(function* (threadId) {
+        return yield* (yield* engine).stopThread(threadId);
+      }),
+      launchUnit: Effect.fn("HarnessEngine.launchUnit")(function* (unit) {
+        return yield* (yield* engine).launchUnit(unit);
+      }),
+      startTicketSession: Effect.fn("HarnessEngine.startTicketSession")(function* (input) {
+        return yield* (yield* engine).startTicketSession(input);
+      }),
+      notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
+        return yield* (yield* engine).notifyOwner(item);
+      }),
+      projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
+        return yield* (yield* engine).projectFolder(id);
+      }),
+    });
+    return Context.make(HarnessEngine, port).pipe(Context.add(EngineBinding, bound));
+  }),
+);
+
+/**
+ * Above the runtime: the gate and the supervisor hooks the Claude adapter reads, the board
+ * `delegate_task` asks, and the seal check scheduled runs pass. Needs the account router.
+ */
+export const layerSupervision = Supervisor.layer.pipe(
+  Layer.provideMerge(UnitBoard.layer),
+  Layer.provideMerge(layerEnginePort),
+  Layer.merge(HarnessGate.layer),
+  Layer.merge(SealCheck.layer),
+  // The Keychain ledger is the installed server's: a dev server's settle would drop its seals.
+  Layer.provideMerge(
+    Layer.unwrap(
+      Effect.map(isInstalled, (installed) =>
+        installed ? SealLedger.layerKeychain : SealLedger.layerMemory,
+      ),
+    ),
+  ),
+);
+
+/** Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue. */
+export const layerRuntime = Layer.mergeAll(
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const bound = yield* EngineBinding;
+      yield* Deferred.succeed(bound, yield* EngineLive.make);
+    }),
+  ),
+  SealedTasks.layer,
+  NightQueue.layer,
+  layerUnitEnds,
+);

@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import { AccountRouter } from "./AccountRouter.ts";
 import { harnessQueryOptions } from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
+import { onQueryPlaced } from "../units/Supervisor.ts";
 
 type ThreadFacts = Pick<
   OrchestrationV2AppThread,
@@ -40,6 +41,7 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
   if (Option.isNone(router)) return base;
   const needs = threadNeeds(thread);
   const placement = yield* router.value.placeThread({ threadId: thread.id, needs });
+  yield* onQueryPlaced({ threadId: thread.id, accountId: placement.accountId });
   return yield* harnessQueryOptions(base, {
     token: placement.token,
     mainSession: needs.chrome,

@@ -36,6 +36,7 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
+import { mayRunScheduled } from "../../../harness/scheduled/sealLedger.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -200,10 +201,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      if (!tasks.some((task) => task.id === input.taskId))
+      const found = tasks.find((task) => task.id === input.taskId);
+      if (found === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
+        });
+      // Run now skips the seal only when the owner presses it, never for an agent.
+      if (!(yield* mayRunScheduled(found)))
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "The owner has not approved this scheduled task's current text.",
         });
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId })

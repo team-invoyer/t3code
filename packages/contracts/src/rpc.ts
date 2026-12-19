@@ -526,6 +526,7 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import { CredentialsRpcs } from "./credentialVault.ts";
 import { TicketRpcs } from "./tickets.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -3019,4 +3020,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 )
   .merge(TicketRpcs)
+  .merge(CredentialsRpcs)
   .middleware(RpcScopeAuthorization);
