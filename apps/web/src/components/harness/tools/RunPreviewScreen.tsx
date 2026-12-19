@@ -23,7 +23,7 @@ type GT = ReturnType<typeof useGT>;
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-export function runStatusText(command: HarnessRunCommand, gt: GT): string {
+function runStatusText(command: HarnessRunCommand, gt: GT): string {
   switch (command.status) {
     case "running":
       return command.startedAt === null

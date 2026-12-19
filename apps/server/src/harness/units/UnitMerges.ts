@@ -17,7 +17,7 @@ export class UnitMerges extends Context.Service<
   }
 >()("t3/harness/units/UnitMerges") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const git = (folder: string, args: ReadonlyArray<string>) =>
     runner

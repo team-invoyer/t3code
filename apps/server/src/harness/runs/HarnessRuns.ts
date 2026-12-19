@@ -39,7 +39,7 @@ const decodePackageJson = Schema.decodeUnknownEffect(
   ),
 );
 
-export const testLockFile = () =>
+const testLockFile = () =>
   `/tmp/claude-${typeof process.getuid === "function" ? process.getuid() : 501}/pest-full-suite.lock`;
 
 export interface RunDefinition {
@@ -96,7 +96,7 @@ export function projectRuns(
   ];
 }
 
-export function statusOf(definition: RunDefinition, entry: Entry | undefined): HarnessRunCommand {
+function statusOf(definition: RunDefinition, entry: Entry | undefined): HarnessRunCommand {
   const { folder: _folder, ...shown } = definition;
   if (entry === undefined) {
     return { ...shown, status: "stopped", startedAt: null, exitCode: null, error: null };
@@ -284,7 +284,7 @@ export const makeRuns = Effect.fn("HarnessRuns.make")(function* (
 });
 
 /** Commands of every T3 project that is not archived. */
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* ProjectService;
