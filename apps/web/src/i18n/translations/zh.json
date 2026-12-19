@@ -21355,6 +21355,164 @@
   "795989502de991f3": "Servers",
   "512c0fd8ae5f4b68": "Archived",
   "1c7369dcc388381f": "Rules & gates",
+  "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
+  "87798404510b7423": [["day"], " · offline"],
+  "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
+  "035d06ddb6bfb7f9": [["day"], " · ", ["count"], " planned in invoyer.cloud"],
+  "f1f213c3f2410943": "Today's tickets",
+  "e75152b0dcd02d3e": "Previous day",
+  "5137a60a56319578": "Next day",
+  "f81a3f142398a4d6": ["Offline · last synced ", ["time"]],
+  "9afabee8febadffa": ["synced ", ["when"], " ·"],
+  "8c5d3c404c423dbc": "Invoyer unreachable",
+  "264e01f0e39de553": "Invoyer refused the request",
+  "a806c553f6253c3c": [
+    "Showing the plan as synced at ",
+    ["time"],
+    ". Changes made in invoyer.cloud since then are not here. Retrying every minute."
+  ],
+  "8744dfcca034263c": [
+    "invoyer.cloud has no tickets on ",
+    ["day"],
+    ". Plan the day there, or pick up work that is already running."
+  ],
+  "db046871e24073f1": "Today",
+  "6264a1d344c9a130": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "scheduled"
+    ]
+  },
+  "fa5eb979b0fd6d2c": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "open"
+    ]
+  },
+  "0455ba2a735ff4be": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "done"
+    ]
+  },
+  "1af05cf9a10bf84a": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "failed"
+    ]
+  },
+  "f5fa805209ef52e0": "Nothing planned for today",
+  "ce8dcbfc5d0642a0": "Nothing planned for this day",
+  "8a23b4350e2052a2": "Night queue →",
+  "d929dbb28d48fd23": "Projects →",
+  "7bf6a1c8ed5f61fd": "Ticket",
+  "3ac8ed47fe50bd34": "Title",
+  "5692b3d251f7d53a": "Stage",
+  "b2279a731bf8d2c4": "No severity",
+  "d21201ec02af9f4c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " ticket"
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " tickets"
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "2c2b24a14425fd39": "Nothing waits on you",
+  "ac4841a5b75928fb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thing waits on you"],
+        "other": [["count"], " things wait on you"]
+      }
+    ]
+  ],
+  "5430530a26ce1a0d": "Invoyer can't be reached",
+  "2d6bbcedecd67ac9": "showing last values · retrying every minute",
+  "1e87bda69b6f79d8": "Question waiting",
+  "23f23c55a721fd00": "Action needed",
+  "82ac10d9f24b6361": "Guest message waiting",
+  "31e0a8e400993631": [["kind"], " · ", ["branch"]],
+  "f8509a157e78fd4f": "you present",
+  "ced5a9e4b722c052": "runs without you",
+  "8fb49a3349de6d96": "waits on you",
+  "649abe341bc4f65d": "Tickets by part",
+  "7296426279f3f28d": "synced from Invoyer",
+  "fcfb6e9741c944d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ticket"],
+        "other": [["count"], " tickets"]
+      }
+    ]
+  ],
+  "99d66bb16d62a1e1": "Live sessions",
+  "a46e8c8722669f88": "All clear",
+  "8951fc74cc2eb122": "Session",
+  "2543655df54b5176": "Active",
+  "688a485eee0c4d91": "No sessions are running.",
   "54be3592ceac7c09": [
     [
       "total",

@@ -4,9 +4,7 @@ import type { HarnessNavIconName } from "./HarnessNavIcons";
 
 /** Harness screens not built yet; each opens the coming-soon page at `/soon/<id>`. */
 const HARNESS_PLACEHOLDER_SCREENS = [
-  "today",
   "waiting",
-  "tickets",
   "projects",
   "sessions",
   "smoke-runs",
@@ -33,6 +31,8 @@ export function isHarnessPlaceholderScreen(value: string): value is HarnessPlace
 
 /** Screens that already exist in the app. */
 export type HarnessRoutePath =
+  | "/today"
+  | "/tickets"
   | "/usage"
   | "/settings"
   | "/settings/scheduled-tasks"
@@ -78,7 +78,7 @@ export interface HarnessNavItem {
 }
 
 export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
-  { id: "today", label: msg("Today"), target: soon("today"), icon: "today" },
+  { id: "today", label: msg("Today"), target: route("/today"), icon: "today" },
   {
     id: "waiting",
     label: msg("Waiting on you"),
@@ -90,7 +90,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "tickets",
     label: msg("Tickets"),
-    target: soon("tickets"),
+    target: route("/tickets"),
     icon: "tickets",
     badge: "tickets",
   },

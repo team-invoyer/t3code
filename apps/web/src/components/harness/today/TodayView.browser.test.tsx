@@ -1,0 +1,110 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { TicketSummary } from "@t3tools/contracts/tickets";
+import { page } from "vite-plus/test/browser";
+import { describe, expect, it } from "vite-plus/test";
+
+import "~/index.css";
+
+import { render } from "../../../../test/render";
+import type { TodaySession, TodayWait } from "./todayModel";
+import { TodayView, type TodayViewProps } from "./TodayView";
+
+const environmentId = "env-1" as EnvironmentId;
+
+const WAITS: ReadonlyArray<TodayWait> = [
+  {
+    environmentId,
+    threadId: "t-1" as ThreadId,
+    title: "KAS-042 coordinator",
+    branch: "feature/KAS-042",
+    kind: "input",
+    since: "2026-12-14T09:00:00.000Z",
+  },
+  {
+    environmentId,
+    threadId: "t-2" as ThreadId,
+    title: "NORD-121 coordinator",
+    branch: null,
+    kind: "approval",
+    since: "2026-12-14T09:37:00.000Z",
+  },
+];
+
+const SESSIONS: ReadonlyArray<TodaySession> = [
+  {
+    environmentId,
+    threadId: "t-3" as ThreadId,
+    title: "AKM-001 U3 · Rows",
+    branch: "akm-001-1-u3-rows",
+    activeAt: "2026-12-14T09:41:00.000Z",
+  },
+];
+
+function ticket(code: string, stage: number, overrides: Partial<TicketSummary> = {}) {
+  return {
+    code,
+    title: `${code} title`,
+    stage,
+    stageLabel: "Stage",
+    blockedReason: null,
+    project: null,
+    severityLabel: "Sev 2",
+    dailyStatusLabel: "Planned",
+    finished: false,
+    ...overrides,
+  } satisfies TicketSummary;
+}
+
+const TICKETS = [
+  ticket("NORD-121", 4),
+  ticket("AKM-001", 6),
+  ticket("INVOYER-021", 8),
+  ticket("KAS-042", 13),
+  ticket("BRC-2497", 12, { finished: true }),
+];
+
+function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
+  return {
+    dayLabel: "Monday, December 14",
+    waits: WAITS,
+    sessions: SESSIONS,
+    tickets: TICKETS,
+    ticketsFailure: null,
+    onRetryTickets: () => {},
+    ...overrides,
+  };
+}
+
+const state = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>("[data-harness-today-state]")?.dataset.harnessTodayState;
+
+describe("Today", () => {
+  it("switches between waiting, all clear and broke", async () => {
+    await using screen = await render(<TodayView {...props()} />);
+    await expect.element(page.getByText("2 things wait on you")).toBeVisible();
+    expect(state(screen.container)).toBe("waiting");
+    expect(screen.container.querySelectorAll("[data-harness-waits] a")).toHaveLength(2);
+    expect(
+      [...screen.container.querySelectorAll<HTMLElement>("[data-harness-part]")].map(
+        (group) => group.dataset.harnessPart,
+      ),
+    ).toEqual(["brainstorm", "coding", "testing", "blocked"]);
+    expect(screen.container.textContent).not.toContain("BRC-2497");
+
+    await screen.rerender(<TodayView {...props({ waits: [] })} />);
+    await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
+    expect(state(screen.container)).toBe("clear");
+    expect(screen.container.querySelector("[data-harness-all-clear]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-harness-waits]")).toBeNull();
+
+    await screen.rerender(
+      <TodayView {...props({ ticketsFailure: { unreachable: true, message: "timed out" } })} />,
+    );
+    await expect
+      .element(page.getByRole("alert").getByText("Invoyer can't be reached"))
+      .toBeVisible();
+    expect(state(screen.container)).toBe("broke");
+    expect(screen.container.querySelector("[data-harness-waits]")).not.toBeNull();
+    expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(4);
+  });
+});
