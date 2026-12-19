@@ -119,19 +119,19 @@ export function AddAccountDialog(props: {
   const save = async () => {
     setSaving(true);
     setError(null);
-    try {
-      await client.add({
+    // Promise callbacks, not try/finally: React Compiler skips components with `finally`.
+    await client
+      .add({
         label: label.trim(),
         reservedFor,
         token,
         identity: identityFrom(email, organizationId),
-      });
-      close(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSaving(false);
-    }
+      })
+      .then(
+        () => close(false),
+        (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)),
+      );
+    setSaving(false);
   };
 
   return (

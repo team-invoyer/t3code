@@ -89,12 +89,10 @@ export function WaitingView({ items, now, onCardAction, onApproveSettings }: Wai
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy !== null) return;
     setBusy(key);
-    try {
-      await work();
-      setDialog(null);
-    } finally {
-      setBusy(null);
-    }
+    // `.finally`, not try/finally: React Compiler skips components with a `finally` clause.
+    await work()
+      .then(() => setDialog(null))
+      .finally(() => setBusy(null));
   };
 
   const act = (item: WaitingItem) => {

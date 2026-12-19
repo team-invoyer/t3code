@@ -97,11 +97,8 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
   const archive = async () => {
     if (archiving) return;
     setArchiving(true);
-    try {
-      await onArchive(readyThreads);
-    } finally {
-      setArchiving(false);
-    }
+    // `.finally`, not try/finally: React Compiler skips components with a `finally` clause.
+    await onArchive(readyThreads).finally(() => setArchiving(false));
   };
 
   return (

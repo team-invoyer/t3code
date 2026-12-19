@@ -119,15 +119,16 @@ function SecretReplace(props: {
   const save = async () => {
     setSaving(true);
     setError(null);
-    try {
-      await props.onSave(value);
-      setValue("");
-      props.onDone();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt`The request failed.`);
-    } finally {
-      setSaving(false);
-    }
+    // Promise callbacks, not try/finally: React Compiler skips components with `finally`.
+    await props.onSave(value).then(
+      () => {
+        setValue("");
+        props.onDone();
+      },
+      (cause: unknown) =>
+        setError(cause instanceof Error ? cause.message : gt`The request failed.`),
+    );
+    setSaving(false);
   };
   return (
     <div className="flex flex-col gap-1.5 border-b border-border py-2">
