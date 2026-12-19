@@ -13,7 +13,15 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
+import { CREDENTIALS_WS_METHODS } from "./credentialVault.ts";
+import { HARNESS_ACCOUNT_WS_METHODS } from "./harnessAccounts.ts";
+import { HARNESS_GATE_WS_METHODS } from "./harnessGate.ts";
+import { HARNESS_PROJECT_WS_METHODS } from "./harnessProjects.ts";
+import { HARNESS_TOOLS_WS_METHODS } from "./harnessTools.ts";
+import { HARNESS_UNIT_WS_METHODS } from "./harnessUnits.ts";
+import { HARNESS_WAITING_WS_METHODS } from "./harnessWaiting.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { TICKET_WS_METHODS } from "./tickets.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -115,6 +123,32 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Harness owner writes: Invoyer posts and bookings, accounts, trust, folders, sealed tasks.
+  [TICKET_WS_METHODS.ticketsPostComment]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsCreateTask]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  [CREDENTIALS_WS_METHODS.credentialsLock]: AuthAccessWriteScope,
+  [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
+  [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,
+  [HARNESS_PROJECT_WS_METHODS.setRoot]: AuthAccessWriteScope,
+  // An answer is a message to the coordinator thread, as sending one there is.
+  [HARNESS_UNIT_WS_METHODS.answerParked]: AuthOrchestrationOperateScope,
+  [HARNESS_WAITING_WS_METHODS.actOnCard]: AuthAccessWriteScope,
+  [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.add]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.remove]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.setIdentity]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.pin]: AuthAccessWriteScope,
+  [HARNESS_GATE_WS_METHODS.distrust]: AuthAccessWriteScope,
+  [HARNESS_GATE_WS_METHODS.revokeSession]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.sessionStart]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.queueStart]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.scheduledApprove]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.scheduledRevoke]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.draftsApprove]: AuthAccessWriteScope,
+  [HARNESS_TOOLS_WS_METHODS.draftsDiscard]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

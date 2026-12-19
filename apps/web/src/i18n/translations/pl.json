@@ -24546,6 +24546,54 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "7acc9ae4c818a055": "Needs a new token",
+  "751ee64e5a493f47": "Out of usage",
+  "40408117ff8c81e1": "Near limit",
+  "dfd67ab7e798b8f9": [["prefix"], " only"],
+  "0950013acdd519e9": "Takes new work",
+  "c6f1fc225b088f6d": [" · resets ", ["time"]],
+  "dc29234d9da19952": "not measured yet",
+  "4c2fff759fba510a": ["Signed in as ", ["who"], " · Chrome"],
+  "478c3f678ac3eec3": "Signed in on this Mac · Chrome",
+  "0ad29fb4ff4c7e8c": ["Token in Keychain · ", ["who"]],
+  "f5b11a72b18abc05": "Token in Keychain",
+  "db9e39d47433158e": "5 h window",
+  "67a3ce4fde4e03a4": "This week",
+  "9224587b4aabe03e": ["moves at ", ["share"], "%"],
+  "890dc03562bb007d": [["account"], " only, never others"],
+  "7833c067471785d0": "Its tickets never run on another account",
+  "105869702a91ce4f": "Session uses Chrome",
+  "ad1c6d10afdacebd": [["account"], " (signed in)"],
+  "180837ec295b6442": "Chrome works only on the signed-in account",
+  "0a9573cf28e47f6d": "Pinned by you",
+  "06ce5c672e9b79d6": "The pinned account",
+  "d4b831a9a6b4ddb2": "Waits instead of moving when it runs dry",
+  "03b6aa0c8215b815": "Anything else",
+  "830aed835bee9beb": ["Most headroom of ", ["accounts"]],
+  "e1e01f6f4b27cf37": ["Moves at ", ["switchAt"], "% · new session at ", ["rollover"], "% context"],
+  "2c2c492e5d52b624": "Which account runs what",
+  "203d5b27a9b761d8": "first matching rule wins",
+  "86b28ae85d085bed": "Every account has room",
+  "ab5bf86afca07065": [["account"], " is near its limit"],
+  "1bb3a4e43d7c0e1c": [["account"], " is out of usage"],
+  "4b26c4616d79b630": [["account"], " needs a new token"],
+  "ef91a7f8b7226a7e": ["resets ", ["time"]],
+  "954512fdb436a517": ["moves to ", ["account"], " at ", ["share"], "%"],
+  "8ad964049a246cec": [["prefix"], " stays on ", ["account"]],
+  "861274b9b77c9e4f": "No smoke run for this session yet.",
+  "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
+  "dd6aa1c651d245b2": "Scoping",
+  "d87e7a2bb3c542f4": "Testing",
+  "6b5a66379d2600cf": "Verified live",
+  "4ac9b4a1bbe556dd": "Interview",
+  "1c04291df077e42f": "Smoke",
+  "d08274d07f35a253": "Session view",
+  "47236cd982637ec6": "Ticket",
+  "bb9911c19877658c": "Ticket rail",
+  "2141b335131e33b9": "oldest first",
+  "d3c7d3d7c457c952": "you",
+  "de69229a2886f20a": "Client",
+  "8851215d8dc4f68f": "Internal",
   "197b7c91ddd7ac59": {
     "t": "p",
     "i": 1,
@@ -24563,9 +24611,293 @@
   "26ea1bc60a71e117": "Waiting on you",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
+  "c0b7650ea37f185f": "none planned",
+  "080fb8a3786c1eda": [["count"], " planned"],
+  "081f690f8342ec3f": "Link",
+  "cec5eeccb0098637": [["name"], " · planned today"],
+  "dbd7d58350634075": "Open",
+  "018423c4f392991e": "Folder · generated",
+  "dac2929815030686": "Sessions in this folder",
+  "fe70705ac4e523bf": "No session runs here.",
+  "a2400c2a9b499621": "working",
+  "3b109154955a3b3b": "One unit at a time, each on its own branch.",
+  "135185c0717070d8": "Unlink",
+  "038543d9904222d8": ["Unlink ", ["name"], "?"],
+  "5d63778325e3fa89": ["No session runs in ", ["folder"], "."],
+  "2edc4969d30ebd9c": [
+    ["count"],
+    " sessions running in ",
+    ["folder"],
+    " will be stopped. Their branches and commits stay."
+  ],
+  "104d54a565a523ab": ["The folder stays on disk. Link ", ["name"], " again to pick it back up."],
+  "78d0d4276c0ae247": "Stop sessions and unlink",
+  "d7719ad37772dfe3": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "· made on Link"
+  ],
+  "c8bb682a364903a1": [
+    ["live"],
+    " live on ",
+    ["accounts"],
+    " accounts · ",
+    ["ready"],
+    " ready to archive"
+  ],
+  "17f925b37b929c9f": "Waits for your approval",
+  "06b6618cfc2df6a5": "Waits for your answer",
+  "ad34fde4d78f0523": "A guest message waits",
+  "a4d32670d79ceaba": "Waits on another session",
+  "65ecad0da667f33a": "Hit a usage limit",
+  "380962136a333acd": "needs sign-in",
+  "11c8f6e866adf83b": "no reading yet",
+  "61c1abe5624e0f58": [["percent"], "% · takes no work"],
+  "28e111e7496fb712": [["percent"], "% · moves work at 98%"],
+  "7688946627dfb62c": [["percent"], "% · takes new work"],
+  "ed0e83be5c4c238b": "Show",
+  "0135e4e7233bf233": ["Live ", ["count"]],
+  "f5f1e7a624b3a003": ["Ready to archive ", ["count"]],
+  "7b1bbcc2bcb4076c": "Ready to archive",
+  "eeb502c69763d585": ["Archive ", ["count"]],
+  "cc179544336c9988": "Sessions",
+  "3356383abf464f8d": "by account · one unit per ticket at a time",
+  "9e0e71048f2e77ca": "Archived",
+  "738671da4761114b": "No session is running.",
+  "88aafb793b67fa90": "Unit",
+  "1a11f9bb714ede9c": "Ready to archive",
+  "19aff4647ccfe6ae": "merged, idle, branch kept",
+  "0655e16549e03538": "Kept: coordinators, anything working or waiting on you",
+  "977162de96dabe4c": "Claude",
+  "6136820ac28050cf": "Every session runs on Claude Code. No other provider is offered here.",
+  "99dc2bc33b72657d": "Accounts",
+  "9b89e900e5629d7d": [
+    ["names"],
+    ". A session moves to another account when its 5 h window runs out."
+  ],
+  "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
+  "310e0f718d9f195f": "Invoyer",
+  "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
+  "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",
+  "33f26ea7b031bbfb": "none",
+  "558b7eb23f3b4f86": "Invoyer API token",
+  "7b98e1ea585844b7": "Paste the new token",
+  "4b600395ccdec9fc": "Connection",
+  "69a884e0636c4ba8": ["Signed in as ", ["account"]],
+  "e26ba4befb33c649": "Token refused",
+  "dbfd23b409ea801b": "Writes to Invoyer",
+  "0ec10820d395d1ab": "Comments, stages, flowcharts and time entries wait for your click. This cannot be switched off.",
+  "19f08e443df08b3f": "Every Invoyer project gets one folder in the root folder. You never pick a project folder by hand.",
+  "954aa27a46a70cce": "Projects root folder",
+  "75313737ce3a2563": "New project folders are created here. Changing it does not move existing folders.",
+  "a573fa488e1631b2": "Folder names",
+  "c9cc11560ad61fa5": "The Invoyer project name in lowercase kebab-case. A taken name gets -2, -3.",
+  "88c9bde9e55c5c97": "1Password",
+  "d009fe9be098fe36": "Test sign-ins are filled from 1Password after Touch ID. Values never reach Claude.",
+  "e2c89181a8cf7224": "Vault access",
+  "fd15403d8d7e1beb": "Unlocked for a day after Touch ID, kept in memory only.",
+  "4b475398598cfee3": ["Unlocked until ", ["time"]],
+  "cd3923b83a6b1d3b": "One push per wait, never one per question.",
+  "05fe1c36b4d74a29": "Push when something waits on you",
+  "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
+  "1b2f8d3a2f992d34": "Sound",
+  "6ea9c6ae2c1d172d": "Play a sound with each push on this Mac.",
+  "8d485be639b7f896": "System follows macOS.",
+  "5b7851c25acdca4e": "This Mac",
+  "4631624c22c4565f": "Not served by this server yet",
+  "13277a5de01bf04c": "Save to Keychain",
+  "a1da9e8a8c382d1f": "Accounts & usage →",
+  "b7088cd1c566d9c9": "Replace",
+  "a94c3119d2abd775": "Always ask",
+  "facfa23082bc2bd2": "Change…",
+  "65994c9b6c8c1ae0": "Garden booking → garden-booking",
+  "814aeb3be245e800": "Locked",
+  "d66acc85dbaf648c": "Lock now",
+  "fdd81c55ee7946f3": "Light",
+  "cd8ccd4b937873e1": "Dark",
+  "5ae7fd1fc9c3f5a9": "System",
+  "2d72e348cd7dadaf": "24-hour",
+  "b75edcf79be6e81d": "12-hour",
   "f9b9005fe80547bb": "Smoke runs",
   "be2737f38221fad0": "Council",
+  "b8a476b047eed214": "High",
+  "1385dbf1d12edecf": "Medium",
+  "864a3c4e018e6a72": "Low",
+  "f2a6727a3a6fe025": ["Fixed · ", ["commit"]],
+  "8a6ffd7ab8906951": "Rejected · you agreed",
+  "3d351df57c2cb22f": "Reopened",
+  "2658694e4e3791d5": "Rejected",
+  "c98fda3ccbfd9f45": ["round ", ["round"], "/", ["rounds"]],
+  "a67ff7ecad63957e": "Part 1 · spec and plan",
+  "18ed4f190240dc72": "Part 2 · ticket diff",
+  "2695a7d77fa100ca": "Fixed inside the plan",
+  "4dd5dcd1c15b1857": "Parked, outside the plan",
+  "c855f0378b0180fd": "Rejected, reason logged",
+  "e81ee963dac986f2": ["Lens ", ["index"], " of ", ["count"], " · Fable · read-only"],
+  "5efecd0a7d1dee95": ["Round ", ["round"], " · meets target"],
+  "c0632754a7f9a225": ["Round ", ["round"]],
+  "ae61c5dc38c095bf": "Reviewed diff",
+  "7b3f68d28f6fc3d4": "Ticket branch",
+  "cc180e46c6db51cb": "Base → HEAD",
+  "3621b68bdaed7854": "Skipped",
+  "3c166b3246d7d552": "Fable usage",
+  "93b89b62b671b9d8": ["tokens · ", ["estimate"]],
+  "7654383fc2b46fa3": "Into the review packet",
+  "2f5aecc8994456dd": "Scores per lens and round",
+  "69ea44cef424204c": "Fixes, deviation log",
+  "01b217fb5015c0c3": "Parked questions, one batch",
+  "6deb5c4b55d294bf": "Rejected, with Opus's reason",
+  "07893dcc89e7dc42": [["lens"], " stayed at ", ["score"], "/10"],
+  "504e40be73745ef8": "Parked · not in plan",
+  "afcd4b660800c057": "Fable council",
+  "5c10ea72bab58899": "findings, each checked by Opus",
+  "dc4be1bc113db7c2": "Severity",
+  "6607d0536fcf93c2": "Fable found",
+  "e1670daa8cb5a48a": "Opus verdict",
+  "2e3ba5e1f6628a13": "Fable",
+  "259f59ab95209ac7": "Opus, why not",
+  "db4240b0fc67bf81": "Was Opus right to reject this?",
+  "64b87bf76a82ce96": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Reopen makes it a Part 3 question."
+  ],
+  "182049c015041be2": "Reopen",
+  "480ac999b9db4434": "Agree",
+  "672e3da59baf745c": "Every session belongs to one Invoyer task",
+  "8c96555f48a5d230": "Which task?",
+  "e55bb522481cd6ed": "Type a task code. Harness reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
+  "43c366c62b8a1db5": "Task code",
+  "9c96c78dd716c2a4": "↵ to start",
+  "d27c7b7f935983a2": "That is not a task code. Type only a code, such as KAS-042.",
+  "baa04cad3ac9f8ba": "Only a code. Subtasks work too, for example NORD-121-2.",
+  "a7ed47da1606baa2": "Reading the ticket…",
+  "e2b0c9c7365e5c5e": "Planned today",
+  "2a918bc0125e40b2": "from Invoyer's day plan · click a row to fill the code",
+  "356d3a79b51bcbb3": "No tasks planned today.",
+  "a30f97d7f85ecb99": "Selected",
+  "32cb4331fc83cd91": "Done",
+  "69e30285167004f8": "Use",
+  "898ab6a4db43fed1": "Blocked · opens on its questions",
+  "6f82e5561e5452d9": "→ 1 · Brainstorm",
+  "1c47f3d480cc6b50": "→ 2 · Coding",
+  "c97eb0686bedf80d": "→ 3 · Testing and shipping",
+  "c1608c600720038f": "Session preview",
+  "667be825b872299d": "Stage",
+  "0e604ca6977c5bad": "Part",
+  "98b28d934fd1a647": "Folder",
+  "75f1b7bbfc2766a7": "Project has no folder",
+  "897bd2a552cd93f6": [["branch"], " · own branch"],
+  "c8644de644b02c40": "On for this main session",
+  "73c4c8ed7bde2759": "A session already runs for this task.",
+  "7c323eaf873c19d0": "Open",
+  "71ac42bc2f9fedb9": "Link the project to a folder first.",
+  "eddd8981d498d039": "Link →",
+  "af060fe59e0d4c26": "Starting… opens when ready",
+  "1999e4d8a19f0152": "No session runs for this task yet.",
+  "aa13b4a6ea7d5f2c": "Start",
+  "638c393e8c2d5f24": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": no such task in Invoyer."
+  ],
+  "3f359c86d7ebbc73": "Create failed: title is required.",
+  "65b3d7543d8dae1d": "Check the parent task code first.",
+  "432195ef339aa332": "Choose an Invoyer project.",
+  "38e7af5370adf74f": "Creates a task in Invoyer, in any project of your account",
+  "00cdfd207d2082e5": "Creates a task in Invoyer. A parent code makes it a subtask in the parent's project.",
+  "8ec182c6aebcc49a": "from the parent task",
+  "b8280dcc9dac7ca8": "Title",
+  "8061c2e4e7350182": "Type",
+  "c0e7bd863947f038": "Feature",
+  "21da04966da4823c": "Parent task code (optional)",
+  "8b5b2fbffe4de26d": [["title"], " · the new task becomes its subtask"],
+  "5a3823e49fd14abd": "Create in Invoyer",
+  "4fd1506411253dd7": "Stage starts at 1 Not started",
+  "0ffd0e182b737e18": "Invoyer did not confirm the task. Check Invoyer before creating it again.",
+  "01ecf9026232198a": [["code"], " created"],
+  "28befbffe9e8b836": "Task created",
+  "9d0af886a401e614": "Brainstorm",
+  "0e965cd55c7930e7": [
+    "Parent ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " not found in Invoyer."
+  ],
+  "0b35ecf0fdc05404": [["name"], " is already linked to ", ["folder"], "."],
+  "c76436609a180f1f": "Projects · link an Invoyer project, its folder is made for you",
+  "cd8c7109a2ddf1bb": [
+    "Pick an Invoyer project. Its folder under ",
+    ["root"],
+    " is created or reused; sessions start there."
+  ],
+  "ef5a9794f2f7e472": "Invoyer project",
+  "96a4b3aa42b8132e": [["name"], " · ", ["folder"]],
+  "586d1119463578af": "Name in Harness",
+  "3b8c14345759d0e5": "Filled from Invoyer.",
+  "3ae80371d0b2f63e": "Generated",
+  "f8f21ce4d3afa096": "Created if missing, reused if present. Root folder is set in Settings.",
+  "47d6ff1f1ce9259b": "Create project",
+  "1af428980186779a": ["Invoyer projects, each in its own folder under ", ["root"]],
+  "a8d399da32f1959a": [
+    ["linked"],
+    " linked · ",
+    ["notLinked"],
+    " not linked · each Invoyer project gets one folder"
+  ],
   "78cf6da4466c441e": "Accounts & usage",
+  "42bc3cae6f8ab6dd": [["count"], " Claude subscriptions on this Mac"],
+  "9b8cb359d2026cd5": ["Remove ", ["account"], "?"],
+  "ece51caa95aa12d4": "Signs in as…",
+  "6d8cb9eb7c0c2a8a": "Ticket is",
+  "dc6a4a20be84a6ac": "When",
+  "7005e256dc4cabe1": "Why",
+  "3f84c55f4ae4d92f": "This server does not serve Claude accounts yet.",
+  "850de7fe02986b26": "Reading accounts…",
+  "bf2b05f7577cac70": "Its token is deleted from Keychain. Sessions on it move to another account; a session pinned to it waits.",
+  "88ece39da5270cc6": "Remove account",
+  "c85f116ee91b8160": "Signs in as (email)",
+  "f93690fc3b338c77": "Organization ID",
+  "05a4b7c258abefb6": "1 · Name",
+  "35b27399771181ff": "Short, shown on every session it runs.",
+  "15baddd1da44ce4b": "Night",
+  "05502173cb5617bf": "2 · Sign-in token",
+  "5dbac9bcba13d108": "Shares your one ~/.claude: settings, hooks, memory.",
+  "7e986ac0ba81e336": "3 · What it runs",
+  "400a67731df57ccf": "Ticket prefix",
+  "2e306d1a8a116505": "Add a Claude account",
+  "8d7b9e0cb33cb1b1": "Token stays in your macOS Keychain, never shown or copied.",
+  "59caba07f1f82bc6": {
+    "t": "p",
+    "i": 1,
+    "c": "Signed in as that account, run in your terminal"
+  },
+  "fcf8148f567f8923": "Paste the OAuth token it prints",
+  "3637556c1f0952ee": "Any work, when it has the most headroom",
+  "a346192160d4c8b1": "Only these tickets",
+  "f08d399c3076d872": {
+    "t": "p",
+    "i": 1,
+    "c": "When Chrome is signed in as this account, its sessions count as this account too."
+  },
+  "69f78e3acbbbfe12": "4 · Moves work at",
+  "6e1dca903d636a31": "of 5 h window",
+  "d293e72123a03f06": "Waits for a valid token · saved to Keychain",
+  "d702b8678267ba3a": [["account"], " signs in as"],
+  "c14bb98eec923492": "The claude.ai email or organization of this account.",
   "6faa93db80056358": "1 · Brainstorm",
   "c8ba11ed52e3bdac": "2 · Coding",
   "156f36d67d08ae7e": "3 · Testing & shipping",
@@ -24576,8 +24908,836 @@
   "7e4c0d20eb03e69d": "Run & preview",
   "ca31a524af20ad2e": "Scheduled",
   "795989502de991f3": "Servers",
+  "75bc1dbdec071e71": [["hosts"], " hosts · ", ["trusted"], " trusted"],
+  "30789bc0c0299941": "Trusted for reading",
+  "f8e42d6e42292409": "Commands that only read run here without asking, in every session.",
+  "cca12782a68e8720": "Stop trusting",
+  "2b3cd0040db5bb90": "Allowed for",
+  "7fba14277134e6b9": {
+    "t": "p",
+    "i": 1,
+    "c": "Every shell command that reached a server, and what you answered. Hosts are the ones the commands named."
+  },
+  "9374d4c6df3287c4": "This server does not serve the gate log yet.",
+  "931e3d5601f76c4e": "Reading the gate log…",
+  "660b07d99bc0f923": "No command has reached a server yet.",
   "512c0fd8ae5f4b68": "Archived",
   "1c7369dcc388381f": "Rules & gates",
+  "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
+  "4015575549697876": "Read-only · Harness never edits your hooks",
+  "e96a7de0f31d3980": ["refusals, ", ["days"], " days"],
+  "c7e43bbfea0fd611": [["days"], " days"],
+  "dbfb7d9c1aafe0ac": "not your hooks",
+  "aed99b7e2a2d8e9b": "What got refused, and why",
+  "a4bdf1e7a245f82d": "gates passed without you",
+  "3512292ff5f81c28": "This server does not report hook refusals yet.",
+  "773997d87ddb9b56": "Reading hook refusals…",
+  "3e9ac26310c6dfdc": "Rule",
+  "cb1e93127d6b258e": "Refuses",
+  "b4024c6b4545abab": "Most common reason",
+  "0f44d6b9fe62e141": "What would help",
+  "851171c15c8222b6": "allowed once",
+  "85eb4c23bd6decb3": "allowed for session",
+  "12ab54ae39ef4fc5": "denied",
+  "d2460f55395b2c6d": "closed unanswered",
+  "04f5b9dcb17b18a7": "trusted for reading",
+  "2a733a608975922c": "refused",
+  "a1abb4f00b6b0558": ["Stop trusting ", ["host"]],
+  "5ba39b2ddc2f451b": "1 command",
+  "b03221ca3409bd84": "1 command · ask every time",
+  "1d990ea9290fef93": [["count"], " commands"],
+  "fc269b64ddb0f7c3": [["count"], " commands · ask every time"],
+  "819a9475a3bd8681": "Your Chrome · headed",
+  "878bf8f62a67315a": [
+    "Your Chrome · headed · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · live view"
+  ],
+  "0fc17d240ec3c0a5": "Your Chrome · not connected",
+  "04bb190d1b4938c1": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " Claude driving · tab ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0137f0bc250f5ec9": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " no live tab"
+  ],
+  "d582a9695128835b": "Live view of your Chrome",
+  "ef3c14c69a821ab1": "The mirror of the tab Claude drives arrives in a later update.",
+  "f1ab8f84c143000d": "No live view.",
+  "06f495d999a6a5b3": [
+    "No live view. Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " has not run."
+  ],
+  "1613d1d5923067d7": "The live view of your Chrome comes back here once Claude in Chrome reconnects.",
+  "0e88dac7ddf70b5d": "Pass",
+  "9ffcada7bdad00d9": "Asking",
+  "29150f26a842d812": "Feedback",
+  "6a66844b150265fb": "Smoke steps",
+  "e4518ce077bd1741": "What is wrong?",
+  "ccc1ac6411a26eee": "Current step",
+  "532d011dbc0844f5": "Running in your Chrome…",
+  "fe0ab0d3afbe9a02": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " passed"
+  ],
+  "af5fa1f1026c6064": [
+    "Browser ·",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": "your Chrome (Claude in Chrome), never headless"
+    }
+  ],
+  "b70487644350f3c1": "What is wrong?",
+  "63fca2b5001c46c8": "Final confirmation: your click counts the pass",
+  "fb2b7f680ba47a1d": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "smoke-pass ",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "· ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " Pass, review packet ready"
+  ],
+  "e4327bff994b8fa4": "Yes, PASS",
+  "216cb13e51775c2c": "Not yet",
+  "fc76e892203d6835": "Your answer: PASS.",
+  "fc065097388217a3": "Your answer: not yet.",
+  "ef72aa560b77e35a": "Action",
+  "6c61c984988dc823": "Expected",
+  "00501db0d04cf5b0": "Actual",
+  "15a20c2f855e9597": "Claude runs this step in your Chrome next.",
+  "5b0c6475d0758cfe": "Pass",
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "7d612c304551caa1": "rerun",
+  "3f225cccb28ff1cd": "paused",
+  "f0902ed41a97bf21": "Smoke run",
+  "c5b97797cf85cbf8": "Actual · not run",
+  "ac783948a1e5c605": "Actual · matches",
+  "7234ead4687fa950": "Actual · differs",
+  "8f5cee957a0e46b2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "·"
+    },
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " clean ",
+    {
+      "t": "span",
+      "i": 4,
+      "c": "· tree"
+    },
+    " ",
+    {
+      "i": 5,
+      "v": "v"
+    }
+  ],
+  "2c2d9a70d84b53b5": [
+    "Tests ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "69edf56248c846ca": [
+    "Smoke steps ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ca3e1818c166ad97": [
+    "Smoke ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · blocked"
+  ],
+  "3665ed1638fca5bb": "smoke-pass",
+  "08dde65568e81716": "Push + PR",
+  "b6b438c2b0358898": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fix this run"
+  ],
+  "ff81e9783fa55d1f": "blocked: Chrome not connected",
+  "6fd1c8f7c224b187": [
+    "Plan · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " steps"
+  ],
+  "07ff71acb2b83dc4": "Your Chrome isn't connected. Smoke steps only run in your real Chrome.",
+  "48520532eb831593": [
+    "Run ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is blocked at step",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Nothing was skipped or passed."
+  ],
+  "626288439eb06380": "Reconnect Chrome",
+  "7cea0eef9412bbc4": "How to connect",
+  "2cf2fa0714c43f6f": "Open your Chrome, signed in to the Claude in Chrome extension on Main or the BRC login, then press Reconnect Chrome.",
+  "fe22e4beaa284bc1": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · paused, waiting for your Chrome"
+  ],
+  "2957710c62ffc1e2": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · acceptance criterion",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "06061088ebfd8216": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "e436aad90b6eda4a": "Waits for your Chrome. No result until the step runs there.",
+  "11595410c0340e9f": "Running in your Chrome…",
+  "24155a76671033a6": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is paused"
+  ],
+  "e75df307e14873bf": "Starts in your Chrome when it reconnects.",
+  "cfd9b6444f82d865": [
+    "Does step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pass?"
+  ],
+  "3f349d33296e6519": "Your click is the answer.",
+  "b318bf0572074de5": [
+    ["running"],
+    " running · ",
+    ["signOff"],
+    " waits for sign-off · ",
+    ["unfinished"],
+    " left unfinished"
+  ],
+  "c13042cda0599bb7": "Local · Chrome",
+  "d2ece42e39996712": "Production",
+  "d5dbd93227aec821": "Operational",
+  "cd8319aca11eebf1": [["step"], " waits on you"],
+  "b1b6f997d6beafc5": "Needs prod-smoke-pass",
+  "aedad50ca49e1bef": "Unfinished · stale tree",
+  "31f9046be68367dc": ["Blocked · ", ["reason"]],
+  "30d352c8ab5ecfd8": "PASS · you confirmed",
+  "1c9b7e94746b8384": "Open step",
+  "e4a8231595b1df3b": "Evidence",
+  "95fa44cf8a008296": "Packet",
+  "708fc486a8cae8c3": "Open in chat",
+  "4e87e902dffe3485": "Run",
+  "7080158a5308bbb1": "Open coordinator",
+  "8a4135435259f85f": {
+    "t": "p",
+    "i": 1,
+    "c": "Connecting…"
+  },
+  "f3f4a279c92b932c": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading the ticket…"
+  },
+  "88e57540fa5032df": ["Subtask of ", ["parent"]],
+  "8ff24541a0c1c3aa": "13 Blocked",
+  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
+  "f644984768bc72fc": ["Next: ", ["next"]],
+  "a20913e5862301dd": "Parked questions",
+  "c0666655552f1124": "Deviation log",
+  "15c113272adb22db": "Next action",
+  "39aed903102d01b0": [
+    "Comments · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
+  "aad1381c6c91c05a": [
+    "Handoff updated ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "669650bc2aa7bfc9": "Shipping gates",
+  "51d18c7c64700295": [
+    ["position"],
+    " of ",
+    ["total"],
+    " · answers go straight to the coordinator"
+  ],
+  "d214ea6f26024cf5": "Handoff",
+  "2809aeaf6482b9b8": "Your answer",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "f4b0995fb077c676": "No coordinator session yet: answer there once it starts.",
+  "be2fe65a261f7069": "Your answer goes into the deviation log and the plan.",
+  "cada2fc8524f284f": "Skip",
+  "1e65aeebeded41f8": "Answer · send",
+  "c101b8cfff65862f": "Answer · next",
+  "e4247e75a9495235": {
+    "t": "p",
+    "i": 1,
+    "c": "Answers sent to the coordinator ✓"
+  },
+  "fc7c673f0a4ad727": {
+    "t": "h2",
+    "i": 1,
+    "c": "Parked questions"
+  },
+  "279c841591df973e": "Ticket",
+  "a50770c38e454091": "Status",
+  "0111ef4d061a94d9": "Open in Invoyer ↗",
+  "09711d7c9781e8e6": ["Comments · ", ["count"]],
+  "2d6755d3d9ef4457": "Internal",
+  "bf1dad624c1aa432": "Comment to the client",
+  "00be3924e675c1be": "Write to the client…",
+  "1e918ad6fb33c8dc": "Visible to client",
+  "40929e8c086d5e8d": "Post",
+  "f68404e15c50cbd7": "Flowchart",
+  "32b9a8aee18479fd": "Posting…",
+  "c15280d061337dec": "Post",
+  "741cb133e5da1d1e": "just now · Posted · Read back ✓",
+  "96d6c06cd009555d": ["Not confirmed: ", ["reason"], " Check Invoyer before posting again."],
+  "8a5f2152d95e8196": ["Not posted: ", ["reason"]],
+  "8cedb2bd82fd25df": "Not recorded in the handoff.",
+  "bfe85adc7e9e845b": ["Stage ", ["stage"]],
+  "42b194ab9b2ec14c": ["Stage ", ["stage"], " · ", ["label"]],
+  "ff4e39d76a1d93e3": "Handoff read from Invoyer.",
+  "aeee088202e7326d": "No handoff in Invoyer yet.",
+  "e22e66f30eb96ea1": "booked · no quote yet",
+  "c492e03acb1fe166": ["booked of ", ["quoted"], " h quoted"],
+  "83b7bf5f7dd25b5a": {
+    "t": "h3",
+    "i": 1,
+    "c": "Description"
+  },
+  "b08e8da37d7061b1": {
+    "t": "p",
+    "i": 1,
+    "c": "No description."
+  },
+  "6dfc4aacd21d152f": {
+    "t": "p",
+    "i": 1,
+    "c": "oldest first"
+  },
+  "8acaf76b43a8033d": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading comments…"
+  },
+  "0c5326a9191ea430": {
+    "t": "p",
+    "i": 1,
+    "c": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts."
+  },
+  "57768518fad1574f": {
+    "t": "h3",
+    "i": 1,
+    "c": "Coding-start confirmation"
+  },
+  "9b436856a404c3ad": {
+    "t": "h3",
+    "i": 1,
+    "c": "Git"
+  },
+  "706d06f58b38d4ca": {
+    "t": "h3",
+    "i": 1,
+    "c": "Invoyer"
+  },
+  "f6be02406366f89b": {
+    "t": "h3",
+    "i": 1,
+    "c": "Accounts"
+  },
+  "c0058897bfe2f034": {
+    "t": "p",
+    "i": 1,
+    "c": "Coordinator"
+  },
+  "bda18660868dc85b": {
+    "t": "p",
+    "i": 1,
+    "c": "Units"
+  },
+  "f9cfe3df99fbbf03": {
+    "t": "h3",
+    "i": 1,
+    "c": "Hours"
+  },
+  "93849429f2f9c36d": "Scope, spec, plan, coding-start confirmation",
+  "fa27ade9e10e0db9": "Units, tests, council",
+  "c5deb022be4e5233": "Smoke, sign-off, PR, deploy, prod smoke",
+  "79ebf44dd5ccdc02": "Blocked on you",
+  "d60b6b409d88cae5": "Merged",
+  "bd0e898755773512": "Coding",
+  "225beca6f100014b": "Done",
+  "717fac18f45bb136": ["Parked · ", ["count"]],
+  "aff9d5d1cb607e6c": "Parked",
+  "79739f826d20799e": "Units",
+  "e5d4205547acdb2b": [
+    ["merged"],
+    " merged into ticket branch · ",
+    ["working"],
+    " coding · ",
+    ["parked"],
+    " parked"
+  ],
+  "500cc78540194531": {
+    "t": "p",
+    "i": 1,
+    "c": "No units have run for this ticket yet."
+  },
+  "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
+  "87798404510b7423": [["day"], " · offline"],
+  "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
+  "035d06ddb6bfb7f9": [["day"], " · ", ["count"], " planned in invoyer.cloud"],
+  "f1f213c3f2410943": "Today's tickets",
+  "e75152b0dcd02d3e": "Previous day",
+  "5137a60a56319578": "Next day",
+  "f81a3f142398a4d6": ["Offline · last synced ", ["time"]],
+  "9afabee8febadffa": ["synced ", ["when"], " ·"],
+  "8c5d3c404c423dbc": "Invoyer unreachable",
+  "264e01f0e39de553": "Invoyer refused the request",
+  "a806c553f6253c3c": [
+    "Showing the plan as synced at ",
+    ["time"],
+    ". Changes made in invoyer.cloud since then are not here. Retrying every minute."
+  ],
+  "8744dfcca034263c": [
+    "invoyer.cloud has no tickets on ",
+    ["day"],
+    ". Plan the day there, or pick up work that is already running."
+  ],
+  "db046871e24073f1": "Today",
+  "6264a1d344c9a130": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "scheduled"
+    ]
+  },
+  "fa5eb979b0fd6d2c": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "open"
+    ]
+  },
+  "0455ba2a735ff4be": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "done"
+    ]
+  },
+  "1af05cf9a10bf84a": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "failed"
+    ]
+  },
+  "f5fa805209ef52e0": "Nothing planned for today",
+  "ce8dcbfc5d0642a0": "Nothing planned for this day",
+  "8a23b4350e2052a2": "Night queue →",
+  "d929dbb28d48fd23": "Projects →",
+  "7bf6a1c8ed5f61fd": "Ticket",
+  "35dfd187a3f73c68": "Kind",
+  "1626883d1d042969": "Your answers",
+  "d3e8bb7d23e4f51a": "State",
+  "54bf205fe01f6253": "Tree",
+  "2ff275483f2aa51d": "A run passes only when you answered Pass on every planned step of the current tree. Runs left half-way stay listed here instead of getting lost.",
+  "3ac8ed47fe50bd34": "Title",
+  "5692b3d251f7d53a": "Stage",
+  "b2279a731bf8d2c4": "No severity",
+  "d21201ec02af9f4c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " ticket"
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " tickets"
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "2c2b24a14425fd39": "Nothing waits on you",
+  "ac4841a5b75928fb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thing waits on you"],
+        "other": [["count"], " things wait on you"]
+      }
+    ]
+  ],
+  "5430530a26ce1a0d": "Invoyer can't be reached",
+  "2d6bbcedecd67ac9": "showing last values · retrying every minute",
+  "1e87bda69b6f79d8": "Question waiting",
+  "23f23c55a721fd00": "Action needed",
+  "82ac10d9f24b6361": "Guest message waiting",
+  "31e0a8e400993631": [["kind"], " · ", ["branch"]],
+  "f8509a157e78fd4f": "you present",
+  "ced5a9e4b722c052": "runs without you",
+  "8fb49a3349de6d96": "waits on you",
+  "649abe341bc4f65d": "Tickets by part",
+  "7296426279f3f28d": "synced from Invoyer",
+  "fcfb6e9741c944d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ticket"],
+        "other": [["count"], " tickets"]
+      }
+    ]
+  ],
+  "99d66bb16d62a1e1": "Live sessions",
+  "a46e8c8722669f88": "All clear",
+  "8951fc74cc2eb122": "Session",
+  "2543655df54b5176": "Active",
+  "688a485eee0c4d91": "No sessions are running.",
+  "fcbec761045417e4": [["tasks"], " tasks · ", ["sessions"], " sessions"],
+  "6132c51607852907": "Tasks and sessions you filed away. Nothing is deleted; bring any of them back.",
+  "a388689a0d693868": "Nothing is archived.",
+  "dc3396433065dd40": [["count"], " sessions"],
+  "28842822595d9409": "Unarchive task",
+  "b3252d9bc2bc30e2": [["count"], " waiting for your approval"],
+  "8fa5bcaca6893299": "Texts an agent wrote for a ticket. Nothing is posted to Invoyer until you approve it here.",
+  "ef07f9cfccb6768f": "No drafts wait for you.",
+  "921e3bd5a8662117": "Decided",
+  "aa0fe2772dc0e467": "Posted",
+  "9fd7185fd4db956e": "Not confirmed",
+  "5b50f9a9b2b9cce0": "Discarded",
+  "9df1a749499f45ee": ["Draft for ", ["code"]],
+  "f0597df76437b529": "Comment to the client on",
+  "343376b3e5c06c16": "Written by the agent, not checked by the app",
+  "ca3fc21a475adade": "Draft text",
+  "f9e5aaa1424ff5d6": "5 hours",
+  "1f55f62d59526099": "Fresh sessions (context rollover)",
+  "aedeba1a823ec1de": "a session handed its work over",
+  "68a42bcac159d102": "Account moves",
+  "9341792b92469719": "the first turn after each re-reads the conversation",
+  "5ad1ee7a4e4f26a3": "Tokens, all accounts",
+  "8a4ab48b0877f257": ["across ", ["sessions"], " sessions, ", ["turns"], " turns"],
+  "373f87a5b109a23c": ["Other ", ["count"]],
+  "6a6c3a0c4ad4c376": ["Last ", ["days"], " days"],
+  "1b44a12cd3d0d756": ["Last ", ["days"], " days · ", ["count"], " Claude accounts"],
+  "339a176797140bff": "Usage window",
+  "404eb7c2074fc8e3": "By ticket",
+  "74dadde9f8390c68": "Turns",
+  "8cec1176c1bb3e29": "By session",
+  "a93bf1295786542a": {
+    "t": "p",
+    "i": 1,
+    "c": "Where the Claude accounts' usage went, and how often sessions moved or started fresh."
+  },
+  "289f06c3b7016810": "7 days",
+  "ae0c51d5246138f4": "30 days",
+  "a786c6189a41619f": "Reading usage…",
+  "876287577a7f10a6": "This server does not report usage by ticket and session yet.",
+  "e970908c2dd95ed7": "sorted by what each one holds up",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "ed51a237ef0973cf": "No units are running.",
+  "6001bf18284e077e": ["Working · ", ["count"]],
+  "6ec30ce0d6ff3436": ["Done · ", ["count"]],
+  "c4e742ee276d9653": ["Merged · ", ["count"]],
+  "e910e50e1ade50df": "Nothing working",
+  "a4758da622191505": "No questions",
+  "0446614fefccb013": "Nothing to merge",
+  "3c103fe63c14cd25": "Nothing merged yet",
+  "607ebc3bd4e7b31c": "Answer in Waiting on you",
+  "68a2a6aa3c1472b9": ["Gates ", ["count"]],
+  "9e42f39599b3323e": ["Questions ", ["count"]],
+  "e44abe3a803d97ed": ["Hours ", ["count"]],
+  "0de0777384776205": ["Setup ", ["count"]],
+  "b442f72973694d2f": "Holds up coding",
+  "391d55fd810b74b9": "sessions sit idle",
+  "a09c76e81edb8a71": "Holds up shipping",
+  "be5aaac6ae7fc28a": "done, needs your sign-off",
+  "be0c6f1bfbaf838b": "Bookkeeping",
+  "9a31686290d784ca": "nothing waits on it",
+  "f8e9b67072062868": "Setup needs a hand",
+  "5f9a28c662242255": "not decisions · not in the badge",
+  "1705afe34eca17a7": [["decisions"], " decisions · ", ["setup"], " setup"],
+  "3484f2d2fbbb88a5": [["decisions"], " decisions · ", ["setup"], " setup · oldest ", ["age"]],
+  "ce8ef3cc53633d19": ["Reply to the client on ", ["code"]],
+  "f907ddc252eca980": ["New task from ", ["code"]],
+  "c8c97c2d3caf791c": ["Time entry on ", ["code"]],
+  "7ae1e7f5f57aacbf": "Approve and post",
+  "59e04f7f3cf2ae7c": "Done editing",
+  "b85c3dca803f1992": "Edit",
+  "1abf6226cbbaa6cb": "Discard",
+  "50006679d4408ebd": "Edited by you · posts your text, not the agent's",
+  "44b90516a6a733ad": ["From the session ", ["threadId"]],
+  "fd0a7c2b18ce228b": "Not started",
+  "42741d2308e14de5": "Scoped",
+  "533468f2083c2124": "Spec approved",
+  "72b7637aa9ea3334": "Plan created",
+  "14a7287525ded1cd": "UI approved",
+  "b02420ef9e5a091b": "In development",
+  "706169b1bdab5808": "Ready for testing",
+  "44d33c7edd1b54b7": "In testing",
+  "0439b4271d28b36a": "Ready for shipping",
+  "c543324cf83495f8": "Shipped",
+  "815748e11faa6947": ["Today · ", ["count"], " planned"],
+  "f2ed477e0e23cb6a": "Runs unattended once its coding start is recorded and a local project is linked.",
+  "d5d9dc8f732a595e": ["Start ", ["count"], " tickets"],
+  "3f220f46ec01d380": "From today's plan",
+  "662e3ae3e8b01842": [
+    ["ready"],
+    " of ",
+    ["count"],
+    " ready to run · stage 5–6 with coding start recorded"
+  ],
+  "02efb1f243cbcd64": "Title · why",
+  "e513dbb150bb089b": ["Queue ", ["code"]],
+  "1951d449b762585a": "Started tickets run units one at a time, each on its own branch. Nothing is written to Invoyer until you click.",
+  "53e315bf7491a61d": "Started from the queue since yesterday",
+  "ef78fde98cef6e0f": "Nothing started from the queue.",
+  "dd08e7ed20bd005f": [["running"], " running · test lock held"],
+  "2efce6b0e7758891": [["running"], " running · test lock free"],
+  "d8454b205b61980f": "Dev servers, the shared heavy-test lock and local mail. Commands stop when the app quits.",
+  "e247ea30facc5811": "No commands yet.",
+  "85a52700c61c0ced": "Address",
+  "afd24855745e9737": "heavy",
+  "b57131196f568fab": "Test run lock",
+  "32f3b8b16e35a1fa": "Held right now",
+  "8b55896cd9047cf2": "Free",
+  "59ce2628e735ab4a": "Local mail · Mailpit",
+  "1c7b6ea980f9e254": "Mailpit is not reachable",
+  "610572418159e35f": [["count"], " caught messages"],
+  "1f49c51a5f1d6317": "Nothing sent locally reaches a real inbox.",
+  "8349544a71e6d9ff": [["count"], " tasks · ", ["waiting"], " wait for your approval"],
+  "4267f4b09aba96b8": "A prompt on a schedule, run as a session in its project's folder. Tasks an agent adds stay off until you switch them on.",
+  "cd92b8eec2973007": "Add a scheduled task",
+  "c6622746be9fbb35": "No scheduled tasks.",
+  "11eee9b0f9e074d0": "On",
+  "1ffd1c125dd43368": "Task · prompt",
+  "07b388092a39923c": "Next run",
+  "ad0d3546623a2f98": "That is not a task code, such as KAS-042.",
+  "7db00bf73237b3d5": "Switched off: text changed",
+  "376e03ec928b9800": "switched off",
+  "a36a5d680e9541d7": ["Switch ", ["title"], " off"],
+  "f7dcc1c4f797c818": "Add a task code: every run belongs to one",
+  "f532e42a16d1950b": "Prompt, in full",
+  "2d225218d89ade9a": "Read all of it before you switch the task on: it runs as a session without asking.",
+  "7bf80b0f25115d02": "Task",
+  "0504a7006e928f0a": "Approve and switch on",
+  "38e3711f2d88b3e2": "Your approval is sealed to this exact text. Any later change switches the task off again.",
+  "b6572756557367d1": "All sessions, archived included",
+  "38c390c0b767ab7b": "Find any session by ticket, title or text. Archived sessions are included.",
+  "f1d8d1611831a17e": "Search sessions",
+  "8a530ac10bff41a0": "archived",
+  "03d2eebcef6ddc63": "title or ticket",
+  "5ba432ace23c8314": [["count"], " matches"],
+  "aa271502272234ea": "No session matches.",
+  "493938a7cedece63": "Opening a result jumps to that session. Type at least two characters.",
+  "7e5266217ad20d6f": [["coordinators"], " active coordinators · ", ["units"], " units"],
+  "6b68c9611dfcff4c": "Units move by themselves: working, parked, done, merged. One unit works at a time per ticket.",
+  "d37a6664c9fdf5fc": "Which tickets",
+  "15c09c2beda4ce5c": ["Active ", ["count"]],
+  "e3043822ccf7462f": ["Book ", ["hours"], "h"],
+  "60d0b30642b6a0bc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "9e0409cdf1478ca6": "Nothing waits on you.",
+  "2731d8f2378e7ac7": "Claude settings in this folder",
+  "cbec244c53b0cd99": [
+    "Sessions in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wait until you approve these hooks and permissions as they are now."
+  ],
+  "0136f00271789dd2": "Approve settings",
+  "d8fb12b9cb74e641": "Open to start",
+  "8cc9cdea4485a922": "Open packet",
+  "903c7ce626fac0c7": "Review PR",
+  "33f895c57d42586e": "Open Chrome",
+  "8b8640b43b840db8": "Approve a command",
+  "f3e83d6ae3b9c2a4": "Answer a question",
+  "d762b086f3afefd2": "Time entry proposed",
+  "2089cdf912027098": "Client reply drafted",
+  "bf58cf57ddb2d650": "Review draft",
+  "fc770d82c8d75dac": "Task proposed",
+  "454f0bcff9a60feb": "Review task",
+  "d6cb0bdffa8840f8": "Approve the folder's hooks and permissions",
+  "27dff6e058f1ea46": "Review settings",
   "54be3592ceac7c09": [
     [
       "total",
@@ -25271,6 +26431,126 @@
         "few": ["Próbowano napisać ", ["count"], " raporty opinii T3"],
         "many": ["Próbowano napisać ", ["count"], " raportów opinii T3"],
         "other": ["Próbowano napisać ", ["count"], " raportu opinii T3"]
+      }
+    ]
+  ],
+  "985c22e7cf6351ce": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the ticket ", ["count"], " time"],
+        "other": ["Read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "18ba7ed9b285edec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the ticket ", ["count"], " time"],
+        "other": ["Tried to read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "444d25df5cd41f44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated the ticket ", ["count"], " time"],
+        "other": ["Updated the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "56fd6ad05866bcdd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update the ticket ", ["count"], " time"],
+        "other": ["Tried to update the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0563457c6428ac65": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notified the owner ", ["count"], " time"],
+        "other": ["Notified the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "3dc274bbcaa83739": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to notify the owner ", ["count"], " time"],
+        "other": ["Tried to notify the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "463862aee6501b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " time entry"],
+        "other": ["Proposed ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f4107a188a2fb616": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " time entry"],
+        "other": ["Tried to propose ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f320da164eb71d90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drafted ", ["count"], " client reply"],
+        "other": ["Drafted ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "758c09c1066a23e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to draft ", ["count"], " client reply"],
+        "other": ["Tried to draft ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "99a2b3aadde9a119": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " task"],
+        "other": ["Proposed ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "f2db7e3a1f3ba430": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " task"],
+        "other": ["Tried to propose ", ["count"], " tasks"]
       }
     ]
   ],

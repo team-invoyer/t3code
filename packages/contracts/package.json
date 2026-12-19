@@ -30,6 +30,30 @@
     "./harnessProjects": {
       "types": "./src/harnessProjects.ts",
       "import": "./src/harnessProjects.ts"
+    },
+    "./harnessUnits": {
+      "types": "./src/harnessUnits.ts",
+      "import": "./src/harnessUnits.ts"
+    },
+    "./harnessWaiting": {
+      "types": "./src/harnessWaiting.ts",
+      "import": "./src/harnessWaiting.ts"
+    },
+    "./harnessSessions": {
+      "types": "./src/harnessSessions.ts",
+      "import": "./src/harnessSessions.ts"
+    },
+    "./harnessAccounts": {
+      "types": "./src/harnessAccounts.ts",
+      "import": "./src/harnessAccounts.ts"
+    },
+    "./harnessGate": {
+      "types": "./src/harnessGate.ts",
+      "import": "./src/harnessGate.ts"
+    },
+    "./harnessTools": {
+      "types": "./src/harnessTools.ts",
+      "import": "./src/harnessTools.ts"
     }
   },
   "scripts": {

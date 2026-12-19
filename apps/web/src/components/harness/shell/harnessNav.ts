@@ -4,25 +4,10 @@ import type { HarnessNavIconName } from "./HarnessNavIcons";
 
 /** Harness screens not built yet; each opens the coming-soon page at `/soon/<id>`. */
 const HARNESS_PLACEHOLDER_SCREENS = [
-  "today",
-  "waiting",
-  "tickets",
-  "projects",
-  "sessions",
-  "smoke-runs",
-  "council",
-  "accounts",
   "part-brainstorm",
   "part-coding",
   "part-testing",
   "part-blocked",
-  "night-queue",
-  "units",
-  "client-drafts",
-  "run-preview",
-  "search",
-  "servers",
-  "rules",
 ] as const;
 
 export type HarnessPlaceholderScreen = (typeof HARNESS_PLACEHOLDER_SCREENS)[number];
@@ -33,10 +18,25 @@ export function isHarnessPlaceholderScreen(value: string): value is HarnessPlace
 
 /** Screens that already exist in the app. */
 export type HarnessRoutePath =
-  | "/usage"
-  | "/settings"
-  | "/settings/scheduled-tasks"
-  | "/settings/archived";
+  | "/today"
+  | "/tickets"
+  | "/waiting"
+  | "/sessions"
+  | "/smoke-runs"
+  | "/council"
+  | "/accounts"
+  | "/rules"
+  | "/servers"
+  | "/harness/usage"
+  | "/harness/settings"
+  | "/projects"
+  | "/night-queue"
+  | "/units"
+  | "/client-drafts"
+  | "/run-preview"
+  | "/scheduled"
+  | "/search"
+  | "/archived";
 
 export type HarnessNavTarget =
   | { readonly kind: "route"; readonly to: HarnessRoutePath }
@@ -78,11 +78,11 @@ export interface HarnessNavItem {
 }
 
 export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
-  { id: "today", label: msg("Today"), target: soon("today"), icon: "today" },
+  { id: "today", label: msg("Today"), target: route("/today"), icon: "today" },
   {
     id: "waiting",
     label: msg("Waiting on you"),
-    target: soon("waiting"),
+    target: route("/waiting"),
     icon: "waiting",
     badge: "waiting",
     badgeEmphasis: true,
@@ -90,36 +90,36 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "tickets",
     label: msg("Tickets"),
-    target: soon("tickets"),
+    target: route("/tickets"),
     icon: "tickets",
     badge: "tickets",
   },
   {
     id: "projects",
     label: msg("Projects"),
-    target: soon("projects"),
+    target: route("/projects"),
     icon: "projects",
     badge: "projects",
   },
   {
     id: "sessions",
     label: msg("Sessions"),
-    target: soon("sessions"),
+    target: route("/sessions"),
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Smoke runs"), target: soon("smoke-runs"), icon: "smokeRuns" },
+  { id: "smoke-runs", label: msg("Smoke runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
   {
     id: "council",
     label: msg("Council"),
-    target: soon("council"),
+    target: route("/council"),
     icon: "council",
     badge: "council",
   },
   {
     id: "accounts",
     label: msg("Accounts & usage"),
-    target: soon("accounts"),
+    target: route("/accounts"),
     icon: "accounts",
     dot: "accounts",
   },
@@ -160,15 +160,15 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "night-queue",
     label: msg("Night queue"),
-    target: soon("night-queue"),
+    target: route("/night-queue"),
     icon: "nightQueue",
     badge: "nightQueue",
   },
-  { id: "units", label: msg("Units board"), target: soon("units"), icon: "units" },
+  { id: "units", label: msg("Units board"), target: route("/units"), icon: "units" },
   {
     id: "client-drafts",
     label: msg("Client drafts"),
-    target: soon("client-drafts"),
+    target: route("/client-drafts"),
     icon: "clientDrafts",
     badge: "clientDrafts",
     badgeEmphasis: true,
@@ -176,30 +176,30 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "run-preview",
     label: msg("Run & preview"),
-    target: soon("run-preview"),
+    target: route("/run-preview"),
     icon: "runPreview",
     dot: "runPreview",
   },
   {
     id: "scheduled",
     label: msg("Scheduled"),
-    target: route("/settings/scheduled-tasks"),
+    target: route("/scheduled"),
     icon: "scheduled",
   },
-  { id: "usage", label: msg("Usage"), target: route("/usage"), icon: "usage" },
-  { id: "search", label: msg("Search"), target: soon("search"), icon: "search" },
-  { id: "servers", label: msg("Servers"), target: soon("servers"), icon: "servers" },
+  { id: "usage", label: msg("Usage"), target: route("/harness/usage"), icon: "usage" },
+  { id: "search", label: msg("Search"), target: route("/search"), icon: "search" },
+  { id: "servers", label: msg("Servers"), target: route("/servers"), icon: "servers" },
   {
     id: "archived",
     label: msg("Archived"),
-    target: route("/settings/archived"),
+    target: route("/archived"),
     icon: "archived",
   },
 ];
 
 export const HARNESS_FOOTER_NAV: ReadonlyArray<HarnessNavItem> = [
-  { id: "rules", label: msg("Rules & gates"), target: soon("rules"), icon: "rules" },
-  { id: "settings", label: msg("Settings"), target: route("/settings"), icon: "settings" },
+  { id: "rules", label: msg("Rules & gates"), target: route("/rules"), icon: "rules" },
+  { id: "settings", label: msg("Settings"), target: route("/harness/settings"), icon: "settings" },
 ];
 
 const ALL_ITEMS = [

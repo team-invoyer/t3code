@@ -2,111 +2,27 @@ import { ScheduledTaskId, type ScheduledTask } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import * as ProcessRunner from "../../processRunner.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
-import * as Keychain from "../accounts/keychain.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
+import {
+  digestWith,
+  NOT_APPROVED,
+  SealError,
+  SealLedger,
+  SWITCHED_OFF,
+  vouchesWith,
+  type Entry,
+} from "./sealLedger.ts";
 
 // Ported from Harness `scheduled.rs`: a scheduled task runs only with the owner's approval of
 // its exact text, sealed as a hash next to its task code. Any change to the text switches it
 // off; so does a task an agent made, until the owner approves it. Built on T3's scheduled tasks.
 
 const TASK_CODE = /^[A-Z]+-\d+(-\d+)?$/u;
-// shortcut: one Keychain item holds every seal (~150 bytes each), fine for dozens of tasks;
-// split it per task if `security -i` ever refuses a long line.
-const LEDGER_ITEM = "scheduled-seals";
-export const SWITCHED_OFF =
-  "Switched off: this task changed after you approved it. Read it again before switching it on.";
-export const NOT_APPROVED = "Switched off: waiting for your approval and a task code.";
-
-const EntrySchema = Schema.Struct({
-  code: Schema.String,
-  /** The approved text's hash; null once revoked or switched off. */
-  digest: Schema.NullOr(Schema.String),
-  note: Schema.NullOr(Schema.String),
-});
-type Entry = typeof EntrySchema.Type;
-const LedgerSchema = Schema.Record(Schema.String, EntrySchema);
-type Ledger = typeof LedgerSchema.Type;
-
-export class SealError extends Schema.TaggedError<SealError>()("SealError", {
-  reason: Schema.Literals(["missing", "badCode", "stale", "store"]),
-  detail: Schema.String,
-}) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-/** Where the approvals live: the login Keychain, outside any file or database an agent writes. */
-export class SealLedger extends Context.Service<
-  SealLedger,
-  {
-    readonly read: Effect.Effect<Ledger, SealError>;
-    readonly write: (ledger: Ledger) => Effect.Effect<void, SealError>;
-  }
->()("t3/harness/scheduled/SealedTasks/SealLedger") {
-  static readonly layerKeychain = Layer.effect(
-    SealLedger,
-    Effect.gen(function* () {
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const provide = Effect.provideService(ProcessRunner.ProcessRunner, runner);
-      const json = Schema.fromJsonString(LedgerSchema);
-      const store = (cause: { readonly message: string }) =>
-        new SealError({ reason: "store", detail: cause.message });
-      return SealLedger.of({
-        read: Keychain.loadToken(LEDGER_ITEM).pipe(
-          provide,
-          Effect.flatMap((text) =>
-            text === null ? Effect.succeed({}) : Schema.decodeEffect(json)(text),
-          ),
-          Effect.mapError(store),
-        ),
-        write: Effect.fn("SealLedger.write")(function* (ledger) {
-          const text = yield* Schema.encodeEffect(json)(ledger);
-          yield* Keychain.storeToken(LEDGER_ITEM, text).pipe(provide);
-        }, Effect.mapError(store)),
-      });
-    }),
-  );
-
-  static readonly layerMemory = Layer.sync(SealLedger, () => {
-    let ledger: Ledger = {};
-    return SealLedger.of({
-      read: Effect.sync(() => ledger),
-      write: Effect.fn("SealLedger.write")(function* (next) {
-        yield* Effect.sync(() => {
-          ledger = next;
-        });
-      }),
-    });
-  });
-}
-
-/** Everything a run does, with its task code, as one text. */
-export function sealText(task: ScheduledTask, code: string): string {
-  return JSON.stringify([
-    code,
-    task.title,
-    task.prompt,
-    task.schedule,
-    task.projectId,
-    task.threadId,
-    task.threadMode ?? null,
-    task.sendMode,
-    task.workspaceStrategy,
-    task.modelSelection,
-    task.runtimeMode,
-    task.interactionMode,
-    task.gateScript ?? null,
-  ]);
-}
 
 /** The scheduled-task calls the seal needs; the rest of T3's service stays out of reach. */
 export type TaskStore = Pick<
@@ -142,14 +58,9 @@ export const makeWith = Effect.fn("SealedTasks.make")(function* (tasks: TaskStor
   const engine = yield* HarnessEngine;
   const digester = yield* Digest.Digest;
   const lock = yield* Semaphore.make(1);
-  const sealDigest = (task: ScheduledTask, code: string) =>
-    digester
-      .digest(Digest.sha256, new TextEncoder().encode(sealText(task, code)))
-      .pipe(Effect.map(Hex.encode));
+  const sealDigest = (task: ScheduledTask, code: string) => digestWith(digester, task, code);
   const vouches = (entry: Entry | undefined, task: ScheduledTask) =>
-    entry === undefined || entry.digest === null
-      ? Effect.succeed(false)
-      : sealDigest(task, entry.code).pipe(Effect.map((digest) => digest === entry.digest));
+    vouchesWith(digester, entry, task);
   const store = (cause: { readonly message: string }) =>
     new SealError({ reason: "store", detail: cause.message });
 

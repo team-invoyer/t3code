@@ -89,16 +89,53 @@ it_("ProjectFolders", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("gives a clashing name -2 and never another project's folder", () =>
+  it.effect("gives a name another project holds -2, even after that project is unlinked", () =>
     Effect.gen(function* () {
-      const { fileSystem, path, root, folders } = yield* setup;
-      yield* fileSystem.makeDirectory(path.join(root, "Webstrum-Site"), { recursive: true });
+      const { path, root, folders } = yield* setup;
       const first = yield* folders.link({ id: 1, name: "Kasdar" });
       const second = yield* folders.link({ id: 2, name: "kasdar" });
-      const site = yield* folders.link({ id: 3, name: "Webstrum site" });
+      yield* folders.unlink(1);
+      const third = yield* folders.link({ id: 3, name: "KASDAR" });
       assert.strictEqual(first.folder, path.join(root, "kasdar"));
       assert.strictEqual(second.folder, path.join(root, "kasdar-2"));
-      assert.strictEqual(site.folder, path.join(root, "webstrum-site-2"));
+      assert.strictEqual(third.folder, path.join(root, "kasdar-3"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adopts an existing folder of exactly that name no project holds", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      yield* fileSystem.makeDirectory(path.join(root, "brc"), { recursive: true });
+      yield* fileSystem.writeFileString(path.join(root, "brc", "keep.txt"), "work");
+      yield* fileSystem.makeDirectory(path.join(root, "Webstrum-Site"));
+      const brc = yield* folders.link({ id: 1, name: "BRC" });
+      const site = yield* folders.link({ id: 2, name: "Webstrum site" });
+      assert.strictEqual(brc.folder, path.join(root, "brc"));
+      assert.strictEqual(
+        yield* fileSystem.readFileString(path.join(brc.folder, "keep.txt")),
+        "work",
+      );
+      assert.strictEqual(site.folder, path.join(root, "Webstrum-Site"));
+      assert.strictEqual((yield* folders.link({ id: 3, name: "brc" })).folder, `${brc.folder}-2`);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never adopts a file or a symlink leading out of the root", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, root, folders } = yield* setup;
+      const outside = path.join(home, "elsewhere");
+      yield* fileSystem.makeDirectory(outside);
+      yield* fileSystem.makeDirectory(root);
+      yield* fileSystem.writeFileString(path.join(root, "brc"), "a file");
+      yield* fileSystem.symlink(outside, path.join(root, "kasdar"));
+      assert.strictEqual(
+        (yield* folders.link({ id: 1, name: "BRC" })).folder,
+        path.join(root, "brc-2"),
+      );
+      assert.strictEqual(
+        (yield* folders.link({ id: 2, name: "Kasdar" })).folder,
+        path.join(root, "kasdar-2"),
+      );
     }).pipe(Effect.scoped),
   );
 

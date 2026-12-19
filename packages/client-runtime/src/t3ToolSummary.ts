@@ -1183,6 +1183,145 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "ticket-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the ticket ${{ count }} time`,
+                other: part`Read the ticket ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the ticket ${{ count }} time`,
+                other: part`Tried to read the ticket ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "ticket-update": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Updated the ticket ${{ count }} time`,
+                other: part`Updated the ticket ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to update the ticket ${{ count }} time`,
+                other: part`Tried to update the ticket ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "owner-notify": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Notified the owner ${{ count }} time`,
+                other: part`Notified the owner ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to notify the owner ${{ count }} time`,
+                other: part`Tried to notify the owner ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    // Proposals wait for the owner's click, so these say "proposed" and "drafted", not "booked" or "posted".
+    case "time-propose": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Proposed ${{ count }} time entry`,
+                other: part`Proposed ${{ count }} time entries`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to propose ${{ count }} time entry`,
+                other: part`Tried to propose ${{ count }} time entries`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "client-draft": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Drafted ${{ count }} client reply`,
+                other: part`Drafted ${{ count }} client replies`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to draft ${{ count }} client reply`,
+                other: part`Tried to draft ${{ count }} client replies`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "task-propose": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Proposed ${{ count }} task`,
+                other: part`Proposed ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to propose ${{ count }} task`,
+                other: part`Tried to propose ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "tool-search": {
       const count = selected.length;
       label = done

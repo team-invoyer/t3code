@@ -1,0 +1,101 @@
+// oxlint-disable t3code/no-untranslated-copy -- mock server data until the U12 RPCs are wired; real text comes from the server
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  HarnessCardAction,
+  HarnessOwnerCard,
+  HarnessSettingsCard,
+} from "@t3tools/contracts/harnessWaiting";
+import { useGT } from "gt-react";
+
+import type { WaitingItem } from "./waitingModel";
+
+/**
+ * Stand-in for the `harnessWaiting.*` RPCs until the coordinator wires them (U12 plan): owner
+ * cards and settings cards have handlers already; parked batches, smoke sign-offs, PR reviews and
+ * setup chores have no server source yet. Same shape the wired atoms will return.
+ */
+export interface HarnessWaitingServerData {
+  readonly cards: ReadonlyArray<HarnessOwnerCard>;
+  readonly settings: ReadonlyArray<HarnessSettingsCard>;
+  /** Items with no server source yet (parked batches, sign-offs, setup chores). */
+  readonly items: ReadonlyArray<WaitingItem>;
+  readonly actOnCard: (id: string, action: HarnessCardAction) => Promise<void>;
+  readonly approveSettings: (card: HarnessSettingsCard) => Promise<void>;
+}
+
+const minutesAgo = (now: number, minutes: number) => new Date(now - minutes * 60_000).toISOString();
+
+const mockThread = (id: string): ScopedThreadRef => ({
+  environmentId: EnvironmentId.make("mock-environment"),
+  threadId: ThreadId.make(id),
+});
+
+/** Waiting items with no server source yet (parked batches, sign-offs, PR reviews, setup). */
+export function mockWaitingItems(
+  now: number,
+  gt: ReturnType<typeof useGT>,
+): ReadonlyArray<WaitingItem> {
+  return [
+    {
+      id: "mock:parked:KAS-042",
+      group: "coding",
+      filter: "questions",
+      icon: "question",
+      ticket: "KAS-042",
+      title: "7 parked questions",
+      detail: "U3 checkout, U5 account · each has a pick",
+      since: minutesAgo(now, 42),
+      urgent: true,
+      action: { type: "thread", label: gt`Open in chat`, thread: mockThread("mock-kas-042") },
+    },
+    {
+      id: "mock:start:NORD-121",
+      group: "coding",
+      filter: "gates",
+      icon: "play",
+      ticket: "NORD-121",
+      title: "Start coding · 3 units ready",
+      detail: "plan approved · U1–U3",
+      since: minutesAgo(now, 5),
+      urgent: false,
+      action: { type: "thread", label: gt`Open to start`, thread: mockThread("mock-nord-121") },
+    },
+    {
+      id: "mock:smoke:INVOYER-021",
+      group: "shipping",
+      filter: "gates",
+      icon: "shield",
+      ticket: "INVOYER-021",
+      title: "Smoke passed 14 of 14 · confirm to unlock push",
+      detail: "tree 3f9a1c0e · 2 fixes logged",
+      since: minutesAgo(now, 12),
+      urgent: false,
+      action: { type: "route", label: gt`Open packet`, to: "/smoke-runs" },
+    },
+    {
+      id: "mock:pr:ISM-130",
+      group: "shipping",
+      filter: "gates",
+      icon: "pullRequest",
+      ticket: "ISM-130",
+      title: "Pull request waits for your review",
+      detail: "#48 · CI green · merge deploys production",
+      since: minutesAgo(now, 180),
+      urgent: false,
+      action: { type: "thread", label: gt`Review PR`, thread: mockThread("mock-ism-130") },
+    },
+    {
+      id: "mock:signin:NORD-120",
+      group: "setup",
+      filter: "setup",
+      icon: "lock",
+      ticket: "NORD-120",
+      title: "Sign in to megashop9 admin",
+      detail: "1Password has no match · e2e paused at step 3",
+      since: minutesAgo(now, 8),
+      urgent: false,
+      action: { type: "thread", label: gt`Open Chrome`, thread: mockThread("mock-nord-120") },
+    },
+  ];
+}

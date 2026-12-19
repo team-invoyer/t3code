@@ -119,6 +119,10 @@ const toItem = (item: typeof FullItem.Type): LoadedItem => {
 
 /** Every Login item of the configured vault, values revealed. One Touch ID covers the burst. */
 export const loadVault = Effect.fn("OpCli.loadVault")(function* (config: OpConfig) {
+  // Not set up in Harness settings yet: the same answer as a missing `op`.
+  if (config.opPath === "" || config.vaultId === "") {
+    return yield* new OpFailure({ status: "op_unavailable", stage: "config", code: null });
+  }
   if (!OP_VAULT_ID.test(config.vaultId) || !config.opPath.startsWith("/")) {
     return yield* new OpFailure({ status: "op_error", stage: "config", code: null });
   }
@@ -165,5 +169,6 @@ export const loadVault = Effect.fn("OpCli.loadVault")(function* (config: OpConfi
 
 /** Ends op's app-integration session after a load; failure here changes nothing. */
 export const signOut = Effect.fn("OpCli.signOut")(function* (config: OpConfig) {
+  if (config.opPath === "") return;
   yield* runOp(config, "get", ["signout"]).pipe(Effect.ignore);
 });
