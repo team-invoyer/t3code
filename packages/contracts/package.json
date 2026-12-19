@@ -30,6 +30,10 @@
     "./harnessProjects": {
       "types": "./src/harnessProjects.ts",
       "import": "./src/harnessProjects.ts"
+    },
+    "./harnessUnits": {
+      "types": "./src/harnessUnits.ts",
+      "import": "./src/harnessUnits.ts"
     }
   },
   "scripts": {

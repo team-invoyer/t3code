@@ -41,6 +41,8 @@ export interface BoardUnit {
   readonly branch: string | null;
   readonly column: Column;
   readonly note: string;
+  /** Its questions still open for the owner. */
+  readonly parked: ReadonlyArray<string>;
 }
 
 export interface TicketBoard {
@@ -233,6 +235,7 @@ export const make = Effect.gen(function* () {
             id: unit.id,
             title: unit.title,
             branch: unit.branch,
+            parked: unit.parked,
             ...column({
               working: unit.state === "working",
               queued: unit.state === "queued",
