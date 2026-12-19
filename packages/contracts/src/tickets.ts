@@ -36,6 +36,7 @@ export const TICKET_RPC_SCOPES = {
 /** 1–4 Brainstorm, 5–6 Coding, 7–12 Testing & shipping, 13 Blocked. */
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
+export const TICKET_STAGE_READY_FOR_TESTING = 7;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
 

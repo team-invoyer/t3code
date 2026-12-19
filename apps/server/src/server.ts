@@ -1515,8 +1515,12 @@ const layerMakeServer = Layer.unwrap(
           HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
           // One card store for agents' tools and the owner's screens.
           HarnessCards.layer,
-          // What the owner is told: the engine writes notices, Waiting on you reads them.
-          OwnerNotices.layer,
+          // What the owner is told: the engine writes notices, Waiting on you reads them, and
+          // the owner's registered phones get an alert.
+          HarnessLayers.layerPush.pipe(
+            Layer.provideMerge(OwnerNotices.layer),
+            Layer.provide(Layer.merge(layerServerSettings, layerServerEnvironment)),
+          ),
         ),
       ),
       Layer.provideMerge(layerPlatformServices),

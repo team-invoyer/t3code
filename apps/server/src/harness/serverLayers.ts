@@ -6,12 +6,21 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { HarnessPushSettings } from "@t3tools/contracts/settings";
+import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
+
 import { ServerConfig } from "../config.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
+import { loadPushConfig } from "./push/config.ts";
+import * as PushEvents from "./push/events.ts";
+import * as HarnessPush from "./push/HarnessPush.ts";
+import * as PushTransport from "./push/transport.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
 import * as HarnessRuns from "./runs/HarnessRuns.ts";
@@ -79,6 +88,30 @@ export const layerCredentials = Layer.unwrap(
     );
     return Layer.mergeAll(CredentialsService.layer(opConfig), ChromeMirror.layer).pipe(
       Layer.provide(bridge),
+    );
+  }),
+);
+
+const NO_PUSH_SETTINGS = Schema.decodeSync(HarnessPushSettings)({});
+
+/**
+ * Phone alerts: APNs and FCM keys from Harness settings or env, read again for every alert, so
+ * a key the owner adds takes effect without a restart. Devices are this host's own.
+ */
+export const layerPush = Layer.unwrap(
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    const identity = yield* ServerEnvironmentIdentity;
+    const env = yield* HostProcess.Environment;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const config = settings.getSettings.pipe(
+      Effect.map((current) => current.harnessPush),
+      Effect.orElseSucceed(() => NO_PUSH_SETTINGS),
+      Effect.flatMap((current) => loadPushConfig(current, env)),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    return HarnessPush.layer({ config, environmentId: identity.getEnvironmentId }).pipe(
+      Layer.provide(PushTransport.layer),
     );
   }),
 );
@@ -179,4 +212,5 @@ export const layerRuntime = Layer.mergeAll(
   layerUnitEnds,
   HarnessRuns.layer,
   UnitMerges.layer,
+  PushEvents.layer,
 ).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));

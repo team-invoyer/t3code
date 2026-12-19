@@ -3,15 +3,18 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { TicketDetail } from "@t3tools/contracts/tickets";
+import { TICKET_STAGE_READY_FOR_TESTING, type TicketDetail } from "@t3tools/contracts/tickets";
 import { taskCode } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { siteOrigin } from "../credentials/match.ts";
+import { HarnessPush } from "../push/HarnessPush.ts";
+import { pushAlert } from "../push/senders.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -62,6 +65,7 @@ const make = Effect.gen(function* () {
   const engine = yield* HarnessEngine;
   const cards = yield* HarnessCards;
   const credentials = yield* CredentialsService;
+  const push = yield* Effect.serviceOption(HarnessPush);
 
   /** The calling thread and the task code it works under: its own, else its nearest parent's. */
   const caller = Effect.fn("HarnessToolkit.caller")(function* () {
@@ -174,14 +178,28 @@ const make = Effect.gen(function* () {
     ),
     update_ticket: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
-        const { code } = yield* caller();
-        return yield* tickets.updateTicket({
+        const { thread, code } = yield* caller();
+        const result = yield* tickets.updateTicket({
           code,
           stage: input.stage,
           blockedReason: input.blockedReason,
           flowchart: input.flowchart,
           internalDescription: input.handoff,
         });
+        if (
+          input.stage === TICKET_STAGE_READY_FOR_TESTING &&
+          result.outcome === "confirmed" &&
+          Option.isSome(push)
+        ) {
+          yield* push.value.alert(
+            pushAlert("readyForTesting", {
+              title: thread.title,
+              ticket: code,
+              threadId: thread.id,
+            }),
+          );
+        }
+        return result;
       }),
     ),
     notify_user: McpToolAccess.actsAsCaller((input) =>
