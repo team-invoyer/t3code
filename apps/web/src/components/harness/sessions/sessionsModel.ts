@@ -4,8 +4,9 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type {
+  HarnessReadyToArchive,
   HarnessSessionAccount,
   HarnessSessionPlacement,
 } from "@t3tools/contracts/harnessSessions";
@@ -60,4 +61,22 @@ export function buildSessionGroups(
     const list = rows.get(account.id);
     return list === undefined ? [] : [{ account, rows: list }];
   });
+}
+
+/** One ticket's merged, idle unit threads: archived only when the owner clicks. */
+export interface ReadyToArchive {
+  readonly label: string;
+  readonly threads: ReadonlyArray<ScopedThreadRef>;
+}
+
+export function readyToArchiveRows(
+  rows: ReadonlyArray<HarnessReadyToArchive>,
+  environmentId: EnvironmentId,
+): ReadonlyArray<ReadyToArchive> {
+  return rows.map((row) => ({
+    label: `${row.ticket} ${row.units.join(", ")}`,
+    threads: row.threadIds.map((threadId) =>
+      scopeThreadRef(environmentId, threadId as ScopedThreadRef["threadId"]),
+    ),
+  }));
 }

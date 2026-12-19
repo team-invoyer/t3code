@@ -2768,6 +2768,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           markMerged: () => Effect.void,
           answerParked: () => Effect.void,
           board: () => Effect.succeed([]),
+          records: () => Effect.succeed([]),
         }),
       );
       const task = makeSubagent({

@@ -4,6 +4,7 @@ import type {
   HarnessQueueRow,
   HarnessQueueRun,
   HarnessQueueStarted,
+  HarnessRunList,
   HarnessScheduledRow,
   HarnessSessionPreview,
   HarnessTicketBoard,
@@ -39,25 +40,6 @@ export interface HarnessFolderSession {
   readonly branch: string | null;
 }
 
-export interface HarnessRunCommand {
-  readonly id: string;
-  readonly project: string;
-  readonly name: string;
-  readonly command: string;
-  readonly address: string | null;
-  readonly heavy: boolean;
-  readonly status: "running" | "failed" | "stopped";
-  readonly statusText: string;
-}
-
-export interface HarnessRunEnvironment {
-  readonly lockFile: string;
-  readonly lockHeld: boolean;
-  readonly lockNote: string;
-  readonly mailCount: number | null;
-  readonly mailUrl: string;
-}
-
 export interface HarnessSearchHit {
   readonly threadId: string;
   readonly title: string;
@@ -83,7 +65,7 @@ export interface HarnessArchivedThread {
 
 /**
  * Everything the Harness tool screens read and write. Writes are called only from click
- * handlers. The mock stands in until the coordinator wires the RPC-backed source (U14 P1).
+ * handlers. `HarnessDataProviders` supplies the RPC-backed source; the mock is the default for tests.
  */
 export interface HarnessSource {
   readonly today: (date: string) => Promise<ReadonlyArray<TicketSummary>>;
@@ -127,10 +109,11 @@ export interface HarnessSource {
   readonly approveDraft: (id: string, text: string) => Promise<TicketWriteResult>;
   readonly discardDraft: (id: string) => Promise<void>;
 
-  readonly runCommands: () => Promise<{
-    readonly commands: ReadonlyArray<HarnessRunCommand>;
-    readonly environment: HarnessRunEnvironment;
-  }>;
+  readonly runCommands: () => Promise<HarnessRunList>;
+  readonly startRun: (id: string) => Promise<void>;
+  /** Stops only what this server started. */
+  readonly stopRun: (id: string) => Promise<void>;
+  readonly runLog: (id: string) => Promise<ReadonlyArray<string>>;
 
   readonly search: (query: string) => Promise<ReadonlyArray<HarnessSearchHit>>;
 

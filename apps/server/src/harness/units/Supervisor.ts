@@ -99,6 +99,7 @@ export class HarnessSupervisor extends Context.Service<
       readonly unitId: string;
       readonly end: UnitEnd;
       readonly report: string | null;
+      readonly threadId?: string | null;
     }) => Effect.Effect<void>;
     /** Waits for every move, wait and rollover in flight. */
     readonly idle: Effect.Effect<void>;
@@ -398,7 +399,12 @@ export const make = Effect.gen(function* () {
     onUnitEnded: Effect.fn("HarnessSupervisor.onUnitEnded")(function* (input) {
       yield* quietly(
         "ending a unit",
-        board.ended({ id: input.unitId, end: input.end, report: input.report }),
+        board.ended({
+          id: input.unitId,
+          end: input.end,
+          report: input.report,
+          threadId: input.threadId ?? null,
+        }),
       );
     }),
 
@@ -434,5 +440,6 @@ export const onPromptClosed = withSupervisor((s, input: { threadId: string; requ
 );
 export const onTurnSettled = withSupervisor((s, input: TurnSettled) => s.onTurnSettled(input));
 export const onUnitEnded = withSupervisor(
-  (s, input: { unitId: string; end: UnitEnd; report: string | null }) => s.onUnitEnded(input),
+  (s, input: { unitId: string; end: UnitEnd; report: string | null; threadId?: string | null }) =>
+    s.onUnitEnded(input),
 );

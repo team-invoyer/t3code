@@ -12,6 +12,7 @@ import { type Card, HarnessCards } from "../mcp/HarnessCards.ts";
 import { mintOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
 import type { HarnessStateError } from "../units/jsonState.ts";
+import { waitingItems } from "./items.ts";
 
 // Invoyer type of a task an agent proposed (Harness task_drafts.rs).
 const PROPOSED_TASK_TYPE = 3;
@@ -128,6 +129,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
                 }),
           ),
         ),
+      [HARNESS_WAITING_WS_METHODS.items]: ({ threadIds }) => waitingItems(threadIds),
       [HARNESS_WAITING_WS_METHODS.gateLog]: () =>
         gate.snapshot().pipe(Effect.map((snapshot) => snapshot.log)),
     });

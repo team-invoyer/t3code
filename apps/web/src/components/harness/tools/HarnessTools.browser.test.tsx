@@ -11,6 +11,7 @@ import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
 import { ClientDraftsScreen } from "./ClientDraftsScreen";
 import { HarnessSourceProvider, type HarnessSource } from "./harnessSource";
 import { mockHarnessSource } from "./mockHarnessSource";
+import { RunPreviewScreen } from "./RunPreviewScreen";
 import { ScheduledScreen } from "./ScheduledScreen";
 
 function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
@@ -114,5 +115,33 @@ describe("Harness tool screens", () => {
     await expect.element(page.getByRole("region", { name: "BRC-2497" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("No task");
     expect(screen.container.textContent).not.toContain("Scratch notes");
+  });
+
+  it("starts and stops commands only on click, and says when Mailpit is down", async () => {
+    const startRun = vi.fn(async () => {});
+    const stopRun = vi.fn(async () => {});
+    const list = await mockHarnessSource.runCommands();
+    await using _screen = await render(
+      withSource(
+        {
+          startRun,
+          stopRun,
+          runCommands: async () => ({
+            ...list,
+            environment: { ...list.environment, mailCount: null },
+          }),
+        },
+        <RunPreviewScreen />,
+      ),
+    );
+    await expect.element(page.getByText("Mailpit is not reachable")).toBeVisible();
+    await expect.element(page.getByText("ended with code 101")).toBeVisible();
+    expect(startRun).not.toHaveBeenCalled();
+    expect(stopRun).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Stop" }).first());
+    await vi.waitFor(() => expect(stopRun).toHaveBeenCalledWith("c1"));
+    await userEvent.click(page.getByRole("button", { name: "Start" }));
+    await vi.waitFor(() => expect(startRun).toHaveBeenCalledWith("c3"));
   });
 });

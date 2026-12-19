@@ -6,13 +6,15 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
 import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
-import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
+import { HARNESS_TOOLS_WS_METHODS, harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { useNavigate } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
@@ -20,6 +22,7 @@ import { useContext, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadActions } from "~/hooks/useThreadActions";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
@@ -35,12 +38,13 @@ import {
   HarnessSettingsLiveProvider,
   type HarnessSettingsClient,
 } from "./settings/harnessSettingsClient";
+import { archivedThreads, searchHits } from "./tools/harnessSearch";
 import {
   HarnessSourceError,
   HarnessSourceProvider,
+  todayIsoDate,
   type HarnessSource,
 } from "./tools/harnessSource";
-import { mockHarnessSource } from "./tools/mockHarnessSource";
 
 // The Harness screens' data over the primary environment's RPCs. Screens keep their own client
 // interfaces (tests pass fakes); this file is the only place they meet the wire.
@@ -135,6 +139,30 @@ const command = {
     label: label(HARNESS_TOOLS_WS_METHODS.draftsDiscard),
     tag: HARNESS_TOOLS_WS_METHODS.draftsDiscard,
   }),
+  runList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runList),
+    tag: HARNESS_TOOLS_WS_METHODS.runList,
+  }),
+  runStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runStart),
+    tag: HARNESS_TOOLS_WS_METHODS.runStart,
+  }),
+  runStop: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runStop),
+    tag: HARNESS_TOOLS_WS_METHODS.runStop,
+  }),
+  runLog: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runLog),
+    tag: HARNESS_TOOLS_WS_METHODS.runLog,
+  }),
+  searchThreads: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: `${label(ORCHESTRATION_V2_WS_METHODS.searchThreads)}:harness`,
+    tag: ORCHESTRATION_V2_WS_METHODS.searchThreads,
+  }),
+  archivedSnapshot: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: `${label(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot)}:harness`,
+    tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+  }),
   accountsAdd: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_ACCOUNT_WS_METHODS.add),
     tag: HARNESS_ACCOUNT_WS_METHODS.add,
@@ -218,6 +246,13 @@ function mapState<A, B>(state: HarnessDataState<A>, f: (value: A) => B): Harness
 }
 
 type ThreadShells = ReturnType<typeof useQuietThreadShells>;
+
+// Search reads archived sessions on every query; one snapshot serves a typing burst.
+const ARCHIVED_CACHE_MS = 30_000;
+const archivedCache = new Map<
+  EnvironmentId,
+  { readonly at: number; readonly shells: ReadonlyArray<ReturnType<typeof presentThreadShell>> }
+>();
 type Projects = ReturnType<typeof useProjects>;
 
 function makeSource(
@@ -225,11 +260,13 @@ function makeSource(
   environmentId: EnvironmentId,
   live: () => { readonly shells: ThreadShells; readonly projects: Projects },
   open: (threadId: string) => void,
+  unarchive: (threadId: string) => Promise<{ readonly _tag: string }>,
 ): HarnessSource {
   const run = <W, A, E>(
     atomCommand: AtomCommand<W, A, E>,
     input: W extends { input: infer I } ? I : never,
   ) => call(registry, atomCommand, { environmentId, input } as W);
+  const liveShells = () => live().shells.filter((shell) => shell.environmentId === environmentId);
   const shellsWithCode = (code: string) =>
     live().shells.filter(
       (shell) =>
@@ -237,8 +274,27 @@ function makeSource(
         shell.archivedAt === null &&
         (shell.issues ?? []).some((issue) => issue.displayKey === code),
     );
+  const archivedShells = async (fresh: boolean) => {
+    const cached = archivedCache.get(environmentId);
+    if (!fresh && cached !== undefined && Date.now() - cached.at < ARCHIVED_CACHE_MS) {
+      return cached.shells;
+    }
+    const shells = (await run(command.archivedSnapshot, {})).threads.map((thread) =>
+      presentThreadShell(environmentId, thread),
+    );
+    archivedCache.set(environmentId, { at: Date.now(), shells });
+    return shells;
+  };
+  // Invoyer's side of a search: a task code, or today's plan titles. Unreachable Invoyer adds nothing.
+  const invoyerCodes = async (query: string) => {
+    const today = await run(command.ticketsToday, { date: todayIsoDate() }).catch(() => []);
+    const lower = query.toLowerCase();
+    return [
+      ...today.filter((ticket) => ticket.title.toLowerCase().includes(lower)).map((t) => t.code),
+      ...(harnessTaskCode(query) === null ? [] : [harnessTaskCode(query)!]),
+    ];
+  };
   return {
-    ...mockHarnessSource,
     today: (date) => run(command.ticketsToday, { date }),
     ticket: (code) => run(command.ticketsGet, { code }),
     invoyerProjects: () => run(command.ticketsProjects, {}),
@@ -290,6 +346,35 @@ function makeSource(
     discardDraft: async (id) => {
       await run(command.draftsDiscard, { id });
     },
+    runCommands: () => run(command.runList, {}),
+    startRun: async (id) => {
+      await run(command.runStart, { id });
+    },
+    stopRun: async (id) => {
+      await run(command.runStop, { id });
+    },
+    runLog: (id) => run(command.runLog, { id }),
+    search: async (query) => {
+      const [found, archived, ticketCodes] = await Promise.all([
+        run(command.searchThreads, { query, limit: 50 }),
+        archivedShells(false),
+        invoyerCodes(query),
+      ]);
+      const live = liveShells();
+      return searchHits({
+        query,
+        matches: found.matches,
+        shells: [...live, ...archived],
+        ticketCodes,
+      });
+    },
+    archived: async () => archivedThreads(await archivedShells(true)),
+    unarchive: async (threadIds) => {
+      for (const threadId of threadIds) {
+        const result = await unarchive(threadId);
+        if (result._tag === "Failure") throw new Error(`Could not unarchive ${threadId}.`);
+      }
+    },
   };
 }
 
@@ -313,7 +398,11 @@ function HarnessLiveProviders(props: {
   const credentials = useEnvironmentQuery(credentialsQuery({ environmentId, input: {} }));
 
   // Stable while the environment is: screens re-read whenever the source changes.
-  const source = makeSource(registry, environmentId, live, open);
+  const { unarchiveThread } = useThreadActions();
+  const unarchive = useStableCallback((threadId: string) =>
+    unarchiveThread(scopeThreadRef(environmentId, threadId as ThreadId)),
+  );
+  const source = makeSource(registry, environmentId, live, open, unarchive);
 
   const write = async <W, A, E>(
     atomCommand: AtomCommand<W, A, E>,

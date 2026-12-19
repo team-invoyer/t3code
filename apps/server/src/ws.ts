@@ -334,6 +334,8 @@ import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
 import type { NightQueue } from "./harness/scheduled/NightQueue.ts";
 import type { SealedTasks } from "./harness/scheduled/SealedTasks.ts";
 import type { TicketService } from "./harness/tickets/TicketService.ts";
+import type { HarnessRuns } from "./harness/runs/HarnessRuns.ts";
+import type { UnitMerges } from "./harness/units/UnitMerges.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -5204,7 +5206,7 @@ export const layer = Layer.unwrap(
     const sql = yield* SqlClient.SqlClient;
     // Harness services built with the routes, not server-wide; handlers read them per connection.
     const harnessServices = yield* Effect.context<
-      TicketService | ProjectFolders | NightQueue | SealedTasks
+      TicketService | ProjectFolders | NightQueue | SealedTasks | HarnessRuns | UnitMerges
     >();
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(

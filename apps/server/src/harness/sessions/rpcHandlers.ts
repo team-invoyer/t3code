@@ -5,12 +5,19 @@ import {
 } from "@t3tools/contracts/harnessSessions";
 import * as Effect from "effect/Effect";
 
+import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import type { UnitBoard } from "../units/UnitBoard.ts";
+import type { UnitMerges } from "../units/UnitMerges.ts";
+import { readyToArchive } from "./readyToArchive.ts";
 
 /** Accounts carry no tokens here: only labels, meters and where each thread runs. */
 export const harnessSessionsRpcHandlers = HarnessSessionsRpcs.toLayer(
   Effect.gen(function* () {
     const router = yield* AccountRouter;
+    const archiveContext = yield* Effect.context<
+      UnitBoard | UnitMerges | ThreadManagementService
+    >();
     return HarnessSessionsRpcs.of({
       [HARNESS_SESSIONS_WS_METHODS.accounts]: () =>
         Effect.all([router.list(), router.placements()]).pipe(
@@ -28,6 +35,11 @@ export const harnessSessionsRpcHandlers = HarnessSessionsRpcs.toLayer(
               pinned: placement.pinned,
             })),
           })),
+          Effect.mapError((error) => new HarnessSessionsError({ detail: error.message })),
+        ),
+      [HARNESS_SESSIONS_WS_METHODS.readyToArchive]: () =>
+        readyToArchive().pipe(
+          Effect.provide(archiveContext),
           Effect.mapError((error) => new HarnessSessionsError({ detail: error.message })),
         ),
     });
