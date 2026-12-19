@@ -21760,8 +21760,8 @@
     },
     " no live tab"
   ],
-  "d582a9695128835b": "Live view of your Chrome",
-  "ef3c14c69a821ab1": "The mirror of the tab Claude drives arrives in a later update.",
+  "07118e62c9f658ef": "No live tab yet",
+  "80ecc626c598e2fc": "The tab Claude drives shows here once the step opens it.",
   "f1ab8f84c143000d": "No live view.",
   "06f495d999a6a5b3": [
     "No live view. Step ",
@@ -21772,6 +21772,14 @@
     " has not run."
   ],
   "1613d1d5923067d7": "The live view of your Chrome comes back here once Claude in Chrome reconnects.",
+  "83becbf6111371d5": "Connecting to your Chrome…",
+  "57d86ce20e4c4dff": "The tab Claude drives shows here once your Chrome sends it.",
+  "6e1cf7870eb5af9c": "Paused",
+  "2647e78e0a36c849": "The tab is in the background or its window is minimized in your Chrome.",
+  "e769a8746e9b46fd": "The tab was closed",
+  "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
+  "2942975ef8da6e08": "No live view",
+  "a5eb56aebdba6507": "The Harness extension in your Chrome is not connected.",
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
