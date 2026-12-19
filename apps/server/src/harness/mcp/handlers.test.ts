@@ -93,7 +93,11 @@ const credentialsLayer = (
         );
       }),
   });
-  const bridge = ExtensionBridge.ExtensionBridge.of({ send: () => Effect.succeed(reply) });
+  const bridge = ExtensionBridge.ExtensionBridge.of({
+    send: () => Effect.succeed(reply),
+    mirror: () => Effect.succeed(false),
+    onMirror: () => Effect.void,
+  });
   return Layer.effect(CredentialsService.CredentialsService, CredentialsService.make(config)).pipe(
     Layer.provide(
       Layer.merge(
