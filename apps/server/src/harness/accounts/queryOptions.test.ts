@@ -240,32 +240,43 @@ it.effect("the owner's own message makes an unattended thread attended", () =>
   }),
 );
 
-it.effect("every Harness session starts with the native host's folders denied for read", () =>
-  Effect.gen(function* () {
-    const hostFolders = [
-      "/Users/o/Library/Application Support/Harness/native-host",
-      "/Users/o/.harness/run",
-    ];
-    for (const mainSession of [true, false]) {
-      const options = yield* harnessQueryOptions(
-        {
-          ...t3Options,
-          sandbox: { enabled: true, filesystem: { denyRead: ["/secret"], allowWrite: ["/w"] } },
-        },
-        { token: null, mainSession, chrome: mainSession, shell, hostEnvironment: host },
-      ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
-      assert.deepStrictEqual(options.sandbox, {
-        enabled: true,
-        filesystem: { denyRead: ["/secret", ...hostFolders], allowWrite: ["/w"] },
+it.effect(
+  "every Harness session starts with the native host's folders denied for read and its socket folder for write",
+  () =>
+    Effect.gen(function* () {
+      const hostFolders = [
+        "/Users/o/Library/Application Support/Harness/native-host",
+        "/Users/o/.harness/run",
+      ];
+      for (const mainSession of [true, false]) {
+        const options = yield* harnessQueryOptions(
+          {
+            ...t3Options,
+            sandbox: {
+              enabled: true,
+              filesystem: { denyRead: ["/secret"], denyWrite: ["/ro"], allowWrite: ["/w"] },
+            },
+          },
+          { token: null, mainSession, chrome: mainSession, shell, hostEnvironment: host },
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+        assert.deepStrictEqual(options.sandbox, {
+          enabled: true,
+          filesystem: {
+            denyRead: ["/secret", ...hostFolders],
+            denyWrite: ["/ro", "/Users/o/.harness/run"],
+            allowWrite: ["/w"],
+          },
+        });
+      }
+      const bare = yield* harnessQueryOptions(t3Options, {
+        token: null,
+        mainSession: false,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+      }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+      assert.deepStrictEqual(bare.sandbox, {
+        filesystem: { denyRead: hostFolders, denyWrite: ["/Users/o/.harness/run"] },
       });
-    }
-    const bare = yield* harnessQueryOptions(t3Options, {
-      token: null,
-      mainSession: false,
-      chrome: false,
-      shell,
-      hostEnvironment: host,
-    }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
-    assert.deepStrictEqual(bare.sandbox, { filesystem: { denyRead: hostFolders } });
-  }),
+    }),
 );

@@ -47,6 +47,12 @@ const isInstalled = Effect.gen(function* () {
   return config.stateDir === path.join(home, ".harness", "userdata");
 });
 
+const keychainHelperPath = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const path = yield* Path.Path;
+  return path.join(config.baseDir, "bin", "harness-keychain");
+});
+
 /**
  * The installed server's Keychain lock: once the owner installs the helper signed for the team in
  * `keychainSigning.ts` at `~/.harness/bin/harness-keychain`, every Harness item goes through it.
@@ -55,45 +61,58 @@ const isInstalled = Effect.gen(function* () {
 export const layerKeychainLock = Layer.unwrap(
   Effect.gen(function* () {
     if (!(yield* isInstalled)) return Layer.empty;
-    const config = yield* ServerConfig;
-    const path = yield* Path.Path;
-    const helper = path.join(config.baseDir, "bin", "harness-keychain");
-    const lock = yield* Keychain.resolveKeychainLock(helper, KEYCHAIN_SIGNING);
+    const lock = yield* Keychain.resolveKeychainLock(yield* keychainHelperPath, KEYCHAIN_SIGNING);
     return lock === null ? Layer.empty : Layer.succeed(Keychain.KeychainLock, lock);
   }),
 );
 
 /**
- * The owner's one-time move of existing items under the lock: `touch ~/.harness/keychain-relock`
- * and restart. Idempotent; the request is removed once every item moved.
+ * The owner's `~/.harness/keychain-relock` or `keychain-unlock`, run before the gate and ledgers.
+ * After an unlock the helper is set aside (`.disabled`) and this start runs unlocked.
  */
-const layerKeychainRelock = Layer.effectDiscard(
+const layerKeychainRequests = Layer.unwrap(
   Effect.gen(function* () {
-    if (!(yield* isInstalled) || (yield* Keychain.KeychainLock).trustedApp === null) return;
+    if (!(yield* isInstalled)) return Layer.empty;
     const config = yield* ServerConfig;
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
     const router = yield* AccountRouter;
-    const request = path.join(config.baseDir, "keychain-relock");
-    const relock = Effect.gen(function* () {
-      if (!(yield* fileSystem.exists(request))) return;
+    const relockFile = path.join(config.baseDir, "keychain-relock");
+    const unlockFile = path.join(config.baseDir, "keychain-unlock");
+    const handle = Effect.gen(function* () {
+      const requested = {
+        relock: yield* fileSystem.exists(relockFile),
+        unlock: yield* fileSystem.exists(unlockFile),
+      };
+      if (!requested.relock && !requested.unlock) return Layer.empty;
+      if ((yield* Keychain.KeychainLock).trustedApp === null) {
+        yield* Effect.logError("Harness Keychain request needs the signed helper, which is off", {
+          requested,
+        });
+        return Layer.empty;
+      }
       const tokens = (yield* router.list())
         .filter((account) => account.kind === "token")
         .map((account) => account.id);
-      const outcome = yield* Keychain.relockItems([
+      const { action, outcome } = yield* Keychain.runKeychainRequest(requested, [
         Keychain.LEDGER_KEY_ITEM,
         ...HarnessGate.GATE_LEDGER_ITEMS,
         SEAL_LEDGER_ITEM,
         ...tokens,
       ]);
-      yield* Effect.logInfo("Harness Keychain relock", { outcome });
-      if (Object.values(outcome).every((result) => result !== "failed")) {
-        yield* fileSystem.remove(request);
-      }
+      yield* Effect.logInfo("Harness Keychain request", { action, outcome });
+      if (action === "refused" || Object.values(outcome).includes("failed")) return Layer.empty;
+      if (action === "relock") yield* fileSystem.remove(relockFile);
+      if (action !== "unlock") return Layer.empty;
+      const helper = yield* keychainHelperPath;
+      yield* fileSystem.rename(helper, `${helper}.disabled`);
+      yield* fileSystem.remove(unlockFile);
+      return Layer.succeed(Keychain.KeychainLock, Keychain.UNLOCKED);
     });
-    // Before the gate and ledgers start: an item not yet moved does not read through the lock.
-    yield* relock.pipe(
-      Effect.catchCause((cause) => Effect.logError("Harness Keychain relock failed", cause)),
+    return yield* handle.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Harness Keychain request failed", cause).pipe(Effect.as(Layer.empty)),
+      ),
     );
   }),
 );
@@ -247,7 +266,7 @@ export const layerSupervision = Supervisor.layer.pipe(
       ),
     ),
   ),
-  Layer.provideMerge(layerKeychainRelock),
+  Layer.provideMerge(layerKeychainRequests),
 );
 
 /**

@@ -144,6 +144,10 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
         denyRead: [
           ...new Set([...(base.sandbox?.filesystem?.denyRead ?? []), ...nativeHostFolders(home)]),
         ],
+        // No agent command may replace the server's socket there with its own.
+        denyWrite: [
+          ...new Set([...(base.sandbox?.filesystem?.denyWrite ?? []), `${home}/.harness/run`]),
+        ],
       },
     },
     disallowedTools: [

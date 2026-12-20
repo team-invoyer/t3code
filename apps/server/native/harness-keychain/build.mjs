@@ -44,7 +44,14 @@ try {
   NodeFS.mkdirSync(NodePath.dirname(out), { recursive: true });
   NodeChildProcess.execFileSync(
     "/usr/bin/swiftc",
-    ["-O", "-o", out, NodePath.join(here, "main.swift"), NodePath.join(work, "Config.swift")],
+    [
+      "-O",
+      "-o",
+      out,
+      NodePath.join(here, "main.swift"),
+      NodePath.join(here, "SocketCheck.swift"),
+      NodePath.join(work, "Config.swift"),
+    ],
     { stdio: "inherit" },
   );
 } finally {

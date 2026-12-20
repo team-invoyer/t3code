@@ -3,8 +3,9 @@
 // It speaks the subset of `/usr/bin/security` the server uses (see
 // apps/server/src/harness/accounts/keychain.ts), touches only `harness-account-*` items, never
 // shows a Keychain dialog, and answers only the running Harness server: its parent must be
-// signed by the owner's team AND hold the server's listening credentials socket. The signature
-// alone is not enough, since the signed app also runs as plain node for anyone who starts it.
+// signed by the owner's team AND be the listener behind the server's credentials socket file
+// (SocketCheck.swift). The signature alone is not enough, since the signed app also runs as plain
+// node for anyone who starts it.
 //
 // Exit codes follow `security` where they overlap: 0 ok, 44 item not found. Our own: 51 the
 // item exists but is not locked to this helper (reading it would need the owner's dialog),
@@ -46,38 +47,13 @@ func signatureHolds(pid: pid_t, requirement text: String) -> Bool {
   return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
 }
 
-func listensOn(pid: pid_t, socketPath: String) -> Bool {
-  let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-  guard bytes > 0 else { return false }
-  let stride = MemoryLayout<proc_fdinfo>.stride
-  var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bytes) / stride + 8)
-  let filled = fds.withUnsafeMutableBytes {
-    proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
-  }
-  guard filled > 0 else { return false }
-  for fd in fds.prefix(Int(filled) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
-    var info = socket_fdinfo()
-    let size = Int32(MemoryLayout<socket_fdinfo>.size)
-    guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size,
-      info.psi.soi_kind == Int32(SOCKINFO_UN),
-      Int32(info.psi.soi_options) & SO_ACCEPTCONN != 0
-    else { continue }
-    var address = info.psi.soi_proto.pri_un.unsi_addr.ua_sun
-    let path = withUnsafeBytes(of: &address.sun_path) { raw in
-      String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
-    }
-    if path == socketPath { return true }
-  }
-  return false
-}
-
 func requireHarnessServer() {
   let parent = getppid()
   guard signatureHolds(pid: parent, requirement: parentRequirement) else {
     fail(exitRefused, "the caller is not signed by the Harness team")
   }
   let socket = (ownHome() as NSString).appendingPathComponent(serverSocket)
-  guard listensOn(pid: parent, socketPath: socket) else {
+  guard parentListens(at: socket) else {
     fail(exitRefused, "the caller is not the running Harness server")
   }
 }

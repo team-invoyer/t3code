@@ -14,7 +14,8 @@ import { helperRequirement, isTeamConfigured, type KeychainSigning } from "./key
 
 const SECURITY = "/usr/bin/security";
 const CODESIGN = "/usr/bin/codesign";
-const UNLOCKED: { readonly command: string; readonly trustedApp: string | null } = {
+/** No lock: `security` reads and writes, and items trust it. */
+export const UNLOCKED: { readonly command: string; readonly trustedApp: string | null } = {
   command: SECURITY,
   trustedApp: null,
 };
@@ -211,6 +212,66 @@ export const relockItems = Effect.fn("Keychain.relockItems")(function* (
     );
   }
   return outcome;
+});
+
+export type UnlockOutcome = "unlocked" | "alreadyUnlocked" | "absent" | "failed";
+
+/**
+ * The relock's rollback: reads each item through the helper and writes it back with `security`,
+ * which then trusts it again. Idempotent: an item the helper cannot read was never locked to it
+ * (or is already back). A failed write puts the locked item back. Needs the lock (the helper).
+ */
+export const unlockItems = Effect.fn("Keychain.unlockItems")(function* (
+  accountIds: ReadonlyArray<string>,
+) {
+  const outcome: Record<string, UnlockOutcome> = {};
+  if ((yield* KeychainLock).trustedApp === null) return outcome;
+  const unlocked = Effect.provideService(KeychainLock, UNLOCKED);
+  for (const accountId of accountIds) {
+    const locked = yield* Effect.result(loadToken(accountId));
+    if (locked._tag === "Failure") {
+      outcome[accountId] = locked.failure.code === NEEDS_DIALOG ? "alreadyUnlocked" : "failed";
+      continue;
+    }
+    if (locked.success === null) {
+      outcome[accountId] = "absent";
+      continue;
+    }
+    const token = locked.success;
+    const moved = yield* Effect.result(
+      deleteToken(accountId).pipe(Effect.andThen(storeToken(accountId, token).pipe(unlocked))),
+    );
+    outcome[accountId] = moved._tag === "Success" ? "unlocked" : "failed";
+    if (moved._tag === "Failure") {
+      yield* storeToken(accountId, token).pipe(
+        Effect.catch((cause) =>
+          Effect.logError("Harness Keychain item lost during unlock", { accountId, cause }),
+        ),
+      );
+    }
+  }
+  return outcome;
+});
+
+/**
+ * The owner's request files, `keychain-relock` or `keychain-unlock`. Both at once is refused:
+ * the owner's intent is unclear, so nothing moves.
+ */
+export const runKeychainRequest = Effect.fn("Keychain.runRequest")(function* (
+  requested: { readonly relock: boolean; readonly unlock: boolean },
+  accountIds: ReadonlyArray<string>,
+) {
+  if (requested.relock && requested.unlock) {
+    yield* Effect.logError(
+      "Harness Keychain: both relock and unlock were requested; doing neither",
+    );
+    return { action: "refused" as const, outcome: {} };
+  }
+  if (requested.relock)
+    return { action: "relock" as const, outcome: yield* relockItems(accountIds) };
+  if (requested.unlock)
+    return { action: "unlock" as const, outcome: yield* unlockItems(accountIds) };
+  return { action: "none" as const, outcome: {} };
 });
 
 // Ledgers (the gate's marks, the scheduled seals) sign every entry with a Keychain HMAC key, bound

@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a scratch folder for the build.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
+import * as NodeNet from "node:net";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- paths for the build.
 import * as NodePath from "node:path";
 
@@ -27,7 +28,9 @@ const locked = { command: HELPER, trustedApp: HELPER };
  * reads without a dialog only for the program it trusts (`security` for an unlocked one); any
  * other reader gets the helper's "needs a dialog" exit.
  */
-const fakeKeychain = (options: { readonly helperAddFails?: boolean } = {}) => {
+const fakeKeychain = (
+  options: { readonly helperAddFails?: boolean; readonly securityAddFails?: boolean } = {},
+) => {
   const items = new Map<string, { value: string; trusted: string | null }>();
   const calls: Array<{ command: string; args: ReadonlyArray<string>; stdin?: string }> = [];
   const done = (code: number, stdout = "") =>
@@ -63,6 +66,7 @@ const fakeKeychain = (options: { readonly helperAddFails?: boolean } = {}) => {
       );
       if (line === null) return done(1);
       if (options.helperAddFails && input.command === HELPER) return done(1);
+      if (options.securityAddFails && input.command === SECURITY) return done(1);
       const update = (input.stdin ?? "").includes(" -U ");
       if (!update && items.has(line[1]!)) return done(0); // `security -i` hides the duplicate error
       items.set(line[1]!, {
@@ -191,6 +195,78 @@ it.effect("a relock whose locked write fails puts the old item back", () =>
   }),
 );
 
+it.effect("unlocking hands helper-locked items back to `security` once", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain();
+    keychain.items.set("harness-account-mine", { value: 'tok"1', trusted: HELPER });
+    keychain.items.set("harness-account-old", { value: "tok2", trusted: null });
+    const unlock = Keychain.unlockItems(["mine", "old", "gone"]).pipe(
+      withRunner(keychain.runner),
+      Effect.provideService(Keychain.KeychainLock, locked),
+    );
+    assert.deepStrictEqual(yield* unlock, {
+      mine: "unlocked",
+      old: "alreadyUnlocked",
+      gone: "absent",
+    });
+    assert.deepStrictEqual(keychain.items.get("harness-account-mine"), {
+      value: 'tok"1',
+      trusted: null,
+    });
+    keychain.calls.length = 0;
+    assert.deepStrictEqual(yield* unlock, {
+      mine: "alreadyUnlocked",
+      old: "alreadyUnlocked",
+      gone: "absent",
+    });
+    assert.isTrue(
+      keychain.calls.every((call) => call.command === HELPER),
+      "a second run only reads",
+    );
+  }),
+);
+
+it.effect("an unlock whose plain write fails puts the locked item back", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain({ securityAddFails: true });
+    keychain.items.set("harness-account-mine", { value: "tok1", trusted: HELPER });
+    const outcome = yield* Keychain.unlockItems(["mine"]).pipe(
+      withRunner(keychain.runner),
+      Effect.provideService(Keychain.KeychainLock, locked),
+    );
+    assert.deepStrictEqual(outcome, { mine: "failed" });
+    assert.deepStrictEqual(keychain.items.get("harness-account-mine"), {
+      value: "tok1",
+      trusted: HELPER,
+    });
+  }),
+);
+
+it.effect("asking to relock and to unlock at once does neither", () =>
+  Effect.gen(function* () {
+    const keychain = fakeKeychain();
+    keychain.items.set("harness-account-mine", { value: "tok1", trusted: HELPER });
+    const run = (requests: { readonly relock: boolean; readonly unlock: boolean }) =>
+      Keychain.runKeychainRequest(requests, ["mine"]).pipe(
+        withRunner(keychain.runner),
+        Effect.provideService(Keychain.KeychainLock, locked),
+      );
+    assert.deepStrictEqual(yield* run({ relock: true, unlock: true }), {
+      action: "refused",
+      outcome: {},
+    });
+    assert.deepStrictEqual(keychain.calls, []);
+    assert.deepStrictEqual(yield* run({ relock: false, unlock: false }), {
+      action: "none",
+      outcome: {},
+    });
+    assert.deepStrictEqual(yield* run({ relock: false, unlock: true }), {
+      action: "unlock",
+      outcome: { mine: "unlocked" },
+    });
+  }),
+);
+
 it.effect("relocking without a lock changes nothing", () =>
   Effect.gen(function* () {
     const keychain = fakeKeychain();
@@ -299,6 +375,54 @@ it.effect.skipIf(!NodeFS.existsSync("/usr/bin/swiftc"))(
           assert.strictEqual(run.stdout, "");
         }
       } finally {
+        NodeFS.rmSync(dir, { recursive: true, force: true });
+      }
+    }),
+);
+
+it.effect.skipIf(!NodeFS.existsSync("/usr/bin/swiftc"))(
+  "the helper's socket check wants the listener behind the path itself, not one that kept its name",
+  () =>
+    Effect.promise(async () => {
+      const dir = NodeFS.mkdtempSync(NodePath.join("/tmp", "hk-sock-"));
+      const probe = NodePath.join(dir, "probe");
+      const socket = NodePath.join(dir, "s.sock");
+      const native = NodePath.join(import.meta.dirname, "../../../native/harness-keychain");
+      const servers: Array<NodeNet.Server> = [];
+      const children: Array<NodeChildProcess.ChildProcess> = [];
+      const check = () =>
+        new Promise<number | null>((resolve) =>
+          NodeChildProcess.execFile(probe, [socket], (error) =>
+            resolve(error === null ? 0 : ((error as { code?: number }).code ?? null)),
+          ),
+        );
+      try {
+        NodeChildProcess.execFileSync("/usr/bin/swiftc", [
+          "-O",
+          "-o",
+          probe,
+          NodePath.join(native, "SocketCheck.swift"),
+          NodePath.join(native, "test", "main.swift"),
+        ]);
+        assert.strictEqual(await check(), 77, "nobody listens there");
+
+        const server = NodeNet.createServer();
+        servers.push(server);
+        await new Promise<void>((resolve) => server.listen(socket, resolve));
+        assert.strictEqual(await check(), 0, "the caller listens at the path");
+
+        // Another process takes the path over; the caller's listener keeps the old name.
+        NodeFS.unlinkSync(socket);
+        const thief = NodeChildProcess.spawn(process.execPath, [
+          "-e",
+          `require("node:net").createServer().listen(${JSON.stringify(socket)}, () => console.log("up"))`,
+        ]);
+        children.push(thief);
+        await new Promise<void>((resolve) => thief.stdout.once("data", () => resolve()));
+        assert.strictEqual(await check(), 77, "the path now belongs to another process");
+      } finally {
+        for (const child of children) child.kill("SIGKILL");
+        for (const server of servers) server.close();
         NodeFS.rmSync(dir, { recursive: true, force: true });
       }
     }),
