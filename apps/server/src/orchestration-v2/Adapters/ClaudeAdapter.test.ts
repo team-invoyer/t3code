@@ -1118,6 +1118,20 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("stamps the owner's typed turns human and an agent's never", () =>
+    Effect.gen(function* () {
+      const owner = yield* makeClaudeHarness();
+      const turn = yield* owner.startTurn("approve 1a2b3c4d");
+      assert.deepEqual(owner.claude.offers()[0]?.origin, { kind: "human" });
+      yield* owner.steerTurn(turn, "smoke-pass 1a2b3c4d");
+      assert.deepEqual(owner.claude.offers()[1]?.origin, { kind: "human" });
+
+      const agent = yield* makeClaudeHarness();
+      yield* agent.startTurn("approve 1a2b3c4d", { createdBy: "agent", creationSource: "mcp" });
+      assert.isUndefined(agent.claude.offers()[0]?.origin);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("runs a Claude session on its Harness account when the router is present", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
@@ -1132,7 +1146,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       const options = h.claude.latestOptions()!;
       // A ticket's main session runs on the signed-in Main account: Chrome, no token.
       assert.isUndefined(options.env?.CLAUDE_CODE_OAUTH_TOKEN);
-      assert.isUndefined(options.env?.INVOYER_API_TOKEN);
+      // The Invoyer token reaches the session as on Claude Code desktop.
+      assert.strictEqual(options.env?.INVOYER_API_TOKEN, "server-only");
       assert.equal(options.env?.ZDOTDIR, router.agentShell.zdotdir);
       assert.deepEqual(options.settingSources, ["user", "project", "local"]);
       assert.equal(options.permissionMode, "bypassPermissions");

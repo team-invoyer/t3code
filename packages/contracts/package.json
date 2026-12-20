@@ -70,6 +70,10 @@
     "./harnessPush": {
       "types": "./src/harnessPush.ts",
       "import": "./src/harnessPush.ts"
+    },
+    "./harnessCcd": {
+      "types": "./src/harnessCcd.ts",
+      "import": "./src/harnessCcd.ts"
     }
   },
   "scripts": {

@@ -219,6 +219,14 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
+/**
+ * Harness `start_session`: the new worktree's branch name and the branch it is cut from, given
+ * around a `delegateTask` call so the MCP tool's own input stays as it is.
+ */
+export class DelegatedWorktree extends Context.Reference<
+  { readonly branch?: string | undefined; readonly baseRef?: string | undefined } | undefined
+>("t3/mcp/OrchestratorMcpService/DelegatedWorktree", { defaultValue: () => undefined }) {}
+
 export interface OrchestratorMcpServiceShape {
   readonly capabilities: (
     scope: McpInvocationScope,
@@ -3398,6 +3406,7 @@ const make = Effect.gen(function* () {
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
+      const worktree = yield* DelegatedWorktree;
       const childRepositories = Effect.fn("OrchestratorMcpService.childRepositories")(function* () {
         const repositories = yield* threadLaunch
           .childWorktreeRepositories({
@@ -3429,7 +3438,8 @@ const make = Effect.gen(function* () {
         // parent's branch where it has it, and `HEAD` leaves it on its default branch.
         workspaceStrategy = {
           type: "worktree",
-          baseRef: parent.thread.branch ?? "HEAD",
+          baseRef: worktree?.baseRef ?? parent.thread.branch ?? "HEAD",
+          ...(worktree?.branch === undefined ? {} : { branch: worktree.branch }),
           ...repositories,
         };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
@@ -3472,7 +3482,8 @@ const make = Effect.gen(function* () {
             ));
         workspaceStrategy = {
           type: "worktree",
-          baseRef: branchAtBase ? branch : base.commitSha,
+          baseRef: worktree?.baseRef ?? (branchAtBase ? branch : base.commitSha),
+          ...(worktree?.branch === undefined ? {} : { branch: worktree.branch }),
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.
@@ -3481,6 +3492,7 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       // Harness: one unit of a ticket works in a folder at a time; the others wait on the board.
+      // A unit in its own worktree holds no folder and never waits.
       const board = yield* Effect.serviceOption(UnitBoard);
       const ticket = ticketCodeOf(parent.thread);
       const unitId =
@@ -3501,7 +3513,8 @@ const make = Effect.gen(function* () {
             title: title ?? (promptTitle(input.task) || "Delegated task"),
             coordinatorThreadId: scope.thread.threadId,
             brief: input.task,
-            branch: parent.thread.branch,
+            branch: worktree?.branch ?? parent.thread.branch,
+            worktree: input.isolation === "worktree",
           })
           .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
         if (slot === "running") {

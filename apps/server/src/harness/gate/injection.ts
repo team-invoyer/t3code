@@ -2,6 +2,8 @@
 // loses every line that reads as an owner approval, so no agent can approve its own work.
 // T3's own sender note (`withMessageSenderNote`) is the tag; this file only strips.
 
+import { CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
+
 export const REMOVED_APPROVAL = "[a line that reads as an owner approval was removed]";
 
 const LITERALS = ["smoke-pass", "push-confirm", "prod-smoke-pass", "smoke-step"];
@@ -144,6 +146,8 @@ export function stripApprovalLines(text: string): {
 }
 
 const SENDER_NOTE = "[Harness: ";
+/** A guest's words the owner passed on (`decideGuestMessageSend`): the guest's, not the owner's. */
+const GUEST_MESSAGE = /^Message from guest [\s\S]*?, sent by the owner:\n/u;
 
 /**
  * Only text the owner typed into this chat goes to the session as it is. A scheduled prompt,
@@ -159,8 +163,43 @@ function ownerTyped(message: {
     message.createdBy === "user" &&
     (message.creationSource === "web" || message.creationSource === "mobile") &&
     message.scheduledTaskId === undefined &&
-    !message.text.includes(SENDER_NOTE)
+    !message.text.includes(SENDER_NOTE) &&
+    !GUEST_MESSAGE.test(message.text)
   );
+}
+
+/** Messages the server makes in the owner's name; none is text the owner typed in the chat. */
+const RELAYED_ID_PREFIXES = [
+  // a parked answer relayed by the units board (`units/ownerMessage.ts`)
+  "message:harness:owner-answer:",
+  // a question answer or approval feedback joined into the thread by the orchestrator
+  "async-answer:",
+  "approval-feedback:",
+];
+
+/**
+ * Whether the turn goes to Claude stamped `origin: {kind: "human"}`: the owner typed it, or clicked
+ * a wrap-up button whose label reads as no approval. The owner's sign-off hooks accept a chat
+ * approval only from such a turn, so nothing an agent or the app sends ever is.
+ */
+export function humanTurn(message: {
+  readonly messageId: string;
+  readonly text: string;
+  readonly createdBy: string;
+  readonly creationSource: string;
+  readonly scheduledTaskId?: unknown;
+  readonly senderThreadId?: unknown;
+  readonly carriedSteerMessageIds?: ReadonlyArray<unknown> | undefined;
+}): boolean {
+  if (!ownerTyped(message) || message.senderThreadId !== undefined) return false;
+  // Steers carried into this prompt may be another sender's words.
+  if ((message.carriedSteerMessageIds?.length ?? 0) > 0) return false;
+  if (RELAYED_ID_PREFIXES.some((prefix) => message.messageId.startsWith(prefix))) return false;
+  // Owner ruling 2026-12-21: a click is the owner's, but never an approval an agent worded.
+  if (message.messageId.startsWith(CCD_WRAP_UP_MESSAGE_ID_PREFIX)) {
+    return !stripApprovalLines(message.text).removed;
+  }
+  return true;
 }
 
 /** The message as the session should receive it. */

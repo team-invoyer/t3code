@@ -273,7 +273,8 @@ import {
   type GateVerdict,
   type OwnerAnswer,
 } from "../../harness/gate/HarnessGate.ts";
-import { sanitizeInjected } from "../../harness/gate/injection.ts";
+import { humanTurn, sanitizeInjected } from "../../harness/gate/injection.ts";
+import { CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -2411,15 +2412,15 @@ export const makeClaudeQueryRunner = (
           return yield* openQuery({ ...retry, options: { ...options, sessionId } });
         });
         const servers = input.options.mcpServers ?? {};
-        const userServers = Object.keys(servers).filter((name) => name !== CLAUDE_T3_MCP_SERVER);
+        const userServers = Object.keys(servers).filter((name) => !isClaudeAppMcpServer(name));
         // Claude answers no request while it retries one server's connect, so which server
-        // held registration twice is unknown; the last reopen keeps only T3's own server.
+        // held registration twice is unknown; the last reopen keeps only the app's own servers.
         const withoutUserServers = reopen({
           ...input,
           options: {
             ...input.options,
             mcpServers: Object.fromEntries(
-              Object.entries(servers).filter(([name]) => name === CLAUDE_T3_MCP_SERVER),
+              Object.entries(servers).filter(([name]) => isClaudeAppMcpServer(name)),
             ),
           },
         }).pipe(
@@ -3041,6 +3042,9 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+/** T3's server and Harness's `ccd_*` copies of the desktop tools: the app's, never the user's. */
+const isClaudeAppMcpServer = (name: string): boolean =>
+  name === CLAUDE_T3_MCP_SERVER || (CCD_MCP_SERVERS as ReadonlyArray<string>).includes(name);
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3527,6 +3531,12 @@ function isSupportedClaudeImageMimeType(
 ): mimeType is SupportedClaudeImageMimeType {
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
+
+/** The owner's own turn carries `origin: {kind: "human"}`, which their sign-off hooks trust. */
+export const withClaudeHumanOrigin = (
+  message: SDKUserMessage,
+  turnMessage: Parameters<typeof humanTurn>[0],
+): SDKUserMessage => (humanTurn(turnMessage) ? { ...message, origin: { kind: "human" } } : message);
 
 export function makeClaudeUserMessage(input: {
   readonly text: string;
@@ -10308,7 +10318,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             liveQuery.checkMcpStartup = statuses.some((status) => status.status === "pending");
             for (const status of statuses) {
-              if (status.scope === "claudeai" || status.name === CLAUDE_T3_MCP_SERVER) continue;
+              if (status.scope === "claudeai" || isClaudeAppMcpServer(status.name)) continue;
               if (status.status === "connected")
                 yield* mcpSessions.reportStartup(
                   context.input.threadId,
@@ -16249,7 +16259,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
-                          message,
+                          withClaudeHumanOrigin(message, receivedTurnInput.message),
                           unseenClaudeAppContext(appContext, delivered),
                           pdfReservation,
                         );
@@ -16860,9 +16870,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
             // A second slash in the first word identifies a path, so send it literally.
+            const stampedPrompt = withClaudeHumanOrigin(prompt, receivedTurnInput.message);
             const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
-              ? { ...prompt, client_composed: true }
-              : prompt;
+              ? { ...stampedPrompt, client_composed: true }
+              : stampedPrompt;
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =

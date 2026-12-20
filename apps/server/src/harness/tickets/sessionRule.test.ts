@@ -26,7 +26,7 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { ThreadLaunchError } from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as SessionRule from "./sessionRule.ts";
-import { refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
+import { clientCreationSource, refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
 
 describe("launchErrorMessage", () => {
   it("shows the Harness refusal through the launch error chain, else the generic text", () => {
@@ -403,6 +403,28 @@ describe("refusesNonOwnerAnswer", () => {
         scopes: [AuthOrchestrationReadScope],
         commandType: answer,
       }),
+    );
+  });
+});
+
+describe("clientCreationSource", () => {
+  it("makes a non-owner connection's message the app's in Harness only", () => {
+    const reader = [AuthOrchestrationReadScope];
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: reader, requested: "mobile" }),
+      "server",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [AuthAccessWriteScope], requested: "mobile" }),
+      "mobile",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [AuthAccessWriteScope], requested: undefined }),
+      "web",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: false, scopes: reader, requested: undefined }),
+      "web",
     );
   });
 });

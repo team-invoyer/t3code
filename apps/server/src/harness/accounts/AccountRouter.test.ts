@@ -545,12 +545,8 @@ describe("AccountRouter", () => {
       const zshrc = yield* fs.readFileString(`${router.agentShell.zdotdir}/.zshrc`);
       const own = `${yield* HostProcess.HomeDirectory}/.zshrc`;
       assert.include(zshrc, `[ -r '${own}' ] && . '${own}'`);
-      for (const key of [
-        "INVOYER_API_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "HARNESS_PROOF_TOKEN",
-      ]) {
+      assert.notInclude(zshrc, "INVOYER_API_TOKEN");
+      for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HARNESS_PROOF_TOKEN"]) {
         assert.include(zshrc, key);
         assert.include(yield* fs.readFileString(router.agentShell.envFile), key);
       }
