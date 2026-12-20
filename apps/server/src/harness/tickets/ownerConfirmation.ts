@@ -40,3 +40,17 @@ export const refusesNonOwnerAnswer = (input: {
   input.harness &&
   input.commandType === "runtime-request.respond" &&
   !input.scopes.includes(AuthAccessWriteScope);
+
+/**
+ * Where a client's own message is said to come from. In Harness only the owner's connection
+ * (`access:write`) sends as web or mobile; another client's words reach the session as the app's,
+ * so they lose approval lines and are never stamped as the owner's turn.
+ */
+export const clientCreationSource = <S extends string>(input: {
+  readonly harness: boolean;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly requested: S | undefined;
+}): S | "web" | "server" =>
+  input.harness && !input.scopes.includes(AuthAccessWriteScope)
+    ? "server"
+    : (input.requested ?? "web");

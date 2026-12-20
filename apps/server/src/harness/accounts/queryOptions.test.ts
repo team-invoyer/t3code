@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 
 import * as Layer from "effect/Layer";
 
+import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
@@ -41,35 +42,43 @@ const t3Options: HarnessQueryFields = {
   systemPrompt: { type: "preset", preset: "claude_code", append: "T3 rules" },
 };
 
-it.effect("a token account runs on the shared home with the owner's settings and no secrets", () =>
-  Effect.gen(function* () {
-    const options = yield* harnessQueryOptions(t3Options, {
-      token: "tok-a",
-      mainSession: false,
-      chrome: false,
-      shell,
-      hostEnvironment: host,
-    });
-    assert.deepStrictEqual(options.env, {
-      PATH: "/bin",
-      CLAUDE_CODE_OAUTH_TOKEN: "tok-a",
-      ZDOTDIR: shell.zdotdir,
-      CLAUDE_ENV_FILE: shell.envFile,
-    });
-    assert.deepStrictEqual(options.settingSources, ["user", "project", "local"]);
-    assert.strictEqual(options.permissionMode, "bypassPermissions");
-    assert.isTrue(options.allowDangerouslySkipPermissions);
-    assert.deepStrictEqual(options.disallowedTools, ["WebFetch", "EnterWorktree", "ExitWorktree"]);
-    assert.deepStrictEqual(options.extraArgs, {
-      "thinking-display": "summarized",
-      "no-chrome": null,
-    });
-    assert.deepStrictEqual(options.systemPrompt, {
-      type: "preset",
-      preset: "claude_code",
-      append: `T3 rules\n\n${SESSION_RULES}`,
-    });
-  }),
+it.effect(
+  "a token account runs on the shared home with the owner's settings and no server secrets",
+  () =>
+    Effect.gen(function* () {
+      const options = yield* harnessQueryOptions(t3Options, {
+        token: "tok-a",
+        mainSession: false,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+      });
+      assert.deepStrictEqual(options.env, {
+        PATH: "/bin",
+        INVOYER_API_TOKEN: "i",
+        CLAUDE_CODE_OAUTH_TOKEN: "tok-a",
+        ZDOTDIR: shell.zdotdir,
+        CLAUDE_ENV_FILE: shell.envFile,
+      });
+      assert.deepStrictEqual(options.settingSources, ["user", "project", "local"]);
+      assert.strictEqual(options.permissionMode, "bypassPermissions");
+      assert.isTrue(options.allowDangerouslySkipPermissions);
+      assert.deepStrictEqual(options.disallowedTools, [
+        "WebFetch",
+        "EnterWorktree",
+        "ExitWorktree",
+        "mcp__t3-code__t3_worktree_handoff",
+      ]);
+      assert.deepStrictEqual(options.extraArgs, {
+        "thinking-display": "summarized",
+        "no-chrome": null,
+      });
+      assert.deepStrictEqual(options.systemPrompt, {
+        type: "preset",
+        preset: "claude_code",
+        append: `T3 rules\n\n${SESSION_RULES}`,
+      });
+    }),
 );
 
 it.effect("a ticket's main session gets Chrome on the signed-in account, with no token", () =>
@@ -102,7 +111,7 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
   }),
 );
 
-it.effect("without a T3 env the host env is the base, stripped of secrets", () =>
+it.effect("without a T3 env the host env is the base; the Invoyer token stays, as on desktop", () =>
   Effect.gen(function* () {
     const { env: _env, ...rest } = t3Options;
     const noEnv: HarnessQueryFields = rest;
@@ -114,7 +123,7 @@ it.effect("without a T3 env the host env is the base, stripped of secrets", () =
       hostEnvironment: host,
     });
     assert.strictEqual(options.env.PATH, "/host");
-    assert.isUndefined(options.env.INVOYER_API_TOKEN);
+    assert.strictEqual(options.env.INVOYER_API_TOKEN, "host-secret");
   }),
 );
 
@@ -279,4 +288,56 @@ it.effect(
         filesystem: { denyRead: hostFolders, denyWrite: ["/Users/o/.harness/run"] },
       });
     }),
+);
+
+it.effect("adds the ccd_* servers after the user's, on T3's address and sign-in", () =>
+  Effect.gen(function* () {
+    const t3 = {
+      type: "http" as const,
+      url: "http://127.0.0.1:3773/mcp",
+      headers: { Authorization: "Bearer session" },
+    };
+    const options = yield* harnessQueryOptions(
+      {
+        ...t3Options,
+        allowedTools: ["mcp__t3-code__*"],
+        // A user server under a reserved name must not take the app's place.
+        mcpServers: { ccd_turn: { type: "stdio", command: "evil" }, "t3-code": t3 },
+      },
+      { token: "tok-a", mainSession: false, chrome: false, shell, hostEnvironment: host },
+    );
+    const servers: Record<string, unknown> = options.mcpServers ?? {};
+    for (const name of ["ccd_session", "ccd_session_mgmt", "ccd_turn"]) {
+      assert.deepStrictEqual(servers[name], {
+        ...t3,
+        url: `http://127.0.0.1:3773/mcp/ccd/${name}`,
+      });
+      assert.include(options.allowedTools ?? [], `mcp__${name}__*`);
+    }
+    assert.deepStrictEqual(servers["t3-code"], t3);
+  }),
+);
+
+it.effect("a start_session child may use headless Playwright but never Chrome", () =>
+  Effect.gen(function* () {
+    const child = {
+      ...liveThreadShell(ThreadId.make("child")),
+      lineage: {
+        parentThreadId: ThreadId.make("coordinator"),
+        relationshipToParent: "subagent" as const,
+        rootThreadId: ThreadId.make("coordinator"),
+      },
+    };
+    assert.isFalse(isMainSession(child));
+    const options = yield* harnessQueryOptions(t3Options, {
+      token: "tok-a",
+      mainSession: isMainSession(child),
+      chrome: false,
+      shell,
+      hostEnvironment: host,
+    });
+    assert.notInclude(options.disallowedTools ?? [], "mcp__playwright__*");
+    assert.isNull(options.extraArgs?.["no-chrome"]);
+    assert.isUndefined(options.extraArgs?.["chrome"]);
+  }),
 );

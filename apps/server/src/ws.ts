@@ -313,7 +313,10 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
-import { refusesNonOwnerAnswer } from "./harness/tickets/ownerConfirmation.ts";
+import {
+  clientCreationSource,
+  refusesNonOwnerAnswer,
+} from "./harness/tickets/ownerConfirmation.ts";
 import { HarnessSessionRule, launchErrorMessage } from "./harness/tickets/sessionRule.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
@@ -3270,9 +3273,12 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
+                          creationSource: clientCreationSource({
+                            harness: harnessMode,
+                            scopes: currentSession.scopes,
+                            requested:
+                              "creationSource" in command ? command.creationSource : undefined,
+                          }),
                         }),
                         {
                           managesProviders:
@@ -3884,7 +3890,11 @@ const layerWsRpc = (
                               },
                             }),
                         createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
+                        creationSource: clientCreationSource({
+                          harness: Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)),
+                          scopes: currentSession.scopes,
+                          requested: input.creationSource,
+                        }),
                       });
                     }).pipe(Effect.provide(intakeContext)),
                   )

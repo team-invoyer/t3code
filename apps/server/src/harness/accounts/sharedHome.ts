@@ -3,8 +3,8 @@ import * as Schema from "effect/Schema";
 
 // A custom CLAUDE_CONFIG_DIR makes the Agent SDK skip the owner's user settings,
 // hooks and skills, so every Harness account runs on the shared default ~/.claude.
+// INVOYER_API_TOKEN reaches sessions as in Claude Code desktop (owner ruling 2026-12-21).
 export const SERVER_ONLY_ENV: ReadonlyArray<string> = [
-  "INVOYER_API_TOKEN",
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "HARNESS_PROOF_TOKEN",

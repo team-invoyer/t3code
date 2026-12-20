@@ -122,9 +122,13 @@ describe("HarnessGate", () => {
         bash("git worktree add ../x feature"),
         { toolName: "EnterWorktree", toolInput: {} },
         { toolName: "Agent", toolInput: { isolation: "worktree", prompt: "x" } },
+        { toolName: "Task", toolInput: { isolation: "worktree", prompt: "x" } },
+        { toolName: "mcp__t3-code__t3_worktree_handoff", toolInput: {} },
       ]) {
         const verdict = yield* gate.preToolUse({ threadId: "t1", ...call, ask: nobody.ask });
         assert.deepStrictEqual(verdict, { behavior: "deny", reason: NO_WORKSPACE }, call.toolName);
+        // The CLI only asks the gate about tools the hook's matcher names.
+        assert.include(HOOK_MATCHER.split("|"), call.toolName);
       }
       assert.strictEqual(nobody.asked.length, 0);
     }).pipe(Effect.provide(gateLayer(scratch()))),

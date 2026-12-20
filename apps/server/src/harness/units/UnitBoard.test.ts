@@ -169,6 +169,33 @@ describe("UnitBoard", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("worktree units of one ticket run side by side and hold no folder", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const inWorktree = (id: string) => ({ ...unit(id), worktree: true });
+      assert.strictEqual(yield* board.request(inWorktree("w1")), "started");
+      assert.strictEqual(yield* board.request(inWorktree("w2")), "started");
+      assert.strictEqual(yield* board.request(inWorktree("w1")), "running");
+      // A shared unit of the same folder is not held up by them.
+      assert.strictEqual(yield* board.request(unit("s1")), "started");
+      assert.strictEqual(yield* board.request(unit("s2")), "queued");
+      assert.strictEqual(yield* board.request(inWorktree("w3")), "started");
+
+      // A worktree unit ending starts nothing of the folder; its questions stay its own.
+      yield* board.ended({ id: "w1", end: "completed", report: "Parked questions:\n1. CSV?" });
+      assert.deepStrictEqual(recorded.launched, []);
+      yield* board.ended({ id: "s1", end: "completed", report: "Done." });
+      assert.deepStrictEqual(
+        recorded.launched.map((entry) => entry.id),
+        ["s2"],
+      );
+      const [ticket] = yield* board.board();
+      assert.deepStrictEqual(ticket?.units.find((entry) => entry.id === "w1")?.parked, ["CSV?"]);
+      assert.deepStrictEqual(ticket?.units.find((entry) => entry.id === "w2")?.parked, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a unit asked for again under its id keeps its open parked questions", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {

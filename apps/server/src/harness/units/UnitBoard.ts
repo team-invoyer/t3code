@@ -12,7 +12,8 @@ import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngin
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
 
 // Units of a ticket run one at a time in one folder on one branch (Harness, 2026-12-07). A unit
-// asked for while another works in its folder waits here; when one ends the next starts. Parked
+// asked for while another works in its folder waits here; when one ends the next starts. A unit
+// in its own worktree (`start_session`, 2026-12-21) never waits and holds no folder. Parked
 // questions wait until no unit of the ticket is working, then go to the owner as one item.
 
 const UnitSchema = Schema.Struct({
@@ -33,6 +34,8 @@ const UnitSchema = Schema.Struct({
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The board moved it from the queue; the coordinator's next delegate_task launches it. */
   launchPending: Schema.optionalKey(Schema.Boolean),
+  /** Works in its own worktree: it runs beside the others and holds no folder. */
+  worktree: Schema.optionalKey(Schema.Boolean),
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
@@ -48,6 +51,7 @@ type State = typeof StateSchema.Type;
 
 export interface UnitRequest extends QueuedUnit {
   readonly branch: string | null;
+  readonly worktree?: boolean;
 }
 
 export interface BoardUnit {
@@ -93,6 +97,8 @@ export class UnitBoard extends Context.Service<
 >()("t3/harness/units/UnitBoard") {}
 
 const busy = (unit: Unit) => unit.state !== "ended";
+/** Whether the unit holds `folder`: a worktree unit works elsewhere and holds none. */
+const holds = (unit: Unit, folder: string) => unit.folder === folder && unit.worktree !== true;
 
 /** A ticket's parked batch notice; Waiting on you shows the ticket's parked item for it. */
 export const PARKED_TOPIC = "parked:";
@@ -126,9 +132,9 @@ const make = Effect.gen(function* () {
 
   // Under the lock, so a unit ending and another being asked for cannot both start one.
   const settle = (state: State, ticket: string, folder: string) => {
-    const next = state.units.some((unit) => unit.folder === folder && unit.state === "working")
+    const next = state.units.some((unit) => holds(unit, folder) && unit.state === "working")
       ? undefined
-      : state.units.find((unit) => unit.folder === folder && unit.state === "queued");
+      : state.units.find((unit) => holds(unit, folder) && unit.state === "queued");
     const started =
       next === undefined
         ? state
@@ -229,9 +235,10 @@ const make = Effect.gen(function* () {
         // Its open questions stay with it: asking again must not lose what waits on the owner.
         const carried =
           known === undefined ? null : { parked: known.parked, parkedSent: known.parkedSent };
-        const status = state.units.some((unit) => unit.folder === folder && busy(unit))
-          ? ("queued" as const)
-          : ("started" as const);
+        const status =
+          input.worktree !== true && state.units.some((unit) => holds(unit, folder) && busy(unit))
+            ? ("queued" as const)
+            : ("started" as const);
         const unit: Unit = {
           ...input,
           ticket: input.ticket.trim().toUpperCase(),

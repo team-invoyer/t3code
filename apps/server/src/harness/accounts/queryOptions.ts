@@ -4,21 +4,32 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
+
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { assertSharedHomeQuery, buildAccountEnvironment, SERVER_ONLY_ENV } from "./sharedHome.ts";
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
 
+const T3_MCP_SERVER = "t3-code";
+
 /** What every Harness session is told on top of the owner's own instructions. */
 export const SESSION_RULES =
   "This session runs inside the Harness app. Work in this folder, on a git branch of this repository. " +
-  "Never create a git worktree, a clone or a copy of the project to work in: the app refuses it. " +
+  "Never create a git worktree, a clone or a copy of the project yourself: the app refuses it. " +
+  "A sub-session in its own worktree comes only from mcp__ccd_session__start_session. " +
   "If the folder holds changes that are not yours, stop and ask the owner. " +
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
-  "(pushed, pull request opened, merged, deployed), so the app shows where the change stands; the Invoyer API token is not available to you.";
+  "(pushed, pull request opened, merged, deployed), so the app shows where the change stands. " +
+  "PushNotification is mcp__ccd_session__PushNotification here; SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message.";
 
-const DISALLOWED_TOOLS: ReadonlyArray<string> = ["EnterWorktree", "ExitWorktree"];
+const DISALLOWED_TOOLS: ReadonlyArray<string> = [
+  "EnterWorktree",
+  "ExitWorktree",
+  // A worktree only through start_session, which the units board tracks.
+  "mcp__t3-code__t3_worktree_handoff",
+];
 /** A main session smoke-tests in the owner's real Chrome only: no Playwright, no T3 browser panel. */
 // The SDK reads both server-level forms as "every tool of that server" (sdk.d.ts, AgentDefinition.disallowedTools).
 export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
@@ -77,6 +88,8 @@ export type HarnessQueryFields = Pick<
   | "systemPrompt"
   | "disallowedTools"
   | "sandbox"
+  | "mcpServers"
+  | "allowedTools"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
 const appendRules = (systemPrompt: Options["systemPrompt"]): Options["systemPrompt"] => {
@@ -95,6 +108,23 @@ const appendRules = (systemPrompt: Options["systemPrompt"]): Options["systemProm
       systemPrompt.append === undefined || systemPrompt.append.length === 0
         ? SESSION_RULES
         : `${systemPrompt.append}\n\n${SESSION_RULES}`,
+  };
+};
+
+/** T3's own MCP server's address and sign-in, also at each `ccd_*` endpoint. */
+export const withCcdMcpServers = (servers: Options["mcpServers"]): Options["mcpServers"] => {
+  const t3 = servers?.[T3_MCP_SERVER];
+  if (servers === undefined || t3 === undefined || t3.type !== "http") return servers;
+  const url = new URL(t3.url);
+  // After the user's servers, so a server of theirs under one of these names cannot take its place.
+  return {
+    ...servers,
+    ...Object.fromEntries(
+      CCD_MCP_SERVERS.map((name) => {
+        url.pathname = `${CCD_MCP_HTTP_PATH}/${name}`;
+        return [name, { ...t3, url: url.toString() }];
+      }),
+    ),
   };
 };
 
@@ -137,6 +167,14 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     allowDangerouslySkipPermissions: true,
     extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
     systemPrompt: appendRules(base.systemPrompt),
+    ...(base.mcpServers === undefined ? {} : { mcpServers: withCcdMcpServers(base.mcpServers) }),
+    ...(base.allowedTools === undefined
+      ? {}
+      : {
+          allowedTools: [
+            ...new Set([...base.allowedTools, ...CCD_MCP_SERVERS.map((name) => `mcp__${name}__*`)]),
+          ],
+        }),
     sandbox: {
       ...base.sandbox,
       filesystem: {
