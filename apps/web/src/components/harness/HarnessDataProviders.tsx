@@ -1,0 +1,535 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  type AtomCommand,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
+import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_ARCHIVE_WS_METHODS } from "@t3tools/contracts/harnessArchive";
+import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
+import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
+import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
+import { HARNESS_TOOLS_WS_METHODS, harnessTaskCode } from "@t3tools/contracts/harnessTools";
+import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
+import { useNavigate } from "@tanstack/react-router";
+import type { AtomRegistry } from "effect/reactivity";
+import { useContext, type ReactNode } from "react";
+
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadActions } from "~/hooks/useThreadActions";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
+
+import {
+  HarnessAccountsClientContext,
+  type HarnessAccountsClient,
+  type HarnessDataState,
+} from "./accounts/harnessAccountsClient";
+import { HarnessGateClientContext, type HarnessGateClient } from "./servers/harnessGateClient";
+import { ChromeMirrorSourceContext, type ChromeMirrorSource } from "./smoke/LiveChromeMirror";
+import {
+  HarnessSettingsClientContext,
+  HarnessSettingsLiveProvider,
+  type HarnessSettingsClient,
+} from "./settings/harnessSettingsClient";
+import { archivedThreads, searchHits } from "./tools/harnessSearch";
+import {
+  HarnessSourceError,
+  HarnessSourceProvider,
+  todayIsoDate,
+  type HarnessSource,
+} from "./tools/harnessSource";
+
+// The Harness screens' data over the primary environment's RPCs. Screens keep their own client
+// interfaces (tests pass fakes); this file is the only place they meet the wire.
+
+const label = (tag: string) => `environment-data:${tag}`;
+const OLD_HARNESS_PAGE = 50;
+// idleTtlMs 0: the stream must end when the last viewer leaves, or Chrome keeps capturing.
+const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:harness-chrome:mirror",
+  tag: HARNESS_CHROME_WS_METHODS.mirror,
+  idleTtlMs: 0,
+});
+const command = {
+  ticketsToday: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsToday),
+    tag: TICKET_WS_METHODS.ticketsToday,
+  }),
+  ticketsGet: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsGet),
+    tag: TICKET_WS_METHODS.ticketsGet,
+  }),
+  ticketsProjects: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsProjects),
+    tag: TICKET_WS_METHODS.ticketsProjects,
+  }),
+  createTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsCreateTask),
+    tag: TICKET_WS_METHODS.ticketsCreateTask,
+  }),
+  createSubtask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsCreateSubtask),
+    tag: TICKET_WS_METHODS.ticketsCreateSubtask,
+  }),
+  sessionPreview: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.sessionPreview),
+    tag: HARNESS_TOOLS_WS_METHODS.sessionPreview,
+  }),
+  sessionStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.sessionStart),
+    tag: HARNESS_TOOLS_WS_METHODS.sessionStart,
+  }),
+  projectsList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.list),
+    tag: HARNESS_PROJECT_WS_METHODS.list,
+  }),
+  projectsLink: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.link),
+    tag: HARNESS_PROJECT_WS_METHODS.link,
+  }),
+  projectsUnlink: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.unlink),
+    tag: HARNESS_PROJECT_WS_METHODS.unlink,
+  }),
+  projectsSetRoot: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.setRoot),
+    tag: HARNESS_PROJECT_WS_METHODS.setRoot,
+  }),
+  queueRows: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.queueRows),
+    tag: HARNESS_TOOLS_WS_METHODS.queueRows,
+  }),
+  queueStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.queueStart),
+    tag: HARNESS_TOOLS_WS_METHODS.queueStart,
+  }),
+  queueRuns: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.queueRuns),
+    tag: HARNESS_TOOLS_WS_METHODS.queueRuns,
+  }),
+  unitsBoard: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.unitsBoard),
+    tag: HARNESS_TOOLS_WS_METHODS.unitsBoard,
+  }),
+  scheduledList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.scheduledList),
+    tag: HARNESS_TOOLS_WS_METHODS.scheduledList,
+  }),
+  scheduledView: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.scheduledView),
+    tag: HARNESS_TOOLS_WS_METHODS.scheduledView,
+  }),
+  scheduledApprove: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.scheduledApprove),
+    tag: HARNESS_TOOLS_WS_METHODS.scheduledApprove,
+  }),
+  scheduledRevoke: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.scheduledRevoke),
+    tag: HARNESS_TOOLS_WS_METHODS.scheduledRevoke,
+  }),
+  draftsList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.draftsList),
+    tag: HARNESS_TOOLS_WS_METHODS.draftsList,
+  }),
+  draftsApprove: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.draftsApprove),
+    tag: HARNESS_TOOLS_WS_METHODS.draftsApprove,
+  }),
+  draftsDiscard: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.draftsDiscard),
+    tag: HARNESS_TOOLS_WS_METHODS.draftsDiscard,
+  }),
+  runList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runList),
+    tag: HARNESS_TOOLS_WS_METHODS.runList,
+  }),
+  runStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runStart),
+    tag: HARNESS_TOOLS_WS_METHODS.runStart,
+  }),
+  runStop: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runStop),
+    tag: HARNESS_TOOLS_WS_METHODS.runStop,
+  }),
+  runLog: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.runLog),
+    tag: HARNESS_TOOLS_WS_METHODS.runLog,
+  }),
+  searchThreads: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: `${label(ORCHESTRATION_V2_WS_METHODS.searchThreads)}:harness`,
+    tag: ORCHESTRATION_V2_WS_METHODS.searchThreads,
+  }),
+  archivedSnapshot: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: `${label(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot)}:harness`,
+    tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+  }),
+  oldHarnessArchive: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ARCHIVE_WS_METHODS.list),
+    tag: HARNESS_ARCHIVE_WS_METHODS.list,
+  }),
+  accountsAdd: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.add),
+    tag: HARNESS_ACCOUNT_WS_METHODS.add,
+  }),
+  accountsRemove: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.remove),
+    tag: HARNESS_ACCOUNT_WS_METHODS.remove,
+  }),
+  accountsSetIdentity: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.setIdentity),
+    tag: HARNESS_ACCOUNT_WS_METHODS.setIdentity,
+  }),
+  accountsMarkSignedIn: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.markSignedIn),
+    tag: HARNESS_ACCOUNT_WS_METHODS.markSignedIn,
+  }),
+  gateDistrust: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_GATE_WS_METHODS.distrust),
+    tag: HARNESS_GATE_WS_METHODS.distrust,
+  }),
+  gateRevokeSession: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_GATE_WS_METHODS.revokeSession),
+    tag: HARNESS_GATE_WS_METHODS.revokeSession,
+  }),
+  credentialsLock: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(CREDENTIALS_WS_METHODS.credentialsLock),
+    tag: CREDENTIALS_WS_METHODS.credentialsLock,
+  }),
+};
+
+const accountsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: label(HARNESS_ACCOUNT_WS_METHODS.list),
+  tag: HARNESS_ACCOUNT_WS_METHODS.list,
+  refreshIntervalMs: 30_000,
+});
+const gateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: label(HARNESS_GATE_WS_METHODS.snapshot),
+  tag: HARNESS_GATE_WS_METHODS.snapshot,
+  refreshIntervalMs: 30_000,
+});
+const projectsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: `${label(HARNESS_PROJECT_WS_METHODS.list)}:root`,
+  tag: HARNESS_PROJECT_WS_METHODS.list,
+  staleTimeMs: 30_000,
+});
+const credentialsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: label(CREDENTIALS_WS_METHODS.credentialsStatus),
+  tag: CREDENTIALS_WS_METHODS.credentialsStatus,
+  refreshIntervalMs: 30_000,
+});
+
+/** A refusal keeps the server's `reason` so screens can pick their copy. */
+function sourceError(failure: unknown): Error {
+  if (failure instanceof Error && "reason" in failure && typeof failure.reason === "string") {
+    return new HarnessSourceError(
+      failure.reason as ConstructorParameters<typeof HarnessSourceError>[0],
+      failure.message,
+    );
+  }
+  return failure instanceof Error ? failure : new Error(String(failure));
+}
+
+async function call<W, A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  atomCommand: AtomCommand<W, A, E>,
+  value: W,
+): Promise<A> {
+  const result = await runAtomCommand(registry, atomCommand, value, {
+    label: atomCommand.label,
+    reportFailure: false,
+    reportDefect: true,
+  });
+  if (result._tag === "Success") return result.value;
+  throw sourceError(squashAtomCommandFailure(result));
+}
+
+function dataState<A>(query: EnvironmentQueryView<A, unknown>): HarnessDataState<A> {
+  if (query.data !== null) return { kind: "ready", value: query.data };
+  if (query.error !== null) return { kind: "failed", detail: String(query.error) };
+  return { kind: "loading" };
+}
+
+function mapState<A, B>(state: HarnessDataState<A>, f: (value: A) => B): HarnessDataState<B> {
+  return state.kind === "ready" ? { kind: "ready", value: f(state.value) } : state;
+}
+
+type ThreadShells = ReturnType<typeof useQuietThreadShells>;
+
+// Search reads archived sessions on every query; one snapshot serves a typing burst.
+const ARCHIVED_CACHE_MS = 30_000;
+const archivedCache = new Map<
+  EnvironmentId,
+  { readonly at: number; readonly shells: ReadonlyArray<ReturnType<typeof presentThreadShell>> }
+>();
+type Projects = ReturnType<typeof useProjects>;
+
+function makeSource(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+  live: () => { readonly shells: ThreadShells; readonly projects: Projects },
+  open: (threadId: string) => void,
+  unarchive: (threadId: string) => Promise<{ readonly _tag: string }>,
+): HarnessSource {
+  const run = <W, A, E>(
+    atomCommand: AtomCommand<W, A, E>,
+    input: W extends { input: infer I } ? I : never,
+  ) => call(registry, atomCommand, { environmentId, input } as W);
+  const liveShells = () => live().shells.filter((shell) => shell.environmentId === environmentId);
+  const shellsWithCode = (code: string) =>
+    live().shells.filter(
+      (shell) =>
+        shell.environmentId === environmentId &&
+        shell.archivedAt === null &&
+        (shell.issues ?? []).some((issue) => issue.displayKey === code),
+    );
+  const archivedShells = async (fresh: boolean) => {
+    const cached = archivedCache.get(environmentId);
+    if (!fresh && cached !== undefined && Date.now() - cached.at < ARCHIVED_CACHE_MS) {
+      return cached.shells;
+    }
+    const shells = (await run(command.archivedSnapshot, {})).threads.map((thread) =>
+      presentThreadShell(environmentId, thread),
+    );
+    archivedCache.set(environmentId, { at: Date.now(), shells });
+    return shells;
+  };
+  // Invoyer's side of a search: a task code, or today's plan titles. Unreachable Invoyer adds nothing.
+  const invoyerCodes = async (query: string) => {
+    const today = await run(command.ticketsToday, { date: todayIsoDate() }).catch(() => []);
+    const lower = query.toLowerCase();
+    return [
+      ...today.filter((ticket) => ticket.title.toLowerCase().includes(lower)).map((t) => t.code),
+      ...(harnessTaskCode(query) === null ? [] : [harnessTaskCode(query)!]),
+    ];
+  };
+  return {
+    today: (date) => run(command.ticketsToday, { date }),
+    ticket: (code) => run(command.ticketsGet, { code }),
+    invoyerProjects: () => run(command.ticketsProjects, {}),
+    createTask: (input) => run(command.createTask, input),
+    createSubtask: (input) => run(command.createSubtask, input),
+    sessionPreview: (code) => run(command.sessionPreview, { code }),
+    runningSession: async (code) =>
+      shellsWithCode(code).find((shell) => resolveThreadListStatus(shell) === "working")?.id ??
+      null,
+    startSession: (code) => run(command.sessionStart, { code }),
+    openSession: open,
+    projects: () => run(command.projectsList, {}),
+    linkProject: (invoyerProjectId) => run(command.projectsLink, { invoyerProjectId }),
+    unlinkProject: (invoyerProjectId) => run(command.projectsUnlink, { invoyerProjectId }),
+    folderSessions: async (folder) => {
+      const projectIds = new Set(
+        live()
+          .projects.filter(
+            (project) =>
+              project.environmentId === environmentId && project.workspaceRoot === folder,
+          )
+          .map((project) => project.id),
+      );
+      return live()
+        .shells.filter(
+          (shell) =>
+            shell.environmentId === environmentId &&
+            shell.archivedAt === null &&
+            projectIds.has(shell.projectId) &&
+            resolveThreadListStatus(shell) === "working",
+        )
+        .map((shell) => ({ threadId: shell.id, title: shell.title, branch: shell.branch }));
+    },
+    queueRows: (date) => run(command.queueRows, { date }),
+    queueStart: (date, codes) => run(command.queueStart, { date, codes }),
+    queueRuns: (dates) => run(command.queueRuns, { dates }),
+    board: () => run(command.unitsBoard, {}),
+    scheduled: () => run(command.scheduledList, {}),
+    scheduledView: async (taskId, code) =>
+      (await run(command.scheduledView, { taskId, code })).seen,
+    scheduledApprove: async (input) => {
+      await run(command.scheduledApprove, input);
+    },
+    scheduledRevoke: async (taskId) => {
+      await run(command.scheduledRevoke, { taskId });
+    },
+    drafts: () => run(command.draftsList, {}),
+    approveDraft: (draft, text) =>
+      run(command.draftsApprove, { id: draft.id, text, seen: draft.seen }),
+    discardDraft: async (draft) => {
+      await run(command.draftsDiscard, { id: draft.id, seen: draft.seen });
+    },
+    runCommands: () => run(command.runList, {}),
+    startRun: async (id) => {
+      await run(command.runStart, { id });
+    },
+    stopRun: async (id) => {
+      await run(command.runStop, { id });
+    },
+    runLog: (id) => run(command.runLog, { id }),
+    search: async (query) => {
+      const [found, archived, ticketCodes] = await Promise.all([
+        run(command.searchThreads, { query, limit: 50 }),
+        archivedShells(false),
+        invoyerCodes(query),
+      ]);
+      const live = liveShells();
+      return searchHits({
+        query,
+        matches: found.matches,
+        shells: [...live, ...archived],
+        ticketCodes,
+      });
+    },
+    archived: async () => archivedThreads(await archivedShells(true)),
+    unarchive: async (threadIds) => {
+      for (const threadId of threadIds) {
+        const result = await unarchive(threadId);
+        if (result._tag === "Failure") throw new Error(`Could not unarchive ${threadId}.`);
+      }
+    },
+    oldHarnessArchive: (cursor) =>
+      run(command.oldHarnessArchive, { cursor, limit: OLD_HARNESS_PAGE }),
+  };
+}
+
+function HarnessLiveProviders(props: {
+  readonly environmentId: EnvironmentId;
+  readonly children: ReactNode;
+}) {
+  const { environmentId } = props;
+  const registry = useContext(RegistryContext);
+  const navigate = useNavigate();
+  const shells = useQuietThreadShells();
+  const projects = useProjects();
+  const live = useStableCallback(() => ({ shells, projects }));
+  const chromeMirrorSource: ChromeMirrorSource = (tabId, onEvent) =>
+    registry.subscribe(chromeMirror({ environmentId, input: { tabId } }), (result) => {
+      if (result._tag === "Success") onEvent(result.value);
+    });
+  const open = useStableCallback((threadId: string) => {
+    void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+  });
+
+  const accounts = useEnvironmentQuery(accountsQuery({ environmentId, input: {} }));
+  const canMarkSignedIn = useAtomValue(command.accountsMarkSignedIn.permissionAtom(environmentId));
+  const gate = useEnvironmentQuery(gateQuery({ environmentId, input: {} }));
+  const projectList = useEnvironmentQuery(projectsQuery({ environmentId, input: {} }));
+  const credentials = useEnvironmentQuery(credentialsQuery({ environmentId, input: {} }));
+
+  // Stable while the environment is: screens re-read whenever the source changes.
+  const { unarchiveThread } = useThreadActions();
+  const unarchive = useStableCallback((threadId: string) =>
+    unarchiveThread(scopeThreadRef(environmentId, threadId as ThreadId)),
+  );
+  const source = makeSource(registry, environmentId, live, open, unarchive);
+
+  const write = async <W, A, E>(
+    atomCommand: AtomCommand<W, A, E>,
+    value: W,
+    refresh: () => void,
+  ) => {
+    const result = await call(registry, atomCommand, value);
+    refresh();
+    return result;
+  };
+
+  const accountsClient: HarnessAccountsClient = {
+    accounts: dataState(accounts),
+    add: (input) => write(command.accountsAdd, { environmentId, input }, accounts.refresh),
+    remove: async (accountId) => {
+      await write(
+        command.accountsRemove,
+        { environmentId, input: { accountId } },
+        accounts.refresh,
+      );
+    },
+    setIdentity: async (accountId, identity) => {
+      await write(
+        command.accountsSetIdentity,
+        { environmentId, input: { accountId, identity } },
+        accounts.refresh,
+      );
+    },
+    markSignedIn: canMarkSignedIn
+      ? async (accountId) => {
+          await write(
+            command.accountsMarkSignedIn,
+            { environmentId, input: { accountId } },
+            accounts.refresh,
+          );
+        }
+      : null,
+  };
+
+  const gateClient: HarnessGateClient = {
+    snapshot: dataState(gate),
+    distrust: async (host) => {
+      await write(command.gateDistrust, { environmentId, input: host }, gate.refresh);
+    },
+    revokeSession: async (threadId) => {
+      await write(command.gateRevokeSession, { environmentId, input: { threadId } }, gate.refresh);
+    },
+    sessionTitle: (threadId) => shells.find((shell) => shell.id === threadId)?.title ?? null,
+  };
+
+  return (
+    <HarnessAccountsClientContext value={accountsClient}>
+      <HarnessGateClientContext value={gateClient}>
+        <HarnessSettingsBase
+          projectsRoot={mapState(dataState(projectList), (list) => list.root)}
+          setProjectsRoot={async (root) => {
+            await write(
+              command.projectsSetRoot,
+              { environmentId, input: { root } },
+              projectList.refresh,
+            );
+          }}
+          credentials={dataState(credentials)}
+          lockCredentials={async () => {
+            await write(command.credentialsLock, { environmentId, input: {} }, credentials.refresh);
+          }}
+        >
+          <HarnessSourceProvider source={source}>
+            <ChromeMirrorSourceContext value={chromeMirrorSource}>
+              {props.children}
+            </ChromeMirrorSourceContext>
+          </HarnessSourceProvider>
+        </HarnessSettingsBase>
+      </HarnessGateClientContext>
+    </HarnessAccountsClientContext>
+  );
+}
+
+/** Projects root and 1Password here; Invoyer layers on top through the issue-tracker RPCs. */
+function HarnessSettingsBase(
+  props: Pick<
+    HarnessSettingsClient,
+    "projectsRoot" | "setProjectsRoot" | "credentials" | "lockCredentials"
+  > & { readonly children: ReactNode },
+) {
+  const outer = useContext(HarnessSettingsClientContext);
+  const { children, ...settings } = props;
+  return (
+    <HarnessSettingsClientContext value={{ ...outer, ...settings }}>
+      <HarnessSettingsLiveProvider>{children}</HarnessSettingsLiveProvider>
+    </HarnessSettingsClientContext>
+  );
+}
+
+/** Mounted once around the app's routes; without an environment the screens keep their defaults. */
+export function HarnessDataProviders({ children }: { readonly children: ReactNode }) {
+  const environmentId = usePrimaryEnvironmentId();
+  return environmentId === null ? (
+    children
+  ) : (
+    <HarnessLiveProviders environmentId={environmentId}>{children}</HarnessLiveProviders>
+  );
+}

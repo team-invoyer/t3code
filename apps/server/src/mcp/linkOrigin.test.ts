@@ -58,6 +58,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 
 // A linked environment's session drives this one's real orchestrator through
 // its real T3 tools. What the link starts carries its origin, and the link
@@ -219,7 +220,7 @@ const clientScope = (
   environmentId: EnvironmentId.make("environment:box"),
   requestNamespace: `client:${sessionId}`,
   thread: undefined,
-  client: { sessionId, label: `T3 Code · ${sessionId}`, access, linked },
+  client: { sessionId, label: `Harness · ${sessionId}`, access, linked },
   capabilities: new Set(["orchestration", "worktree", "pull-requests"]),
   issuedAt: 0,
 });
@@ -325,7 +326,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       const shell = yield* projections.getThreadShell(launched);
       assert.deepEqual(shell?.linkOrigin, {
         sessionId: "laptop",
-        label: "T3 Code · laptop",
+        label: "Harness · laptop",
         access: "auto",
       });
 
@@ -409,7 +410,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.isDefined(first);
       assert.equal(
         withMessageSenderNote(first!, first!.text),
-        '[T3 Code: the agent in T3 thread "thread:laptop-parent" on linked environment "environment-laptop" sent this message, not the user.]\n\nDo the work.',
+        '[Harness: the agent in T3 thread "thread:laptop-parent" on linked environment "environment-laptop" sent this message, not the user.]\n\nDo the work.',
       );
     }),
   );
@@ -734,7 +735,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       const launched = yield* launch(trusted, "Started from the desk");
       assert.deepEqual((yield* projections.getThreadShell(launched))?.linkOrigin, {
         sessionId: "trusted",
-        label: "T3 Code · trusted",
+        label: "Harness · trusted",
         access: "full-access",
       });
 
@@ -848,6 +849,20 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           ],
         },
       });
+
+      // In Harness an answer can be the owner's sign-off: an agent's is refused, nothing answered.
+      const refused = yield* call(trusted, "t3_pending_request", {
+        action: "respond",
+        threadId,
+        requestId,
+        answers: { colour: "Green" },
+      }).pipe(Effect.provide(HarnessSessionRule.layer));
+      assert.equal(failureCode(refused), "capability_denied");
+      assert.isUndefined(
+        (yield* projections.getThreadProjection(threadId)).messages.find(
+          (message) => message.role === "user",
+        ),
+      );
 
       const answered = yield* call(trusted, "t3_pending_request", {
         action: "respond",

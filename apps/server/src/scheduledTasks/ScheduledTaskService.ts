@@ -95,6 +95,7 @@ import {
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
+import { mayRunScheduled } from "../harness/scheduled/sealLedger.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
@@ -1463,6 +1464,11 @@ export const layer = Layer.effect(
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
+        }
+        // Harness: only the text the owner approved runs; their own Run now is the exception.
+        if (trigger !== "manual" && !(yield* mayRunScheduled(active))) {
+          yield* rescheduleMissedRun(active, startedAt, "not approved by the owner");
+          return { task: active, threadId: null, dispatchFailed: false };
         }
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {

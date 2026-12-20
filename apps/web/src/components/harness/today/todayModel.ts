@@ -1,0 +1,76 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadListStatus,
+  resolveThreadRequest,
+} from "@t3tools/client-runtime/state/thread-status";
+import type { TicketSummary } from "@t3tools/contracts/tickets";
+
+import { ticketDayState } from "../tickets/ticketGroups";
+
+export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
+
+const PART_ORDER: ReadonlyArray<TicketPart> = ["brainstorm", "coding", "testing", "blocked"];
+
+function ticketPart(stage: number): TicketPart {
+  if (stage >= 13) return "blocked";
+  if (stage >= 7) return "testing";
+  if (stage >= 5) return "coding";
+  return "brainstorm";
+}
+
+export interface PartGroup {
+  readonly part: TicketPart;
+  readonly tickets: ReadonlyArray<TicketSummary>;
+}
+
+/** Today's open tickets by part; finished and failed ones are the Tickets screen's history. */
+export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] {
+  const open = tickets.filter((ticket) => ticketDayState(ticket) === "open");
+  return PART_ORDER.map((part) => ({
+    part,
+    tickets: open.filter((ticket) => ticketPart(ticket.stage) === part),
+  })).filter((group) => group.tickets.length > 0);
+}
+
+export type WaitKind = NonNullable<ReturnType<typeof resolveThreadRequest>>;
+
+export interface TodayWait {
+  readonly environmentId: EnvironmentThreadShell["environmentId"];
+  readonly threadId: EnvironmentThreadShell["id"];
+  readonly title: string;
+  readonly branch: string | null;
+  readonly kind: WaitKind;
+  readonly since: string;
+}
+
+export interface TodaySession {
+  readonly environmentId: EnvironmentThreadShell["environmentId"];
+  readonly threadId: EnvironmentThreadShell["id"];
+  readonly title: string;
+  readonly branch: string | null;
+  readonly activeAt: string;
+}
+
+/** Threads that wait on the owner (oldest first) and threads at work (latest first). */
+export function todayThreads(shells: ReadonlyArray<EnvironmentThreadShell>) {
+  const waits: TodayWait[] = [];
+  const sessions: TodaySession[] = [];
+  for (const shell of shells) {
+    const base = {
+      environmentId: shell.environmentId,
+      threadId: shell.id,
+      title: shell.title,
+      branch: shell.branch,
+    };
+    const kind = resolveThreadRequest(shell);
+    if (kind !== null) {
+      waits.push({ ...base, kind, since: shell.pendingUserInputAt ?? shell.updatedAt });
+    } else if (resolveThreadListStatus(shell) === "working") {
+      sessions.push({ ...base, activeAt: shell.updatedAt });
+    }
+  }
+  return {
+    waits: waits.toSorted((a, b) => a.since.localeCompare(b.since)),
+    sessions: sessions.toSorted((a, b) => b.activeAt.localeCompare(a.activeAt)),
+  };
+}

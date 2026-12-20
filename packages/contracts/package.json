@@ -18,6 +18,58 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./tickets": {
+      "types": "./src/tickets.ts",
+      "import": "./src/tickets.ts"
+    },
+    "./credentialVault": {
+      "types": "./src/credentialVault.ts",
+      "import": "./src/credentialVault.ts"
+    },
+    "./harnessProjects": {
+      "types": "./src/harnessProjects.ts",
+      "import": "./src/harnessProjects.ts"
+    },
+    "./harnessUnits": {
+      "types": "./src/harnessUnits.ts",
+      "import": "./src/harnessUnits.ts"
+    },
+    "./harnessArchive": {
+      "types": "./src/harnessArchive.ts",
+      "import": "./src/harnessArchive.ts"
+    },
+    "./harnessImports": {
+      "types": "./src/harnessImports.ts",
+      "import": "./src/harnessImports.ts"
+    },
+    "./harnessWaiting": {
+      "types": "./src/harnessWaiting.ts",
+      "import": "./src/harnessWaiting.ts"
+    },
+    "./harnessSessions": {
+      "types": "./src/harnessSessions.ts",
+      "import": "./src/harnessSessions.ts"
+    },
+    "./harnessAccounts": {
+      "types": "./src/harnessAccounts.ts",
+      "import": "./src/harnessAccounts.ts"
+    },
+    "./harnessGate": {
+      "types": "./src/harnessGate.ts",
+      "import": "./src/harnessGate.ts"
+    },
+    "./harnessTools": {
+      "types": "./src/harnessTools.ts",
+      "import": "./src/harnessTools.ts"
+    },
+    "./harnessChrome": {
+      "types": "./src/harnessChrome.ts",
+      "import": "./src/harnessChrome.ts"
+    },
+    "./harnessPush": {
+      "types": "./src/harnessPush.ts",
+      "import": "./src/harnessPush.ts"
     }
   },
   "scripts": {

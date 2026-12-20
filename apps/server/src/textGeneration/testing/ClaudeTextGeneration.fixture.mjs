@@ -98,6 +98,11 @@ if (imageRejection && stdinContent.includes('"type":"image"')) {
   process.exit(1);
 }
 
+const envMustLack = process.env.T3_FAKE_CLAUDE_ENV_MUST_LACK;
+if (envMustLack && process.env[envMustLack] !== undefined) {
+  fail(envMustLack + " reached the spawned claude", 6);
+}
+
 const configDirMustBe = process.env.T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE;
 if (configDirMustBe && process.env.CLAUDE_CONFIG_DIR !== configDirMustBe) {
   fail("CLAUDE_CONFIG_DIR was " + (process.env.CLAUDE_CONFIG_DIR ?? ""), 5);

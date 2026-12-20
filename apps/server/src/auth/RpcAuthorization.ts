@@ -21,8 +21,6 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
@@ -34,6 +32,18 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import { CREDENTIALS_RPC_SCOPES } from "@t3tools/contracts/credentialVault";
+import { TICKET_RPC_SCOPES } from "@t3tools/contracts/tickets";
+import { HARNESS_ACCOUNT_RPC_SCOPES } from "@t3tools/contracts/harnessAccounts";
+import { HARNESS_GATE_RPC_SCOPES } from "@t3tools/contracts/harnessGate";
+import { HARNESS_PROJECT_RPC_SCOPES } from "@t3tools/contracts/harnessProjects";
+import { HARNESS_SESSIONS_RPC_SCOPES } from "@t3tools/contracts/harnessSessions";
+import { HARNESS_TOOLS_RPC_SCOPES } from "@t3tools/contracts/harnessTools";
+import { HARNESS_CHROME_RPC_SCOPES } from "@t3tools/contracts/harnessChrome";
+import { HARNESS_PUSH_RPC_SCOPES } from "@t3tools/contracts/harnessPush";
+import { HARNESS_ARCHIVE_RPC_SCOPES } from "@t3tools/contracts/harnessArchive";
+import { HARNESS_UNIT_RPC_SCOPES } from "@t3tools/contracts/harnessUnits";
+import { HARNESS_WAITING_RPC_SCOPES } from "@t3tools/contracts/harnessWaiting";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -44,6 +54,18 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
+  ...TICKET_RPC_SCOPES,
+  ...CREDENTIALS_RPC_SCOPES,
+  ...HARNESS_PROJECT_RPC_SCOPES,
+  ...HARNESS_UNIT_RPC_SCOPES,
+  ...HARNESS_WAITING_RPC_SCOPES,
+  ...HARNESS_SESSIONS_RPC_SCOPES,
+  ...HARNESS_ACCOUNT_RPC_SCOPES,
+  ...HARNESS_GATE_RPC_SCOPES,
+  ...HARNESS_TOOLS_RPC_SCOPES,
+  ...HARNESS_CHROME_RPC_SCOPES,
+  ...HARNESS_PUSH_RPC_SCOPES,
+  ...HARNESS_ARCHIVE_RPC_SCOPES,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: AuthOrchestrationReadScope,
@@ -156,8 +178,6 @@ export const RPC_REQUIRED_SCOPES = {
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
-  [WS_METHODS.cloudGetRelayClientStatus]: AuthRelayReadScope,
-  [WS_METHODS.cloudInstallRelayClient]: AuthRelayWriteScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsListStats]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsFilterOptions]: AuthOrchestrationReadScope,

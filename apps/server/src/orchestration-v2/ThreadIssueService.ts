@@ -91,6 +91,7 @@ const make = Effect.gen(function* () {
         displayKey: input.displayKey,
         title: input.title,
         source: input.source,
+        createdBy: "agent",
       });
       return { alreadyLinked: false };
     },
@@ -107,6 +108,7 @@ const make = Effect.gen(function* () {
         host: input.key.host,
         scope: input.key.scope,
         key: input.key.key,
+        createdBy: "agent",
       });
       return { wasLinked: true };
     },

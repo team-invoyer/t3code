@@ -1,0 +1,206 @@
+{
+  "success": true,
+  "data": {
+    "date": "2026-12-18",
+    "timezone": "Europe/Vilnius",
+    "is_today": true,
+    "tickets": [
+      {
+        "ticket_id": 6533,
+        "ticket_uuid": "01a1f2d0-0cc7-7100-a127-028595d50d37",
+        "weekly_plan_id": 70,
+        "scheduled_date": "2026-12-18",
+        "daily_status": 4,
+        "daily_status_label": "Failed",
+        "daily_status_enum": {
+          "value": 4,
+          "key": "Failed",
+          "label": "Failed",
+          "color": "red",
+          "icon": "x-mark"
+        },
+        "severity": 7,
+        "severity_label": "Sev E",
+        "severity_enum": {
+          "value": 7,
+          "key": "SevE",
+          "label": "Sev E",
+          "color": "teal",
+          "icon": null
+        },
+        "daily_notes": null,
+        "planned_hours": null,
+        "is_finished": true,
+        "deeplink": "invoyer://tickets/01a1f2d0-0cc7-7100-a127-028595d50d37",
+        "ticket": {
+          "id": 6533,
+          "uuid": "01a1f2d0-0cc7-7100-a127-028595d50d37",
+          "ticket_id": "DEMO-001",
+          "subtask_number": null,
+          "parent": null,
+          "title": "Demo ticket one",
+          "type": 3,
+          "type_label": "Task",
+          "priority": 3,
+          "priority_label": "High",
+          "status": 11,
+          "status_label": "Planned",
+          "internal_stage": 1,
+          "internal_stage_label": "Not started",
+          "internal_stage_blocked_reason": null,
+          "internal_stage_before_block": null,
+          "internal_stage_before_block_label": null,
+          "estimated_hours": 0,
+          "due_date": null,
+          "visible_to_client": false,
+          "project": null,
+          "client": null,
+          "assignee": null,
+          "reporter": null,
+          "phase": null,
+          "sprint": {
+            "id": 261,
+            "name": "Gruodis"
+          },
+          "logged_hours": 0,
+          "created_at": "2026-11-19T09:58:03+02:00",
+          "updated_at": "2026-11-30T16:45:57+02:00",
+          "project_uuid": "ddb8517f-3a32-4928-90ab-fa5b43ae0fb8",
+          "parent_id": null,
+          "is_subtask": false,
+          "internal_estimated_hours": 0,
+          "is_overdue": false,
+          "is_due_soon": false,
+          "type_enum": {
+            "value": 3,
+            "key": "Task",
+            "label": "Task",
+            "color": "blue",
+            "icon": "check-circle"
+          },
+          "priority_enum": {
+            "value": 3,
+            "key": "High",
+            "label": "High",
+            "color": "yellow",
+            "icon": null
+          },
+          "status_enum": {
+            "value": 11,
+            "key": "Planned",
+            "label": "Planned",
+            "color": "indigo",
+            "icon": "calendar-days"
+          },
+          "internal_stage_enum": {
+            "value": 1,
+            "key": "NotStarted",
+            "label": "Not started",
+            "color": "gray",
+            "icon": "minus-circle"
+          },
+          "internal_stage_before_block_enum": null,
+          "deeplink": "invoyer://tickets/01a1f2d0-0cc7-7100-a127-028595d50d37"
+        }
+      },
+      {
+        "ticket_id": 4319,
+        "ticket_uuid": "019e916b-fa05-7395-9c18-3ed0875c64a2",
+        "weekly_plan_id": 70,
+        "scheduled_date": "2026-12-18",
+        "daily_status": 4,
+        "daily_status_label": "Failed",
+        "daily_status_enum": {
+          "value": 4,
+          "key": "Failed",
+          "label": "Failed",
+          "color": "red",
+          "icon": "x-mark"
+        },
+        "severity": 1,
+        "severity_label": "Sev 1",
+        "severity_enum": {
+          "value": 1,
+          "key": "Sev1",
+          "label": "Sev 1",
+          "color": "red",
+          "icon": null
+        },
+        "daily_notes": null,
+        "planned_hours": null,
+        "is_finished": true,
+        "deeplink": "invoyer://tickets/019e916b-fa05-7395-9c18-3ed0875c64a2",
+        "ticket": {
+          "id": 4319,
+          "uuid": "019e916b-fa05-7395-9c18-3ed0875c64a2",
+          "ticket_id": "DEMO-002",
+          "subtask_number": null,
+          "parent": null,
+          "title": "Demo ticket two",
+          "type": 3,
+          "type_label": "Task",
+          "priority": 2,
+          "priority_label": "Normal",
+          "status": 2,
+          "status_label": "In Progress",
+          "internal_stage": 6,
+          "internal_stage_label": "In development",
+          "internal_stage_blocked_reason": null,
+          "internal_stage_before_block": null,
+          "internal_stage_before_block_label": null,
+          "estimated_hours": 0,
+          "due_date": null,
+          "visible_to_client": true,
+          "project": null,
+          "client": null,
+          "assignee": null,
+          "reporter": null,
+          "phase": null,
+          "sprint": {
+            "id": 271,
+            "name": "Gruodis"
+          },
+          "logged_hours": 0,
+          "created_at": "2026-06-04T09:57:13+03:00",
+          "updated_at": "2026-11-30T16:47:01+02:00",
+          "project_uuid": "e39c55d4-4a0c-45f7-b92f-38d0c943914e",
+          "parent_id": null,
+          "is_subtask": false,
+          "internal_estimated_hours": 0,
+          "is_overdue": false,
+          "is_due_soon": false,
+          "type_enum": {
+            "value": 3,
+            "key": "Task",
+            "label": "Task",
+            "color": "blue",
+            "icon": "check-circle"
+          },
+          "priority_enum": {
+            "value": 2,
+            "key": "Normal",
+            "label": "Normal",
+            "color": "blue",
+            "icon": null
+          },
+          "status_enum": {
+            "value": 2,
+            "key": "InProgress",
+            "label": "In Progress",
+            "color": "yellow",
+            "icon": "play"
+          },
+          "internal_stage_enum": {
+            "value": 6,
+            "key": "InDevelopment",
+            "label": "In development",
+            "color": "yellow",
+            "icon": "code-bracket"
+          },
+          "internal_stage_before_block_enum": null,
+          "deeplink": "invoyer://tickets/019e916b-fa05-7395-9c18-3ed0875c64a2"
+        }
+      }
+    ]
+  }
+}

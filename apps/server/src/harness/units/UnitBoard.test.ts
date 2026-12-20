@@ -1,0 +1,302 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import { HarnessPush } from "../push/HarnessPush.ts";
+import { column, parkedQuestions } from "./board.ts";
+import { reconcileWorking, unitIdFor } from "./delegation.ts";
+import { HarnessSupervisor } from "./Supervisor.ts";
+import { HarnessEngine } from "./HarnessEngine.ts";
+import { layer as unitBoardLayer, UnitBoard, type UnitRequest } from "./UnitBoard.ts";
+import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
+
+const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
+  id,
+  ticket: "invr-595",
+  folder,
+  title: `Unit ${id}`,
+  coordinatorThreadId: "coordinator",
+  brief: `Do ${id}`,
+  branch: `feature/${id}`,
+});
+
+/** Phone alerts the board raised, by kind and title. */
+const pushed: Array<string> = [];
+const recordingPush = HarnessPush.of({
+  register: () => Effect.succeed(false),
+  unregister: () => Effect.void,
+  alert: (alert) => Effect.sync(() => void pushed.push(`${alert.kind} ${alert.title}`)),
+  drain: Effect.void,
+});
+
+const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
+  unitBoardLayer.pipe(
+    Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
+    Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
+    Layer.provideMerge(baseLayer("harness-units-test-")),
+  );
+
+describe("parkedQuestions", () => {
+  it("reads the questions a report parks, and none when it says so", () => {
+    assert.deepStrictEqual(parkedQuestions("Parked questions: none"), []);
+    assert.deepStrictEqual(parkedQuestions("- **Parked:** 0"), []);
+    assert.deepStrictEqual(parkedQuestions("No parked questions."), []);
+    assert.deepStrictEqual(parkedQuestions("All good.\nParked questions:\nnothing else"), []);
+    assert.deepStrictEqual(parkedQuestions("Done.\n- Parked 1 question: CSV or XLSX?"), [
+      "CSV or XLSX?",
+    ]);
+    assert.deepStrictEqual(
+      parkedQuestions(
+        "Implemented.\n## Parked questions\n1. CSV or XLSX?\n2. **Which list?**\n\nEnd",
+      ),
+      ["CSV or XLSX?", "Which list?"],
+    );
+  });
+
+  it("reads the other ways reports name their parked questions", () => {
+    assert.deepStrictEqual(
+      parkedQuestions("Done.\n2 parked questions:\n- CSV or XLSX?\n- Which list?"),
+      ["CSV or XLSX?", "Which list?"],
+    );
+    assert.deepStrictEqual(parkedQuestions("Open questions (parked):\n1. Round up?"), [
+      "Round up?",
+    ]);
+    assert.deepStrictEqual(parkedQuestions("Questions parked: Ship Friday?"), ["Ship Friday?"]);
+    // The none rules hold for these headers too.
+    assert.deepStrictEqual(parkedQuestions("0 parked questions: none"), []);
+    assert.deepStrictEqual(parkedQuestions("Questions parked: none"), []);
+    assert.deepStrictEqual(parkedQuestions("Open questions (parked):\n- none"), []);
+    // A line that only talks about questions parks nothing.
+    assert.deepStrictEqual(parkedQuestions("Questions: none of them were parked."), []);
+  });
+
+  it("parks nothing for a line that only mentions parking, and keeps a question about none", () => {
+    assert.deepStrictEqual(parkedQuestions("Done.\nNothing was parked."), []);
+    assert.deepStrictEqual(parkedQuestions("Tests green; nothing parked this time."), []);
+    assert.deepStrictEqual(parkedQuestions("Parked: -"), []);
+    assert.deepStrictEqual(parkedQuestions("Parked:\n- none"), []);
+    // "none" inside a question is part of the question, not an answer.
+    assert.deepStrictEqual(parkedQuestions("Parked: none of the two lists fit; which one?"), [
+      "none of the two lists fit; which one?",
+    ]);
+  });
+
+  it("a unit keeps its id when its coordinator re-types the brief under the same title", () => {
+    const first = unitIdFor({ parentThreadId: "c", title: "Unit A", task: "Do X." });
+    assert.strictEqual(
+      unitIdFor({ parentThreadId: "c", title: " Unit A ", task: "Do X, as before." }),
+      first,
+    );
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "c", title: "Unit B", task: "Do X." }),
+      first,
+    );
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "d", title: "Unit A", task: "Do X." }),
+      first,
+    );
+    // Without a title the brief is all there is to tell units apart.
+    assert.notStrictEqual(
+      unitIdFor({ parentThreadId: "c", title: null, task: "Do X." }),
+      unitIdFor({ parentThreadId: "c", title: null, task: "Do Y." }),
+    );
+  });
+
+  it("puts a unit in the column its state, report and merge say", () => {
+    const base = { working: false, queued: false, merged: false } as const;
+    assert.strictEqual(
+      column({ ...base, working: true, end: null, report: null }).column,
+      "working",
+    );
+    assert.strictEqual(
+      column({ ...base, end: "completed", report: "Tests green." }).column,
+      "done",
+    );
+    assert.strictEqual(
+      column({ ...base, end: "completed", report: "Done.\nParked: which list?" }).column,
+      "parked",
+    );
+    assert.strictEqual(column({ ...base, end: "interrupted", report: "Done." }).column, "parked");
+    assert.strictEqual(column({ ...base, end: "completed", report: null }).column, "parked");
+    assert.strictEqual(
+      column({ ...base, merged: true, end: "completed", report: "x" }).column,
+      "merged",
+    );
+  });
+});
+
+describe("UnitBoard", () => {
+  it.effect("queues a second unit of the same ticket folder while one works", () => {
+    const recorded = recordingEngine();
+    pushed.length = 0;
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      assert.strictEqual(yield* board.request(unit("u1")), "started");
+      // A retry while u1 runs must not launch it a second time.
+      assert.strictEqual(yield* board.request(unit("u1")), "running");
+      assert.strictEqual(yield* board.request(unit("u2")), "queued");
+      // A retried request neither starts nor queues it twice.
+      assert.strictEqual(yield* board.request(unit("u2")), "queued");
+      assert.strictEqual(yield* board.request(unit("other", "/work/elsewhere")), "started");
+      assert.deepStrictEqual(recorded.launched, []);
+
+      yield* board.ended({ id: "u1", end: "completed", report: "Implemented, tests green." });
+      assert.deepStrictEqual(
+        recorded.launched.map((entry) => entry.id),
+        ["u2"],
+      );
+      // The board moved u2 to working: the coordinator's delegate_task launches it once.
+      assert.strictEqual(yield* board.request(unit("u2")), "started");
+      assert.strictEqual(yield* board.request(unit("u2")), "running");
+      // Ending u1 again (a late duplicate event) must not start anything else.
+      yield* board.ended({ id: "u1", end: "completed", report: "again" });
+      assert.strictEqual(recorded.launched.length, 1);
+      // The owner's phone hears of u1's end once.
+      assert.deepStrictEqual(pushed.splice(0), ["unitFinished Unit u1"]);
+      assert.strictEqual(yield* board.request(unit("u3")), "queued");
+
+      const [ticket] = yield* board.board();
+      assert.strictEqual(ticket?.ticket, "INVR-595");
+      assert.deepStrictEqual(
+        ticket?.units.map((entry) => [entry.id, entry.column]),
+        [
+          ["u1", "done"],
+          ["u2", "working"],
+          ["other", "working"],
+          ["u3", "working"],
+        ],
+      );
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a unit asked for again under its id keeps its open parked questions", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request(unit("u1"));
+      yield* board.ended({ id: "u1", end: "completed", report: "Done.\nParked: CSV or XLSX?" });
+      assert.strictEqual(yield* board.request(unit("u1")), "started");
+      const [record] = yield* board.records();
+      assert.deepStrictEqual(record?.parked, ["CSV or XLSX?"]);
+      assert.isTrue(record?.parkedSent);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a unit that cannot start frees its folder for the next one", () => {
+    const recorded = recordingEngine({ failLaunchOf: "u2" });
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request(unit("u1"));
+      yield* board.request(unit("u2"));
+      yield* board.request(unit("u3"));
+      yield* board.ended({ id: "u1", end: "completed", report: "Done." });
+      assert.deepStrictEqual(
+        recorded.launched.map((entry) => entry.id),
+        ["u3"],
+      );
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a batch that could not be delivered is offered again", () => {
+    const recorded = recordingEngine({ failNotifies: 1 });
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request(unit("u1"));
+      yield* board.ended({ id: "u1", end: "completed", report: "Done.\nParked: CSV or XLSX?" });
+      assert.deepStrictEqual(recorded.notified, []);
+      yield* board.request(unit("u2"));
+      yield* board.ended({ id: "u2", end: "completed", report: "Done. No parked questions." });
+      assert.strictEqual(recorded.notified[0]?.title, "INVR-595: 1 parked question");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("three parked questions reach the owner as one batched item", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request(unit("u1"));
+      yield* board.request(unit("u2"));
+      yield* board.ended({
+        id: "u1",
+        end: "completed",
+        report: "Implemented.\nParked questions:\n- CSV or XLSX?\n- Which price list?",
+      });
+      // u2 still works, so nothing goes out yet.
+      assert.deepStrictEqual(recorded.notified, []);
+      yield* board.ended({
+        id: "u2",
+        end: "completed",
+        report: "Done.\nParked: Round up or down?",
+      });
+      assert.strictEqual(recorded.notified.length, 1);
+      const [item] = recorded.notified;
+      assert.strictEqual(item?.topic, "parked:INVR-595");
+      assert.strictEqual(item?.title, "INVR-595: 3 parked questions");
+      assert.strictEqual(item?.body.split("\n").length, 3);
+      assert.include(item?.body ?? "", "Unit u2: Round up or down?");
+
+      // Nothing new parked: no second notification. Answering clears the list.
+      yield* board.request(unit("u4"));
+      yield* board.ended({ id: "u4", end: "completed", report: "Done. No parked questions." });
+      assert.strictEqual(recorded.notified.length, 1);
+      yield* board.answerParked("INVR-595");
+      yield* board.request(unit("u5"));
+      yield* board.ended({ id: "u5", end: "completed", report: "Done.\nParked: Ship Friday?" });
+      assert.strictEqual(recorded.notified.length, 2);
+      assert.strictEqual(recorded.notified[1]?.title, "INVR-595: 1 parked question");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+});
+
+describe("reconcileWorking", () => {
+  it.effect("after a restart a working unit ends as its task did, or frees its folder", () => {
+    const recorded = recordingEngine();
+    const ended: Array<{ unitId: string; end: string; report: string | null }> = [];
+    const task = (title: string, status: string) => ({
+      origin: "app_owned",
+      threadId: "coordinator",
+      title,
+      prompt: `Brief for ${title}`,
+      status,
+      result: `${title} report`,
+      childThreadId: `child-${title}`,
+    });
+    const tasks = [task("Done", "completed"), task("Running", "running")];
+    const engine = {
+      getThreadRecords: () => Effect.succeed({ subagents: tasks }),
+    } as never;
+    const idOf = (title: string) =>
+      unitIdFor({ parentThreadId: "coordinator", title, task: `Brief for ${title}` });
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      for (const [title, folder] of [
+        ["Done", "/a"],
+        ["Running", "/b"],
+        ["Never delegated", "/c"],
+      ] as const) {
+        yield* board.request({ ...unit(idOf(title), folder), title });
+      }
+      // Started after boot: not in the snapshot, so a missing task means nothing yet.
+      yield* board.request({ ...unit(idOf("After boot"), "/d"), title: "After boot" });
+      yield* reconcileWorking(
+        engine,
+        new Set([idOf("Done"), idOf("Running"), idOf("Never delegated")]),
+      ).pipe(
+        Effect.provideService(HarnessSupervisor, {
+          onUnitEnded: (input: { unitId: string; end: string; report: string | null }) =>
+            Effect.sync(() => {
+              ended.push({ unitId: input.unitId, end: input.end, report: input.report });
+            }),
+        } as never),
+      );
+      assert.deepStrictEqual(ended, [
+        { unitId: idOf("Done"), end: "completed", report: "Done report" },
+        {
+          unitId: idOf("Never delegated"),
+          end: "cancelled",
+          report: "It never started: Harness restarted before it was delegated again.",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+});

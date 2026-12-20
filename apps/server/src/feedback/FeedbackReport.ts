@@ -72,7 +72,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in T3 Code under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in Harness under Settings > Labs, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -213,6 +213,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 policy templates",
   "t3 policy settings",
   "t3 triage",
+  "t3 import-harness",
   "t3 connect",
   "t3 connect link",
   "t3 connect login",

@@ -124,6 +124,8 @@ export interface ThreadLaunchInput {
   readonly toolOverrides?: ThreadToolOverrides;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
+  /** The Invoyer task code a new Harness session runs under. */
+  readonly ticketCode?: string;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
@@ -1687,6 +1689,7 @@ const make = Effect.gen(function* () {
               worktreePath: initialWorktreePath,
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
               ...(input.group === undefined ? {} : { group: input.group }),
+              ...(input.ticketCode === undefined ? {} : { ticketCode: input.ticketCode }),
               ...(input.importedNativeThread === undefined
                 ? {}
                 : { importedNativeThread: input.importedNativeThread }),

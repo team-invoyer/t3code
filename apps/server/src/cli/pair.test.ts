@@ -168,7 +168,7 @@ describe("t3 pair", () => {
                 if (String(input).startsWith(origin)) return fetch(input, init);
                 assert.equal(
                   String(input),
-                  "https://pair-test.tail.ts.net/.well-known/t3/environment",
+                  "https://pair-test.tail.ts.net:8873/.well-known/t3/environment",
                 );
                 return serving
                   ? Response.json(testDescriptor)
@@ -178,7 +178,7 @@ describe("t3 pair", () => {
           );
 
           expect(serving).toBe(true);
-          assert.include(output, "Pairing URL: https://pair-test.tail.ts.net/pair#token=");
+          assert.include(output, "Pairing URL: https://pair-test.tail.ts.net:8873/pair#token=");
         }),
       "::1",
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -203,9 +203,9 @@ describe("t3 pair", () => {
                   ? '{"BackendState":"Running","Self":{"DNSName":"host-a.tail.ts.net.","TailscaleIPs":["100.64.0.1"],"CapMap":{"https":null}}}'
                   : args[0] === "serve" && args[1] === "status"
                     ? JSON.stringify({
-                        TCP: { "443": { HTTPS: true } },
+                        TCP: { "8873": { HTTPS: true } },
                         Web: {
-                          "host-a.tail.ts.net:443": {
+                          "host-a.tail.ts.net:8873": {
                             Handlers: { "/": { Proxy: otherAppOrigin } },
                           },
                         },
@@ -394,7 +394,7 @@ describe("t3 pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running T3 Code server found.");
+        assert.include(rendered, "No running Harness server found.");
         for (const subcommand of ["serve", "connect"]) {
           const { command } = yield* resolveHostCliCommand(subcommand, ["--base-dir", baseDir]);
           assert.include(rendered, `\`${command}\``);
@@ -434,7 +434,7 @@ describe("t3 pair", () => {
           ),
         );
 
-        assert.include(String(error), "No running T3 Code server found.");
+        assert.include(String(error), "No running Harness server found.");
         assert.notInclude(String(error), sharedHome);
         assert.deepEqual(NodeFS.readdirSync(NodePath.join(sharedHome, "userdata")), [
           "server-runtime.json",

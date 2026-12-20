@@ -263,6 +263,18 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  CLAUDE_DRIVER,
+  HarnessSessionRule,
+  HarnessSessionRuleError,
+  inheritTicketLink,
+  isInvoyerLink,
+  instanceDriver,
+  invoyerIssueLink,
+  sessionTicketCode,
+  ticketCodeOf,
+  unlinkDropsTicketCode,
+} from "../harness/tickets/sessionRule.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -913,7 +925,7 @@ const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
-  "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
+  "Harness could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
 function withoutPreparationResult(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>,
@@ -4671,6 +4683,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const harnessRules = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
+  const harnessRefusal = (
+    command: { readonly commandId: CommandId; readonly type: string },
+    cause: HarnessSessionRuleError,
+  ) =>
+    new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause,
+    });
+
+  // Harness runs Claude only, even when another provider is configured.
+  const assertClaudeInstance = Effect.fn("orchestrationV2.assertClaudeInstance")(function* (
+    command: { readonly commandId: CommandId; readonly type: string },
+    instanceId: ProviderInstanceId,
+  ) {
+    if (!harnessRules) return;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (instanceDriver(settings, instanceId) !== CLAUDE_DRIVER) {
+      return yield* harnessRefusal(
+        command,
+        new HarnessSessionRuleError({ reason: "provider_not_allowed" }),
+      );
+    }
+  });
+
+  /** Harness: a thread that comes into use here must already run under a task code. */
+  const refuseCodelessThread = Effect.fn("orchestrationV2.refuseCodelessThread")(function* (
+    command: { readonly commandId: CommandId; readonly type: string },
+    threadId: ThreadId,
+  ) {
+    if (!harnessRules) return;
+    const thread = yield* findThread(threadId);
+    if (thread !== null && ticketCodeOf(thread) === null) {
+      return yield* harnessRefusal(
+        command,
+        new HarnessSessionRuleError({ reason: "ticket_code_required" }),
+      );
+    }
+  });
+
+  /** The code a new session runs under: its own, else its sender's. A free session is refused. */
+  const harnessTicketCode = Effect.fn("orchestrationV2.harnessTicketCode")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
+  ) {
+    const senderThreadId = command.initialMessage?.senderThreadId;
+    const sender = senderThreadId === undefined ? null : yield* findThread(senderThreadId);
+    const code = sessionTicketCode({
+      ticketCode: command.ticketCode,
+      senderCode: sender === null ? null : ticketCodeOf(sender),
+    });
+    return typeof code === "string" ? code : yield* harnessRefusal(command, code);
+  });
+
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -4690,6 +4756,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
+
+    // Harness: every session runs on Claude, under an Invoyer task code.
+    yield* assertClaudeInstance(command, command.modelSelection.instanceId);
+    const ticketCode = harnessRules ? yield* harnessTicketCode(command) : null;
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -4716,6 +4786,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests: [],
+      ...(ticketCode === null
+        ? {}
+        : {
+            issues: [
+              invoyerIssueLink({
+                code: ticketCode,
+                projectId: command.projectId,
+                createdBy: command.createdBy,
+                linkedAt: DateTime.formatIso(now),
+              }),
+            ],
+          }),
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
       // Only stamped work names a remote parent, so a client cannot claim one.
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
@@ -5116,6 +5198,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
       });
+    }
+    if (
+      harnessRules &&
+      (command.type === "thread.issue.link" || command.type === "thread.issue.unlink") &&
+      isInvoyerLink(command) &&
+      command.createdBy !== "user"
+    ) {
+      return yield* harnessRefusal(command, new HarnessSessionRuleError({ reason: "owner_only" }));
+    }
+    if (
+      harnessRules &&
+      command.type === "thread.issue.unlink" &&
+      unlinkDropsTicketCode(thread, command, threadIssueKeysEqual)
+    ) {
+      return yield* harnessRefusal(
+        command,
+        new HarnessSessionRuleError({ reason: "ticket_code_required" }),
+      );
+    }
+    if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+      yield* assertClaudeInstance(command, command.modelSelection.instanceId);
     }
     if (
       command.type === "thread.pull-request.watch" &&
@@ -11319,7 +11422,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.title === undefined ? {} : { title: command.title }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
       });
-      const childThread: OrchestrationV2AppThread = {
+      const delegatedChild: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
           parentThread: parentProjection.thread,
           childThreadId,
@@ -11336,6 +11439,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
       };
+      const childThread = harnessRules
+        ? inheritTicketLink(delegatedChild, parentProjection.thread)
+        : delegatedChild;
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
         threadId: command.parentThreadId,
@@ -18620,6 +18726,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchPreparedRunRetry(command, events);
         break;
       case "runtime-request.respond":
+        // Harness: an answer can be an owner sign-off, so only the owner gives one.
+        if (harnessRules && command.createdBy !== "user") {
+          return yield* harnessRefusal(
+            command,
+            new HarnessSessionRuleError({ reason: "owner_only" }),
+          );
+        }
         yield* dispatchRuntimeRequestRespond(command, events, effects);
         break;
       case "thread.user-input.dismiss":
@@ -18853,6 +18966,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchThreadHandoffUpdate(command, events);
         break;
       case "thread.link-origin.adopt":
+        yield* refuseCodelessThread(command, command.threadId);
         yield* dispatchThreadLinkOriginAdopt(command, events);
         break;
       case "delegated_task.remote.complete":
@@ -18876,6 +18990,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* dispatchDelegatedTaskCompletionDeliveryResolution(command, events);
         break;
       case "thread.created.record":
+        yield* refuseCodelessThread(command, command.targetThreadId);
         yield* dispatchCreatedThreadRecord(command, events);
         break;
       case "secret_request.record":

@@ -97,6 +97,13 @@ export type T3McpToolSummaryAction =
   | "html-render"
   | "send-to-user"
   | "feedback"
+  | "ticket-read"
+  | "ticket-update"
+  | "owner-notify"
+  | "time-propose"
+  | "client-draft"
+  | "task-propose"
+  | "credentials-fill"
   | "tool-search";
 
 export interface T3McpToolDefinition {
@@ -193,6 +200,17 @@ const T3_MCP_TOOL_DEFINITIONS = {
   link_issue: tool(["Link", "Linking", "Linked", "an issue"], "link-issue"),
   unlink_issue: tool(["Unlink", "Unlinking", "Unlinked", "an issue"], "unlink-issue"),
   list_thread_issues: tool(["Check", "Checking", "Checked", "linked issues"], "list-thread-issues"),
+  // Harness ticket tools: proposals become owner cards; nothing is booked, posted or created.
+  get_ticket: tool(["Read", "Reading", "Read", "the ticket"], "ticket-read"),
+  update_ticket: tool(["Update", "Updating", "Updated", "the ticket"], "ticket-update"),
+  notify_user: tool(["Notify", "Notifying", "Notified", "the owner"], "owner-notify"),
+  propose_time_entry: tool(["Propose", "Proposing", "Proposed", "a time entry"], "time-propose"),
+  draft_client_text: tool(["Draft", "Drafting", "Drafted", "a client reply"], "client-draft"),
+  propose_task: tool(["Propose", "Proposing", "Proposed", "a task"], "task-propose"),
+  harness_credentials_fill: tool(
+    ["Fill", "Filling", "Filled", "a sign-in form"],
+    "credentials-fill",
+  ),
   pull_request_read: tool(["Read", "Reading", "Read", "a pull request"], "read-pr", "pull-request"),
   pull_request_list: tool(
     ["List", "Listing", "Listed", "pull requests"],

@@ -126,6 +126,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { ticketCodeOf } from "../harness/tickets/sessionRule.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -170,6 +171,8 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { unitIdFor } from "../harness/units/delegation.ts";
+import { UnitBoard } from "../harness/units/UnitBoard.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -3477,6 +3480,43 @@ const make = Effect.gen(function* () {
         };
       }
       const parentNodeId = parentRun.rootNodeId;
+      // Harness: one unit of a ticket works in a folder at a time; the others wait on the board.
+      const board = yield* Effect.serviceOption(UnitBoard);
+      const ticket = ticketCodeOf(parent.thread);
+      const unitId =
+        Option.isSome(board) && ticket !== null
+          ? unitIdFor({
+              parentThreadId: scope.thread.threadId,
+              title: title ?? null,
+              task: taskPrompt(input),
+            })
+          : null;
+      if (Option.isSome(board) && ticket !== null && unitId !== null) {
+        const folder = yield* parentWorkspaceCwd(parent);
+        const slot = yield* board.value
+          .request({
+            id: unitId,
+            ticket,
+            folder: folder ?? parent.thread.projectId,
+            title: title ?? (promptTitle(input.task) || "Delegated task"),
+            coordinatorThreadId: scope.thread.threadId,
+            brief: input.task,
+            branch: parent.thread.branch,
+          })
+          .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+        if (slot === "running") {
+          return yield* failure(
+            "invalid_request",
+            `"${title ?? "This unit"}" of ${ticket} is already working; it was not started again. Wait for it to end.`,
+          );
+        }
+        if (slot === "queued") {
+          return yield* failure(
+            "invalid_request",
+            `Queued: another unit of ${ticket} is working in this folder. Harness tells this thread when it ends; then call delegate_task again with the same title and prompt.`,
+          );
+        }
+      }
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -3512,6 +3552,14 @@ const make = Effect.gen(function* () {
                       "orchestration_error",
                       `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
                     ),
+              ),
+              // A unit that never started frees its folder for the next one.
+              Effect.tapError((error) =>
+                unitId === null || Option.isNone(board)
+                  ? Effect.void
+                  : board.value
+                      .ended({ id: unitId, end: "failed", report: error.message })
+                      .pipe(Effect.ignore),
               ),
             );
           const taskEvent = result.storedEvents.find(
@@ -3835,6 +3883,7 @@ const make = Effect.gen(function* () {
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);
+              const ticketCode = ticketCodeOf(parent.thread);
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
@@ -3875,6 +3924,7 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
+                  ...(ticketCode === null ? {} : { ticketCode }),
                   ...(initialMessage === undefined ? {} : { initialMessage }),
                 })
                 .pipe(

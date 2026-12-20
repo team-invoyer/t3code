@@ -23,10 +23,10 @@
   "ece7c59acc26a52f": "Résolution des deltas",
   "72ff7998c0bc5796": "Extraction des fichiers",
   "f999afca00c8768e": "Bloqué",
-  "1c0b60942485e277": [["organization"], " gère les mises à jour de T3 Code."],
-  "3790963245580be2": [
+  "bf6d2053b867a573": [["organization"], " gère les mises à jour de Harness."],
+  "33a2d1a95d00a8d8": [
     ["organization"],
-    " gère les mises à jour de T3 Code. Seules les versions stables peuvent être installées."
+    " gère les mises à jour de Harness. Seules les versions stables peuvent être installées."
   ],
   "78f24f0bffc911e5": [["organization"], " limite les fils au mode Supervisé."],
   "3d01047596ba4f86": [
@@ -61,12 +61,12 @@
     ["organization"],
     " n’autorise pas les commandes de disposition des worktrees des projets."
   ],
-  "b13dfb8a465528df": [
+  "be297e66bac6a12c": [
     "Prépare le contexte pendant que l’agent travaille avec ",
     ["providers"],
     ". Pour ",
     ["openCode"],
-    ", les changements prennent effet au prochain démarrage du serveur par T3 Code. Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
+    ", les changements prennent effet au prochain démarrage du serveur par Harness. Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
   ],
   "5d32a2f2dc3fa825": "Utiliser la valeur par défaut",
   "9166fb07e13f1ba7": "À votre retour",
@@ -75,7 +75,7 @@
   "173fdc5b4643db9d": "Non installé sur cette machine.",
   "844111bf06abda7b": "Nécessite l’accès au Trousseau pour lire ses cookies.",
   "5200d1e06ba2b6af": "Aucune clé de chiffrement dans votre Trousseau. Connectez-vous une fois à ce navigateur, puis réessayez.",
-  "5ca851d41763ed6e": "Accordez à T3 Code l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
+  "4b5fc225064a1325": "Accordez à Harness l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
   "0014fd338f658c7e": "Quittez d’abord le navigateur pour que sa base de cookies puisse être lue.",
   "a9c9b92f663fa340": "L’import depuis ce navigateur n’est pas possible sur cette plateforme.",
   "d8429a8868b599d8": "Impossible d’accéder au trousseau du système. Vérifiez que le trousseau de votre bureau est lancé et déverrouillé, puis réessayez.",
@@ -229,12 +229,6 @@
   "883d489d2c10e9c0": ["Accepté pour ", ["machine"]],
   "9438f05ee269d191": "Refusé",
   "d507ee6caf81d7fd": "Fermé",
-  "127f416f5b8ac336": "macOS peut inclure la mémoire des agents locaux et de leurs outils dans le total de T3 Code.",
-  "0720c6a62e83b5b4": [
-    "Les agents locaux et leurs outils utilisent environ ",
-    ["usage"],
-    ". macOS peut inclure cette mémoire dans le total de T3 Code."
-  ],
   "cd1f04ec5213bc69": ["a fermé ce ticket comme ", ["reason"]],
   "37e7b53aa3d58048": "a fermé ce ticket",
   "1dde5015333c008e": "a rouvert ce ticket",
@@ -2746,23 +2740,23 @@
     ["host"],
     "."
   ],
-  "c74f5d4944999841": [
-    "Ce client nécessite un serveur plus récent. Mettez à jour T3 Code sur ",
+  "f1b94907790b8d84": [
+    "Ce client nécessite un serveur plus récent. Mettez à jour Harness sur ",
     ["host"],
     " pour vous connecter."
   ],
   "061db4286660c980": "Cet appareil est hors ligne",
   "7ada273df5553bca": "Cet appareil charge encore sa connexion T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " attend que quelqu’un approuve cet appareil"],
-  "48914c27b7c236c1": [["host"], " utilise une ancienne version de T3 Code"],
+  "98efd8375500cba2": [["host"], " utilise une ancienne version de Harness"],
   "1264a8595d7f54c0": "L’horloge de cet appareil est décalée",
   "7f1fbbeca06af652": [["host"], " n’est pas associé à votre compte T3 Connect"],
   "a74cb03733de05dd": "T3 Connect a renvoyé une erreur",
   "9cb566bb725d2984": ["Le tunnel de ", ["host"], " est encore en cours de configuration"],
   "57dea97fc7fb406f": ["T3 Connect n’est pas activé sur ", ["host"]],
   "ec84381209552a7a": ["Le tunnel de ", ["host"], " est hors ligne"],
-  "ff7dd3aab2eb7853": ["Le tunnel fonctionne, mais T3 Code sur ", ["host"], " n’a pas répondu"],
-  "d5e292bd317ce0f5": ["T3 Code sur ", ["host"], " a envoyé une réponse inattendue"],
+  "38ac1be0e431a85c": ["Le tunnel fonctionne, mais Harness sur ", ["host"], " n’a pas répondu"],
+  "7723b72a9dc45b57": ["Harness sur ", ["host"], " a envoyé une réponse inattendue"],
   "1eaee247ae41504e": ["L’adresse du tunnel de ", ["host"], " n’a pas pu être résolue"],
   "e10f24b8aaffb6cc": ["La connexion sécurisée au tunnel de ", ["host"], " a échoué"],
   "89afd6fd3f7e1da0": ["Le tunnel de ", ["host"], " a refusé la connexion"],
@@ -2772,16 +2766,14 @@
   "c987a6d0235cc6c4": "Cet appareil ne parvient pas à joindre T3 Connect",
   "8f820ec6dbabefd2": ["Cet appareil ne parvient pas à joindre le tunnel de ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect n’a pas pu joindre le tunnel de ", ["host"]],
-  "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
-  "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
   "bb54c41bcdcd711b": [
     "Sur ",
     ["host"],
     ", vérifiez Paramètres > Partage et accès ou exécutez `t3 connect status`."
   ],
-  "b3fb340aca1c3cf1": "Connectez cet appareil à Internet. T3 Code se reconnecte tout seul.",
-  "6c121f1343c70355": "Patientez un instant. T3 Code réessaie tout seul.",
-  "50aa3d832d08ed63": "Si l’attente se prolonge, rechargez ou redémarrez T3 Code sur cet appareil.",
+  "7e352d164a5bd48d": "Connectez cet appareil à Internet. Harness se reconnecte tout seul.",
+  "47b2039f369a682c": "Patientez un instant. Harness réessaie tout seul.",
+  "73ab842b3acd4f06": "Si l’attente se prolonge, rechargez ou redémarrez Harness sur cet appareil.",
   "d8acbd125d2486c5": [
     "Sur un appareil déjà connecté à ",
     ["host"],
@@ -2801,7 +2793,7 @@
     ["host"],
     "."
   ],
-  "2cdb53a074eaf3e2": ["Mettez à jour T3 Code sur ", ["host"], "."],
+  "75ec9df807e10946": ["Mettez à jour Harness sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Activez la date et l’heure automatiques sur cet appareil et sur ",
     ["host"],
@@ -2813,18 +2805,18 @@
     ["host"],
     ", ouvrez Paramètres > Partage et accès et activez T3 Connect."
   ],
-  "5aa542d96a0586e4": "Patientez une minute. T3 Code réessaie tout seul.",
-  "da20a85d67fc4a71": "Patientez quelques minutes. T3 Code réessaie tout seul.",
+  "9876552febc75e90": "Patientez une minute. Harness réessaie tout seul.",
+  "87f9833a429c8ed3": "Patientez quelques minutes. Harness réessaie tout seul.",
   "e3f82d69d5f4af68": "Si l’échec persiste, copiez les diagnostics et signalez-le.",
-  "22c061bbf746d551": ["Vérifiez que ", ["host"], " est allumé et que T3 Code y est lancé."],
+  "3e83191a0e0c97e5": ["Vérifiez que ", ["host"], " est allumé et que Harness y est lancé."],
   "39eb7a38b5f05efa": [
     "Un VPN ou un nœud de sortie Tailscale sur ",
     ["host"],
     " peut bloquer le tunnel (port 7844). Désactivez-le ou autorisez le tunnel."
   ],
-  "3819e28f9f4791d8": ["Ouvrez ou redémarrez T3 Code sur ", ["host"], "."],
+  "68a558c893e7f306": ["Ouvrez ou redémarrez Harness sur ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Vérifiez que ", ["host"], " est allumé et en ligne."],
-  "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
+  "ed688f3716c1a0fd": "Redémarrez Harness sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
     ["host"],
@@ -2842,11 +2834,11 @@
     ["host"],
     "."
   ],
-  "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
+  "bd5ec42cc04d544c": ["Vérifiez que Harness est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "d794ec1b0592d85a": "Cet appareil",
   "febd60fc49e52e52": ["Tunnel de ", ["host"]],
-  "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
+  "5c02c4fffadabcde": ["Harness sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
   "5097e97ca9105f0b": "Tentatives",
@@ -2864,8 +2856,8 @@
     ["connectionId"],
     " ne sont pas disponibles."
   ],
-  "14c3786a3f156c23": [
-    "Cette adresse exécute désormais une autre installation de T3 Code (",
+  "9836f583a82e363e": [
+    "Cette adresse exécute désormais une autre installation de Harness (",
     ["actual"],
     ", et non ",
     ["expected"],
@@ -2892,7 +2884,7 @@
     ],
     ")."
   ],
-  "c8b5aa11f271a13f": ["T3 Code sur ", ["host"], " était trop occupé pour répondre."],
+  "c8f34ab4cf787026": ["Harness sur ", ["host"], " était trop occupé pour répondre."],
   "8abbb805af80b2a5": "Les informations d’appairage ne sont pas valides.",
   "f0d1a3ad1f6a872f": [
     "Cette adresse mène à ",
@@ -2902,12 +2894,12 @@
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
-  "b621c5f18bf15dbe": [
-    "Mettez à jour T3 Code sur ",
+  "f8293d14f1c2a10d": [
+    "Mettez à jour Harness sur ",
     ["host"],
     " manuellement ; il ne peut pas se mettre à jour seul."
   ],
-  "eb5348123c451d7e": [["host"], " n’est pas revenu sur une version compatible de T3 Code."],
+  "6552cc012cfb4345": [["host"], " n’est pas revenu sur une version compatible de Harness."],
   "967e098b5f1cd486": "Disponible",
   "7ca97056e5a14fad": "Hors ligne",
   "e5178e2feb17b236": "Connexion...",
@@ -3069,7 +3061,7 @@
   "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
   "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
   "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
-  "9aaa21da01497d8d": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez T3 Code sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
+  "ce93a806b472f005": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez Harness sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
   "2047a3b7ca77f365": "Impossible de charger la clé de preuve DPoP du relais.",
   "9516251633488486": "Délai dépassé pour l’échange du jeton d’accès DPoP du relais.",
   "1860144bdea16f13": "Délai dépassé pour la liste des environnements du relais.",
@@ -3458,12 +3450,11 @@
   "94e485621988ab44": ["Chemin : ", ["path"]],
   "ff56417bdb195448": ["Environnement : ", ["environment"]],
   "d4c2ae84e841347e": ["Cela retire ", ["count"], " entrées de projet regroupées."],
-  "883dcb0264d65bf1": "Ces fils et tous les fils archivés sont supprimés de T3 Code. Les sessions du fournisseur sont conservées.",
-  "f8991a490732b907": "Tous les fils archivés sont supprimés de T3 Code. Les sessions du fournisseur sont conservées.",
+  "f94a44d0eb0d7989": "Ces fils et tous les fils archivés sont supprimés de Harness. Les sessions du fournisseur sont conservées.",
+  "587e4c1b4ccf3b64": "Tous les fils archivés sont supprimés de Harness. Les sessions du fournisseur sont conservées.",
   "bebcd316dae945d9": "Cela retire uniquement les entrées de projet, pas les fichiers sur le disque.",
   "35dbd4fa0d95b57e": "Les autres entrées de ce projet regroupé ne sont pas affectées.",
   "0e54bead1984a4c7": "Cette action est irréversible.",
-  "fc2ffe5f298d89fa": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez T3 Code.",
   "f35ed412353e4761": "L’environnement n’a pas répondu à la requête de PR.",
   "fbd8f6c6e68baa18": "L’environnement a été supprimé.",
   "d08ccb18ce9f350f": "La connexion HTTP de l’environnement n’est pas prête.",
@@ -3525,7 +3516,7 @@
     "."
   ],
   "bea831d808c58a30": "Échec de la mise à jour du serveur :",
-  "806f44c2bf6a1aa6": "Outils T3 Code",
+  "684fb98fbc26e426": "Outils Harness",
   "4794fd5ae2302a97": ["Toujours autorisés : ", ["count"]],
   "7d58eea9b7b3617b": "Impossible de synchroniser les données de l’environnement.",
   "1f18ce565b54190e": [
@@ -3721,7 +3712,7 @@
   "86fd5e56fce46f08": "Hook configuré",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",
-  "ec72bcb7a2beb08b": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. T3 Code ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
+  "33537e98e627fbff": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. Harness ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",
   "1c7d050a23500052": [
     [
       "count",
@@ -5790,15 +5781,15 @@
   "b6696b946a92478c": [["name"], " (configuration, à la clôture)"],
   "28876a1af0f91aaf": [["name"], " (configuration)"],
   "88cabe9d3d76aa3c": [["name"], " (à la clôture)"],
-  "1d532ae8b2574e59": [
+  "d9625c1536fe117b": [
     "Ce prompt dépasse ",
     ["maxLength"],
-    " caractères, T3 Code ne l’a donc pas ouvert."
+    " caractères, Harness ne l’a donc pas ouvert."
   ],
-  "6c259b0d84925fb1": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. T3 Code ne l’a pas ouvert.",
-  "5ce2e1997e265e92": "Ce lien désigne une pull request que T3 Code ne peut pas lire.",
+  "8974a4830ddd4929": "Ce prompt ne contenait que des caractères masqués, il est peut-être malveillant. Harness ne l’a pas ouvert.",
+  "4e98b12410e05e0d": "Ce lien désigne une pull request que Harness ne peut pas lire.",
   "7e2a2a42f64ae9aa": "Ce lien ne contient aucun prompt.",
-  "a1c2c8fb58478ef7": "Ce lien désigne un dépôt que T3 Code ne peut pas lire.",
+  "203a6ebb86a2ed55": "Ce lien désigne un dépôt que Harness ne peut pas lire.",
   "f6dd82054d2c8b75": [
     "Une fois l’enregistrement arrêté, ",
     ["environment"],
@@ -6285,7 +6276,7 @@
   "6d29eb163aa86dc7": ["Expire dans ", ["duration"]],
   "33097b99f6ffff3b": "Le fichier n’est pas disponible sur cet ordinateur.",
   "5e082ee6394012c0": "Impossible de faire glisser le fichier",
-  "e053282fe38fdc95": "Versions incompatibles. Essayez d’aligner le client et le serveur sur la même version de T3 Code.",
+  "8960fbb4236fe29b": "Versions incompatibles. Essayez d’aligner le client et le serveur sur la même version de Harness.",
   "5a9071da109c45cb": "Ce fichier de thème n’est pas un JSON valide.",
   "891e0ec4c7b45484": "Thème VS Code",
   "a7bcc4ed3e4e3383": "Ce thème VS Code n’a pas de couleur « editor.background » ; impossible d’en dériver une palette.",
@@ -6359,19 +6350,6 @@
   "a707480bc6b4d1ff": "Impossible d’importer la clé privée DPoP.",
   "71ef516a6e88d519": "Impossible de charger la clé de preuve DPoP.",
   "3f9563182b529c14": "Impossible de signer la preuve DPoP.",
-  "ff1dd4ea3170126c": "Impossible de vérifier la disponibilité du client relais.",
-  "a70625f38285bc8f": [
-    "T3 Code ne peut pas installer automatiquement le client relais sur ",
-    ["platform"],
-    "-",
-    ["arch"],
-    "."
-  ],
-  "d65253205c9f4a93": "Impossible de confirmer l’installation du client relais.",
-  "4a5bb477d80642f2": "L’installation du client relais a été annulée.",
-  "a5f4d16e788288fe": "Impossible d’installer le client relais.",
-  "ec010ae84682fb57": "L’installation du client relais s’est terminée sans statut final.",
-  "c13f974f7fad12e5": "Le client relais est toujours indisponible après l’installation.",
   "070330891adff2ed": [["message"], " : ", ["detail"]],
   "702ff6b513e4f343": "Le relais a renvoyé des identifiants pour un autre environnement.",
   "5cf4c79bd08492bb": "Le relais a renvoyé des identifiants pour un autre fournisseur de point de terminaison.",
@@ -6686,7 +6664,7 @@
   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
   "809d0e3585ae77f9": "Les fils de sous-agents ne peuvent pas lancer de discussions annexes.",
   "2bf8fbd744403f7e": "Les discussions annexes ne sont pas encore prêtes. Réessayez dans un instant.",
-  "d8eefaa63f4e7c6d": "Mettez à jour le serveur T3 Code de cet environnement pour utiliser les discussions annexes.",
+  "8483217684a4be60": "Mettez à jour le serveur Harness de cet environnement pour utiliser les discussions annexes.",
   "7ce4baaec52762dd": "Revenez à la fenêtre principale pour lancer une discussion annexe.",
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
@@ -6753,7 +6731,7 @@
   "7ad1ff3a368cfe88": "Nouveau fil dans...",
   "571ffaa4bc0b1432": "Nouveau fil sans projet",
   "9a9813c9ac981d18": "Trier un ticket",
-  "e11e974339bb75ad": "Un agent examine un problème de T3 Code et vous aide à ouvrir un ticket",
+  "847950dd6c2f32ba": "Un agent examine un problème de Harness et vous aide à ouvrir un ticket",
   "f6386ab1adfc0f0a": "Rechercher dans le fil actuel",
   "0a11016604287688": "Rechercher dans la page du navigateur",
   "1e4799a24780496c": "Copier le lien du prompt",
@@ -6761,7 +6739,6 @@
   "646a8bc95b317f8c": "Copier le fil",
   "a9d175e987c826db": "Associer une pull request au fil",
   "521642b9445bb6f1": "Afficher les éléments associés",
-  "ee6c5844f9bfa854": "Partager avec un invité",
   "2d3d7b18b952105e": "Redémarrer la session de l’agent",
   "9f8126ae246984b2": "La session de l’agent va redémarrer",
   "d9bbb9ad8b910a4f": "Votre prochain message redémarre l’agent. Cette conversation est conservée.",
@@ -6770,7 +6747,7 @@
   "5e80a98bcdfca4b7": "Ouvrir un dossier WSL",
   "62b66356b58cb841": "Ouvrir les pull requests",
   "6e63446be265174c": "Ouvrir les tickets",
-  "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
+  "36b88a37834c2069": "Utiliser Harness dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
   "43bf8f748f083289": "Activer la zone de travail suivante",
@@ -7084,7 +7061,7 @@
   "2c7dd1701c1e4878": "Le fournisseur a enregistré le contenu du fichier sans diff.",
   "7af7238975f15a8f": "Chargement du code...",
   "0b9f7b7a24d4faf3": ["Machine, ", ["label"]],
-  "6d1ddb14a32cd331": "Environnement T3 Code",
+  "45b4263c7738c5cc": "Environnement Harness",
   "6f06b922ea9c03e7": "Machine absente de cette app",
   "ad68fc61081a248e": "VM cloud",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -7417,9 +7394,9 @@
   "809d74fd98dd8b0f": "Basculer sur une branche de fonctionnalité et continuer",
   "cfb1a85746fe42a4": "Ajout de l’étoile…",
   "567b7f461cf778d0": "Merci pour l’étoile !",
-  "db949852ac5b4c41": "Ça aide vraiment T3 Code à grandir.",
+  "6798d8aa02e18986": "Ça aide vraiment Harness à grandir.",
   "3c5be802ccc64b05": "Ouvrir GitHub",
-  "dd3a8796f47ecdb8": "Vous aimez T3 Code ?",
+  "1ca2ed106d88877a": "Vous aimez Harness ?",
   "99020a2649fd8ba8": "Donnez-nous une étoile sur GitHub pour nous le faire savoir !",
   "0bd1b8f50cb4b363": "Mettre une étoile sur GitHub",
   "a9c009ddc444e832": "Ignorer",
@@ -7427,7 +7404,7 @@
   "ae659281075cedc6": "Aucun ordinateur connecté",
   "3ad17519c118edf8": "Rallumez-le ou connectez un autre ordinateur.",
   "1fa714c0c7855545": "Vos agents tournent sur votre ordinateur.",
-  "5ba39b13f1bfe4f5": "Vos agents tournent sur votre ordinateur. Lancez d’abord T3 Code dessus.",
+  "597db157b8f13b69": "Vos agents tournent sur votre ordinateur. Lancez d’abord Harness dessus.",
   "0e2f68b7c6915c72": "Ouvrir Environnements",
   "6b4bbecf3df324fa": "Réessayer la connexion",
   "83be7aade7ff6360": "Connecté",
@@ -7775,7 +7752,7 @@
   "d71dae2d1974f886": ["Appuyez à nouveau sur ", ["shortcut"], " pour quitter"],
   "95edd468c7119d8f": "Impossible de rouvrir la vue",
   "158a785cabe10dda": "Panneau de l’espace de travail",
-  "bd64f274f3a7c225": "Les aperçus du navigateur ne sont disponibles que dans l’app desktop T3 Code.",
+  "4f761080dc3a8dcf": "Les aperçus du navigateur ne sont disponibles que dans l’app desktop Harness.",
   "0391227db64b87f9": "Les terminaux ne sont disponibles que depuis un fil de projet.",
   "102c7f0fb471514a": "Les fichiers ne sont disponibles que lorsqu’un projet est ouvert.",
   "f50dec606ae09c8d": "Le diff n’est disponible que pour les fils de serveur dans des dépôts Git.",
@@ -7892,8 +7869,8 @@
   "a44c52a5872e5f6a": "Impossible de copier la commande de mise à jour dans le presse-papiers.",
   "d301890d58e8e79d": "L’API Presse-papiers n’est pas disponible pour copier la commande de relance.",
   "2bf4d5fc40e2f0fa": "Impossible de copier la commande de relance dans le presse-papiers.",
-  "5212684812814585": [
-    "Mettre à jour les apps desktop T3 Code sur ",
+  "a365402aee746ee5": [
+    "Mettre à jour les apps desktop Harness sur ",
     ["servers"],
     " ? Elles vont se fermer et se relancer sur ces machines."
   ],
@@ -7915,8 +7892,8 @@
     "` en utilisant la même sous-commande et les mêmes options. Cela ne met pas à jour une commande t3 installée."
   ],
   "bb3c0629dd10fa7b": "Impossible de copier la commande de mise à jour",
-  "1b9a7ec8537ef018": [
-    "Mettre à jour l’app desktop T3 Code qui fait tourner ",
+  "ea2704df821128f7": [
+    "Mettre à jour l’app desktop Harness qui fait tourner ",
     ["serverLabel"],
     " ? Elle va se fermer et se relancer sur cette machine."
   ],
@@ -8449,7 +8426,11 @@
           [
             "term",
             "select",
-            { "cr": "demande de modification", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8458,7 +8439,11 @@
           [
             "term",
             "select",
-            { "cr": "demandes de modification", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8596,9 +8581,9 @@
   "d8b012879dd4aea8": ["Image jointe, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Contexte indisponible, ", ["label"]],
   "37f1cbba3275d771": "Cette installation utilise la bonne architecture.",
-  "0a9ab095e055f9f1": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Téléchargez la mise à jour disponible pour passer à la version native Apple Silicon.",
-  "f7fa423b8e364a86": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Redémarrez pour installer la version Apple Silicon téléchargée.",
-  "8f474b265b1c1c18": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. La prochaine mise à jour de l’app la remplacera par la version native Apple Silicon.",
+  "148fa00b46fc98b9": "Ce Mac est équipé d’Apple Silicon, mais Harness exécute encore la version Intel sous Rosetta. Téléchargez la mise à jour disponible pour passer à la version native Apple Silicon.",
+  "7bca5a43e133dcb2": "Ce Mac est équipé d’Apple Silicon, mais Harness exécute encore la version Intel sous Rosetta. Redémarrez pour installer la version Apple Silicon téléchargée.",
+  "1e798a9e03c07bff": "Ce Mac est équipé d’Apple Silicon, mais Harness exécute encore la version Intel sous Rosetta. La prochaine mise à jour de l’app la remplacera par la version native Apple Silicon.",
   "58403ab5a809153d": [
     "La mise à jour ",
     ["version"],
@@ -8627,12 +8612,12 @@
   "da7dbb06eb0521bc": "À jour",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
-  "3ac5c5f3a546423a": [
+  "aae9c181654d75a5": [
     "Installer la mise à jour ",
     ["version"],
-    " et redémarrer T3 Code ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer."
+    " et redémarrer Harness ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer."
   ],
-  "3675d866837f3ca0": "Installer la mise à jour et redémarrer T3 Code ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer.",
+  "573cd480d70dc4b6": "Installer la mise à jour et redémarrer Harness ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer.",
   "592fa6b64e637926": "Les mises à jour automatiques ne sont pas disponibles dans cette version.",
   "21f3082feec7a4a3": "Mises à jour indisponibles",
   "785d723afe13e35d": "Rechercher des mises à jour",
@@ -8759,9 +8744,9 @@
     ["label"],
     ", une autre machine. Ajoutez-la plutôt comme environnement à part entière."
   ],
-  "5931f5f876e1383d": [
+  "07b42681a4aa666a": [
     ["label"],
-    " exécute T3 Code ",
+    " exécute Harness ",
     ["serverVersion"],
     ", mais cette app desktop est en ",
     ["appVersion"],
@@ -8942,7 +8927,7 @@
     ["error"],
     " Il apparaîtra dans la barre latérale une fois ce client synchronisé."
   ],
-  "d2c9a067a5175e4c": "T3 Code n’a pas pu ajouter le projet.",
+  "821f3e59e2ff19f7": "Harness n’a pas pu ajouter le projet.",
   "fb68ae7ea4686b5e": "Connectez l’environnement sélectionné et réessayez.",
   "12c17fc60b42a941": ["Connectez ", ["environment"], " et réessayez."],
   "03a98c96b3759e56": [["title"], " sur l’environnement actuel"],
@@ -8984,7 +8969,7 @@
     ["command"],
     " dans un terminal sur cette machine."
   ],
-  "540d71acaee1e158": "T3 Code n’a pas pu ouvrir de nouveau fil.",
+  "0b9c7e82e97c9530": "Harness n’a pas pu ouvrir de nouveau fil.",
   "6e01e12de3f3f856": "Cette machine ne peut pas démarrer de fils sans projet.",
   "2154e532c4f5d9e7": "Lancement du tri…",
   "73a5d7d37a9886ae": "Actions sur le fil indisponibles",
@@ -9218,7 +9203,7 @@
     " pour modifier ses paramètres."
   ],
   "886648d451e3a22e": "L’aperçu est réservé à l’app desktop",
-  "5941315e5a7107f4": "Ouvrez T3 Code dans l’app desktop pour utiliser l’aperçu intégré.",
+  "c5972102bf316fa6": "Ouvrez Harness dans l’app desktop pour utiliser l’aperçu intégré.",
   "ea57f4b5a0a6b25f": [
     [
       "mode",
@@ -9389,8 +9374,8 @@
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
   "e9f4b93c4ec30453": "Code de connexion",
-  "33194f3e1b80f838": [
-    "Obtenez-en un via Utiliser T3 Code dans une autre app (MCP), Paramètres → Partage et accès, ou",
+  "3fd39668a18d722f": [
+    "Obtenez-en un via Utiliser Harness dans une autre app (MCP), Paramètres → Partage et accès, ou",
     " ",
     {
       "t": "code",
@@ -9941,35 +9926,7 @@
       }
     ]
   ],
-  "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
-  "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
-  "8d28dd7db37deb81": "Impossible de créer un lien invité.",
-  "f6c27c57a1184b52": "Lien invité",
-  "f6d06308dde2a062": "Copier",
-  "738d62a1279097dd": "Un nouveau lien remplace le lien actuel.",
-  "790f22fda326432d": "Le lien fonctionne une seule fois et expire dans 24 heures.",
-  "22b64f4a5b05269d": "Création...",
   "ec5e89ce54bc1048": "Créer un lien",
-  "e2b5f170e6809236": [["guestName"], " est invité"],
-  "012e3236dca5e881": "Lien invité actif",
-  "46215f972e430c49": "Invité",
-  "360366a33f235a20": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " message d’invité en attente"],
-        "other": [["count"], " messages d’invité en attente"]
-      }
-    ]
-  ],
-  "ff14af278ec777a8": ["Ignorer le message de ", ["guestName"]],
-  "8f08cbfce09b2162": ["Envoyer le message de ", ["guestName"]],
-  "1b8e5125412bfefb": "Partager avec un invité",
-  "356ec2ce33231586": "L’invité voit le fil comme vous, y compris la sortie des commandes et le raisonnement de l’agent. Chaque message qu’il envoie attend votre validation.",
-  "abd89e9eefedf11b": "Terminé",
-  "18d166056c1ab6ff": "Arrêter le partage",
-  "7a2d510eac9e4587": "Lien invité expiré",
   "a43197fc01c3931b": "Le fil n’a pas pu être déplacé.",
   "f8aff030f772cdeb": "Machine sur laquelle continuer",
   "95aa1ee493ef0d9d": "Interrogation des machines liées…",
@@ -10159,16 +10116,16 @@
       "v": "v"
     }
   ],
+  "a8e8a9a51bf779e3": ["Désactiver ", ["server"], " pour les agents dans Harness"],
   "247271111f0b1553": ["Se connecter à ", ["server"]],
   "44217ed844aab32e": ["Ne plus demander de se connecter à ", ["server"]],
   "7833bb766b06f6d4": "Ne plus demander",
-  "6a8ce5846e51d3bd": ["Désactiver ", ["server"], " pour les agents dans T3 Code"],
   "34866ffe6c166212": "Désactiver",
   "f43fa890850a3e27": "Désactivé",
-  "2354a8fa6832f30f": ["Réactiver ", ["server"], " pour les agents dans T3 Code"],
   "6e033e6754f40bdd": "Activer",
+  "a83e689d84610d19": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans Harness sans modifier leurs fichiers.",
   "03266c0790a8be16": ["Connecté à ", ["server"]],
-  "f52e87345a345e4a": [["server"], " nécessite une connexion dans T3 Code"],
+  "2ed6f3fe921209da": [["server"], " nécessite une connexion dans Harness"],
   "40444c5493b45927": "L'agent a besoin de cette connexion pour utiliser le serveur. Vous la terminerez dans votre navigateur.",
   "8aecbd38f1facf71": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "2281dc87b05d4a4c": "Démarrage de la connexion…",
@@ -10473,13 +10430,13 @@
   "0a390286be34ef82": "Enregistrement",
   "aa48b4d278b7fae5": "Modification dans la zone de saisie",
   "49414ffb9aed57ab": "Retirer de la file d’attente",
-  "de5c52c3f47ff209": "Envoyé par T3 Code",
+  "39c6b91bb30b18b9": "Envoyé par Harness",
   "ded43a280aed9f20": "Ouvrir le fil",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
   "6f0e108a57a89d78": "Pull requests indisponibles",
-  "41a63028636d3638": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les pull requests.",
+  "a1de9d1fe61e19e4": "Mettez à jour le serveur Harness de cet environnement pour parcourir les pull requests.",
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
-  "c9036646186708d6": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les tickets.",
+  "c7e56c4946314c3f": "Mettez à jour le serveur Harness de cet environnement pour parcourir les tickets.",
   "d11234c744676a1e": ["Afficher ", ["label"]],
   "fe7cbb7c366db384": "La clé complète apparaîtra dans le brouillon puis dans l’historique du chat si vous l’envoyez.",
   "993dcd04611f9571": "Enregistrer de façon sécurisée",
@@ -11216,7 +11173,7 @@
   "75cdbffdefbbae3a": "Mode Ultrafast activé",
   "79c3a186139f8c86": "Mode Fast activé",
   "a772b49a38a3db40": "Qu’est-ce qui n’a pas marché ?",
-  "0cb5a221e9e13a4e": "L’agent lit ici les journaux et le code source de T3 Code, et demande avant d’appliquer un correctif ou de publier quoi que ce soit.",
+  "af1565ca8ea4bde4": "L’agent lit ici les journaux et le code source de Harness, et demande avant d’appliquer un correctif ou de publier quoi que ce soit.",
   "b29e1856c4aab31f": "Cette machine",
   "275a97b4af3c6482": "Copier la commande, pour un terminal",
   "e7588632064e0364": "Copié",
@@ -11781,7 +11738,7 @@
   "491887c4084c9d9a": "Impossible de déconnecter le serveur",
   "edf6969e56e3b571": "Échec de la déconnexion.",
   "bc57fdef2cf44507": ["Serveur ", ["environment"]],
-  "b83f5703f97a76a1": "serveur",
+  "aaa9bfa7d199f59b": "serveur",
   "d64269d2c1506700": "Masquer les fils de ce serveur. Réactivez-le dans Environnements.",
   "b06850d51cab5711": [["environment"], " attend d’approuver cet appareil"],
   "a6528cf818473317": [["environment"], " se reconnecte"],
@@ -11834,7 +11791,7 @@
   "5f22769ea6e0ca23": "Clients mobiles",
   "e3fdf96d0915cc82": "Appareils mobiles qui reçoivent les notifications de vos environnements.",
   "fe4e834cd36123fe": "Aucun client mobile",
-  "3260726e13a6882b": "Installez T3 Code sur votre téléphone et connectez-vous à T3 Connect pour recevoir les notifications push et les Activités en direct.",
+  "1ba2b1f2fb0e1b3e": "Installez Harness sur votre téléphone et connectez-vous à T3 Connect pour recevoir les notifications push et les Activités en direct.",
   "de111af2fe5653a6": "Impossible de charger les clients mobiles",
   "789f6d23627d33da": "Paramètres T3 Connect",
   "095fd3460c161958": "Il ne figure plus sur votre compte T3 Connect.",
@@ -11985,13 +11942,6 @@
   "b7839c9072cf0aa7": "Ajouter une route",
   "b807c0ec8ad11835": "Ajouter",
   "c246e33dafd359cc": "Ajouter",
-  "6e9c8c936d00accd": "Demande d’autorisation",
-  "574d77de110f6229": "Ce lien de connexion est incomplet",
-  "44a4ac4b96c80f53": "Il manque la demande d’autorisation dans le lien. Relancez `t3 connect` dans votre terminal et ouvrez l’URL qui vient d’être affichée.",
-  "07f8d431b51259fc": "Autorisation dans le navigateur",
-  "4875506ed308b0d1": "Connexion de votre terminal",
-  "1bde34f41322fad2": "Redirection pour autoriser T3 Connect pour votre CLI…",
-  "b46b0a7d4c171cdd": "Connectez-vous pour continuer à autoriser T3 Connect pour votre CLI.",
   "b3a5fbbe45a4bf16": "Publier",
   "08f25beb431e8577": "Connecter des appareils",
   "b0ad338a0a19ec63": "T3 Connect activé",
@@ -12009,30 +11959,6 @@
   "caaf2ca5395728f5": "Ne plus afficher",
   "fb4516dffeebe159": "Terminé",
   "a4461ecfdea68985": "Aucun autre environnement n’est encore publié sur votre compte. Publiez-en un depuis un autre appareil et il apparaîtra ici.",
-  "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
-  "eff1b91c43c2b398": "En attente de l’installateur",
-  "5e9af86ca862bfd6": "Téléchargement du client relais",
-  "10380e725279d57a": "Vérification du téléchargement",
-  "a6d3f13cd3487e36": "Installation du client relais",
-  "cc1b93a186ef9ecd": "Validation de l’exécutable",
-  "3d8d39f959fa89d0": "Activation de l’installation",
-  "3b60fb128c3c1e17": "Installer le client relais ?",
-  "cf6558acffa20924": "T3 Code prépare cet environnement pour un accès sécurisé via T3 Connect.",
-  "c9916e8ceda11dc2": "T3 Code a besoin du client relais pour rendre cet environnement disponible via T3 Connect.",
-  "6ea64dac7a097177": [["step"], " sur ", ["total"]],
-  "8ad71d41ce8a808e": "Progression de l’installation du client relais",
-  "2eadb8e0944eeee6": "Gardez T3 Code ouvert pendant l’installation du client relais.",
-  "0932e0330e2f409d": "Client relais géré",
-  "09e245b0d699fee4": [
-    "T3 Code va télécharger et installer la version",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " en local."
-  ],
-  "f042fc0f38af7e57": "Télécharger et installer",
   "07aba5247a9f1d38": [
     "Associez T3 Chat Pro pour jusqu’à ",
     ["pro"],
@@ -12076,7 +12002,7 @@
   "be40f211fbbc30c2": "Échec de la demande de vérification SSH.",
   "525b4957642458df": "Cette demande de vérification SSH a expiré. Essayez de vous reconnecter.",
   "f76ea65218a25f9f": "Vérification SSH requise",
-  "cfbb06329c48922a": [
+  "353a757911c09f3e": [
     "Saisissez le mot de passe ou le code de vérification demandé par",
     " ",
     {
@@ -12087,7 +12013,7 @@
         "v": "v"
       }
     },
-    ". T3 Code transmet votre réponse au processus SSH local et la garde en mémoire pour la réutiliser avec cet hôte. T3 Code ne l’écrit pas sur le disque."
+    ". Harness transmet votre réponse au processus SSH local et la garde en mémoire pour la réutiliser avec cet hôte. Harness ne l’écrit pas sur le disque."
   ],
   "1c26f62937f27d39": "Des clés SSH peuvent remplacer un mot de passe, mais votre serveur peut toujours exiger un code de vérification.",
   "542ef10ed251b050": "Délai dépassé pour la commande de pliage.",
@@ -12816,31 +12742,7 @@
   "ba30c99f384b47e2": ["'", ["path"], "' n’existe pas."],
   "889dc706634b035f": "Impossible de charger le dossier.",
   "5b1c5de444b1e917": "Impossible de télécharger le fichier",
-  "d498e8e9a32fe62b": "Impossible de joindre le serveur.",
   "0f6d03b1323bca27": "Une erreur s’est produite. Réessayez.",
-  "7227c80299491e90": "Envoyé",
-  "480022a9b9a61408": "Ce lien a expiré ou n’est pas valide",
-  "514428a5026a2e75": "Demandez un nouveau lien au propriétaire. Chaque lien fonctionne dans un seul navigateur.",
-  "df5572b5037fcc00": "Ce lien a expiré",
-  "b9c414af6d2a3ed0": "Le propriétaire a arrêté de partager ce fil.",
-  "f6edcb17e2af24fe": "Votre nom",
-  "04251538afa1eaf4": "Propriétaire",
-  "f5506b73a24c8877": "Vous",
-  "9133aab202ae40be": ["Modèle : ", ["model"]],
-  "d850daf1b6b2ef12": "Fichiers joints",
-  "ef4769c41092fcfd": "Message",
-  "9d6809340878123a": "Fichiers à joindre",
-  "da213f610a6cea88": "Envoyer",
-  "cca4308fd3271348": "Rejoindre un fil partagé",
-  "5ff008032f77bf33": "Rejoindre",
-  "bbdf85f06b8cc315": "Le propriétaire voit votre nom et approuve chaque message avant qu’il parvienne à l’agent.",
-  "dc1543f009a27f50": "Le propriétaire approuve chaque message",
-  "adbd941b0bcc0657": ["Encore ", ["hours"], " h"],
-  "ef237bd6b17dbad7": ["Encore ", ["minutes"], " min"],
-  "9c9580fffa6eb6c2": ["Joignez jusqu’à ", ["count"], " fichiers à un message."],
-  "c82c2e3732669c2f": "Les fichiers joints peuvent totaliser jusqu’à 10 Mo par message.",
-  "b8fa79bd3694a4d5": "Ce fichier ne peut pas être joint. Les images doivent être au format PNG, JPEG, GIF ou WebP.",
-  "4ac4425e9c5460e8": "Impossible de charger cet élément.",
   "bbb158c9f8808458": "Le commentaire n’a pas pu être publié",
   "c0a2d58ea50122a3": "Le gestionnaire de tickets l’a refusé.",
   "687d9e0b04e5d23e": "Ajouter un commentaire",
@@ -13024,7 +12926,7 @@
     ". Chaque app nécessite toujours votre approbation."
   ],
   "0433d09e488ada99": ["Connectez-vous d’abord à ", ["environment"], "."],
-  "dfeb121b3d5b58c6": ["Mettez à jour T3 Code sur ", ["environment"]],
+  "f5e9ab215e967274": ["Mettez à jour Harness sur ", ["environment"]],
   "77270e69fabec88c": [
     "Cet appareil a besoin de l’autorisation Voir le relais sur ",
     ["environment"],
@@ -13066,8 +12968,8 @@
   "9ec433045537acfc": "Vérifier à nouveau",
   "88f60e3d23ebcdd8": "Vérification de T3 Connect…",
   "5492129175e04f8d": "Votre compte T3 Connect n’a plus de tunnels.",
-  "303d2bfe3f92dfd1": [
-    "Redémarrez T3 Code sur ",
+  "0f18c5fdd1171559": [
+    "Redémarrez Harness sur ",
     {
       "i": 1,
       "v": "v"
@@ -13161,7 +13063,7 @@
   "4c55f95d7bf70897": "Impossible de lire les paramètres",
   "a88b5d1676f9a308": "Connexion en cours",
   "a57764994115b134": "Impossible de charger vos paramètres enregistrés.",
-  "ea18b97c64846a15": "T3 Code n’a pas pu confirmer cet espace de travail.",
+  "ef54b639d9613af0": "Harness n’a pas pu confirmer cet espace de travail.",
   "cc423ba542c74378": "Recharger",
   "148cf2b3cf1dc68a": "L’API du presse-papiers est indisponible lors de la copie du code de connexion.",
   "462408c0af7ee994": "Impossible de copier le code de connexion dans le presse-papiers.",
@@ -13315,13 +13217,14 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
-  "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
+  "3880ef66cc593ce6": "App Harness pour iPhone et Android",
   "d555ef79e7e50037": "Vérifier T3 Connect",
   "13cf23e550bff7c3": "T3 Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
   "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
   "cbd74fb932556cd7": "Vérifiez la commande, puis appuyez sur Enter pour l’exécuter.",
   "e0d076c5eb27f9e9": "Impossible d’ouvrir le terminal de configuration.",
   "3bc215a0bf819a72": "Préparation de la commande...",
+  "acd83266ca6e8391": "Harness does not import sessions",
   "b4279af606b15e73": [
     [
       "count",
@@ -13365,9 +13268,8 @@
   ],
   "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
-  "3ea437f214bc0c1d": "Retour",
-  "b089e0792d542bed": [
-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "3a4a744ff189d561": [
+    "Harness collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
     " ",
     {
       "t": "a",
@@ -13376,6 +13278,7 @@
     },
     "."
   ],
+  "3ea437f214bc0c1d": "Retour",
   "b33f35083757b42c": [
     "Consultez la",
     " ",
@@ -13399,8 +13302,8 @@
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
-    "T3 Code peut lire votre historique de sessions ",
+  "0bbf018a6e9b7b3c": [
+    "Harness peut lire votre historique de sessions ",
     {
       "i": 1,
       "v": "v"
@@ -13424,7 +13327,7 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
+  "edc15cb9a873775f": "Utilisez Harness sur votre téléphone",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
   "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
@@ -13528,7 +13431,7 @@
   ],
   "ea8745cfdf25286d": "Effacer les cookies",
   "2f7b5572591cd41e": "Vider le cache",
-  "08f60905277199d4": "L’aperçu n’est disponible que dans l’app desktop T3 Code.",
+  "bb579ff15d5d5999": "L’aperçu n’est disponible que dans l’app desktop Harness.",
   "4c3c081c81a78125": "Appairez à nouveau ce client avec l’accès à l’aperçu pour contrôler les aperçus du navigateur.",
   "62b5ae473fdf126c": ["Retirer ", ["url"], " de l’historique"],
   "88520f583bd9918c": "Masquer les détails",
@@ -13597,7 +13500,7 @@
   "b0a1af4e89b4e8f3": "Impossible de capturer l’élément sélectionné",
   "41ac21fdaa637d6d": "L’annotation a été conservée sans la capture d’écran.",
   "9549a160004549ab": "La page ne s’est pas chargée. La sélection est indisponible tant que la page n’est pas affichée",
-  "770d6036de8dbcb7": "Cet onglet est ouvert dans l’app desktop T3 Code.",
+  "11778ebb7d119ff0": "Cet onglet est ouvert dans l’app desktop Harness.",
   "f106196e1bc1a00a": "Impossible de détacher l’aperçu",
   "0e3e43dd1a4b9723": "Aperçu flottant du navigateur",
   "8e68e7854bab1b9f": "Fermer l’aperçu détaché",
@@ -13628,23 +13531,23 @@
   "38227f5b6b4c543f": "Ouvrir ce prompt",
   "167cf684e9d85641": "Il s’ouvre en brouillon. Rien ne s’exécute tant que vous n’appuyez pas sur Envoyer.",
   "7c0f0bd5e505a698": "Ouvrir ce fil",
-  "f66c1ed8d17e4dd5": "Il s’ouvre dans T3 Code si vous êtes connecté à la machine sur laquelle il tourne.",
+  "8ba89b386221ee7d": "Il s’ouvre dans Harness si vous êtes connecté à la machine sur laquelle il tourne.",
   "cbc73ea0c2e9b6cb": "Ouvre l’un de vos fils.",
   "368639f5fb5b6e49": ["Pull request ", ["pullRequest"]],
   "b70691c3397cbb6f": ["Dépôt ", ["repository"]],
   "cd186c9e57ca07aa": ["Modèle ", ["model"]],
-  "69ece49dd9a80d0f": [
+  "7c61a52e40b24b83": [
     [
       "count",
       "plural",
       {
         "one": [
-          "T3 Code a supprimé ",
+          "Harness a supprimé ",
           ["count"],
           " caractère caché. Lisez le prompt avant de l’envoyer."
         ],
         "other": [
-          "T3 Code a supprimé ",
+          "Harness a supprimé ",
           ["count"],
           " caractères cachés. Lisez le prompt avant de l’envoyer."
         ]
@@ -13655,7 +13558,7 @@
   "60abb7032bfcfda5": "Ouvrir dans l’app desktop",
   "74da45ffb53c3ab1": "Ce prompt contenait des caractères cachés, il est peut-être malveillant",
   "2053d7c11214c657": "Continuer ici",
-  "5765f408ae142259": "Obtenir T3 Code",
+  "73d7d8f9f1a78179": "Obtenir Harness",
   "d2e48075c05360e5": "Mémoriser mon choix",
   "f3498c9e655a4498": [
     "Le lien demandait ",
@@ -13670,7 +13573,7 @@
     " ne propose pas ici ; son modèle par défaut est donc utilisé."
   ],
   "4b20f4873b1cf837": "Aucune de vos machines ne peut démarrer de fil sans projet pour le moment.",
-  "fb8af8e37b486a3b": "Cette machine ne peut pas cloner depuis un lien. Mettez-y T3 Code à jour, ou clonez le dépôt depuis la palette de commandes.",
+  "2b39e0b5b4023086": "Cette machine ne peut pas cloner depuis un lien. Mettez-y Harness à jour, ou clonez le dépôt depuis la palette de commandes.",
   "d15324f768b3e25e": "Le clonage a démarré, mais son projet n’est pas apparu.",
   "59be9c259fa76f57": ["Clonage de ", ["repository"]],
   "1fe57bd1a1dcff23": "Ouvrez à nouveau ce lien une fois le clonage terminé.",
@@ -13706,7 +13609,17 @@
   "ec4bf0bce12d6b9c": "Association...",
   "3e42814d5a07cf27": "Associer",
   "2fa87a620c5db1e0": "Associer une pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " veut fusionner dans ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " veut fusionner dans ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Impossible d’enregistrer l’accès des mainteneurs",
   "0132728080519974": [
     "Impossible de copier le lien de la ",
@@ -15350,7 +15263,7 @@
   "a29603c0eaad2794": "Rechercher des pull requests, ou label:bug",
   "15ee8bc75c1646fe": "Sélectionnez d’abord une pull request",
   "73b5306b70c02abc": "Chargement des pull requests…",
-  "7b70b87449bbc2ac": "Mettez à jour vos serveurs T3 Code pour parcourir les pull requests.",
+  "29a14bd217a1552c": "Mettez à jour vos serveurs Harness pour parcourir les pull requests.",
   "afacf4f25b6a2a2a": [["error"], " Affichage des dernières pull requests chargées."],
   "0dbb6316a2cd3f42": "Mise à jour des pull requests",
   "46980a32845968e2": "Chargement d’autres éléments",
@@ -15365,7 +15278,14 @@
   "90084d8fffa782d8": "Associée par vous",
   "d7ed527e069220cf": "Créée depuis ce fil",
   "8f6d43742110dd63": "Associée par l’agent",
-  "a3d03da7c8b9912e": ["associée", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "associée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Trouvée dans la pile",
   "edd5611a96a67013": "Écartée",
   "3d6039f3e56f6448": "En attente de l’état de l’hôte",
@@ -15398,10 +15318,24 @@
   "5f029a6440de2840": "Éléments associés indisponibles",
   "f4c3f09d10b451b3": "L’environnement du fil n’est pas disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " associée"], "other": [["count"], " associées"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " associée"],
+        "other": [["count"], " associées"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " ouverte"], "other": [["count"], " ouvertes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ouverte"],
+        "other": [["count"], " ouvertes"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Surveillance : l’agent se réveille quand les checks se terminent, que quelqu’un commente ou que la branche entre en conflit",
   "15a560968264b0ed": "Ouvrir",
@@ -16097,7 +16031,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -16137,8 +16080,8 @@
   "cd5e05a529847cb4": "Impossible d’ouvrir les Réglages Système. Réessayez Autoriser.",
   "47fc369e9a4a7dd4": "Accès complet au disque",
   "a7d90441942c4c42": ["Lire les cookies de ", ["browser"], " pour cet import."],
-  "77251d338cdf52b3": "L’accès est toujours requis. Quittez et rouvrez T3 Code si vous venez de l’autoriser, puis relancez l’import.",
-  "21e392c4f60f319d": "Si l’accès ne se met pas à jour après l’avoir autorisé, quittez et rouvrez T3 Code, puis relancez l’import.",
+  "71f4f51801ba27a4": "L’accès est toujours requis. Quittez et rouvrez Harness si vous venez de l’autoriser, puis relancez l’import.",
+  "e4cbe442e72487d7": "Si l’accès ne se met pas à jour après l’avoir autorisé, quittez et rouvrez Harness, puis relancez l’import.",
   "e4955b221bd7c8ed": "Vous avez atteint la limite de profils. Choisissez un profil existant dans lequel importer.",
   "85ad4f28189b521f": "Depuis",
   "d61bde17529b8cf1": "Vers",
@@ -16215,20 +16158,20 @@
     " est ouvert, ses cookies ne peuvent donc pas encore être lus. Quittez-le, puis continuez."
   ],
   "33e46d95a6e43975": "Je l’ai quitté",
-  "9623c035979e93f8": [
-    "Autoriser T3 Code à lire les cookies de ",
+  "cbbabf0f64c3407d": [
+    "Autoriser Harness à lire les cookies de ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "a3129436abe86cbd": [
+  "cb755e4b8b6628bc": [
     "Pour importer les cookies de ",
     {
       "i": 1,
       "v": "v"
     },
-    ", T3 Code a besoin de l’accès complet au disque. Activez-le dans les Réglages Système, puis revenez terminer l’import. Vous pourrez le révoquer une fois l’import terminé."
+    ", Harness a besoin de l’accès complet au disque. Activez-le dans les Réglages Système, puis revenez terminer l’import. Vous pourrez le révoquer une fois l’import terminé."
   ],
   "defcbc970d66a405": [
     "Importer depuis ",
@@ -16283,7 +16226,7 @@
   "23c1cb8450787fa4": "Préparation des modifications…",
   "e5303c69b96c06dc": "Vérifier les modifications",
   "c2ab637b0bf64772": "Connexion à votre bureau…",
-  "a0b6b4d806b5ec1a": "Redémarrez T3 Code pour terminer la connexion de votre raccourci.",
+  "44aad73e0838f770": "Redémarrez Harness pour terminer la connexion de votre raccourci.",
   "85474a0da7454f91": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Un --config personnalisé ou NIRI_CONFIG peut changer son emplacement.",
   "b62fb1454a000d47": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Sous Omarchy, utilisez votre propre fichier de raccourcis, pas celui par défaut.",
   "1fea9b88e86bfcea": ["Sauvegarde : ", ["path"]],
@@ -16297,10 +16240,10 @@
   "256a718904049152": "Raccourci",
   "8e69f303e7e62311": "Appuyez sur votre raccourci. Esc pour annuler.",
   "8ab8ef3dc5c9ccbe": "Seules ces modifications seront enregistrées. Nous conserverons une sauvegarde.",
-  "95e47bf4ef6fd9ca": "Autorisez T3 Code à lire les paramètres de votre bureau. Vous vérifierez ici toute modification avant de l’enregistrer.",
+  "21f5951ae63dc93d": "Autorisez Harness à lire les paramètres de votre bureau. Vous vérifierez ici toute modification avant de l’enregistrer.",
   "0f3ce8b38a3b806f": "Dépannage",
   "b472a7b2482b54bf": "Fichier de paramètres",
-  "09015c1f17899798": "T3 Code lit aussi tous les fichiers inclus par ce fichier.",
+  "f770404057b5a59a": "Harness lit aussi tous les fichiers inclus par ce fichier.",
   "527020f2ae8b43af": [
     "Lié à ",
     {
@@ -16313,8 +16256,8 @@
   "e1fcc4b74faaae02": "Supprimer le raccourci…",
   "efa55bbb1d3aa45e": "Vérifier les modifications",
   "3e02b74615e20d82": "Configuration manuelle",
-  "5d5c589966c37d41": [
-    "Désactivez la capture dans T3 Code pour l’arrêter. Supprimez le raccourci de ",
+  "4f05fac080d85612": [
+    "Désactivez la capture dans Harness pour l’arrêter. Supprimez le raccourci de ",
     {
       "i": 1,
       "v": "v"
@@ -16330,7 +16273,7 @@
   "647aa17e2ff223b1": "Supprimer la connexion",
   "182883a609f139c2": "Continuer avec ChatGPT",
   "6b9b6ebc5d641bc1": "Votre forfait ChatGPT est connecté",
-  "8eadb8b01f860f30": "L’utilisation éligible dans T3 Code passe par votre forfait ChatGPT. Gérez votre utilisation partagée et vos paramètres de crédits dans ChatGPT.",
+  "f71a6470f3b0827b": "L’utilisation éligible dans Harness passe par votre forfait ChatGPT. Gérez votre utilisation partagée et vos paramètres de crédits dans ChatGPT.",
   "9fab133b45263f32": [
     {
       "i": 1,
@@ -16345,13 +16288,13 @@
   "e2965944edd98775": "Impossible d’installer t3",
   "53d25c6a8148e181": "Impossible de supprimer t3",
   "c5e4d388ae5d901d": "Impossible d’ajouter t3 au PATH",
-  "c194e14b8355cfd1": [
+  "ccba2ee0679e82da": [
     "Un autre t3 situé à ",
     ["path"],
-    " passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de T3 Code."
+    " passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de Harness."
   ],
-  "fa6555b0b7d0ae5c": [
-    "Exécutez la CLI de T3 Code sous le nom `t3` depuis n’importe quel terminal dans WSL (",
+  "db2acf19c3661ee7": [
+    "Exécutez la CLI de Harness sous le nom `t3` depuis n’importe quel terminal dans WSL (",
     ["distro"],
     ")."
   ],
@@ -16369,7 +16312,7 @@
     ["path"],
     ", qui n’est pas encore dans votre PATH. Ajoutez son dossier à votre PATH pour exécuter `t3`."
   ],
-  "003d296d65c98d09": "Exécutez la CLI de T3 Code sous le nom `t3` depuis n’importe quel terminal.",
+  "1fb906009851b743": "Exécutez la CLI de Harness sous le nom `t3` depuis n’importe quel terminal.",
   "497204e7b2dfae2d": ["Installé dans ", ["path"], ". Ouvrez un nouveau terminal pour l’utiliser."],
   "08a21c563e58a6e1": [
     "Installé dans ",
@@ -16478,10 +16421,10 @@
   "73e395d4cb08ad28": "Installation de Codex.",
   "2d911c334e9f2a0d": "Vérification de Codex.",
   "cbbe7293960a5d6f": ["Utilise votre Codex installé · v", ["version"], "."],
-  "8ab39dcbb580141d": ["Géré par T3 Code · v", ["version"], "."],
+  "ccbecd4456b7929a": ["Géré par Harness · v", ["version"], "."],
   "ce84e0c74d921247": "Utilise votre Codex installé.",
-  "971ac9e4c3a1fbad": "Géré par T3 Code.",
-  "76b43259ce12e1d7": "T3 Code télécharge et gère Codex pour vous.",
+  "b145b5c43db019e2": "Géré par Harness.",
+  "fc39229e833f879b": "Harness télécharge et gère Codex pour vous.",
   "66f98835467ce801": "Finalisation de la connexion...",
   "222f13f4adfb81ed": ["Continuez en tant que ", ["email"], " sur OpenAI."],
   "ba40572040ee5f0f": "Terminez la connexion dans votre navigateur.",
@@ -16502,7 +16445,7 @@
   "06356117a40f80ea": "Reconnecter le compte",
   "564d9e9e3de4ea8d": "Impossible de lire l’état de la configuration de Codex. Reconnectez-vous et réessayez.",
   "9a12ec418f919ea5": "Chemin du binaire",
-  "1e1898a41b16669f": "Sélectionné par T3 Code.",
+  "1c4fbd1b3a1dfa4d": "Sélectionné par Harness.",
   "5154ad8f04662671": "Chemin du binaire Codex",
   "3dade534f028d632": "Impossible de lire le chemin du runtime",
   "9fe8ab688d5a67b8": "Chemin CODEX_HOME",
@@ -16524,7 +16467,7 @@
     },
     "."
   ],
-  "631ca7968ee42f73": "Si la connexion ne revient pas à T3 Code, collez l’URL de la dernière page localhost.",
+  "c93991317a421ecc": "Si la connexion ne revient pas à Harness, collez l’URL de la dernière page localhost.",
   "90f46dbf8782cfde": "Se connecter",
   "2c2103f711ffceb5": "Essayer la connexion dans votre navigateur",
   "f2400365e53495c3": "Autres moyens de connexion",
@@ -16669,7 +16612,7 @@
   "4b3ae2362abf9fda": "Backend WSL",
   "40054beb65cb31c5": "(par défaut)",
   "d239ed7c6e542da6": "WSL uniquement",
-  "b9afdfa7a2a0bdc8": "Exécuter uniquement le backend WSL. T3 Code redémarre quand ce paramètre change.",
+  "e9289ed5bd4648a3": "Exécuter uniquement le backend WSL. Harness redémarre quand ce paramètre change.",
   "ba3bf51fa2a6ae22": "Exécuter uniquement WSL",
   "6a8d63ab52d247dd": "Utiliser Tailscale Serve pour exposer ce backend via une URL HTTPS MagicDNS.",
   "98d6a6eacdf5ff2b": "Activer Tailscale HTTPS",
@@ -16696,8 +16639,8 @@
   "a353886ba6693ab7": "Clients autorisés",
   "320abbac2c297ca3": "Activer l’accès réseau ?",
   "e3f8e8aa11137a18": "Désactiver l’accès réseau ?",
-  "3b8f7de77090e308": "Permettez à vos autres appareils de se connecter à T3 Code via le réseau. Appairez des appareils pour leur donner accès. T3 Code va redémarrer.",
-  "c54e82dfb776c756": "Les appareils connectés via votre réseau local seront déconnectés. Les tunnels existants, comme T3 Connect ou Tailscale HTTPS, continuent de fonctionner. T3 Code va redémarrer.",
+  "3fff46e14a665cca": "Permettez à vos autres appareils de se connecter à Harness via le réseau. Appairez des appareils pour leur donner accès. Harness va redémarrer.",
+  "642cc607fa31d5ac": "Les appareils connectés via votre réseau local seront déconnectés. Les tunnels existants, comme T3 Connect ou Tailscale HTTPS, continuent de fonctionner. Harness va redémarrer.",
   "cbe80eca0e698d0a": "Redémarrer et activer",
   "2628614d596fcd69": "Redémarrer et désactiver",
   "a2d5eb6f5a1d67ea": "Désactiver WSL et revenir à Windows ?",
@@ -16706,12 +16649,12 @@
   "25514bc3306419ab": "Démarrer le backend WSL",
   "05274816cd0b8669": "Exécuter uniquement le backend WSL ?",
   "c3e67c8230a47a12": "Réactiver le backend Windows ?",
-  "3cc29418bc44d000": "T3 Code va redémarrer sur le backend Windows. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution et redeviennent disponibles quand vous réactivez WSL.",
-  "fe18ba9e7509e759": "Le backend WSL va s’arrêter. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution, mais ils seront indisponibles dans T3 Code jusqu’à ce que vous réactiviez WSL.",
-  "fbf7274fe7a1fbfe": "T3 Code va redémarrer le backend WSL sur la nouvelle distribution. Les sessions encore en cours sur la distribution actuelle seront interrompues.",
+  "5fc4626b78400588": "Harness va redémarrer sur le backend Windows. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution et redeviennent disponibles quand vous réactivez WSL.",
+  "ebce0cff85c3e38b": "Le backend WSL va s’arrêter. Les fils et projets ouverts dans WSL restent en sécurité dans la distribution, mais ils seront indisponibles dans Harness jusqu’à ce que vous réactiviez WSL.",
+  "a398fb39a2d3445a": "Harness va redémarrer le backend WSL sur la nouvelle distribution. Les sessions encore en cours sur la distribution actuelle seront interrompues.",
   "bf5ef5a44a36a059": "Exécuter le backend WSL en parallèle du backend Windows, ou arrêter le backend Windows et utiliser uniquement WSL ? Vous pourrez changer cela plus tard dans les Paramètres.",
-  "0255a98cce960cf6": "T3 Code va redémarrer et lancer uniquement le backend WSL. Vos projets côté Windows ne seront pas accessibles tant que vous n’aurez pas désactivé cette option.",
-  "1014abcc6eb046f1": "T3 Code va redémarrer et relancer le backend Windows en parallèle de WSL.",
+  "d84cb6ee2ff9eb7e": "Harness va redémarrer et lancer uniquement le backend WSL. Vos projets côté Windows ne seront pas accessibles tant que vous n’aurez pas désactivé cette option.",
+  "84969ffad4bb3632": "Harness va redémarrer et relancer le backend Windows en parallèle de WSL.",
   "033c5775e5fb5b00": "Utiliser uniquement WSL",
   "c920939b5c6dd8af": "Exécuter les deux backends",
   "81c78109f4ae0e38": "Passer à Windows",
@@ -16741,10 +16684,10 @@
   "5efa21c55ba2ac54": "Cette connexion peut créer des liens d’accès, mais ne peut pas voir les clients autorisés.",
   "40335d08877bc746": "Application…",
   "84fc63fcbcce915e": "Désactiver Tailscale HTTPS ?",
-  "ffc4349140138783": "T3 Code va redémarrer le backend local sans Tailscale Serve.",
+  "a9a01199a4bc4b61": "Harness va redémarrer le backend local sans Tailscale Serve.",
   "336b538d6e55ed78": "Redémarrage…",
   "cd7ad8d91a063d09": "Configurer Tailscale HTTPS ?",
-  "fba4061567111460": "T3 Code va redémarrer le backend local avec Tailscale Serve activé et demander à Tailscale de relayer le trafic HTTPS vers ce backend.",
+  "e919516aa28cfe33": "Harness va redémarrer le backend local avec Tailscale Serve activé et demander à Tailscale de relayer le trafic HTTPS vers ce backend.",
   "2a0148ea9068a814": "Port HTTPS",
   "7f4f2ba57d3d1c76": "Saisissez un port entre 1 et 65535.",
   "82af9c66caf2f40c": "Point de terminaison HTTPS",
@@ -16776,10 +16719,10 @@
   "60edca873aeab5aa": "Ces bases de données occupent encore l’espace libéré par le nettoyage de l’historique. Lancez la commande sur chaque machine pour le récupérer. Elle redémarre le service en arrière-plan. Quittez d’abord l’app de bureau si elle héberge l’environnement.",
   "63e94f9165c2d8be": [["amount"], " sur ", ["environment"]],
   "5e566004b35a229c": ["Récupération de ", ["amount"], " sur ", ["environment"]],
-  "b1212aaa86cd9e37": ["T3 Code y redémarre et revient dans environ ", ["minutes"], " min."],
+  "4ef4119a9a0f623d": ["Harness y redémarre et revient dans environ ", ["minutes"], " min."],
   "891e6a0042a5823d": ["Impossible de récupérer l’espace sur ", ["environment"]],
-  "ef19ce3a31623053": [
-    "Redémarre T3 Code sur cette machine. Il sera hors ligne pendant environ ",
+  "be03f4ea84b3b974": [
+    "Redémarre Harness sur cette machine. Il sera hors ligne pendant environ ",
     ["minutes"],
     " min."
   ],
@@ -16799,8 +16742,8 @@
     },
     " ?"
   ],
-  "40864ced7f2450e1": [
-    "T3 Code sur ",
+  "1738098fddea4547": [
+    "Harness sur ",
     {
       "i": 1,
       "v": "v"
@@ -17408,9 +17351,9 @@
   "82af8a0e0d14fc69": "URL de recherche personnalisée",
   "31d7676b713825e4": "Utilisez %s à l’emplacement des termes de recherche.",
   "a34a786b38317a5a": "Saisissez une URL http ou https contenant %s. En attendant, les recherches utilisent DuckDuckGo.",
-  "990d57f287b68a18": "Un clic sur un lien de pull request l’ouvre dans T3 Code. Désactivez cette option pour ouvrir ces liens comme les autres, sur votre hébergeur git.",
-  "7db68e9926f245ec": "Réinitialiser l’ouverture des pull requests dans T3 Code à la valeur par défaut",
-  "90aa1603550454ad": "Ouvrir les pull requests dans T3 Code",
+  "dd687c3d2c045376": "Un clic sur un lien de pull request l’ouvre dans Harness. Désactivez cette option pour ouvrir ces liens comme les autres, sur votre hébergeur git.",
+  "a89960974b703685": "Réinitialiser l’ouverture des pull requests dans Harness à la valeur par défaut",
+  "e84003f498b6e8e6": "Ouvrir les pull requests dans Harness",
   "62017ef7b25bf4cd": "Paramètres des appareils non enregistrés dans tous les environnements",
   "1fa14cc049b3d8bc": ["Impossible de mettre à jour ", ["environments"], "."],
   "b54d5742ca89d371": "Mettre à jour",
@@ -17637,7 +17580,7 @@
   "0d1271defa812dae": "Ouvrir keybindings.json",
   "ba861fd9cbf4595e": "Connectez un environnement pour modifier les raccourcis clavier.",
   "d2579ef5c9a5da83": "Cette connexion peut afficher les raccourcis clavier mais pas les modifier.",
-  "64b7e0256ef5677d": "T3 Code ne reconnaît pas encore cette condition. Vous pouvez l’enregistrer, mais elle ne correspondra peut-être pas, sauf si l’environnement d’exécution la fournit.",
+  "0cfa053ad3820c15": "Harness ne reconnaît pas encore cette condition. Vous pouvez l’enregistrer, mais elle ne correspondra peut-être pas, sauf si l’environnement d’exécution la fournit.",
   "be1f3ea0fa490562": "Le raccourci correspondant le plus récent l’emporte quand les deux conditions peuvent s’appliquer.",
   "bc73d7a0c9ccc021": "Corrigez l’expression ci-dessus pour continuer l’édition visuelle.",
   "7189314b73d9fe61": "Non attribué",
@@ -17649,8 +17592,8 @@
   "67b629d0f2dcabdb": "À ma demande",
   "7649181bd2173f19": "Automatique",
   "a0027242afc82925": "Les agents n'envoient aucun retour à l'équipe T3.",
-  "a5660eb857f3a3e2": "À votre demande, les agents vous présentent un court rapport sur T3 Code et l'envoient à l'équipe T3 si vous l'approuvez.",
-  "f3bab99c3035d8e4": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans T3 Code, comme un outil T3 qui échoue.",
+  "621d0ce3697b0c80": "À votre demande, les agents vous présentent un court rapport sur Harness et l'envoient à l'équipe T3 si vous l'approuvez.",
+  "9824372c657ef227": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans Harness, comme un outil T3 qui échoue.",
   "9d32746c0e493ffb": "Bêta",
   "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
   "36cb362e5532a52c": "Désactiver la barre latérale classique",
@@ -17676,7 +17619,7 @@
   "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
-  "4674823505f89562": "Les agents accèdent aux serveurs MCP HTTP via T3 Code, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
+  "ae50a299b16dc7b6": "Les agents accèdent aux serveurs MCP HTTP via Harness, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "889c35cc22f62748": "Passerelle MCP",
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
   "852caba091be79ab": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier T3 home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
@@ -17693,7 +17636,7 @@
     },
     ". La désactivation arrête tous les liens invités."
   ],
-  "ce6a3933a976ac7e": [
+  "5da64ac5738c4504": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
     " ",
     {
@@ -17710,7 +17653,7 @@
       "i": 2,
       "c": "Appareils"
     },
-    ". Une version alpha susceptible de changer ou de casser. T3 Code n’installe jamais Simlock."
+    ". Une version alpha susceptible de changer ou de casser. Harness n’installe jamais Simlock."
   ],
   "3836976622328d61": "Ce que les agents d’ici peuvent faire là-bas",
   "b20c269e7ad96f42": "Un agent n’a jamais plus d’accès là-bas que son propre mode ici. Sans accès complet, il ne peut modifier que les fils lancés par cette association, pas les fils, projets ou paramètres propres à cette machine.",
@@ -17801,7 +17744,7 @@
   "03860d65c4052ab5": "Vérification des machines déjà associées…",
   "6ae265d3fb660da8": "Impossible de charger les environnements associés",
   "0b6c86f601844b68": "Aucun environnement associé",
-  "d50466100b38d76a": "Associez une autre machine qui exécute T3 Code, comme un VPS, pour que les agents d’ici puissent y lancer et piloter des fils.",
+  "243c23c80f469b38": "Associez une autre machine qui exécute Harness, comme un VPS, pour que les agents d’ici puissent y lancer et piloter des fils.",
   "193ef0f7d070bed2": [["via"], " n’a pas pu obtenir de code d’appairage auprès de ", ["target"]],
   "bd3cdefd7c725f7f": "Saisissez plutôt son adresse et un code d’appairage fourni par cette machine.",
   "0e731b3862330fb5": "Impossible d’associer l’environnement",
@@ -17832,8 +17775,8 @@
     " prend fin aussi s’il répond."
   ],
   "0c2beb684fd0c722": [["label"], " n’a pas répondu"],
-  "17acf807aa38a29a": [
-    "Révoquez « T3 Code · … » dans Partage et accès sur ",
+  "2ce04f3d793f4adb": [
+    "Révoquez « Harness · … » dans Partage et accès sur ",
     ["label"],
     " pour y fermer aussi la session."
   ],
@@ -17853,25 +17796,25 @@
   "0437f14dc850d81d": ["Préférence de charge de ", ["environment"]],
   "a49a651079f9664d": "Les nouveaux fils des projets partagés démarrent sur la machine qui a le plus de CPU et de mémoire libres, pondéré par la préférence de chaque machine.",
   "eee9cceb562f819c": "Impossible de modifier ce paramètre.",
-  "d05c902c7595fac6": "Exécute des agents sur cet ordinateur. Désactivez l’option pour utiliser T3 Code uniquement avec des environnements distants.",
+  "4d7582857c36e542": "Exécute des agents sur cet ordinateur. Désactivez l’option pour utiliser Harness uniquement avec des environnements distants.",
   "6dae9abc78e31699": "Désactivé. Les agents ne s’exécutent que dans des environnements distants.",
   "c876a52d35e9bda6": "Environnement local",
   "98f22d2462790e6b": "Désactiver l’environnement local ?",
   "b0923967c1b81c03": "Activer l’environnement local ?",
-  "7df5338e0ff40aa1": "T3 Code va redémarrer sans exécuter de serveur sur cet ordinateur. Les agents et terminaux en cours ici s’arrêteront, et les autres appareils ne pourront plus se connecter à cet ordinateur. Vos projets, votre historique et vos environnements distants ne sont pas affectés.",
-  "e23483a27292247a": "T3 Code va redémarrer et exécuter à nouveau un serveur sur cet ordinateur.",
+  "afc7393d3eb82a13": "Harness va redémarrer sans exécuter de serveur sur cet ordinateur. Les agents et terminaux en cours ici s’arrêteront, et les autres appareils ne pourront plus se connecter à cet ordinateur. Vos projets, votre historique et vos environnements distants ne sont pas affectés.",
+  "e804f9d4944c92ed": "Harness va redémarrer et exécuter à nouveau un serveur sur cet ordinateur.",
   "ad4c0dc7cb149010": "Redémarrer et désactiver",
   "6cf55bab5d92fa90": "Redémarrer et activer",
   "46d479d1b152442f": [["server"], " enregistré"],
   "d4a54e392cc7b9aa": [["server"], " ajouté"],
   "f59c4eab59b5c8dd": "Ajouter un serveur MCP",
   "d3262164682ff1f5": ["Modifier ", ["server"]],
-  "66436082d2f0231b": ["Ajouter ", ["server"], " à T3 Code"],
-  "8c7e8e15a62e2dea": "Comment T3 Code le joint",
+  "7331155af797684d": ["Ajouter ", ["server"], " à Harness"],
+  "1b1f10adf41767c1": "Comment Harness le joint",
   "b9c4c7d3dfe7987e": "Enregistrement du client",
   "e97d4e7821636f8b": "Enregistré. Saisissez une valeur pour le remplacer.",
   "29dd981bf838aad1": "Seulement si le client en a un",
-  "a09e9567c6f08d66": ["T3 Code ne conserve pas ces réglages : ", ["settings"], "."],
+  "560bbc45b84a38e2": ["Harness ne conserve pas ces réglages : ", ["settings"], "."],
   "be21b2f58d2e4c60": "Nom de l’en-tête",
   "1894118c5ac15892": "Nom de la variable",
   "3bcdb4aa83c99ebf": "Valeur",
@@ -17879,7 +17822,7 @@
   "9d81377ebcc1ad8c": ["Valeur de ", ["name"]],
   "305dbd9eab931373": "Retirer l’en-tête",
   "a8f1086a51ee475d": "Retirer la variable",
-  "6c0859dc1af3b156": "Chaque agent le reçoit de T3 Code. La configuration propre de l’agent reste inchangée.",
+  "a5ada5653fbd9734": "Chaque agent le reçoit de Harness. La configuration propre de l’agent reste inchangée.",
   "c6441dec648218e1": "Chaque agent de cet environnement le reçoit.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Arguments, un par ligne",
@@ -17899,15 +17842,15 @@
   "8bc4b2121710b2ea": "Enregistrement du client",
   "5f35cdb6701a255d": "Automatique",
   "503855211a14e0ae": "Manuel",
-  "f119b08bc6441449": "Utilisez un client enregistré auprès du serveur, pour les serveurs comme ceux de Google qui ne laissent pas T3 Code en enregistrer un.",
-  "86e96d05466345ab": "T3 Code enregistre lui-même un client quand le serveur se connecte avec OAuth et le permet.",
+  "681dc1f0646ea74f": "Utilisez un client enregistré auprès du serveur, pour les serveurs comme ceux de Google qui ne laissent pas Harness en enregistrer un.",
+  "833306228d12ebbf": "Harness enregistre lui-même un client quand le serveur se connecte avec OAuth et le permet.",
   "43c1f0f9ff920a00": "ID client",
   "c684ff9c409fc8c0": "Secret client",
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
   "ef9d2fa913e924e7": "Ce serveur MCP n’existe plus.",
   "27b44316eab62b46": "Ajouter un serveur",
-  "47ad995f980033f7": "T3 Code a déjà un serveur portant ce nom.",
+  "319c689d0b542de6": "Harness a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
   "b8f689eb90bde889": "Saisissez la commande qui démarre le serveur.",
   "5997d8db800cf069": "Saisissez l’URL du serveur.",
@@ -17944,21 +17887,6 @@
   "9c44d877725e13a7": "Connectez-vous à votre serveur depuis votre téléphone ou votre tablette.",
   "a70037f5ab490816": ["Lien ", ["store"]],
   "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
-  "3f2d35c74165d3fb": [
-    "Nous déconseillons de gérer plusieurs comptes ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " dans T3 Code.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "En savoir plus"
-    }
-  ],
-  "b98758fde5f1896b": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que T3 Code est ouvert.",
   "8f3543ce0f2efc8f": "Les notifications nécessitent un navigateur compatible via HTTPS, ou l’app de bureau. Le son seul reste disponible.",
   "ef17f1556922239b": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",
   "9ee6f063bf6f5ed6": "Autorisez les notifications dans les paramètres de votre navigateur ou de votre système, puis choisissez à nouveau cette option. Le son seul reste disponible.",
@@ -18420,7 +18348,7 @@
   "49c842ce00271970": "Chemin du binaire de la CLI Kiro.",
   "8c50f508a32ef536": "Chemin du binaire Muse Code sur cet environnement. Connectez-vous avec muse login sur cet hôte.",
   "55c5e772a15a272b": "Chemin du binaire OpenCode.",
-  "a52641d13d0ce376": "Laissez vide pour que T3 Code lance le serveur quand nécessaire.",
+  "b47b0998495fcf82": "Laissez vide pour que Harness lance le serveur quand nécessaire.",
   "85ed7d87f9d82e97": "Stocké séparément sur l’hôte.",
   "05100e67460b0231": "Chemin du binaire de l’agent de code Pi.",
   "0cd1d572e8d4d0de": "Arguments CLI supplémentaires passés à pi --mode rpc au démarrage de la session.",
@@ -18469,8 +18397,7 @@
   "e466d65f3252de93": ["Impossible de mettre à jour ", ["provider"]],
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
-  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de T3 Code de cet environnement.",
-  "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y T3 Code à jour.",
+  "490063f04cd34659": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y Harness à jour.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
   "e2b388715f77b641": "Fournisseur supprimé, mais des fichiers gérés restent",
@@ -18546,6 +18473,7 @@
   "5970e844f127f37f": "Supprimer l’environnement d’exécution téléchargé",
   "b539d9ac22f1d10e": "Revérifier le statut de la configuration",
   "47707c446d5d4f6b": "Passer pour l’instant",
+  "380cf026c395ba63": "Bienvenue dans Harness",
   "b745d481a18e6108": "Désactivé",
   "66767f7dc1521327": "Lire les PR",
   "37db37a785bc7fb1": "Lire et agir",
@@ -18555,7 +18483,7 @@
   "e91d7f236678f00d": ["Routage des pull requests de ", ["environment"]],
   "ae4761ddc038b102": "Les machines auxquelles vous faites confiance ici peuvent lire les données des PR via l’accès à la gestion de versions des unes et des autres. Activez les deux machines. Lire et agir peut utiliser des autorisations plus larges que celles de la machine qui les possède. Ne s’applique qu’à cet appareil.",
   "add9fe899cdbb545": "Connectez-vous à cet environnement pour le renommer.",
-  "b628f596e7e9e45d": "Mettez à jour T3 Code dans cet environnement pour le renommer.",
+  "1f7b9f8a12e96dfd": "Mettez à jour Harness dans cet environnement pour le renommer.",
   "d9b307729a2ddeaf": "Nom de la machine",
   "7a5b4572ef7aeae7": "Renommer l’environnement",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -18804,7 +18732,7 @@
   "62af7bbbac72b205": "T3 Connect est activé. L’accessibilité n’a pas encore été vérifiée.",
   "fecead165d17a845": "T3 Connect est désynchronisé. Cet environnement est associé uniquement pour publier l’activité des agents, les autres appareils ne peuvent donc pas se connecter. Activez T3 Connect pour le réparer.",
   "96c9afd98d0a44c0": "Cet environnement a été retiré de T3 Connect. Lancez `t3 connect link` sur l’hôte pour l’associer à nouveau.",
-  "a34cfac991ecd766": "Lancez `t3 connect link` sur l’hôte, puis redémarrez T3 Code sur cette machine.",
+  "595d5b130915b201": "Lancez `t3 connect link` sur l’hôte, puis redémarrez Harness sur cette machine.",
   "6e2e0ba1e1976ebf": "Connectez-vous pour envoyer l’activité vers les notifications mobiles et les Live Activities.",
   "ca17332d83eb1bd3": "Envoie l’activité vers les notifications mobiles et les Live Activities sans T3 Connect.",
   "d7034d415686736e": "Publier l’activité des agents sur les clients mobiles",
@@ -18932,7 +18860,7 @@
   "4f24fa4f183c947d": "Intervalle non valide",
   "20ff7cde5d7004c3": "Saisissez un intervalle d’au moins une minute.",
   "5e234c337a1af33b": "Une fois n’est pas disponible ici",
-  "5c0fceefa6b12b2c": "Cet environnement exécute une ancienne version de T3 Code. Mettez-le à jour pour planifier une tâche ponctuelle, ou choisissez une autre planification.",
+  "356f25629683ae8f": "Cet environnement exécute une ancienne version de Harness. Mettez-le à jour pour planifier une tâche ponctuelle, ou choisissez une autre planification.",
   "99799e968e7056d2": "Le chemin du checkout est requis",
   "cab08d42617e77cc": "Saisissez le chemin du checkout où exécuter la tâche.",
   "e9cb2528597b7ea5": "Impossible d’enregistrer la tâche planifiée",
@@ -19077,8 +19005,8 @@
   "64f4418aeb64d5dc": "Ajoutez un compte 1Password, puis choisissez-le comme source d’une variable de fournisseur.",
   "89f807b5e63060fe": "Afficher ou masquer le compte",
   "c65abbd37077ac5b": ["Fournisseur non pris en charge (", ["kind"], ")"],
-  "4894cdf29cd39a41": [
-    "Mettez à jour T3 Code sur ",
+  "d59a2cdb8506a9e1": [
+    "Mettez à jour Harness sur ",
     {
       "i": 1,
       "v": "v"
@@ -19412,9 +19340,11 @@
   ],
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "3f03f3e80b3c8c28": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par T3 Code.",
+  "84ba3efcba6025b5": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par Harness.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par T3 Code.",
+  "542abadb29500066": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par Harness.",
+  "180a160f89d51b43": "Code source",
+  "1e7bdb17a4e705c5": "An unofficial fork based on the T3 Code source code.",
   "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19777,7 +19707,7 @@
   "7c4ba57761477cff": "Impossible d’autoriser la capture du texte des apps",
   "f39eb68f8fe1edc6": "Impossible de vérifier ce raccourci.",
   "33de3826e1268c6a": "Appuyez sur votre raccourci. Esc pour annuler.",
-  "fe5dae7423558ddf": ["T3 Code utilise déjà ce raccourci pour « ", ["command"], " »."],
+  "b57d8824fdc2d1d8": ["Harness utilise déjà ce raccourci pour « ", ["command"], " »."],
   "eb34ce091b425e55": "Vérification du raccourci…",
   "8babdbdd84de9c84": "Prêt à enregistrer.",
   "3f6cbae9912730a2": "Essayez un raccourci comme Ctrl+Shift+2.",
@@ -19816,7 +19746,7 @@
   "2d192f49e02b8859": "Accès",
   "17c269657b2c23a1": "Raccourci",
   "1815b62081d354ef": "Installer l’extension",
-  "61012ca3fada17ac": "L’extension GNOME de T3 Code vous permet de capturer d’autres fenêtres et de les ajouter à votre brouillon. Déconnectez-vous une fois après l’installation.",
+  "9d12409e56761e2f": "L’extension GNOME de Harness vous permet de capturer d’autres fenêtres et de les ajouter à votre brouillon. Déconnectez-vous une fois après l’installation.",
   "08a52827eb121ee5": "Extension installée",
   "82803d4b15897dd5": "Enregistrez votre travail, puis déconnectez-vous et reconnectez-vous. Votre configuration vous attendra ici.",
   "7fa9827113b721e0": "Mettre à jour l’extension",
@@ -19824,13 +19754,13 @@
   "c0b46f14d6e28750": "Autoriser les extensions GNOME",
   "18d968335ebca0e2": "Ouvrez Extensions GNOME, activez les extensions, puis vérifiez à nouveau.",
   "9f3f07294dea7d56": "Activer l’extension",
-  "d68983a388835743": "Activez T3 Code SnapShots pour commencer à capturer des fenêtres.",
+  "b00d11c81b365624": "Activez Harness SnapShots pour commencer à capturer des fenêtres.",
   "a89203266254bb69": "La capture est prête",
   "f9e09253d998c3a3": "Ensuite, choisissez votre raccourci.",
   "76a265aaea458a65": "La capture automatique n’est pas disponible",
   "a34017c7bb90d72b": "Utilisez Prendre une capture dans la palette de commandes pour choisir une fenêtre.",
   "9368ba432b822921": "Impossible de configurer l’extension",
-  "b699ae86604091ff": "Vérifiez T3 Code SnapShots dans Extensions GNOME, puis réessayez.",
+  "9b775b9e374387f5": "Vérifiez Harness SnapShots dans Extensions GNOME, puis réessayez.",
   "b330a212b79494e3": "Réessayons",
   "b2ade4e31e35e148": "Impossible de vérifier les captures. Réessayez pour continuer.",
   "40ad1b4baf743921": "Vérifier l’accès à la capture",
@@ -19839,7 +19769,7 @@
   "0cc7fef8947a1735": "Essayez de réinstaller l’assistant de capture, puis vérifiez à nouveau.",
   "09b4a36d585552d2": "Mettre à jour l’assistant de capture",
   "b360e6afc4560223": "Autoriser les captures",
-  "be40edef8eae1849": "L’assistant de capture de T3 Code vous permet de capturer d’autres apps et de revenir à votre brouillon. Il est inclus avec T3 Code.",
+  "362f10cff0a3e82d": "L’assistant de capture de Harness vous permet de capturer d’autres apps et de revenir à votre brouillon. Il est inclus avec Harness.",
   "1c17416799e52ded": "Choisir une fenêtre à chaque fois",
   "83c414f0c86928ae": "Votre bureau ne prend pas en charge la capture automatique. Vous choisirez plutôt la fenêtre à capturer.",
   "f23678ed61f02362": "Votre bureau peut demander une autorisation lors de votre première capture.",
@@ -19870,7 +19800,7 @@
   "065d4e8c98bf7fd1": "Réinstaller l’assistant",
   "96f626130ea0ccc5": "La capture requiert votre attention. Revenez en arrière pour vérifier l’accès.",
   "435b1ca4e061c17d": "Impossible de terminer cette étape. Réessayez ou consultez Avancé pour obtenir de l’aide.",
-  "cb2d986e3d65b30a": "Inclus avec T3 Code. Aucun téléchargement nécessaire.",
+  "838aff39fe88c23c": "Inclus avec Harness. Aucun téléchargement nécessaire.",
   "e67452f247cc5272": "Désactiver l’extension",
   "199401965e68b97b": "Supprimer l’assistant de capture",
   "1da20f6040c60f86": [
@@ -20057,7 +19987,6 @@
   "2cc1ee6977e4b43a": "Approuvez l’app sur GitHub pour terminer la connexion.",
   "7979a498bb621ce5": "Une limite de débit de l’API GitHub bien plus élevée qu’avec un jeton personnel ou gh login.",
   "f3884f4e29e50718": "Se connecter avec GitHub",
-  "edf393ff951b533a": "Bienvenue dans T3 Code",
   "f932a5c20cca3fa7": "Connectez-vous ci-dessous pour une expérience optimale",
   "4ce0ed431793c08c": "Se connecter avec Google",
   "ac1c9d60f51adb0b": "Se connecter par e-mail",
@@ -20699,7 +20628,7 @@
   "2d5c2ae988aab0e2": "Ce fichier de thème n’est pas valide.",
   "e0dba26c06830eb7": "Choisir des fichiers",
   "7a0519cb192a9918": "Lecture…",
-  "d9faaa2e9a656592": "Déposez des fichiers .json T3 Code ou VS Code",
+  "9100517aeccef393": "Déposez des fichiers .json Harness ou VS Code",
   "d9b33fc9ec6e71e5": "Ajouter un thème",
   "bd980445dcea2bc1": "ou importer un fichier",
   "00980f2deaad3a4c": "JSON du thème",
@@ -20857,8 +20786,10 @@
   "7f29049c25857579": ["Déconnecté de ", ["server"]],
   "50c4ca8304c74866": ["Impossible de retirer ", ["server"]],
   "e63d54d19bfab6c5": [["server"], " retiré"],
+  "d59eaef101b4af3d": ["Retirer ", ["server"], " de Harness"],
   "3945df5ce3096fc9": ["Se déconnecter de ", ["server"]],
   "ca1bdac0c5379462": ["Revérifier ", ["server"]],
+  "5987dbaeb62b9003": ["Réactiver ", ["server"], " pour les agents dans Harness"],
   "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
   "88159ef0732ea254": [
     [
@@ -20872,18 +20803,16 @@
   ],
   "7acaee18e3a7470e": ["Connexion requise pour ", ["provider"]],
   "30a9a76e5bc07697": ["Échec du démarrage dans ", ["provider"]],
-  "961326a902d7b9df": ["Retirer ", ["server"], " de T3 Code"],
-  "84f36e855a325b37": "Les agents de T3 Code ne chargeront plus ce serveur. La configuration d’origine est conservée. Vous pouvez le réactiver dans « Trouvés dans vos agents ».",
   "ed16b7112186fcee": "Trouvés dans vos agents",
   "ac0e43322ffe0fa7": "Afficher les serveurs de",
-  "79a8700babd53540": "Déjà dans T3 Code.",
-  "4d1ac47e59ac5c68": "Utilise SSE, qui n'est pas pris en charge par T3 Code.",
+  "1dcb9a032351dc73": "Déjà dans Harness.",
+  "b05d5b8029f517d3": "Utilise SSE, qui n'est pas pris en charge par Harness.",
   "62f675cebd956a18": "Désactivé",
-  "e2ee6e4a9f2bcaaa": "Désactivé dans les paramètres. T3 Code conserve sa connexion.",
+  "9d369959042c2e51": "Désactivé dans les paramètres. Harness conserve sa connexion.",
   "0462bb0803bc46c8": "Local",
-  "cc1a9b02fe13c9a9": "S'exécute sur cette machine. T3 Code conserve sa connexion.",
+  "da89bfb9dd30a4eb": "S'exécute sur cette machine. Harness conserve sa connexion.",
   "4fb23f60717d69d3": "HTTP simple",
-  "507dc2d8e54de112": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion. T3 Code conserve sa connexion.",
+  "29e4b364025aea09": "HTTP non chiffré vers une autre machine ; Harness n'y enverra pas de connexion. Harness conserve sa connexion.",
   "eb18941d08cbd941": "Injoignable",
   "56f2dbd498ad43c7": "Impossible de le joindre pour vérifier s’il demande une connexion.",
   "6e26e63dc5feafca": "Utilise des en-têtes",
@@ -20893,7 +20822,7 @@
   "9eac33b5dfe37339": "Aucune connexion requise. Chaque agent le reçoit.",
   "c81395b5770debd2": "Aucune connexion requise. Chaque agent de ce projet le reçoit.",
   "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
-  "9707bea3eb79cb1a": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion.",
+  "d63a3a9d0e90a258": "HTTP non chiffré vers une autre machine ; Harness n'y enverra pas de connexion.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
@@ -20909,10 +20838,10 @@
   "1513719fec2eab1c": "Connecté",
   "09699211838572a5": "Connexion requise",
   "4cfc9c05b5b568d7": "Autres serveurs",
+  "c87f88cb96a2f8b2": "Les agents de Harness ne chargeront plus ce serveur. La configuration d’origine est conservée. Vous pouvez le réactiver dans « Trouvés dans vos agents ».",
+  "12e16cfcd1a091f0": "Harness vous déconnecte sauf si une autre configuration utilise cette connexion.",
+  "07e9efa90e3ffef3": "Les agents ne le reçoivent plus de Harness.",
   "ce3e67b64d87bb9c": "Déconnexion…",
-  "1982fcdabf3508e7": "T3 Code vous déconnecte sauf si une autre configuration utilise cette connexion.",
-  "e1c877654d08f0ac": "Les agents ne le reçoivent plus de T3 Code.",
-  "871c4d2ef9412bb1": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans T3 Code sans modifier leurs fichiers.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
   "afa0931235ed3081": "Aucun serveur MCP trouvé",
@@ -20920,9 +20849,9 @@
   "3a47c1420ef44a91": "Tous les agents",
   "e9f4c03a60bb16e0": "Source",
   "1c5d25b5c3efcf91": "Transport SSE",
-  "21e94917129d1ec8": "Ajouté",
+  "606c104238c11790": "Ajouté",
   "3b7f35692d960ae2": "Non pris en charge",
-  "954a6cf2ca4a8afd": "Ajouter",
+  "ce234a2dae5860bd": "Ajouter",
   "885c3f0f158e54e3": "Monospace du système",
   "fcb3d30a4941a9ff": "Réinitialiser la police de l’interface à la valeur par défaut",
   "cd06083d34011f56": "Tout ce qui est hors des blocs de code et du terminal.",
@@ -20965,7 +20894,7 @@
   ],
   "203b0c7de6b8a59b": ["Passer à ", ["label"], " ?"],
   "b12bea69716ccd10": "Les mises à jour de cette app sont désactivées ici, réinstallez-la vous-même pour changer.",
-  "b5e89aa812a44aa8": "Si T3 Code ne se rouvre pas après le redémarrage, ouvrez-le à nouveau.",
+  "00613689002f9c75": "Si Harness ne se rouvre pas après le redémarrage, ouvrez-le à nouveau.",
   "af1ffbe630449b72": ["Passer à ", ["label"]],
   "3f2a49a89d19f97d": [
     "Passer à ",
@@ -21154,6 +21083,21 @@
   "111dbc8f88feacff": "Aucune langue ne correspond.",
   "003aa9115365f752": "Trier par",
   "736406a96ddadcd8": "Téléchargés uniquement",
+  "866b711ecfe17271": [
+    "Nous déconseillons de gérer plusieurs comptes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans Harness.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "En savoir plus"
+    }
+  ],
+  "6d0857e0cc491f12": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que Harness est ouvert.",
   "0b5ab0399461fdbd": "Utiliser l’existant",
   "790951b4fc82052f": "Tester le modèle",
   "a3eda37e8d337ebb": "Dites une phrase. Le nettoyage est ignoré, vous voyez donc exactement ce que le modèle a entendu.",
@@ -21232,7 +21176,7 @@
   "d0e96f3fe761fab8": "API personnalisée",
   "8666717172688da8": "Vérification du statut du fournisseur",
   "e855a298a345f695": "En attente des détails d’installation et d’authentification du serveur.",
-  "c0e943a50a58a9bf": "Ce fournisseur est installé mais désactivé pour les nouvelles sessions dans T3 Code.",
+  "d6a69566a5d5729e": "Ce fournisseur est installé mais désactivé pour les nouvelles sessions dans Harness.",
   "0e32cc7d63961210": "Introuvable",
   "f07b905ec4f8c3cb": "CLI non détectée dans le PATH.",
   "08edaeb8f59af541": ["Non authentifié · ", ["method"]],
@@ -21289,6 +21233,7 @@
   "12036a935185b94f": "Connectez un environnement pour enregistrer ce paramètre.",
   "a13bf104e9658b64": "Connectez les checkouts sélectionnés, ou mettez à jour leurs environnements, pour réinitialiser ce remplacement.",
   "ccbf9b85953438d9": "Connectez les environnements pour réinitialiser ces remplacements.",
+  "21b45476b2a24ec2": "Ce paramètre n'existe plus dans la version de Harness de cet environnement.",
   "bb07d11abf370eed": "Détails de la règle d’arrière-plan",
   "0a8e9faa011e7f80": ["Réinitialiser ", ["title"], " à la valeur par défaut"],
   "c0b6755ebd063022": "Réinitialiser le remplacement à la valeur par défaut",
@@ -21595,7 +21540,7 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
+  "229b95a34ce2451d": "Accueil Harness",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21613,7 +21558,7 @@
   "559c03ba240f117f": "Le serveur de cet ordinateur n’est pas encore connecté",
   "4f9941ad8ed5c541": "Réessayez quand il sera connecté.",
   "9a31dcf7a4717ebd": ["Impossible d’ajouter « ", ["name"], " »"],
-  "b77bc7ec08065beb": "T3 Code n’a pas pu lire le chemin du dossier.",
+  "0c6f0f4e4fb557a3": "Harness n’a pas pu lire le chemin du dossier.",
   "975137f883225ea8": "Seuls des dossiers peuvent être ajoutés comme projets",
   "b1334089f58d4000": "Déposez des fichiers sur un fil pour les joindre.",
   "ba96aa0a018ba351": "Déposez des dossiers pour ajouter des projets",
@@ -21633,13 +21578,19 @@
   "20de429f218cecde": [["name"], " est surchargé"],
   "cc68f10e6c5a1150": "Les agents attendent sans cesse que le système libère de la mémoire, ils peuvent donc cesser de répondre. Arrêter le plus gros agent aide les autres.",
   "86bfd4007360f1b2": "Les agents échouent une fois le disque plein. Supprimez les worktrees dont vous n’avez plus besoin.",
-  "54088d2b7b56b87b": [
+  "73269797c1e18e47": [
     "Il reste ",
     ["free"],
-    " là où T3 Code conserve ses données et ses worktrees. Les agents échouent une fois l’espace plein. Supprimez les worktrees dont vous n’avez plus besoin."
+    " là où Harness conserve ses données et ses worktrees. Les agents échouent une fois l’espace plein. Supprimez les worktrees dont vous n’avez plus besoin."
   ],
   "a2ef71d438eccb33": "Certaines tâches attendent qu’un processeur se libère.",
   "17fa2f20e4ca5c3f": "Certaines tâches attendent la fin des lectures ou écritures sur le disque.",
+  "c861f5380512dc8c": "macOS peut inclure la mémoire des agents locaux et de leurs outils dans le total de Harness.",
+  "8b486238fcb96aaf": [
+    "Les agents locaux et leurs outils utilisent environ ",
+    ["usage"],
+    ". macOS peut inclure cette mémoire dans le total de Harness."
+  ],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -21817,6 +21768,11 @@
   "f2b9f0ec0a0cdd88": "Impossible de lancer le téléchargement de la mise à jour",
   "090e7070ddac5217": "Recherche de mises à jour…",
   "8c7ca771b5379228": "Impossible de tout mettre à jour",
+  "0198be86c31c2d8c": [
+    "Sur cette machine, mettez Harness à jour manuellement vers la version ",
+    ["version"],
+    "."
+  ],
   "59872434619c8cae": [["tooltip"], " : ", ["detail"]],
   "27800417c1db21cd": "Notes de version de la mise à jour",
   "9dd53d8800e2c835": "Build Intel sur Apple Silicon",
@@ -21936,7 +21892,7 @@
   "3d9a2f6b9c114039": "Fournisseurs",
   "f4baf8deafbb227d": "Ignorés",
   "f938bb483eb3d189": "redémarre en dernier",
-  "c7a96a282279387e": "mettez à jour T3 Code sur cette machine",
+  "20c810c58d558642": "mettez à jour Harness sur cette machine",
   "4a537961b4c9ed6d": "non connecté",
   "b65827a0bb2842d9": "nécessite une mise à jour manuelle",
   "034c3b83bc55849a": ["sur le canal ", ["channel"]],
@@ -22207,8 +22163,8 @@
   "ef55990f7990c126": [["machine"], " : ", ["failure"]],
   "a7be9c004ebea0fa": ["Pas revenu après ", ["minutes"], " minutes"],
   "2d7f09fb99b5c4a9": "La mise à jour ne s’est pas appliquée",
-  "03deefc7f37055c1": [
-    "T3 Code est toujours en ",
+  "bee2a07fa7182a98": [
+    "Harness est toujours en ",
     ["current"],
     ". Installez à nouveau ",
     ["version"],
@@ -22240,13 +22196,13 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", étape ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", étape ", ["number"]],
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
-  "7722abfa18e471c0": "T3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
+  "0644df680a9671a7": "Harness lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
   "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
   "693a46777fff9c2c": "Lit sa base de données d’utilisation, ainsi que sa clé Go pour demander à OpenCode vos limites Go.",
   "642b2fc0473884a4": "Lit son historique de conversations, ainsi que sa connexion pour demander à Google vos limites.",
-  "c28218a21b0c1bc4": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à T3 Code.",
+  "daccd16dfbad47c1": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à Harness.",
   "dd05e52097323d6a": "Lit son historique de sessions.",
   "7c9ec5cf59c9dbda": "En avance : consommation plus rapide que l’écoulement de la fenêtre",
   "5c8b7faca2aff2b3": "Au rythme de la fenêtre",
@@ -22317,8 +22273,8 @@
       "v": "v"
     }
   ],
+  "dd2c55fccc14aa07": "Harness ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
-  "2bebb2c9c65ced7b": "T3 Code ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "f22f04439026c7a9": "Tokens",
@@ -22970,7 +22926,7 @@
   "16f1a3f1b6ae2035": "Ce fil n’existe plus.",
   "4963c6955bddfb92": "Chargement du fil…",
   "11dd359b78813cb2": "Fil d’Ariane des workflows",
-  "6dee991a67aeabcf": "Environnement",
+  "46587b6ba7d1361d": "Environnement",
   "1cc2901cea59419c": "Affichage des workflows",
   "5a91caa9e89d9378": "Définitions",
   "97c2f81dfd3f97c7": "Les workflows sont désactivés",
@@ -23032,6 +22988,1249 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "7acc9ae4c818a055": "Needs a new token",
+  "751ee64e5a493f47": "Out of usage",
+  "40408117ff8c81e1": "Near limit",
+  "dfd67ab7e798b8f9": [["prefix"], " only"],
+  "0950013acdd519e9": "Takes new work",
+  "c6f1fc225b088f6d": [" · resets ", ["time"]],
+  "dc29234d9da19952": "not measured yet",
+  "4c2fff759fba510a": ["Signed in as ", ["who"], " · Chrome"],
+  "478c3f678ac3eec3": "Signed in on this Mac · Chrome",
+  "0ad29fb4ff4c7e8c": ["Token in Keychain · ", ["who"]],
+  "f5b11a72b18abc05": "Token in Keychain",
+  "db9e39d47433158e": "5 h window",
+  "67a3ce4fde4e03a4": "This week",
+  "9224587b4aabe03e": ["moves at ", ["share"], "%"],
+  "890dc03562bb007d": [["account"], " only, never others"],
+  "7833c067471785d0": "Its tickets never run on another account",
+  "105869702a91ce4f": "Session uses Chrome",
+  "ad1c6d10afdacebd": [["account"], " (signed in)"],
+  "180837ec295b6442": "Chrome works only on the signed-in account",
+  "0a9573cf28e47f6d": "Pinned by you",
+  "06ce5c672e9b79d6": "The pinned account",
+  "d4b831a9a6b4ddb2": "Waits instead of moving when it runs dry",
+  "03b6aa0c8215b815": "Anything else",
+  "830aed835bee9beb": ["Most headroom of ", ["accounts"]],
+  "e1e01f6f4b27cf37": ["Moves at ", ["switchAt"], "% · new session at ", ["rollover"], "% context"],
+  "2c2c492e5d52b624": "Which account runs what",
+  "203d5b27a9b761d8": "first matching rule wins",
+  "86b28ae85d085bed": "Every account has room",
+  "ab5bf86afca07065": [["account"], " is near its limit"],
+  "1bb3a4e43d7c0e1c": [["account"], " is out of usage"],
+  "4b26c4616d79b630": [["account"], " needs a new token"],
+  "ef91a7f8b7226a7e": ["resets ", ["time"]],
+  "954512fdb436a517": ["moves to ", ["account"], " at ", ["share"], "%"],
+  "8ad964049a246cec": [["prefix"], " stays on ", ["account"]],
+  "861274b9b77c9e4f": "No smoke run for this session yet.",
+  "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
+  "dd6aa1c651d245b2": "Scoping",
+  "d87e7a2bb3c542f4": "Testing",
+  "6b5a66379d2600cf": "Verified live",
+  "4ac9b4a1bbe556dd": "Interview",
+  "1c04291df077e42f": "Smoke",
+  "d08274d07f35a253": "Session view",
+  "47236cd982637ec6": "Ticket",
+  "bb9911c19877658c": "Ticket rail",
+  "2141b335131e33b9": "oldest first",
+  "d3c7d3d7c457c952": "you",
+  "de69229a2886f20a": "Client",
+  "8851215d8dc4f68f": "Internal",
+  "197b7c91ddd7ac59": {
+    "t": "p",
+    "i": 1,
+    "c": "This screen is coming soon."
+  },
+  "2fb651f723c4aabd": "Open",
+  "26db0d5be13f2b82": "Harness",
+  "7babc2cceaf32bd5": "Parts",
+  "ebe797dbcd5c90ad": {
+    "t": "span",
+    "i": 1,
+    "c": "Accounts · 5 h window"
+  },
+  "ae330b60a407cb32": "Ticket, session or branch",
+  "26ea1bc60a71e117": "Waiting on you",
+  "9d2f6279b9c6a099": "Tickets",
+  "a9346ae6fb2973e6": "Sessions",
+  "c0b7650ea37f185f": "none planned",
+  "080fb8a3786c1eda": [["count"], " planned"],
+  "081f690f8342ec3f": "Link",
+  "cec5eeccb0098637": [["name"], " · planned today"],
+  "dbd7d58350634075": "Open",
+  "018423c4f392991e": "Folder · generated",
+  "dac2929815030686": "Sessions in this folder",
+  "fe70705ac4e523bf": "No session runs here.",
+  "a2400c2a9b499621": "working",
+  "3b109154955a3b3b": "One unit at a time, each on its own branch.",
+  "135185c0717070d8": "Unlink",
+  "038543d9904222d8": ["Unlink ", ["name"], "?"],
+  "5d63778325e3fa89": ["No session runs in ", ["folder"], "."],
+  "2edc4969d30ebd9c": [
+    ["count"],
+    " sessions running in ",
+    ["folder"],
+    " will be stopped. Their branches and commits stay."
+  ],
+  "104d54a565a523ab": ["The folder stays on disk. Link ", ["name"], " again to pick it back up."],
+  "78d0d4276c0ae247": "Stop sessions and unlink",
+  "d7719ad37772dfe3": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "· made on Link"
+  ],
+  "c8bb682a364903a1": [
+    ["live"],
+    " live on ",
+    ["accounts"],
+    " accounts · ",
+    ["ready"],
+    " ready to archive"
+  ],
+  "17f925b37b929c9f": "Waits for your approval",
+  "06b6618cfc2df6a5": "Waits for your answer",
+  "ad34fde4d78f0523": "A guest message waits",
+  "a4d32670d79ceaba": "Waits on another session",
+  "65ecad0da667f33a": "Hit a usage limit",
+  "380962136a333acd": "needs sign-in",
+  "11c8f6e866adf83b": "no reading yet",
+  "61c1abe5624e0f58": [["percent"], "% · takes no work"],
+  "28e111e7496fb712": [["percent"], "% · moves work at 98%"],
+  "7688946627dfb62c": [["percent"], "% · takes new work"],
+  "ed0e83be5c4c238b": "Show",
+  "0135e4e7233bf233": ["Live ", ["count"]],
+  "f5f1e7a624b3a003": ["Ready to archive ", ["count"]],
+  "7b1bbcc2bcb4076c": "Ready to archive",
+  "eeb502c69763d585": ["Archive ", ["count"]],
+  "cc179544336c9988": "Sessions",
+  "3356383abf464f8d": "by account · one unit per ticket at a time",
+  "9e0e71048f2e77ca": "Archived",
+  "738671da4761114b": "No session is running.",
+  "88aafb793b67fa90": "Unit",
+  "1a11f9bb714ede9c": "Ready to archive",
+  "19aff4647ccfe6ae": "merged, idle, branch kept",
+  "0655e16549e03538": "Kept: coordinators, anything working or waiting on you",
+  "977162de96dabe4c": "Claude",
+  "6136820ac28050cf": "Every session runs on Claude Code. No other provider is offered here.",
+  "99dc2bc33b72657d": "Accounts",
+  "9b89e900e5629d7d": [
+    ["names"],
+    ". A session moves to another account when its 5 h window runs out."
+  ],
+  "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
+  "310e0f718d9f195f": "Invoyer",
+  "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
+  "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",
+  "33f26ea7b031bbfb": "none",
+  "558b7eb23f3b4f86": "Invoyer API token",
+  "7b98e1ea585844b7": "Paste the new token",
+  "4b600395ccdec9fc": "Connection",
+  "69a884e0636c4ba8": ["Signed in as ", ["account"]],
+  "e26ba4befb33c649": "Token refused",
+  "dbfd23b409ea801b": "Writes to Invoyer",
+  "0ec10820d395d1ab": "Comments, stages, flowcharts and time entries wait for your click. This cannot be switched off.",
+  "19f08e443df08b3f": "Every Invoyer project gets one folder in the root folder. You never pick a project folder by hand.",
+  "954aa27a46a70cce": "Projects root folder",
+  "75313737ce3a2563": "New project folders are created here. Changing it does not move existing folders.",
+  "a573fa488e1631b2": "Folder names",
+  "c9cc11560ad61fa5": "The Invoyer project name in lowercase kebab-case. A taken name gets -2, -3.",
+  "c8cc269341449aca": "not set",
+  "88c9bde9e55c5c97": "1Password",
+  "d009fe9be098fe36": "Test sign-ins are filled from 1Password after Touch ID. Values never reach Claude.",
+  "e2c89181a8cf7224": "Vault access",
+  "fd15403d8d7e1beb": "Unlocked for a day after Touch ID, kept in memory only.",
+  "4b475398598cfee3": ["Unlocked until ", ["time"]],
+  "9688172198d319d0": "1Password CLI",
+  "de739e6477f06ba4": "Full path to op.",
+  "e37f7205fb3e1e53": "Vault id",
+  "767584e028d39655": "The Harness vault's id from op vault list.",
+  "aa436761b38f4d37": "26 lowercase letters and digits",
+  "cd3923b83a6b1d3b": "One push per wait, never one per question.",
+  "05fe1c36b4d74a29": "Push when something waits on you",
+  "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
+  "1b2f8d3a2f992d34": "Sound",
+  "6ea9c6ae2c1d172d": "Play a sound with each push on this Mac.",
+  "f357773641e7523a": "Phone alerts",
+  "d22cf556364c0877": "This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.",
+  "4c195addc6b580a5": "APNs key id",
+  "2f88555de00cad83": "The 10-character id of the APNs key.",
+  "b8e64a297ba09eac": "Apple team id",
+  "4d2dc168e391a6fe": "From Membership details on developer.apple.com.",
+  "ccc2a667dff92b5e": "iOS bundle id",
+  "10fb3612cc49860d": "The Harness app's bundle id.",
+  "4cba15cf8682720b": "APNs key file",
+  "9fccd635457802a3": "Full path to the AuthKey .p8 file.",
+  "ff1bf9174d7605a5": "FCM service account",
+  "3134cbd6df724e49": "Full path to the Firebase service-account JSON file.",
+  "8d485be639b7f896": "System follows macOS.",
+  "5b7851c25acdca4e": "This Mac",
+  "4631624c22c4565f": "Not served by this server yet",
+  "13277a5de01bf04c": "Save to Keychain",
+  "a1da9e8a8c382d1f": "Accounts & usage →",
+  "b7088cd1c566d9c9": "Replace",
+  "a94c3119d2abd775": "Always ask",
+  "facfa23082bc2bd2": "Change…",
+  "65994c9b6c8c1ae0": "Garden booking → garden-booking",
+  "814aeb3be245e800": "Locked",
+  "d66acc85dbaf648c": "Lock now",
+  "fdd81c55ee7946f3": "Light",
+  "cd8ccd4b937873e1": "Dark",
+  "5ae7fd1fc9c3f5a9": "System",
+  "2d72e348cd7dadaf": "24-hour",
+  "b75edcf79be6e81d": "12-hour",
+  "f9b9005fe80547bb": "Smoke runs",
+  "be2737f38221fad0": "Council",
+  "b8a476b047eed214": "High",
+  "1385dbf1d12edecf": "Medium",
+  "864a3c4e018e6a72": "Low",
+  "f2a6727a3a6fe025": ["Fixed · ", ["commit"]],
+  "8a6ffd7ab8906951": "Rejected · you agreed",
+  "3d351df57c2cb22f": "Reopened",
+  "2658694e4e3791d5": "Rejected",
+  "c98fda3ccbfd9f45": ["round ", ["round"], "/", ["rounds"]],
+  "a67ff7ecad63957e": "Part 1 · spec and plan",
+  "18ed4f190240dc72": "Part 2 · ticket diff",
+  "2695a7d77fa100ca": "Fixed inside the plan",
+  "4dd5dcd1c15b1857": "Parked, outside the plan",
+  "c855f0378b0180fd": "Rejected, reason logged",
+  "e81ee963dac986f2": ["Lens ", ["index"], " of ", ["count"], " · Fable · read-only"],
+  "5efecd0a7d1dee95": ["Round ", ["round"], " · meets target"],
+  "c0632754a7f9a225": ["Round ", ["round"]],
+  "ae61c5dc38c095bf": "Reviewed diff",
+  "7b3f68d28f6fc3d4": "Ticket branch",
+  "cc180e46c6db51cb": "Base → HEAD",
+  "3621b68bdaed7854": "Skipped",
+  "3c166b3246d7d552": "Fable usage",
+  "93b89b62b671b9d8": ["tokens · ", ["estimate"]],
+  "7654383fc2b46fa3": "Into the review packet",
+  "2f5aecc8994456dd": "Scores per lens and round",
+  "69ea44cef424204c": "Fixes, deviation log",
+  "01b217fb5015c0c3": "Parked questions, one batch",
+  "6deb5c4b55d294bf": "Rejected, with Opus's reason",
+  "07893dcc89e7dc42": [["lens"], " stayed at ", ["score"], "/10"],
+  "504e40be73745ef8": "Parked · not in plan",
+  "afcd4b660800c057": "Fable council",
+  "5c10ea72bab58899": "findings, each checked by Opus",
+  "dc4be1bc113db7c2": "Severity",
+  "6607d0536fcf93c2": "Fable found",
+  "e1670daa8cb5a48a": "Opus verdict",
+  "2e3ba5e1f6628a13": "Fable",
+  "259f59ab95209ac7": "Opus, why not",
+  "db4240b0fc67bf81": "Was Opus right to reject this?",
+  "64b87bf76a82ce96": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Reopen makes it a Part 3 question."
+  ],
+  "182049c015041be2": "Reopen",
+  "480ac999b9db4434": "Agree",
+  "672e3da59baf745c": "Every session belongs to one Invoyer task",
+  "8c96555f48a5d230": "Which task?",
+  "e55bb522481cd6ed": "Type a task code. Harness reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
+  "43c366c62b8a1db5": "Task code",
+  "9c96c78dd716c2a4": "↵ to start",
+  "d27c7b7f935983a2": "That is not a task code. Type only a code, such as KAS-042.",
+  "baa04cad3ac9f8ba": "Only a code. Subtasks work too, for example NORD-121-2.",
+  "a7ed47da1606baa2": "Reading the ticket…",
+  "e2b0c9c7365e5c5e": "Planned today",
+  "2a918bc0125e40b2": "from Invoyer's day plan · click a row to fill the code",
+  "356d3a79b51bcbb3": "No tasks planned today.",
+  "a30f97d7f85ecb99": "Selected",
+  "32cb4331fc83cd91": "Done",
+  "69e30285167004f8": "Use",
+  "898ab6a4db43fed1": "Blocked · opens on its questions",
+  "6f82e5561e5452d9": "→ 1 · Brainstorm",
+  "1c47f3d480cc6b50": "→ 2 · Coding",
+  "c97eb0686bedf80d": "→ 3 · Testing and shipping",
+  "c1608c600720038f": "Session preview",
+  "667be825b872299d": "Stage",
+  "0e604ca6977c5bad": "Part",
+  "98b28d934fd1a647": "Folder",
+  "75f1b7bbfc2766a7": "Project has no folder",
+  "897bd2a552cd93f6": [["branch"], " · own branch"],
+  "c8644de644b02c40": "On for this main session",
+  "73c4c8ed7bde2759": "A session already runs for this task.",
+  "7c323eaf873c19d0": "Open",
+  "71ac42bc2f9fedb9": "Link the project to a folder first.",
+  "eddd8981d498d039": "Link →",
+  "af060fe59e0d4c26": "Starting… opens when ready",
+  "1999e4d8a19f0152": "No session runs for this task yet.",
+  "aa13b4a6ea7d5f2c": "Start",
+  "638c393e8c2d5f24": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": no such task in Invoyer."
+  ],
+  "3f359c86d7ebbc73": "Create failed: title is required.",
+  "65b3d7543d8dae1d": "Check the parent task code first.",
+  "432195ef339aa332": "Choose an Invoyer project.",
+  "38e7af5370adf74f": "Creates a task in Invoyer, in any project of your account",
+  "00cdfd207d2082e5": "Creates a task in Invoyer. A parent code makes it a subtask in the parent's project.",
+  "8ec182c6aebcc49a": "from the parent task",
+  "b8280dcc9dac7ca8": "Title",
+  "8061c2e4e7350182": "Type",
+  "c0e7bd863947f038": "Feature",
+  "21da04966da4823c": "Parent task code (optional)",
+  "8b5b2fbffe4de26d": [["title"], " · the new task becomes its subtask"],
+  "5a3823e49fd14abd": "Create in Invoyer",
+  "4fd1506411253dd7": "Stage starts at 1 Not started",
+  "0ffd0e182b737e18": "Invoyer did not confirm the task. Check Invoyer before creating it again.",
+  "01ecf9026232198a": [["code"], " created"],
+  "28befbffe9e8b836": "Task created",
+  "9d0af886a401e614": "Brainstorm",
+  "0e965cd55c7930e7": [
+    "Parent ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " not found in Invoyer."
+  ],
+  "0b35ecf0fdc05404": [["name"], " is already linked to ", ["folder"], "."],
+  "c76436609a180f1f": "Projects · link an Invoyer project, its folder is made for you",
+  "cd8c7109a2ddf1bb": [
+    "Pick an Invoyer project. Its folder under ",
+    ["root"],
+    " is created or reused; sessions start there."
+  ],
+  "ef5a9794f2f7e472": "Invoyer project",
+  "96a4b3aa42b8132e": [["name"], " · ", ["folder"]],
+  "586d1119463578af": "Name in Harness",
+  "3b8c14345759d0e5": "Filled from Invoyer.",
+  "3ae80371d0b2f63e": "Generated",
+  "f8f21ce4d3afa096": "Created if missing, reused if present. Root folder is set in Settings.",
+  "47d6ff1f1ce9259b": "Create project",
+  "1af428980186779a": ["Invoyer projects, each in its own folder under ", ["root"]],
+  "a8d399da32f1959a": [
+    ["linked"],
+    " linked · ",
+    ["notLinked"],
+    " not linked · each Invoyer project gets one folder"
+  ],
+  "78cf6da4466c441e": "Accounts & usage",
+  "42bc3cae6f8ab6dd": [["count"], " Claude subscriptions on this Mac"],
+  "9b8cb359d2026cd5": ["Remove ", ["account"], "?"],
+  "75d46c20a6b05255": "Signed in again",
+  "ece51caa95aa12d4": "Signs in as…",
+  "6d8cb9eb7c0c2a8a": "Ticket is",
+  "dc6a4a20be84a6ac": "When",
+  "7005e256dc4cabe1": "Why",
+  "3f84c55f4ae4d92f": "This server does not serve Claude accounts yet.",
+  "850de7fe02986b26": "Reading accounts…",
+  "bf2b05f7577cac70": "Its token is deleted from Keychain. Sessions on it move to another account; a session pinned to it waits.",
+  "88ece39da5270cc6": "Remove account",
+  "c85f116ee91b8160": "Signs in as (email)",
+  "f93690fc3b338c77": "Organization ID",
+  "05a4b7c258abefb6": "1 · Name",
+  "35b27399771181ff": "Short, shown on every session it runs.",
+  "15baddd1da44ce4b": "Night",
+  "05502173cb5617bf": "2 · Sign-in token",
+  "5dbac9bcba13d108": "Shares your one ~/.claude: settings, hooks, memory.",
+  "7e986ac0ba81e336": "3 · What it runs",
+  "400a67731df57ccf": "Ticket prefix",
+  "2e306d1a8a116505": "Add a Claude account",
+  "8d7b9e0cb33cb1b1": "Token stays in your macOS Keychain, never shown or copied.",
+  "59caba07f1f82bc6": {
+    "t": "p",
+    "i": 1,
+    "c": "Signed in as that account, run in your terminal"
+  },
+  "fcf8148f567f8923": "Paste the OAuth token it prints",
+  "3637556c1f0952ee": "Any work, when it has the most headroom",
+  "a346192160d4c8b1": "Only these tickets",
+  "f08d399c3076d872": {
+    "t": "p",
+    "i": 1,
+    "c": "When Chrome is signed in as this account, its sessions count as this account too."
+  },
+  "69f78e3acbbbfe12": "4 · Moves work at",
+  "6e1dca903d636a31": "of 5 h window",
+  "d293e72123a03f06": "Waits for a valid token · saved to Keychain",
+  "d702b8678267ba3a": [["account"], " signs in as"],
+  "c14bb98eec923492": "The claude.ai email or organization of this account.",
+  "6faa93db80056358": "1 · Brainstorm",
+  "c8ba11ed52e3bdac": "2 · Coding",
+  "156f36d67d08ae7e": "3 · Testing & shipping",
+  "e2409a74e480d0c1": "Blocked",
+  "e1cada604bcf9930": "Night queue",
+  "731d3904b2aecd81": "Units board",
+  "53cb2b081f10e70b": "Client drafts",
+  "7e4c0d20eb03e69d": "Run & preview",
+  "ca31a524af20ad2e": "Scheduled",
+  "795989502de991f3": "Servers",
+  "75bc1dbdec071e71": [["hosts"], " hosts · ", ["trusted"], " trusted"],
+  "30789bc0c0299941": "Trusted for reading",
+  "f8e42d6e42292409": "Commands that only read run here without asking, in every session.",
+  "cca12782a68e8720": "Stop trusting",
+  "2b3cd0040db5bb90": "Allowed for",
+  "7fba14277134e6b9": {
+    "t": "p",
+    "i": 1,
+    "c": "Every shell command that reached a server, and what you answered. Hosts are the ones the commands named."
+  },
+  "9374d4c6df3287c4": "This server does not serve the gate log yet.",
+  "931e3d5601f76c4e": "Reading the gate log…",
+  "660b07d99bc0f923": "No command has reached a server yet.",
+  "512c0fd8ae5f4b68": "Archived",
+  "1c7369dcc388381f": "Rules & gates",
+  "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
+  "4015575549697876": "Read-only · Harness never edits your hooks",
+  "e96a7de0f31d3980": ["refusals, ", ["days"], " days"],
+  "c7e43bbfea0fd611": [["days"], " days"],
+  "dbfb7d9c1aafe0ac": "not your hooks",
+  "aed99b7e2a2d8e9b": "What got refused, and why",
+  "a4bdf1e7a245f82d": "gates passed without you",
+  "3512292ff5f81c28": "This server does not report hook refusals yet.",
+  "773997d87ddb9b56": "Reading hook refusals…",
+  "3e9ac26310c6dfdc": "Rule",
+  "cb1e93127d6b258e": "Refuses",
+  "b4024c6b4545abab": "Most common reason",
+  "0f44d6b9fe62e141": "What would help",
+  "851171c15c8222b6": "allowed once",
+  "85eb4c23bd6decb3": "allowed for session",
+  "12ab54ae39ef4fc5": "denied",
+  "d2460f55395b2c6d": "closed unanswered",
+  "04f5b9dcb17b18a7": "trusted for reading",
+  "2a733a608975922c": "refused",
+  "a1abb4f00b6b0558": ["Stop trusting ", ["host"]],
+  "5ba39b2ddc2f451b": "1 command",
+  "b03221ca3409bd84": "1 command · ask every time",
+  "1d990ea9290fef93": [["count"], " commands"],
+  "fc269b64ddb0f7c3": [["count"], " commands · ask every time"],
+  "819a9475a3bd8681": "Your Chrome · headed",
+  "878bf8f62a67315a": [
+    "Your Chrome · headed · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · live view"
+  ],
+  "0fc17d240ec3c0a5": "Your Chrome · not connected",
+  "04bb190d1b4938c1": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " Claude driving · tab ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0137f0bc250f5ec9": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "●"
+    },
+    " no live tab"
+  ],
+  "07118e62c9f658ef": "No live tab yet",
+  "80ecc626c598e2fc": "The tab Claude drives shows here once the step opens it.",
+  "f1ab8f84c143000d": "No live view.",
+  "06f495d999a6a5b3": [
+    "No live view. Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " has not run."
+  ],
+  "1613d1d5923067d7": "The live view of your Chrome comes back here once Claude in Chrome reconnects.",
+  "83becbf6111371d5": "Connecting to your Chrome…",
+  "57d86ce20e4c4dff": "The tab Claude drives shows here once your Chrome sends it.",
+  "6e1cf7870eb5af9c": "Paused",
+  "2647e78e0a36c849": "The tab is in the background or its window is minimized in your Chrome.",
+  "e769a8746e9b46fd": "The tab was closed",
+  "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
+  "2942975ef8da6e08": "No live view",
+  "a5eb56aebdba6507": "The Harness extension in your Chrome is not connected.",
+  "0e88dac7ddf70b5d": "Pass",
+  "9ffcada7bdad00d9": "Asking",
+  "29150f26a842d812": "Feedback",
+  "6a66844b150265fb": "Smoke steps",
+  "e4518ce077bd1741": "What is wrong?",
+  "ccc1ac6411a26eee": "Current step",
+  "532d011dbc0844f5": "Running in your Chrome…",
+  "fe0ab0d3afbe9a02": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " passed"
+  ],
+  "af5fa1f1026c6064": [
+    "Browser ·",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": "your Chrome (Claude in Chrome), never headless"
+    }
+  ],
+  "b70487644350f3c1": "What is wrong?",
+  "63fca2b5001c46c8": "Final confirmation: your click counts the pass",
+  "fb2b7f680ba47a1d": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "smoke-pass ",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "· ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " Pass, review packet ready"
+  ],
+  "e4327bff994b8fa4": "Yes, PASS",
+  "216cb13e51775c2c": "Not yet",
+  "fc76e892203d6835": "Your answer: PASS.",
+  "fc065097388217a3": "Your answer: not yet.",
+  "ef72aa560b77e35a": "Action",
+  "6c61c984988dc823": "Expected",
+  "00501db0d04cf5b0": "Actual",
+  "15a20c2f855e9597": "Claude runs this step in your Chrome next.",
+  "5b0c6475d0758cfe": "Pass",
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "7d612c304551caa1": "rerun",
+  "3f225cccb28ff1cd": "paused",
+  "f0902ed41a97bf21": "Smoke run",
+  "c5b97797cf85cbf8": "Actual · not run",
+  "ac783948a1e5c605": "Actual · matches",
+  "7234ead4687fa950": "Actual · differs",
+  "8f5cee957a0e46b2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": "·"
+    },
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " clean ",
+    {
+      "t": "span",
+      "i": 4,
+      "c": "· tree"
+    },
+    " ",
+    {
+      "i": 5,
+      "v": "v"
+    }
+  ],
+  "2c2d9a70d84b53b5": [
+    "Tests ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "69edf56248c846ca": [
+    "Smoke steps ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ca3e1818c166ad97": [
+    "Smoke ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · blocked"
+  ],
+  "3665ed1638fca5bb": "smoke-pass",
+  "08dde65568e81716": "Push + PR",
+  "b6b438c2b0358898": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fix this run"
+  ],
+  "ff81e9783fa55d1f": "blocked: Chrome not connected",
+  "6fd1c8f7c224b187": [
+    "Plan · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " steps"
+  ],
+  "07ff71acb2b83dc4": "Your Chrome isn't connected. Smoke steps only run in your real Chrome.",
+  "48520532eb831593": [
+    "Run ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is blocked at step",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Nothing was skipped or passed."
+  ],
+  "626288439eb06380": "Reconnect Chrome",
+  "7cea0eef9412bbc4": "How to connect",
+  "2cf2fa0714c43f6f": "Open your Chrome, signed in to the Claude in Chrome extension on Main or the BRC login, then press Reconnect Chrome.",
+  "fe22e4beaa284bc1": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · paused, waiting for your Chrome"
+  ],
+  "2957710c62ffc1e2": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " · acceptance criterion",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "06061088ebfd8216": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "e436aad90b6eda4a": "Waits for your Chrome. No result until the step runs there.",
+  "11595410c0340e9f": "Running in your Chrome…",
+  "24155a76671033a6": [
+    "Step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is paused"
+  ],
+  "e75df307e14873bf": "Starts in your Chrome when it reconnects.",
+  "cfd9b6444f82d865": [
+    "Does step ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pass?"
+  ],
+  "3f349d33296e6519": "Your click is the answer.",
+  "b318bf0572074de5": [
+    ["running"],
+    " running · ",
+    ["signOff"],
+    " waits for sign-off · ",
+    ["unfinished"],
+    " left unfinished"
+  ],
+  "c13042cda0599bb7": "Local · Chrome",
+  "d2ece42e39996712": "Production",
+  "d5dbd93227aec821": "Operational",
+  "cd8319aca11eebf1": [["step"], " waits on you"],
+  "b1b6f997d6beafc5": "Needs prod-smoke-pass",
+  "aedad50ca49e1bef": "Unfinished · stale tree",
+  "31f9046be68367dc": ["Blocked · ", ["reason"]],
+  "30d352c8ab5ecfd8": "PASS · you confirmed",
+  "1c9b7e94746b8384": "Open step",
+  "e4a8231595b1df3b": "Evidence",
+  "95fa44cf8a008296": "Packet",
+  "708fc486a8cae8c3": "Open in chat",
+  "4e87e902dffe3485": "Run",
+  "7080158a5308bbb1": "Open coordinator",
+  "8a4135435259f85f": {
+    "t": "p",
+    "i": 1,
+    "c": "Connecting…"
+  },
+  "f3f4a279c92b932c": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading the ticket…"
+  },
+  "88e57540fa5032df": ["Subtask of ", ["parent"]],
+  "8ff24541a0c1c3aa": "13 Blocked",
+  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
+  "f644984768bc72fc": ["Next: ", ["next"]],
+  "a20913e5862301dd": "Parked questions",
+  "c0666655552f1124": "Deviation log",
+  "15c113272adb22db": "Next action",
+  "39aed903102d01b0": [
+    "Comments · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
+  "aad1381c6c91c05a": [
+    "Handoff updated ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "669650bc2aa7bfc9": "Shipping gates",
+  "51d18c7c64700295": [
+    ["position"],
+    " of ",
+    ["total"],
+    " · answers go straight to the coordinator"
+  ],
+  "d214ea6f26024cf5": "Handoff",
+  "2809aeaf6482b9b8": "Your answer",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "f4b0995fb077c676": "No coordinator session yet: answer there once it starts.",
+  "be2fe65a261f7069": "Your answer goes into the deviation log and the plan.",
+  "cada2fc8524f284f": "Skip",
+  "1e65aeebeded41f8": "Answer · send",
+  "c101b8cfff65862f": "Answer · next",
+  "e4247e75a9495235": {
+    "t": "p",
+    "i": 1,
+    "c": "Answers sent to the coordinator ✓"
+  },
+  "fc7c673f0a4ad727": {
+    "t": "h2",
+    "i": 1,
+    "c": "Parked questions"
+  },
+  "279c841591df973e": "Ticket",
+  "a50770c38e454091": "Status",
+  "0111ef4d061a94d9": "Open in Invoyer ↗",
+  "09711d7c9781e8e6": ["Comments · ", ["count"]],
+  "2d6755d3d9ef4457": "Internal",
+  "bf1dad624c1aa432": "Comment to the client",
+  "00be3924e675c1be": "Write to the client…",
+  "1e918ad6fb33c8dc": "Visible to client",
+  "40929e8c086d5e8d": "Post",
+  "f68404e15c50cbd7": "Flowchart",
+  "32b9a8aee18479fd": "Posting…",
+  "c15280d061337dec": "Post",
+  "741cb133e5da1d1e": "just now · Posted · Read back ✓",
+  "96d6c06cd009555d": ["Not confirmed: ", ["reason"], " Check Invoyer before posting again."],
+  "8a5f2152d95e8196": ["Not posted: ", ["reason"]],
+  "8cedb2bd82fd25df": "Not recorded in the handoff.",
+  "bfe85adc7e9e845b": ["Stage ", ["stage"]],
+  "42b194ab9b2ec14c": ["Stage ", ["stage"], " · ", ["label"]],
+  "ff4e39d76a1d93e3": "Handoff read from Invoyer.",
+  "aeee088202e7326d": "No handoff in Invoyer yet.",
+  "e22e66f30eb96ea1": "booked · no quote yet",
+  "c492e03acb1fe166": ["booked of ", ["quoted"], " h quoted"],
+  "83b7bf5f7dd25b5a": {
+    "t": "h3",
+    "i": 1,
+    "c": "Description"
+  },
+  "b08e8da37d7061b1": {
+    "t": "p",
+    "i": 1,
+    "c": "No description."
+  },
+  "6dfc4aacd21d152f": {
+    "t": "p",
+    "i": 1,
+    "c": "oldest first"
+  },
+  "8acaf76b43a8033d": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading comments…"
+  },
+  "0c5326a9191ea430": {
+    "t": "p",
+    "i": 1,
+    "c": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts."
+  },
+  "57768518fad1574f": {
+    "t": "h3",
+    "i": 1,
+    "c": "Coding-start confirmation"
+  },
+  "9b436856a404c3ad": {
+    "t": "h3",
+    "i": 1,
+    "c": "Git"
+  },
+  "706d06f58b38d4ca": {
+    "t": "h3",
+    "i": 1,
+    "c": "Invoyer"
+  },
+  "f6be02406366f89b": {
+    "t": "h3",
+    "i": 1,
+    "c": "Accounts"
+  },
+  "c0058897bfe2f034": {
+    "t": "p",
+    "i": 1,
+    "c": "Coordinator"
+  },
+  "bda18660868dc85b": {
+    "t": "p",
+    "i": 1,
+    "c": "Units"
+  },
+  "f9cfe3df99fbbf03": {
+    "t": "h3",
+    "i": 1,
+    "c": "Hours"
+  },
+  "93849429f2f9c36d": "Scope, spec, plan, coding-start confirmation",
+  "fa27ade9e10e0db9": "Units, tests, council",
+  "c5deb022be4e5233": "Smoke, sign-off, PR, deploy, prod smoke",
+  "79ebf44dd5ccdc02": "Blocked on you",
+  "d60b6b409d88cae5": "Merged",
+  "bd0e898755773512": "Coding",
+  "225beca6f100014b": "Done",
+  "717fac18f45bb136": ["Parked · ", ["count"]],
+  "aff9d5d1cb607e6c": "Parked",
+  "79739f826d20799e": "Units",
+  "e5d4205547acdb2b": [
+    ["merged"],
+    " merged into ticket branch · ",
+    ["working"],
+    " coding · ",
+    ["parked"],
+    " parked"
+  ],
+  "500cc78540194531": {
+    "t": "p",
+    "i": 1,
+    "c": "No units have run for this ticket yet."
+  },
+  "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
+  "87798404510b7423": [["day"], " · offline"],
+  "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
+  "035d06ddb6bfb7f9": [["day"], " · ", ["count"], " planned in invoyer.cloud"],
+  "f1f213c3f2410943": "Today's tickets",
+  "e75152b0dcd02d3e": "Previous day",
+  "5137a60a56319578": "Next day",
+  "f81a3f142398a4d6": ["Offline · last synced ", ["time"]],
+  "9afabee8febadffa": ["synced ", ["when"], " ·"],
+  "8c5d3c404c423dbc": "Invoyer unreachable",
+  "264e01f0e39de553": "Invoyer refused the request",
+  "a806c553f6253c3c": [
+    "Showing the plan as synced at ",
+    ["time"],
+    ". Changes made in invoyer.cloud since then are not here. Retrying every minute."
+  ],
+  "8744dfcca034263c": [
+    "invoyer.cloud has no tickets on ",
+    ["day"],
+    ". Plan the day there, or pick up work that is already running."
+  ],
+  "db046871e24073f1": "Today",
+  "6264a1d344c9a130": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "scheduled"
+    ]
+  },
+  "fa5eb979b0fd6d2c": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "open"
+    ]
+  },
+  "0455ba2a735ff4be": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "done"
+    ]
+  },
+  "1af05cf9a10bf84a": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "t": "span",
+        "i": 2,
+        "c": {
+          "i": 3,
+          "v": "v"
+        }
+      },
+      " ",
+      "failed"
+    ]
+  },
+  "f5fa805209ef52e0": "Nothing planned for today",
+  "ce8dcbfc5d0642a0": "Nothing planned for this day",
+  "8a23b4350e2052a2": "Night queue →",
+  "d929dbb28d48fd23": "Projects →",
+  "7bf6a1c8ed5f61fd": "Ticket",
+  "35dfd187a3f73c68": "Kind",
+  "1626883d1d042969": "Your answers",
+  "d3e8bb7d23e4f51a": "State",
+  "54bf205fe01f6253": "Tree",
+  "2ff275483f2aa51d": "A run passes only when you answered Pass on every planned step of the current tree. Runs left half-way stay listed here instead of getting lost.",
+  "3ac8ed47fe50bd34": "Title",
+  "5692b3d251f7d53a": "Stage",
+  "b2279a731bf8d2c4": "No severity",
+  "d21201ec02af9f4c": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " ticket"
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " tickets"
+        ]
+      },
+      "t": "p"
+    }
+  },
+  "2c2b24a14425fd39": "Nothing waits on you",
+  "ac4841a5b75928fb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thing waits on you"],
+        "other": [["count"], " things wait on you"]
+      }
+    ]
+  ],
+  "5430530a26ce1a0d": "Invoyer can't be reached",
+  "2d6bbcedecd67ac9": "showing last values · retrying every minute",
+  "1e87bda69b6f79d8": "Question waiting",
+  "23f23c55a721fd00": "Action needed",
+  "82ac10d9f24b6361": "Guest message waiting",
+  "31e0a8e400993631": [["kind"], " · ", ["branch"]],
+  "f8509a157e78fd4f": "you present",
+  "ced5a9e4b722c052": "runs without you",
+  "8fb49a3349de6d96": "waits on you",
+  "649abe341bc4f65d": "Tickets by part",
+  "7296426279f3f28d": "synced from Invoyer",
+  "fcfb6e9741c944d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ticket"],
+        "other": [["count"], " tickets"]
+      }
+    ]
+  ],
+  "99d66bb16d62a1e1": "Live sessions",
+  "a46e8c8722669f88": "All clear",
+  "8951fc74cc2eb122": "Session",
+  "2543655df54b5176": "Active",
+  "688a485eee0c4d91": "No sessions are running.",
+  "fcbec761045417e4": [["tasks"], " tasks · ", ["sessions"], " sessions"],
+  "6132c51607852907": "Tasks and sessions you filed away. Nothing is deleted; bring any of them back.",
+  "a388689a0d693868": "Nothing is archived.",
+  "dc3396433065dd40": [["count"], " sessions"],
+  "28842822595d9409": "Unarchive task",
+  "270a69cc4df07af0": "Old Harness",
+  "d87b4d3b2f519d2e": [["total"], " sessions imported once · read-only"],
+  "487ab179da13f325": "Nothing was imported from old Harness.",
+  "b3252d9bc2bc30e2": [["count"], " waiting for your approval"],
+  "8fa5bcaca6893299": "Texts an agent wrote for a ticket. Nothing is posted to Invoyer until you approve it here.",
+  "ef07f9cfccb6768f": "No drafts wait for you.",
+  "921e3bd5a8662117": "Decided",
+  "aa0fe2772dc0e467": "Posted",
+  "9fd7185fd4db956e": "Not confirmed",
+  "5b50f9a9b2b9cce0": "Discarded",
+  "9df1a749499f45ee": ["Draft for ", ["code"]],
+  "f0597df76437b529": "Comment to the client on",
+  "343376b3e5c06c16": "Written by the agent, not checked by the app",
+  "ca3fc21a475adade": "Draft text",
+  "dbcda882c3a1fdb6": "Invoyer did not confirm the last write. Check Invoyer first.",
+  "f9e5aaa1424ff5d6": "5 hours",
+  "1f55f62d59526099": "Fresh sessions (context rollover)",
+  "aedeba1a823ec1de": "a session handed its work over",
+  "68a42bcac159d102": "Account moves",
+  "9341792b92469719": "the first turn after each re-reads the conversation",
+  "5ad1ee7a4e4f26a3": "Tokens, all accounts",
+  "8a4ab48b0877f257": ["across ", ["sessions"], " sessions, ", ["turns"], " turns"],
+  "373f87a5b109a23c": ["Other ", ["count"]],
+  "6a6c3a0c4ad4c376": ["Last ", ["days"], " days"],
+  "1b44a12cd3d0d756": ["Last ", ["days"], " days · ", ["count"], " Claude accounts"],
+  "339a176797140bff": "Usage window",
+  "404eb7c2074fc8e3": "By ticket",
+  "74dadde9f8390c68": "Turns",
+  "8cec1176c1bb3e29": "By session",
+  "a93bf1295786542a": {
+    "t": "p",
+    "i": 1,
+    "c": "Where the Claude accounts' usage went, and how often sessions moved or started fresh."
+  },
+  "289f06c3b7016810": "7 days",
+  "ae0c51d5246138f4": "30 days",
+  "a786c6189a41619f": "Reading usage…",
+  "876287577a7f10a6": "This server does not report usage by ticket and session yet.",
+  "e970908c2dd95ed7": "sorted by what each one holds up",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "ed51a237ef0973cf": "No units are running.",
+  "6001bf18284e077e": ["Working · ", ["count"]],
+  "6ec30ce0d6ff3436": ["Done · ", ["count"]],
+  "c4e742ee276d9653": ["Merged · ", ["count"]],
+  "e910e50e1ade50df": "Nothing working",
+  "a4758da622191505": "No questions",
+  "0446614fefccb013": "Nothing to merge",
+  "3c103fe63c14cd25": "Nothing merged yet",
+  "607ebc3bd4e7b31c": "Answer in Waiting on you",
+  "68a2a6aa3c1472b9": ["Gates ", ["count"]],
+  "9e42f39599b3323e": ["Questions ", ["count"]],
+  "e44abe3a803d97ed": ["Hours ", ["count"]],
+  "0de0777384776205": ["Setup ", ["count"]],
+  "b442f72973694d2f": "Holds up coding",
+  "391d55fd810b74b9": "sessions sit idle",
+  "a09c76e81edb8a71": "Holds up shipping",
+  "be5aaac6ae7fc28a": "done, needs your sign-off",
+  "be0c6f1bfbaf838b": "Bookkeeping",
+  "9a31686290d784ca": "nothing waits on it",
+  "f8e9b67072062868": "Setup needs a hand",
+  "5f9a28c662242255": "not decisions · not in the badge",
+  "1705afe34eca17a7": [["decisions"], " decisions · ", ["setup"], " setup"],
+  "3484f2d2fbbb88a5": [["decisions"], " decisions · ", ["setup"], " setup · oldest ", ["age"]],
+  "ce8ef3cc53633d19": ["Reply to the client on ", ["code"]],
+  "f907ddc252eca980": ["New task from ", ["code"]],
+  "c8c97c2d3caf791c": ["Time entry on ", ["code"]],
+  "7ae1e7f5f57aacbf": "Approve and post",
+  "59e04f7f3cf2ae7c": "Done editing",
+  "b85c3dca803f1992": "Edit",
+  "1abf6226cbbaa6cb": "Discard",
+  "50006679d4408ebd": "Edited by you · posts your text, not the agent's",
+  "44b90516a6a733ad": ["From the session ", ["threadId"]],
+  "fd0a7c2b18ce228b": "Not started",
+  "42741d2308e14de5": "Scoped",
+  "533468f2083c2124": "Spec approved",
+  "72b7637aa9ea3334": "Plan created",
+  "14a7287525ded1cd": "UI approved",
+  "b02420ef9e5a091b": "In development",
+  "706169b1bdab5808": "Ready for testing",
+  "44d33c7edd1b54b7": "In testing",
+  "0439b4271d28b36a": "Ready for shipping",
+  "c543324cf83495f8": "Shipped",
+  "815748e11faa6947": ["Today · ", ["count"], " planned"],
+  "f2ed477e0e23cb6a": "Runs unattended once its coding start is recorded and a local project is linked.",
+  "d5d9dc8f732a595e": ["Start ", ["count"], " tickets"],
+  "3f220f46ec01d380": "From today's plan",
+  "662e3ae3e8b01842": [
+    ["ready"],
+    " of ",
+    ["count"],
+    " ready to run · stage 5–6 with coding start recorded"
+  ],
+  "02efb1f243cbcd64": "Title · why",
+  "e513dbb150bb089b": ["Queue ", ["code"]],
+  "1951d449b762585a": "Started tickets run units one at a time, each on its own branch. Nothing is written to Invoyer until you click.",
+  "53e315bf7491a61d": "Started from the queue since yesterday",
+  "ef78fde98cef6e0f": "Nothing started from the queue.",
+  "dd08e7ed20bd005f": [["running"], " running · test lock held"],
+  "2efce6b0e7758891": [["running"], " running · test lock free"],
+  "d8454b205b61980f": "Dev servers, the shared heavy-test lock and local mail. Commands stop when the app quits.",
+  "ac9d4695587efce7": "No commands yet. Add scripts to a project's t3.json or package.json.",
+  "85a52700c61c0ced": "Address",
+  "afd24855745e9737": "heavy",
+  "8fd9762e858fd6e7": "Stop",
+  "77c9c424533bbf7d": "Start",
+  "ce7f5240796d9d94": "Log",
+  "38369af24a10ca6c": "No output yet.",
+  "b57131196f568fab": "Test run lock",
+  "32f3b8b16e35a1fa": "Held right now",
+  "8b55896cd9047cf2": "Free",
+  "bffc5e624eaa1e3e": "Heavy runs started here wait their turn.",
+  "9c6756a75a523c3c": "Heavy runs start right away.",
+  "59ce2628e735ab4a": "Local mail · Mailpit",
+  "1c7b6ea980f9e254": "Mailpit is not reachable",
+  "610572418159e35f": [["count"], " caught messages"],
+  "1f49c51a5f1d6317": "Nothing sent locally reaches a real inbox.",
+  "41239f6b17c3478e": ["running since ", ["time"]],
+  "fe2d20e54a1fcd9a": ["ended with code ", ["code"]],
+  "f7b58cb6688f608c": "could not start",
+  "43525de5c99364fc": "not started",
+  "7f49a40f808485ca": "stopped",
+  "8349544a71e6d9ff": [["count"], " tasks · ", ["waiting"], " wait for your approval"],
+  "4267f4b09aba96b8": "A prompt on a schedule, run as a session in its project's folder. Tasks an agent adds stay off until you switch them on.",
+  "cd92b8eec2973007": "Add a scheduled task",
+  "c6622746be9fbb35": "No scheduled tasks.",
+  "11eee9b0f9e074d0": "On",
+  "1ffd1c125dd43368": "Task · prompt",
+  "07b388092a39923c": "Next run",
+  "ad0d3546623a2f98": "That is not a task code, such as KAS-042.",
+  "7db00bf73237b3d5": "Switched off: text changed",
+  "376e03ec928b9800": "switched off",
+  "a36a5d680e9541d7": ["Switch ", ["title"], " off"],
+  "f7dcc1c4f797c818": "Add a task code: every run belongs to one",
+  "f532e42a16d1950b": "Prompt, in full",
+  "2d225218d89ade9a": "Read all of it before you switch the task on: it runs as a session without asking.",
+  "7bf80b0f25115d02": "Task",
+  "0504a7006e928f0a": "Approve and switch on",
+  "38e3711f2d88b3e2": "Your approval is sealed to this exact text. Any later change switches the task off again.",
+  "b6572756557367d1": "All sessions, archived included",
+  "38c390c0b767ab7b": "Find any session by ticket, title or text. Archived sessions are included.",
+  "f1d8d1611831a17e": "Search sessions",
+  "8a530ac10bff41a0": "archived",
+  "03d2eebcef6ddc63": "title or ticket",
+  "5ba432ace23c8314": [["count"], " matches"],
+  "aa271502272234ea": "No session matches.",
+  "493938a7cedece63": "Opening a result jumps to that session. Type at least two characters.",
+  "7e5266217ad20d6f": [["coordinators"], " active coordinators · ", ["units"], " units"],
+  "6b68c9611dfcff4c": "Units move by themselves: working, parked, done, merged. One unit works at a time per ticket.",
+  "d37a6664c9fdf5fc": "Which tickets",
+  "15c09c2beda4ce5c": ["Active ", ["count"]],
+  "e3043822ccf7462f": ["Book ", ["hours"], "h"],
+  "60d0b30642b6a0bc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "9e0409cdf1478ca6": "Nothing waits on you.",
+  "2731d8f2378e7ac7": "Claude settings in this folder",
+  "cbec244c53b0cd99": [
+    "Sessions in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wait until you approve these hooks and permissions as they are now."
+  ],
+  "0136f00271789dd2": "Approve settings",
+  "903c7ce626fac0c7": "Review PR",
+  "8b8640b43b840db8": "Approve a command",
+  "f3e83d6ae3b9c2a4": "Answer a question",
+  "9a199db0085aec8a": [["count"], " parked questions"],
+  "624d9c2b83b25f74": "Push waits for your click",
+  "f0afd554f0fc2d68": "Production smoke passed · confirm it",
+  "a016e047b2d134c9": "Smoke passed · confirm to unlock push",
+  "c6b0c532ad93a84b": "Open to confirm",
+  "bbd9404bf6df210e": "Invoyer is not connected",
+  "874ddbd699c6c635": "Chrome not connected",
+  "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
+  "a5c966fe9e1e3fdf": "Smoke runs and 1Password fills wait for the Harness extension",
+  "acb88a0c04310e74": "Merged branch can be deleted",
+  "c4c50756a5b9deda": "Ask in chat",
+  "e597cb4cef5b6f48": "Pull request waits for your review",
+  "d762b086f3afefd2": "Time entry proposed",
+  "2089cdf912027098": "Client reply drafted",
+  "bf58cf57ddb2d650": "Review draft",
+  "fc770d82c8d75dac": "Task proposed",
+  "454f0bcff9a60feb": "Review task",
+  "d6cb0bdffa8840f8": "Approve the folder's hooks and permissions",
+  "27dff6e058f1ea46": "Review settings",
   "54be3592ceac7c09": [
     [
       "total",
@@ -23176,7 +24375,7 @@
   "8b883c038d6b98a6": "Impossible de refuser la machine",
   "d87189f4efe88d9a": "Réessayez dans un instant.",
   "cd54512f1e4f9f95": "Machines en attente d'ajout",
-  "d0f0ffdbc8828415": [
+  "4c8dd63b3bbed90d": [
     "Indiqué : ",
     {
       "i": 1,
@@ -23187,7 +24386,7 @@
       "i": 2,
       "v": "v"
     },
-    ", T3 Code ",
+    ", Harness ",
     {
       "i": 3,
       "v": "v"
@@ -23226,14 +24425,16 @@
   "b71568956ab7ff02": ["Épingler ", ["label"]],
   "4b3c32488aeb6888": ["La session de cet appareil sur ", ["host"], " a expiré"],
   "4f999b756625e3c9": ["L’accès de cet appareil à ", ["host"], " a été révoqué"],
-  "2c0262f6931c8c4d": ["T3 Code sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
+  "48230567ef67d86b": ["Harness sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
   "96b19540d3b0d48b": "T3 Connect a rejeté la preuve de connexion de cet appareil",
-  "133b5b6c6db541b9": [
-    "T3 Code sur ",
+  "bbb53d5f1179af1e": [
+    "Harness sur ",
     ["host"],
     " a rejeté la preuve de connexion de cet appareil"
   ],
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
+  "be82b147b89d04bb": ["Harness sur ", ["host"], " n’a pas accepté cet appareil"],
+  "458ea02ff39a9669": ["Harness sur ", ["host"], " n’a pas répondu"],
   "f121312ffb55e385": [
     "La session de cet appareil sur ",
     ["host"],
@@ -23285,8 +24486,8 @@
     ["host"],
     " qui accorde les permissions nécessaires."
   ],
-  "a424fe10a4cfed9d": [
-    "T3 Code sur ",
+  "13e9e63d4fbd1e85": [
+    "Harness sur ",
     ["host"],
     " n’a pas accepté la connexion de cet appareil. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
   ],
@@ -23295,6 +24496,7 @@
   "3db2fe8775c0c11c": "La session de l’environnement a été révoquée.",
   "dfed99393c514126": "Cette session d’environnement a expiré. Actualisez la page ou appairez cet appareil à nouveau.",
   "e86e515f1ecc08b7": "Cette session d’environnement a été révoquée. Appairez cet appareil à nouveau pour rétablir l’accès.",
+  "defe17d0fad0e703": "Cette session d’environnement n’est plus valide (invalid_credential). Actualisez la page ou quittez et rouvrez Harness.",
   "34bb5bc6948a02bf": [
     "Impossible de charger l’activité de la ",
     [
@@ -23444,7 +24646,7 @@
   "a7ed9f047a895afc": "Ignorer les blocs de code pendant la lecture",
   "c4bc14284dfb850e": "Aperçu",
   "327315889483ee44": "Lit un court extrait avec le fournisseur vocal sélectionné.",
-  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
+  "ff0cbd805781a06a": "Voici Harness. La réponse de votre agent est prête à être lue à voix haute.",
   "95be9183d2878d55": "Arrêter l’aperçu",
   "92d17671e6a4dff8": "Lire l’aperçu",
   "3b7e02db063aee0c": [
@@ -23476,13 +24678,13 @@
   "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
   "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",
   "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
-  "19ec7f443ee94399": "Mettez à jour T3 Code sur cet environnement pour l’associer directement.",
   "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
   "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
   "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
   "1ed563e1ec14a8ef": "Associez cette adresse pour qu’elle continue de fonctionner sans T3 Connect. L’hôte affiche cet appareil dans Partage et accès.",
   "621b9cb6cfa5b290": "Associer directement",
   "4d46008614db6682": "Connectez-vous à cet environnement via T3 Connect avant de l’associer directement.",
+  "e3653cb8913e7afa": "Mettez à jour Harness sur cet environnement pour l’associer directement.",
   "392aee0f679754d8": "Vous vous êtes déconnecté de T3 Connect pendant l’association.",
   "7277ba8fdbec9bf4": "associé directement",
   "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
@@ -23610,8 +24812,8 @@
   "36f90da0385c22bf": ["Connexion à ", ["target"], "…"],
   "a225a064cdcfc41a": [["target"], " n’a pas encore approuvé cet appareil."],
   "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
-  "308d0f4d21435be5": [["target"], " n’est pas en ligne dans T3 Code."],
-  "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
+  "08222896b5d04bd2": [["target"], " n’est pas en ligne dans Harness."],
+  "ef053b9793b94ca7": "Lancez Harness dessus, puis reconnectez-vous pour associer sans code d’appairage.",
   "fa895ba7c209a3e5": [
     "Votre session sur ",
     {
@@ -23625,7 +24827,6 @@
   "22061727f95c9104": "Script de contrôle",
   "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
   "f80e32a081fb3147": "Rouvrir",
-  "afa99739f00a3690": "Partager avec un invité…",
   "7e902de2e09b5afc": "Réveiller",
   "232e5d23fb153493": "Archiver",
   "f9849d33b5718e2e": "Désépingler",
@@ -23675,11 +24876,6 @@
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "bfd4ecb7c3b3287e": "Voir les téléchargements",
-  "f463760dbdf1e4fa": [
-    "Sur cette machine, mettez T3 Code à jour manuellement vers la version ",
-    ["version"],
-    "."
-  ],
   "280f5129804c69ed": [["label"], " (facultatif)"],
   "025dcc42eb22e58a": "Ouvrir les fils à votre dernier message",
   "3b2d9ef9d4799c03": "Ouverture des fils",
@@ -23720,6 +24916,147 @@
       {
         "one": ["Tentative de rédaction de ", ["count"], " rapport de retour T3"],
         "other": ["Tentative de rédaction de ", ["count"], " rapports de retour T3"]
+      }
+    ]
+  ],
+  "985c22e7cf6351ce": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the ticket ", ["count"], " time"],
+        "other": ["Read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "18ba7ed9b285edec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the ticket ", ["count"], " time"],
+        "other": ["Tried to read the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "444d25df5cd41f44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated the ticket ", ["count"], " time"],
+        "other": ["Updated the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "56fd6ad05866bcdd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update the ticket ", ["count"], " time"],
+        "other": ["Tried to update the ticket ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0563457c6428ac65": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notified the owner ", ["count"], " time"],
+        "other": ["Notified the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "3dc274bbcaa83739": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to notify the owner ", ["count"], " time"],
+        "other": ["Tried to notify the owner ", ["count"], " times"]
+      }
+    ]
+  ],
+  "463862aee6501b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " time entry"],
+        "other": ["Proposed ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f4107a188a2fb616": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " time entry"],
+        "other": ["Tried to propose ", ["count"], " time entries"]
+      }
+    ]
+  ],
+  "f320da164eb71d90": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drafted ", ["count"], " client reply"],
+        "other": ["Drafted ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "758c09c1066a23e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to draft ", ["count"], " client reply"],
+        "other": ["Tried to draft ", ["count"], " client replies"]
+      }
+    ]
+  ],
+  "99a2b3aadde9a119": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Proposed ", ["count"], " task"],
+        "other": ["Proposed ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "f2db7e3a1f3ba430": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to propose ", ["count"], " task"],
+        "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
+  "87e01251e50bd60a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Filled ", ["count"], " sign-in form"],
+        "other": ["Filled ", ["count"], " sign-in forms"]
+      }
+    ]
+  ],
+  "1025624034af4888": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to fill ", ["count"], " sign-in form"],
+        "other": ["Tried to fill ", ["count"], " sign-in forms"]
       }
     ]
   ],
@@ -23832,12 +25169,25 @@
     ]
   ],
   "c9dfe145a351c5d0": "Widget de l’écran d’accueil",
-  "f50e3d0a2b067ba7": "Les widgets de l’écran d’accueil ne sont pas pris en charge sur cette plateforme. La prochaine version de l’app T3 Code pour téléphone pourra ajouter ce widget.",
+  "03d2a96411dd5de8": "Les widgets de l’écran d’accueil ne sont pas pris en charge sur cette plateforme. La prochaine version de l’app Harness pour téléphone pourra ajouter ce widget.",
   "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
   "6bfbb7478e35f0f6": "dictionnaire",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",
@@ -23861,11 +25211,21 @@
     " dans les réglages de Gestion de versions."
   ],
   "a21254b9f28477f8": ["Compte ", ["label"], " pour ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Par défaut (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Par défaut (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Par défaut",
   "9074ac3bf0bf490a": [
     "Cet identifiant n’est plus connecté, ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " utilise donc le compte par défaut."
   ],
   "4e1b110c75783939": "Supprimer le remplacement",

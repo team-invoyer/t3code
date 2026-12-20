@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
+  claudeOnlyConfigMap,
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
 } from "./ProviderInstanceRegistryHydration.ts";
@@ -56,6 +57,18 @@ describe("deriveProviderInstanceConfigMap", () => {
     const merged = deriveProviderInstanceConfigMap(settings);
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
+  });
+
+  it("keeps only Claude instances, even configured and enabled ones of other drivers", () => {
+    const settings = settingsWith({
+      providerInstances: {
+        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      },
+    });
+
+    const merged = claudeOnlyConfigMap(deriveProviderInstanceConfigMap(settings));
+
+    expect(Object.values(merged).map((instance) => instance.driver)).toEqual(["claudeAgent"]);
   });
 });
 

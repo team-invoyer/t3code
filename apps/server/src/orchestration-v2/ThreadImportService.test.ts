@@ -11,9 +11,11 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
@@ -52,7 +54,7 @@ const request = {
   modelSelection,
   runtimeMode: "full-access" as const,
   interactionMode: "default" as const,
-  linkOrigin: { sessionId: "session-laptop", label: "T3 Code · Laptop" },
+  linkOrigin: { sessionId: "session-laptop", label: "Harness · Laptop" },
   messages: history,
   continuationPrompt: "Carry on from where you stopped on the laptop.",
 };
@@ -65,7 +67,11 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   openSession: () => Effect.die("ThreadImportService test does not run the effect worker"),
 };
 
-const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuation = false) => {
+const layerFor = (
+  dispatched: Ref.Ref<ReadonlyArray<CommandId>>,
+  rejectContinuation = false,
+  harness = false,
+) => {
   const baseRuntime = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-import-service" },
     ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
@@ -106,7 +112,14 @@ const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuat
   return Layer.mergeAll(
     baseRuntime,
     ThreadImportService.layer.pipe(
-      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          baseRuntime,
+          decoratedThreads,
+          NodeCrypto.layer,
+          harness ? HarnessSessionRule.layer : Layer.empty,
+        ),
+      ),
     ),
   );
 };
@@ -155,7 +168,7 @@ it.effect("an import writes the conversation as imported history, once", () =>
       const foreign = yield* imports
         .importThread({
           ...request,
-          linkOrigin: { sessionId: "session-other", label: "T3 Code · Other" },
+          linkOrigin: { sessionId: "session-other", label: "Harness · Other" },
         })
         .pipe(Effect.flip);
       assert.equal(foreign._tag, "ThreadImportOtherLinkError");
@@ -184,5 +197,23 @@ it.effect("a continuation failure still confirms the imported thread", () =>
       const retried = yield* imports.importThread(request);
       assert.deepEqual(retried, { ...first, created: false });
     }).pipe(Effect.provide(layerFor(dispatched, true)));
+  }),
+);
+
+it.effect("Harness refuses a moved thread and writes nothing", () =>
+  Effect.gen(function* () {
+    // Import ids are derived from the source, so a plain import elsewhere names the thread.
+    const { threadId } = yield* ThreadImportService.ThreadImportService.use((imports) =>
+      imports.importThread(request),
+    ).pipe(Effect.provide(layerFor(yield* Ref.make<ReadonlyArray<CommandId>>([]))));
+    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const refused = yield* imports.importThread(request).pipe(Effect.flip);
+      assert.equal(refused._tag, "AgentSessionImportRefusedError");
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(projections.getThreadProjection(threadId))));
+      assert.equal((yield* Ref.get(dispatched)).length, 0);
+    }).pipe(Effect.provide(layerFor(dispatched, false, true)));
   }),
 );

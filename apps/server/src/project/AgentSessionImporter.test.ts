@@ -30,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
@@ -1077,5 +1078,17 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
     expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimeMode).toBe(
       "auto-accept-edits",
     );
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("Harness refuses the import and writes no thread", () =>
+  Effect.gen(function* () {
+    const events = yield* EventStore.EventStoreV2;
+    const source = candidate(CODEX_MODEL_SELECTION, "harness");
+    const importer = yield* makeImporter([source]).pipe(Effect.provide(HarnessSessionRule.layer));
+    const refused = yield* Effect.flip(importer.run);
+    expect(refused._tag).toBe("AgentSessionImportRefusedError");
+    expect(importer.published).toEqual([]);
+    expect(yield* events.read({ threadId: importId(source) }).pipe(Stream.runCollect)).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

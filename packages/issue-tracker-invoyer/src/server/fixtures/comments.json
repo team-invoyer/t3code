@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 9101,
+      "body": "<p>Pricing looks right on staging, thanks.</p>",
+      "author": { "id": 501, "name": "Demo Client" },
+      "created_at": "2026-12-04T09:15:00.000000Z",
+      "is_internal": false,
+      "author_type": "client"
+    },
+    {
+      "id": 9102,
+      "body": "<p>Deployed to production, verified live.</p>",
+      "author": { "id": 1, "name": "Karolis" },
+      "created_at": "2026-12-04T11:40:00.000000Z",
+      "is_internal": false,
+      "author_type": "user"
+    }
+  ],
+  "scheduled_comments": [],
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 50, "total": 2 }
+}

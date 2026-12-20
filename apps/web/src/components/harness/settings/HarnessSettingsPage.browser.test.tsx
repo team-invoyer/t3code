@@ -1,0 +1,67 @@
+import { page, userEvent } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import "~/index.css";
+
+import { render } from "../../../../test/render";
+import { HarnessSettingsClientContext, type HarnessSettingsClient } from "./harnessSettingsClient";
+import { HarnessSettingsPage } from "./HarnessSettingsPage";
+
+const NEW_TOKEN = "invoyer-SENTINEL-token";
+
+function fakeClient(overrides: Partial<HarnessSettingsClient> = {}): HarnessSettingsClient {
+  return {
+    invoyer: { kind: "ready", value: { connected: true, account: "Karolis", detail: null } },
+    replaceInvoyerToken: async () => undefined,
+    projectsRoot: { kind: "ready", value: "~/Code" },
+    setProjectsRoot: async () => undefined,
+    credentials: { kind: "ready", value: { unlockedUntil: "2099-01-01T10:00:00.000Z" } },
+    lockCredentials: async () => undefined,
+    ...overrides,
+  };
+}
+
+describe("Harness settings", () => {
+  it("offers Claude and no other provider", async () => {
+    await using screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient()}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    await expect.element(page.getByRole("heading", { name: "Claude" })).toBeVisible();
+    const text = screen.container.textContent ?? "";
+    for (const other of ["Codex", "Cursor", "Grok", "OpenCode", "Antigravity", "Kiro", "Gemini"]) {
+      expect(text).not.toContain(other);
+    }
+    for (const gone of ["T3 Connect", "Devices", "Sharing"]) expect(text).not.toContain(gone);
+    await expect.element(page.getByText("~/Code")).toBeVisible();
+  });
+
+  it("Lock now locks the 1Password cache", async () => {
+    const lockCredentials = vi.fn(async () => undefined);
+    await using _screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient({ lockCredentials })}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Lock now" }));
+    expect(lockCredentials).toHaveBeenCalledOnce();
+  });
+
+  it("a replaced Invoyer token goes to the server and is gone from the page", async () => {
+    const replaceInvoyerToken = vi.fn(async (_token: string) => undefined);
+    await using _screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient({ replaceInvoyerToken })}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Replace" }));
+    await userEvent.fill(page.getByLabelText("Invoyer API token"), NEW_TOKEN);
+    await userEvent.click(page.getByRole("button", { name: "Save to Keychain" }));
+    expect(replaceInvoyerToken).toHaveBeenCalledExactlyOnceWith(NEW_TOKEN);
+    await vi.waitFor(() => expect(document.documentElement.outerHTML).not.toContain("SENTINEL"));
+    for (const input of document.querySelectorAll("input")) {
+      expect(input.value).not.toContain("SENTINEL");
+    }
+  });
+});

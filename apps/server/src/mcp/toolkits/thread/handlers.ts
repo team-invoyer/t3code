@@ -36,6 +36,8 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
+import { mayRunScheduled } from "../../../harness/scheduled/sealLedger.ts";
+import { HarnessSessionRule } from "../../../harness/tickets/sessionRule.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -200,10 +202,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      if (!tasks.some((task) => task.id === input.taskId))
+      const found = tasks.find((task) => task.id === input.taskId);
+      if (found === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
+        });
+      // Run now skips the seal only when the owner presses it, never for an agent.
+      if (!(yield* mayRunScheduled(found)))
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "The owner has not approved this scheduled task's current text.",
         });
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId })
@@ -369,6 +378,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        // Harness: a question can be the owner's sign-off, so an agent never answers one.
+        if (Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)))
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the owner answers questions in Harness. Ask the user to answer it.",
+          });
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const { threads, projection, item } = yield* readQuestion({

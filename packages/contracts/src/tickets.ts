@@ -1,0 +1,225 @@
+/**
+ * Harness ticket RPCs over Invoyer Cloud. Reads need `orchestration:read`. Every write here is
+ * the owner's click and needs `access:write`, which agent MCP sessions never hold; the agent's
+ * own `update_ticket` is a server method, not an RPC.
+ */
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
+
+export const TICKET_WS_METHODS = {
+  ticketsToday: "tickets.today",
+  ticketsGet: "tickets.get",
+  ticketsComments: "tickets.comments",
+  ticketsProjects: "tickets.projects",
+  ticketsPostComment: "tickets.postComment",
+  ticketsCreateTask: "tickets.createTask",
+  ticketsCreateSubtask: "tickets.createSubtask",
+  ticketsAddTimeEntry: "tickets.addTimeEntry",
+  ticketsSetStage: "tickets.setStage",
+} as const;
+
+export const TICKET_RPC_SCOPES = {
+  [TICKET_WS_METHODS.ticketsToday]: AuthOrchestrationReadScope,
+  [TICKET_WS_METHODS.ticketsGet]: AuthOrchestrationReadScope,
+  [TICKET_WS_METHODS.ticketsComments]: AuthOrchestrationReadScope,
+  [TICKET_WS_METHODS.ticketsProjects]: AuthOrchestrationReadScope,
+  [TICKET_WS_METHODS.ticketsPostComment]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsCreateTask]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+} as const;
+
+/** 1–4 Brainstorm, 5–6 Coding, 7–12 Testing & shipping, 13 Blocked. */
+export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
+export type TicketStage = typeof TicketStage.Type;
+export const TICKET_STAGE_READY_FOR_TESTING = 7;
+export const TICKET_STAGE_VERIFIED_LIVE = 12;
+export const TICKET_STAGE_BLOCKED = 13;
+
+export const TicketProject = Schema.Struct({ id: Schema.Number, name: Schema.String });
+export type TicketProject = typeof TicketProject.Type;
+
+export const TicketSummary = Schema.Struct({
+  code: Schema.String,
+  title: Schema.String,
+  stage: Schema.Number,
+  stageLabel: Schema.NullOr(Schema.String),
+  blockedReason: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(TicketProject),
+  severityLabel: Schema.NullOr(Schema.String),
+  dailyStatusLabel: Schema.NullOr(Schema.String),
+  finished: Schema.Boolean,
+});
+export type TicketSummary = typeof TicketSummary.Type;
+
+export const TicketHandoffBlock = Schema.Struct({
+  kind: Schema.Literals(["heading", "paragraph", "item"]),
+  text: Schema.String,
+});
+export type TicketHandoffBlock = typeof TicketHandoffBlock.Type;
+
+/** The handoff as plain text: agent-written HTML never reaches a client as markup. */
+export const TicketHandoff = Schema.Struct({
+  blocks: Schema.Array(TicketHandoffBlock),
+  parked: Schema.Array(Schema.String),
+  deviations: Schema.Array(Schema.String),
+  nextAction: Schema.NullOr(Schema.String),
+});
+export type TicketHandoff = typeof TicketHandoff.Type;
+
+export const TicketDetail = Schema.Struct({
+  code: Schema.String,
+  title: Schema.String,
+  stage: Schema.Number,
+  stageLabel: Schema.NullOr(Schema.String),
+  blockedReason: Schema.NullOr(Schema.String),
+  status: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(TicketProject),
+  parentCode: Schema.NullOr(Schema.String),
+  gameplan: Schema.NullOr(Schema.String),
+  scope: Schema.NullOr(Schema.String),
+  acceptanceCriteria: Schema.NullOr(Schema.String),
+  testQaPlan: Schema.NullOr(Schema.String),
+  flowchart: Schema.NullOr(Schema.String),
+  estimatedHours: Schema.NullOr(Schema.Number),
+  loggedHours: Schema.NullOr(Schema.Number),
+  handoff: TicketHandoff,
+});
+export type TicketDetail = typeof TicketDetail.Type;
+
+export const TicketComment = Schema.Struct({
+  id: Schema.Number,
+  body: Schema.String,
+  authorName: Schema.String,
+  createdAt: Schema.String,
+  internal: Schema.Boolean,
+});
+export type TicketComment = typeof TicketComment.Type;
+
+export const TicketCommentsPage = Schema.Struct({
+  comments: Schema.Array(TicketComment),
+  nextPage: Schema.NullOr(Schema.Number),
+  total: Schema.Number,
+});
+export type TicketCommentsPage = typeof TicketCommentsPage.Type;
+
+/**
+ * `not_confirmed`: Invoyer may or may not have kept the write (timeout, 5xx, an unclear answer,
+ * or a read-back that does not show it). Check Invoyer before sending it again.
+ */
+export const TicketWriteResult = Schema.Struct({
+  outcome: Schema.Literals(["confirmed", "not_confirmed"]),
+  message: Schema.String,
+  code: Schema.NullOr(Schema.String),
+});
+export type TicketWriteResult = typeof TicketWriteResult.Type;
+
+export const TicketErrorReason = Schema.Literals([
+  "invalid",
+  "unauthenticated",
+  "not-found",
+  "rejected",
+  "rate-limited",
+  "unreachable",
+  "unexpected",
+  "owner-confirmation-required",
+]);
+export type TicketErrorReason = typeof TicketErrorReason.Type;
+
+/** Nothing was written (or, for reads, nothing could be read). */
+export class TicketError extends Schema.TaggedError<TicketError>()("TicketError", {
+  operation: Schema.String,
+  reason: TicketErrorReason,
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return `Ticket ${this.operation} failed: ${this.detail}`;
+  }
+}
+
+const TicketCodeInput = Schema.Struct({ code: Schema.String });
+
+export const TicketsTodayInput = Schema.Struct({ date: Schema.String });
+export const TicketsCommentsInput = Schema.Struct({
+  code: Schema.String,
+  page: Schema.optional(Schema.Int),
+});
+/** Plain text; the server escapes it and makes one `<p>` per line. Posts client-visible. */
+export const TicketsPostCommentInput = Schema.Struct({ code: Schema.String, text: Schema.String });
+export const TicketsCreateTaskInput = Schema.Struct({
+  projectId: Schema.Number,
+  title: Schema.String,
+  type: Schema.Int,
+  scope: Schema.String,
+});
+export type TicketsCreateTaskInput = typeof TicketsCreateTaskInput.Type;
+export const TicketsCreateSubtaskInput = Schema.Struct({
+  parentCode: Schema.String,
+  title: Schema.String,
+  type: Schema.Int,
+  scope: Schema.String,
+});
+export type TicketsCreateSubtaskInput = typeof TicketsCreateSubtaskInput.Type;
+export const TicketsAddTimeEntryInput = Schema.Struct({
+  code: Schema.String,
+  hours: Schema.Number,
+  description: Schema.String,
+});
+export type TicketsAddTimeEntryInput = typeof TicketsAddTimeEntryInput.Type;
+export const TicketsSetStageInput = Schema.Struct({
+  code: Schema.String,
+  stage: TicketStage,
+  blockedReason: Schema.optional(Schema.String),
+});
+
+export const TicketRpcs = RpcGroup.make(
+  Rpc.make(TICKET_WS_METHODS.ticketsToday, {
+    payload: TicketsTodayInput,
+    success: Schema.Array(TicketSummary),
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsGet, {
+    payload: TicketCodeInput,
+    success: TicketDetail,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsComments, {
+    payload: TicketsCommentsInput,
+    success: TicketCommentsPage,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsProjects, {
+    payload: Schema.Struct({}),
+    success: Schema.Array(TicketProject),
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsPostComment, {
+    payload: TicketsPostCommentInput,
+    success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsCreateTask, {
+    payload: TicketsCreateTaskInput,
+    success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsCreateSubtask, {
+    payload: TicketsCreateSubtaskInput,
+    success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsAddTimeEntry, {
+    payload: TicketsAddTimeEntryInput,
+    success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsSetStage, {
+    payload: TicketsSetStageInput,
+    success: TicketWriteResult,
+    error: TicketError,
+  }),
+);

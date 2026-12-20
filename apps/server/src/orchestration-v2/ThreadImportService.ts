@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { AgentSessionImportRefusedError } from "@t3tools/contracts/harnessImports";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -20,8 +21,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
@@ -60,6 +63,7 @@ export class ThreadImportOtherLinkError extends Schema.TaggedError<ThreadImportO
 }
 
 export type ThreadImportError =
+  | AgentSessionImportRefusedError
   | ThreadImportWriteError
   | ThreadImportOtherLinkError
   | ThreadImportProjectMismatchError;
@@ -97,6 +101,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
+  const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
 
   /** The thread an import of `source` creates here, the same on every retry. */
   const importedThreadId = (source: OrchestratorMcpThreadImportInput["source"]) =>
@@ -128,6 +133,7 @@ const make = Effect.gen(function* () {
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
   )(function* (input) {
+    if (harness) return yield* new AgentSessionImportRefusedError();
     const threadId = yield* importedThreadId(input.source);
     const created = yield* imports.withLock(
       threadId,

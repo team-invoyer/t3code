@@ -76,6 +76,9 @@ export function t3ToolOutcomeLabel(
   call: T3ToolSummaryCall,
   resolve: M = mSource,
 ): string | undefined {
+  if (action === "credentials-fill") {
+    return summarizeT3ToolCalls(action, [call], resolve).label;
+  }
   if (
     action !== "create-pr" &&
     action !== "merge-pr" &&
@@ -1181,6 +1184,176 @@ export function summarizeT3ToolCalls(
               },
             )}`,
           );
+      break;
+    }
+    case "ticket-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the ticket ${{ count }} time`,
+                other: part`Read the ticket ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the ticket ${{ count }} time`,
+                other: part`Tried to read the ticket ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "ticket-update": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Updated the ticket ${{ count }} time`,
+                other: part`Updated the ticket ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to update the ticket ${{ count }} time`,
+                other: part`Tried to update the ticket ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "owner-notify": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Notified the owner ${{ count }} time`,
+                other: part`Notified the owner ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to notify the owner ${{ count }} time`,
+                other: part`Tried to notify the owner ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    // Proposals wait for the owner's click, so these say "proposed" and "drafted", not "booked" or "posted".
+    case "time-propose": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Proposed ${{ count }} time entry`,
+                other: part`Proposed ${{ count }} time entries`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to propose ${{ count }} time entry`,
+                other: part`Tried to propose ${{ count }} time entries`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "client-draft": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Drafted ${{ count }} client reply`,
+                other: part`Drafted ${{ count }} client replies`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to draft ${{ count }} client reply`,
+                other: part`Tried to draft ${{ count }} client replies`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "task-propose": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Proposed ${{ count }} task`,
+                other: part`Proposed ${{ count }} tasks`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to propose ${{ count }} task`,
+                other: part`Tried to propose ${{ count }} tasks`,
+              },
+            )}`,
+          );
+      break;
+    }
+    // Only a fill the extension confirmed says "Filled"; other statuses stopped before the page.
+    case "credentials-fill": {
+      const filled = selected.filter((call) => call.output?.status === "filled");
+      const [only] = filled;
+      const item = id(only?.output?.itemTitle);
+      const origin = id(only?.output?.origin);
+      const count = filled.length > 0 ? filled.length : selected.length;
+      label =
+        filled.length === 1 && item !== undefined && origin !== undefined
+          ? resolve(msg`Filled ${{ item }} into ${{ origin }}`)
+          : filled.length > 0
+            ? resolve(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`Filled ${{ count }} sign-in form`,
+                    other: part`Filled ${{ count }} sign-in forms`,
+                  },
+                )}`,
+              )
+            : resolve(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`Tried to fill ${{ count }} sign-in form`,
+                    other: part`Tried to fill ${{ count }} sign-in forms`,
+                  },
+                )}`,
+              );
       break;
     }
     case "tool-search": {

@@ -70,6 +70,7 @@ import {
   getSubagentMessages,
   type GetSubagentMessagesOptions,
   type HookCallback,
+  type HookJSONOutput,
   type McpServerStatus as ClaudeMcpServerStatus,
   query,
   resolveSettings as resolveClaudeSettings,
@@ -255,6 +256,24 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
+import { contextFill } from "../../harness/accounts/rollover.ts";
+import {
+  harnessGateOrRefuse,
+  harnessOwnerMessage,
+  harnessThreadQueryOptions,
+  isMainSession,
+  threadNeeds,
+} from "../../harness/accounts/threadQueryOptions.ts";
+import * as HarnessHooks from "../../harness/units/Supervisor.ts";
+import {
+  HOOK_MATCHER as HARNESS_GATE_MATCHER,
+  HOOK_SECONDS as HARNESS_GATE_HOOK_SECONDS,
+  HarnessGate,
+  type GateQuestion,
+  type GateVerdict,
+  type OwnerAnswer,
+} from "../../harness/gate/HarnessGate.ts";
+import { sanitizeInjected } from "../../harness/gate/injection.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -5104,6 +5123,40 @@ const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
   { decision: "accept", label: "Approve" },
 ] satisfies ReadonlyArray<ProviderApprovalOption>;
 
+const HARNESS_GATE_OPTIONS = [
+  { decision: "decline", label: "Deny" },
+  { decision: "acceptAlways", label: "Trust this server for reading" },
+  { decision: "acceptForSession", label: "Allow this server for the session" },
+  { decision: "accept", label: "Allow once" },
+] satisfies ReadonlyArray<ProviderApprovalOption>;
+
+export function ownerAnswerFromDecision(response: {
+  readonly decision: ProviderApprovalDecision;
+  readonly feedback?: string;
+}): OwnerAnswer {
+  switch (response.decision) {
+    case "accept":
+      return { type: "once" };
+    case "acceptForSession":
+      return { type: "session" };
+    case "acceptAlways":
+      return { type: "always" };
+    default:
+      return { type: "deny", message: response.feedback };
+  }
+}
+
+export function harnessGateHookOutput(verdict: GateVerdict | undefined): HookJSONOutput {
+  if (verdict === undefined) return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: verdict.behavior,
+      ...(verdict.behavior === "deny" ? { permissionDecisionReason: verdict.reason } : {}),
+    },
+  };
+}
+
 export function claudeApprovalPresentation(input: {
   readonly permissionMode: PermissionMode;
   readonly prompt: string;
@@ -5145,7 +5198,7 @@ export function permissionResultFromDecision(input: {
   readonly toolUseID: string;
   readonly suggestions?: Parameters<CanUseTool>[2]["suggestions"];
   readonly feedback?: string;
-  /** Under an administrator's ceiling, T3 Code's mode is the only one; Claude cannot switch it. */
+  /** Under an administrator's ceiling, Harness's mode is the only one; Claude cannot switch it. */
   readonly managedCeiling?: boolean;
 }): PermissionResult {
   if (input.decision === "accept" || input.decision === "acceptForSession") {
@@ -6524,7 +6577,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             : session.gatewaySignInRequired(server),
         ),
       );
-  // `onElicitation` shows T3 Code's own requests and passes on the person's answer to each.
+  // `onElicitation` shows Harness's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -6885,6 +6938,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
+        // The turn's last context reading, for the Harness supervisor's rollover check.
+        const harnessContextFill = new WeakMap<ActiveClaudeTurnContext, number | null>();
         // A worktree handoff changes the project settings even within one session.
         let bypassCache: { cwd: string | null; availability: ClaudeBypassAvailability } | null =
           null;
@@ -7698,6 +7753,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
             }
           }
+          harnessContextFill.set(
+            context,
+            contextFill(
+              {
+                inputTokens: 0,
+                cacheCreationInputTokens: 0,
+                cacheReadInputTokens: 0,
+                outputTokens: 0,
+                contextTokens: tokenUsage.usedTokens,
+              },
+              tokenUsage.maxTokens,
+            ),
+          );
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver: CLAUDE_PROVIDER,
@@ -11570,6 +11638,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             next.delete(input.context.providerTurnId);
             return next;
           });
+          yield* HarnessHooks.onTurnSettled({
+            threadId: input.context.input.threadId,
+            needs: threadNeeds(input.context.input.appThread),
+            isError: input.status === "failed" || input.result?.is_error === true,
+            result:
+              input.result === undefined
+                ? (input.failure?.message ?? null)
+                : input.result.subtype === "success"
+                  ? input.result.result
+                  : input.result.errors.join("\n"),
+            fill: harnessContextFill.get(input.context) ?? null,
+            backgroundWork:
+              rosterForNativeThread(
+                yield* Ref.get(pendingBackgroundTasksByNativeThread),
+                input.context.nativeThreadId,
+              ).size > 0,
+            claudeSessionId: input.context.nativeThreadId,
+            cwd: input.context.input.runtimePolicy.cwd ?? null,
+            authFailed: input.context.authenticationFailureMessage !== undefined,
+            limitRefused:
+              input.context.rejectedRateLimitTypes.size > 0 ||
+              input.context.latestAssistantRateLimit !== null,
+            mainSession: isMainSession(input.context.input.appThread),
+          });
         });
 
         const emitAssistantTextArtifacts = Effect.fnUntraced(function* (input: {
@@ -12537,6 +12629,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
               return;
             }
+            yield* HarnessHooks.onRateLimitEvent({
+              threadId: context.input.threadId,
+              info: rateLimitInfo,
+            });
             const overageAllowed =
               rateLimitInfo.overageStatus === "allowed" ||
               rateLimitInfo.overageStatus === "allowed_warning" ||
@@ -12729,7 +12825,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               failure: makeProviderFailure({
                 class: "provider_error",
                 code: "claude_mod_ui_unsupported",
-                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which T3 Code cannot show. Disable the mod for sessions run from T3 Code, or run the task in the Claude Code terminal.`,
+                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Harness cannot show. Disable the mod for sessions run from Harness, or run the task in the Claude Code terminal.`,
               }),
             });
             // Closing ends the CLI process and abandons the held tool call
@@ -14551,6 +14647,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
           if (toolName === "AskUserQuestion") {
             const questions = claudeUserInputQuestions(nativeToolInput);
+            // Harness: a smoke-step question keeps the thread from rolling over while it waits.
+            yield* HarnessHooks.onPrompt({
+              threadId: context.input.threadId,
+              requestId: nativeRequestId,
+              text: questions.map((question) => question.question).join("\n"),
+            });
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: nativeRequestId,
@@ -14600,6 +14702,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   const updated = new Map(current);
                   updated.delete(String(artifacts.request.id));
                   return updated;
+                }),
+              ),
+              Effect.ensuring(
+                HarnessHooks.onPromptClosed({
+                  threadId: context.input.threadId,
+                  requestId: nativeRequestId,
                 }),
               ),
             );
@@ -14762,6 +14870,112 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const canUseTool: CanUseTool = (toolName, toolInput, callbackOptions) =>
           runPromise(canUseToolEffect(toolName, toolInput, callbackOptions));
 
+        // The Harness gate's question lands in Waiting on you as an approval card; only a click answers it.
+        const askGateOwner = Effect.fn("ClaudeAdapter.askGateOwner")(function* (
+          question: GateQuestion,
+          toolUseId: string,
+          signal: AbortSignal,
+        ) {
+          const context = yield* Ref.get(activeTurn);
+          if (context === null) {
+            return { type: "deny", message: "No turn is running to ask the owner in." } as const;
+          }
+          const requestKind = providerRequestKindFromClaudeTool("Bash");
+          const artifacts = yield* buildApprovalRequestArtifacts({
+            context,
+            nativeItemId: toolUseId,
+            nativeRequestId: `gate:${toolUseId}`,
+            parentNodeId: context.input.rootNodeId,
+            requestKind,
+            prompt: question.command,
+            presentation: {
+              reason:
+                question.destructive === undefined
+                  ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
+                  : `Asked even on a trusted server: ${question.destructive}.`,
+              options: question.sessionAllowed
+                ? HARNESS_GATE_OPTIONS
+                : CLAUDE_NO_STANDING_GRANT_OPTIONS,
+            },
+          });
+          const decision = yield* Deferred.make<ClaudeApprovalResponse, never>();
+          yield* Ref.update(pendingRuntimeRequests, (current) =>
+            new Map(current).set(String(artifacts.request.id), {
+              type: "approval",
+              requestKind,
+              decision,
+            }),
+          );
+          yield* Effect.all(
+            [
+              emitProviderEvent({
+                type: "node.updated",
+                driver: CLAUDE_PROVIDER,
+                node: artifacts.node,
+              }),
+              emitProviderEvent({
+                type: "runtime_request.updated",
+                driver: CLAUDE_PROVIDER,
+                runtimeRequest: artifacts.request,
+              }),
+              emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CLAUDE_PROVIDER,
+                turnItem: artifacts.turnItem,
+              }),
+            ],
+            { concurrency: 1 },
+          );
+          const resolved = yield* awaitClaudeApprovalDecision(decision, signal).pipe(
+            // The gate gave up waiting (its timeout): the card must not stay answerable.
+            Effect.onInterrupt(() => cancelWithdrawnRequest(artifacts)),
+            Effect.ensuring(
+              Ref.update(pendingRuntimeRequests, (current) => {
+                const updated = new Map(current);
+                updated.delete(String(artifacts.request.id));
+                return updated;
+              }),
+            ),
+          );
+          if (!(yield* Deferred.isDone(decision))) yield* cancelWithdrawnRequest(artifacts);
+          return ownerAnswerFromDecision(resolved);
+        });
+
+        const harnessGateHook =
+          (gate: HarnessGate["Service"], threadId: string): HookCallback =>
+          (hookInput, toolUseId, { signal }) =>
+            hookInput.hook_event_name !== "PreToolUse"
+              ? Promise.resolve({})
+              : runPromise(
+                  gate
+                    .preToolUse({
+                      threadId,
+                      toolName: hookInput.tool_name,
+                      toolInput: hookInput.tool_input,
+                      ask: (question) =>
+                        askGateOwner(question, toolUseId ?? hookInput.tool_use_id, signal).pipe(
+                          Effect.catchCause(() =>
+                            Effect.succeed({
+                              type: "deny",
+                              message: "The app could not put the command to the owner.",
+                            } as const),
+                          ),
+                        ),
+                    })
+                    .pipe(
+                      Effect.map(harnessGateHookOutput),
+                      // A hook that fails lets the CLI run the command, so a failure is a denial.
+                      Effect.catchCause(() =>
+                        Effect.succeed(
+                          harnessGateHookOutput({
+                            behavior: "deny",
+                            reason: "The server gate failed, so the command was not run.",
+                          }),
+                        ),
+                      ),
+                    ),
+                );
+
         const onElicitationEffect = Effect.fn("ClaudeAdapter.onElicitation")(function* (
           request: ElicitationRequest,
           callbackOptions: Parameters<NonNullable<ClaudeQueryOptions["onElicitation"]>>[1],
@@ -14791,7 +15005,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, request.message)
               : undefined;
           const grantKey = `${request.serverName}\u0000${request.message}`;
-          // T3 Code asks only when a person has to answer, so its own request is never answered
+          // Harness asks only when a person has to answer, so its own request is never answered
           // from an earlier answer and offers none to remember.
           if (
             ownRequest === undefined &&
@@ -14814,7 +15028,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeRequestId,
             requestKind: "mcp-elicitation",
             prompt: request.message,
-            // T3 Code asking is the app itself, so there is no other app to name.
+            // Harness asking is the app itself, so there is no other app to name.
             ...(ownRequest === undefined
               ? { appName: request.displayName ?? request.title ?? request.serverName }
               : { pushHooks: ownRequest.pushHooks }),
@@ -14893,7 +15107,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               runtimeRequest: { ...artifacts.request, status: "cancelled", resolvedAt: now },
             });
           }
-          // The person's answer in the app is what T3 Code's own request goes by, so it is
+          // The person's answer in the app is what Harness's own request goes by, so it is
           // left with the request before the CLI carries a reply back.
           if (ownRequest !== undefined) {
             yield* mcpSessions.answerApprovalRequests(
@@ -15509,7 +15723,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const queryOptions = makeClaudeQueryOptions({
+          const t3QueryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -15566,6 +15780,36 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             claudeInChrome,
           });
+          const accountQueryOptions = yield* harnessThreadQueryOptions(
+            t3QueryOptions,
+            turnInput.appThread,
+            hostEnvironment,
+          ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")));
+          const harnessGate = yield* harnessGateOrRefuse().pipe(
+            Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")),
+          );
+          if (Option.isSome(harnessGate)) {
+            yield* harnessGate.value
+              .holdSettings(turnInput.threadId, turnInput.runtimePolicy.cwd ?? ".")
+              .pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")));
+            yield* harnessGate.value.resetSession(turnInput.threadId);
+          }
+          const queryOptions = Option.isNone(harnessGate)
+            ? accountQueryOptions
+            : {
+                ...accountQueryOptions,
+                hooks: {
+                  ...accountQueryOptions.hooks,
+                  PreToolUse: [
+                    ...(accountQueryOptions.hooks?.PreToolUse ?? []),
+                    {
+                      matcher: HARNESS_GATE_MATCHER,
+                      hooks: [harnessGateHook(harnessGate.value, turnInput.threadId)],
+                      timeout: HARNESS_GATE_HOOK_SECONDS,
+                    },
+                  ],
+                },
+              };
           if (shouldResume) {
             yield* adoptClaudeSessionTaskList({
               environment: adapterOptions.environment,
@@ -15847,7 +16091,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
 
         const startTurn = Effect.fn("ClaudeAdapter.startTurn")(
-          function* (turnInput: ProviderAdapter.ProviderAdapterTurnInput) {
+          function* (receivedTurnInput: ProviderAdapter.ProviderAdapterTurnInput) {
+            const turnInput = {
+              ...receivedTurnInput,
+              message: sanitizeInjected(receivedTurnInput.message),
+            };
+            // The owner writing in an unattended (night) thread gives it Chrome from its next query.
+            yield* harnessOwnerMessage(
+              receivedTurnInput.threadId,
+              receivedTurnInput.message.createdBy,
+            ).pipe(
+              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            );
             modelCatalog = yield* loadModelCatalog;
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
@@ -16507,7 +16762,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         );
 
         const steerTurn = Effect.fn("ClaudeAdapter.steerTurn")(
-          function* (turnInput: ProviderAdapter.ProviderAdapterSteerInput) {
+          function* (receivedTurnInput: ProviderAdapter.ProviderAdapterSteerInput) {
+            const turnInput = {
+              ...receivedTurnInput,
+              message: sanitizeInjected(receivedTurnInput.message),
+            };
+            // The owner writing in an unattended (night) thread gives it Chrome from its next query.
+            yield* harnessOwnerMessage(
+              receivedTurnInput.threadId,
+              receivedTurnInput.message.createdBy,
+            ).pipe(
+              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            );
             modelCatalog = yield* loadModelCatalog;
             const existing = yield* Ref.get(queryContext);
             if (existing === null) {

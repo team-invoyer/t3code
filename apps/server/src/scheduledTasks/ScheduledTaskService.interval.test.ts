@@ -9,6 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -18,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
 
+import { SealCheck } from "../harness/scheduled/sealLedger.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ServerActivation } from "../serverActivation.ts";
@@ -210,6 +212,50 @@ it.effect("keeps a one-time task due when an edited-out gate skips the run", () 
       yield* TestClock.adjust("15 seconds");
       expect(yield* Ref.get(prompts)).toEqual(["Updated"]);
     }).pipe(Effect.provide(gatedLayer));
+  }),
+);
+
+it.effect("under Harness, runs a timed task only while the owner's seal covers it", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const sealed = yield* Ref.make(false);
+    const launched = yield* Deferred.make<void>();
+    const sealedLayer = makeScheduledTaskServiceLayer({
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: () =>
+          Deferred.succeed(launched, undefined).pipe(Effect.andThen(Effect.die("synthetic"))),
+        isNonGitProject: () => Effect.succeed(false),
+      }),
+    }).pipe(
+      Layer.provide(
+        Layer.succeed(
+          SealCheck,
+          SealCheck.of({ mayRun: Effect.fn("test.mayRun")(() => Ref.get(sealed)) }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert(
+        yield* decodeInput({
+          ...input,
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo" },
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+      );
+      yield* TestClock.adjust("66 seconds");
+      yield* service.subscribeList().pipe(
+        Stream.filter(({ tasks }) => tasks[0]?.nextRunAt !== task.nextRunAt),
+        Stream.runHead,
+      );
+      expect(yield* Deferred.isDone(launched)).toBe(false);
+      expect((yield* service.list()).tasks[0]?.lastRunStatus).toBe("never");
+
+      yield* Ref.set(sealed, true);
+      yield* TestClock.adjust("60 seconds");
+      yield* Deferred.await(launched);
+    }).pipe(Effect.provide(sealedLayer));
   }),
 );
 

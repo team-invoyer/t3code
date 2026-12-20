@@ -32,7 +32,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
+import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
+
+import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
+import * as TicketService from "../harness/tickets/TicketService.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -364,21 +370,18 @@ it.effect("pairs a client with a linked environment only for one that may hand o
   }).pipe(Effect.scoped),
 );
 
-it.effect("hands out a link code or a guest link only within what the session itself holds", () =>
+it.effect("hands out a link code only within what the session itself holds", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
         (
           tag,
-        ): tag is Exclude<
-          keyof typeof RPC_REQUIRED_SCOPES,
-          typeof WS_METHODS.peerLinksPairLink | typeof WS_METHODS.guestShareCreate
-        > => tag !== WS_METHODS.peerLinksPairLink && tag !== WS_METHODS.guestShareCreate,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.peerLinksPairLink> =>
+          tag !== WS_METHODS.peerLinksPairLink,
       ),
     );
     let handled = 0;
     const environmentId = EnvironmentId.make("environment-box");
-    const threadId = ThreadId.make("thread-1");
     const handlers = Layer.mergeAll(
       group.toLayerHandler(WS_METHODS.peerLinksPairLink, () =>
         Effect.sync(() => {
@@ -392,9 +395,6 @@ it.effect("hands out a link code or a guest link only within what the session it
           };
         }),
       ),
-      group.toLayerHandler(WS_METHODS.guestShareCreate, () =>
-        Effect.sync(() => handled++).pipe(Effect.andThen(Effect.die("no share in this test"))),
-      ),
     );
     const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
       RpcTest.makeClient(group).pipe(
@@ -407,9 +407,6 @@ it.effect("hands out a link code or a guest link only within what the session it
       yield* manager[WS_METHODS.peerLinksPairLink]({ environmentId, access: "read-only" }).pipe(
         Effect.flip,
       ),
-    ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
-    expect(
-      yield* manager[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.flip),
     ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
 
     const supervisor = yield* clientWith([
@@ -429,8 +426,6 @@ it.effect("hands out a link code or a guest link only within what the session it
       (yield* supervisor[WS_METHODS.peerLinksPairLink]({ environmentId, access: "auto" })).type,
     ).toBe("unsupported");
     expect(handled).toBe(1);
-    yield* supervisor[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.exit);
-    expect(handled).toBe(2);
   }).pipe(Effect.scoped),
 );
 
@@ -554,6 +549,12 @@ describe("settings mutation authorization", () => {
             patch: { requireConnectDeviceApproval: false },
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+        // Harness: the `op` binary and vault that hand agents' fills their passwords are the owner's.
+        for (const patch of [{ harnessOpPath: "/tmp/op" }, { harnessVaultId: "vault-2" }]) {
+          expect(
+            yield* client[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+          ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+        }
         // A reference names any secret the store holds, and the host entry names where it goes.
         expect(
           yield* client[WS_METHODS.serverUpdateSettings]({
@@ -958,4 +959,67 @@ it.effect("requires provider management to send /logout through chat", () =>
       "manager",
     ]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "refuses an Invoyer comment without access:write before it reaches the ticket service",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, `tickets.${string}`> =>
+            !tag.startsWith("tickets."),
+        ),
+      );
+      const posted: unknown[] = [];
+      const http = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            if (request.method === "POST" && request.body._tag === "Uint8Array") {
+              posted.push(JSON.parse(new TextDecoder().decode(request.body.body)));
+            }
+            return HttpClientResponse.fromWeb(
+              request,
+              request.method === "POST"
+                ? Response.json({ success: true, data: { id: 42 } })
+                : Response.json({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } }),
+            );
+          }),
+        ),
+      );
+      const host = Layer.succeed(
+        IssueTrackerHost.IssueTrackerHost,
+        IssueTrackerHost.IssueTrackerHost.of({
+          credentials: { get: () => Effect.succeedSome({ token: "inv_test", fields: {} }) },
+        }),
+      );
+      const handlers = ticketRpcHandlers({
+        sessionId: "owner",
+        scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope],
+      }).pipe(Layer.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))));
+      const comment = { code: "INVR-595", text: "Ready for review." };
+
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      );
+      expect(
+        yield* reader[TICKET_WS_METHODS.ticketsPostComment](comment).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+      expect(posted).toEqual([]);
+
+      const owner = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthAccessWriteScope]),
+          ),
+        ),
+      );
+      yield* owner[TICKET_WS_METHODS.ticketsPostComment](comment);
+      expect(posted).toEqual([{ body: TicketService.commentHtml("Ready for review.") }]);
+    }).pipe(Effect.scoped),
 );

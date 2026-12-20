@@ -79,6 +79,13 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
+import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
+import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
+import * as TicketService from "./harness/tickets/TicketService.ts";
+import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
+import * as HarnessLayers from "./harness/serverLayers.ts";
+import * as HarnessCards from "./harness/mcp/HarnessCards.ts";
+import * as OwnerNotices from "./harness/waiting/OwnerNotices.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
@@ -220,7 +227,6 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
-import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -519,6 +525,11 @@ const layerPullRequestService = PullRequestService.layer.pipe(
 const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnections.layer).pipe(
   Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
 );
+
+const layerTicketService = TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer));
+// Binds the Harness engine to the orchestration; seals, unit ends, night queue, project folders.
+// Routes take it too (Harness RPCs); layer memoization keeps one instance.
+const layerHarnessRuntime = HarnessLayers.layerRuntime.pipe(Layer.provideMerge(layerTicketService));
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
@@ -1009,7 +1020,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
-    GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1066,6 +1076,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
+  Layer.provide(layerHarnessRuntime),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
@@ -1262,12 +1273,12 @@ const layerMakeServer = Layer.unwrap(
             const recoverManagedTunnel = (config: RelayManagedEndpointRuntimeConfig) =>
               runManagedTunnelRecovery(config).pipe(
                 Effect.tap((recovered) =>
-                  recovered ? Effect.logInfo("T3 Connect managed tunnel recovered") : Effect.void,
+                  recovered ? Effect.logInfo("Relay managed tunnel recovered") : Effect.void,
                 ),
                 Effect.catchCause((cause) =>
                   Cause.hasInterrupts(cause)
                     ? Effect.interrupt
-                    : Effect.logWarning("Failed to recover the T3 Connect managed tunnel", {
+                    : Effect.logWarning("Failed to recover the relay managed tunnel", {
                         cause,
                       }),
                 ),
@@ -1301,7 +1312,7 @@ const layerMakeServer = Layer.unwrap(
             const wantsCliLink = hasCloudPublicConfig
               ? yield* CloudCliState.readCliDesiredCloudLink.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired T3 Connect link", { cause }).pipe(
+                    Effect.logWarning("Failed to read the desired relay link", { cause }).pipe(
                       Effect.as(false),
                     ),
                   ),
@@ -1311,7 +1322,7 @@ const layerMakeServer = Layer.unwrap(
             const desiredCliLinkMode = wantsCliLink
               ? yield* CloudCliState.readCliDesiredLinkMode.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired T3 Connect link mode", {
+                    Effect.logWarning("Failed to read the desired relay link mode", {
                       cause,
                     }).pipe(Effect.as("managed" as const)),
                   ),
@@ -1321,7 +1332,7 @@ const layerMakeServer = Layer.unwrap(
               .startManagedTunnelIfOriginConfirmed(localOrigin)
               .pipe(
                 Effect.catch((cause) =>
-                  Effect.logWarning("Failed to start the confirmed T3 Connect tunnel", {
+                  Effect.logWarning("Failed to start the confirmed relay tunnel", {
                     cause,
                   }).pipe(Effect.as(false)),
                 ),
@@ -1342,13 +1353,13 @@ const layerMakeServer = Layer.unwrap(
             ).pipe(
               Effect.tap((result) =>
                 result.status === "ready"
-                  ? Effect.logInfo("T3 Connect managed tunnel recovery registered")
+                  ? Effect.logInfo("Relay managed tunnel recovery registered")
                   : Effect.void,
               ),
               Effect.catchCause((cause) =>
                 Cause.hasInterrupts(cause)
                   ? Effect.interrupt
-                  : Effect.logWarning("Failed to register T3 Connect managed tunnel recovery", {
+                  : Effect.logWarning("Failed to register relay managed tunnel recovery", {
                       cause,
                     }).pipe(Effect.as({ status: "unavailable" as const })),
               ),
@@ -1373,7 +1384,7 @@ const layerMakeServer = Layer.unwrap(
                     Effect.tapError(() => registerAfterLink),
                     Effect.tap((linked) =>
                       linked
-                        ? Effect.logInfo("T3 Connect host request linked").pipe(
+                        ? Effect.logInfo("Relay host request linked").pipe(
                             Effect.andThen(registerAfterLink),
                           )
                         : Effect.void,
@@ -1414,10 +1425,10 @@ const layerMakeServer = Layer.unwrap(
                   Effect.tap((mode) =>
                     mode === null
                       ? Effect.void
-                      : Effect.logInfo("T3 Connect desired link reconciled on startup"),
+                      : Effect.logInfo("Relay desired link reconciled on startup"),
                   ),
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to reconcile T3 Connect desired link on startup", {
+                    Effect.logWarning("Failed to reconcile relay desired link on startup", {
                       cause,
                     }).pipe(Effect.as(null)),
                   ),
@@ -1464,6 +1475,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+      layerHarnessRuntime,
     );
 
     return layerServerApplication.pipe(
@@ -1490,6 +1502,31 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
+      // Every Claude session's account, token and launch rules; read by the Claude adapter, with
+      // the Harness gate, supervisor, unit board and scheduled-task seal check above it.
+      Layer.provideMerge(
+        HarnessLayers.layerSupervision.pipe(
+          Layer.provideMerge(AccountRouter.layer),
+          // Below the account router and the ledgers: their Keychain items go through it.
+          Layer.provideMerge(HarnessLayers.layerKeychainLock),
+        ),
+      ),
+      // Harness: session rules (an Invoyer task code on every session, Claude only) and the
+      // 1Password fills for agents' test logins, through the Chrome extension's native host.
+      Layer.provideMerge(
+        Layer.mergeAll(
+          HarnessSessionRule.layer,
+          HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
+          // One card store for agents' tools and the owner's screens.
+          HarnessCards.layer,
+          // What the owner is told: the engine writes notices, Waiting on you reads them, and
+          // the owner's registered phones get an alert.
+          HarnessLayers.layerPush.pipe(
+            Layer.provideMerge(OwnerNotices.layer),
+            Layer.provide(Layer.merge(layerServerSettings, layerServerEnvironment)),
+          ),
+        ),
+      ),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),

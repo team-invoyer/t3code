@@ -1,0 +1,314 @@
+import {
+  OrchestratorMcpFailure,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { TICKET_STAGE_READY_FOR_TESTING, type TicketDetail } from "@t3tools/contracts/tickets";
+import { taskCode } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import { CredentialsService } from "../credentials/CredentialsService.ts";
+import { siteOrigin } from "../credentials/match.ts";
+import { HarnessPush } from "../push/HarnessPush.ts";
+import { pushAlert } from "../push/senders.ts";
+import { ticketCodeOf } from "../tickets/sessionRule.ts";
+import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
+import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { HarnessCards, type CardProposal } from "./HarnessCards.ts";
+import { FIELD_CHARS, HarnessToolkit, type TicketTextField } from "./tools.ts";
+
+const MAX_PENDING_PER_THREAD = 20;
+/** How far up a sub-session's parents its task code is looked for. */
+const MAX_LINEAGE = 8;
+const TEXT_FIELDS: ReadonlyArray<TicketTextField> = [
+  "gameplan",
+  "scope",
+  "acceptanceCriteria",
+  "testQaPlan",
+  "flowchart",
+];
+
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const unavailable = () =>
+  new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "The app could not read this session.",
+  });
+
+/** Control characters have no place in a one-line notification. */
+const oneLine = (text: string) => text.replace(/\p{Cc}/gu, " ");
+const clip = (text: string, chars: number) => {
+  const trimmed = text.trim();
+  const units = Array.from(trimmed);
+  return units.length > chars ? `${units.slice(0, chars).join("")}…` : trimmed;
+};
+
+/** `get_ticket` without `field`: every long text field cut to `FIELD_CHARS`. */
+function cutTicket(ticket: TicketDetail): {
+  readonly ticket: TicketDetail;
+  readonly cut: ReadonlyArray<TicketTextField>;
+} {
+  const cut = TEXT_FIELDS.filter((name) => (ticket[name]?.length ?? 0) > FIELD_CHARS);
+  const shortened = { ...ticket };
+  for (const name of cut) shortened[name] = ticket[name]!.slice(0, FIELD_CHARS);
+  return { ticket: shortened, cut };
+}
+
+const make = Effect.gen(function* () {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const tickets = yield* TicketService;
+  const engine = yield* HarnessEngine;
+  const cards = yield* HarnessCards;
+  const credentials = yield* CredentialsService;
+  const push = yield* Effect.serviceOption(HarnessPush);
+
+  /** The calling thread and the task code it works under: its own, else its nearest parent's. */
+  const caller = Effect.fn("HarnessToolkit.caller")(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const invocation = yield* McpInvocationContext.requireThreadScope(scope, "This tool");
+    let self: OrchestrationV2ThreadShell | null = null;
+    let next: ThreadId | null = invocation.thread.threadId;
+    for (let depth = 0; next !== null && depth < MAX_LINEAGE; depth++) {
+      const shell: OrchestrationV2ThreadShell | null = yield* threads
+        .getThreadShell(next)
+        .pipe(Effect.mapError(unavailable));
+      if (shell === null || shell.deletedAt !== null) break;
+      self ??= shell;
+      const code = ticketCodeOf(shell);
+      if (code !== null) return { thread: self, code };
+      next = shell.lineage.parentThreadId;
+    }
+    return yield* invalid("This session has no Invoyer task code, so it has no ticket.");
+  });
+
+  const codeOr = (raw: string | undefined, own: string) => {
+    if (raw === undefined) return Effect.succeed(own);
+    const code = taskCode(raw);
+    return code === null
+      ? Effect.fail(invalid(`"${raw}" is not a task code.`))
+      : Effect.succeed(code);
+  };
+
+  const propose = Effect.fn("HarnessToolkit.propose")(function* (
+    threadId: string,
+    ticketCode: string,
+    proposal: CardProposal,
+    what: string,
+  ) {
+    const result = yield* cards.propose({
+      threadId,
+      ticketCode,
+      proposal,
+      maxPending: MAX_PENDING_PER_THREAD,
+    });
+    if (result._tag === "tooMany") {
+      return yield* invalid(
+        `${result.pending} ${what} of this session wait for the owner already; propose more after they are decided.`,
+      );
+    }
+    return result.card;
+  });
+
+  const projectFor = Effect.fn("HarnessToolkit.projectFor")(function* (
+    own: string,
+    parentCode: string | undefined,
+    named: string | undefined,
+  ) {
+    const byName = (name: string) =>
+      tickets.projects().pipe(
+        Effect.flatMap((all) => {
+          const found = all.find(
+            (project) => String(project.id) === name || project.name.trim() === name,
+          );
+          return found === undefined
+            ? Effect.fail(invalid(`There is no Invoyer project "${name}".`))
+            : Effect.succeed(found);
+        }),
+      );
+    const of = (code: string) =>
+      tickets
+        .get(code)
+        .pipe(
+          Effect.flatMap((ticket) =>
+            ticket.project === null
+              ? Effect.fail(invalid(`${code} has no project in Invoyer.`))
+              : Effect.succeed(ticket.project),
+          ),
+        );
+    if (parentCode !== undefined) {
+      const parent = yield* of(parentCode);
+      if (named !== undefined && (yield* byName(named)).id !== parent.id) {
+        return yield* invalid(
+          `A subtask belongs to its parent's project (${parent.name}). Leave project out or name that one.`,
+        );
+      }
+      return parent;
+    }
+    return named === undefined ? yield* of(own) : yield* byName(named);
+  });
+
+  return {
+    get_ticket: McpToolAccess.readsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { code } = yield* caller();
+        const ticket = yield* tickets.get(code);
+        if (input.field === undefined) {
+          if (input.offset !== undefined) return yield* invalid("offset needs field.");
+          return { ...cutTicket(ticket), field: null };
+        }
+        const whole = ticket[input.field] ?? "";
+        const offset = input.offset ?? 0;
+        const end = offset + FIELD_CHARS;
+        return {
+          ticket: null,
+          cut: [],
+          field: {
+            name: input.field,
+            text: whole.slice(offset, end),
+            offset,
+            nextOffset: end < whole.length ? end : null,
+          },
+        };
+      }),
+    ),
+    update_ticket: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        const result = yield* tickets.updateTicket({
+          code,
+          stage: input.stage,
+          blockedReason: input.blockedReason,
+          flowchart: input.flowchart,
+          internalDescription: input.handoff,
+        });
+        if (
+          input.stage === TICKET_STAGE_READY_FOR_TESTING &&
+          result.outcome === "confirmed" &&
+          Option.isSome(push)
+        ) {
+          yield* push.value.alert(
+            pushAlert("readyForTesting", {
+              title: thread.title,
+              ticket: code,
+              threadId: thread.id,
+            }),
+          );
+        }
+        return result;
+      }),
+    ),
+    notify_user: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        const ticket = yield* codeOr(input.ticketCode, code);
+        const awaiting = clip(oneLine(input.awaiting), 80);
+        // An agent's words are always shown as its session's, never as the app's.
+        const from = clip(oneLine(thread.title), 40);
+        const message = clip(oneLine(input.message ?? ""), 300);
+        yield* engine.notifyOwner({
+          topic: `thread ${thread.id}: ${awaiting}`,
+          title: `${ticket} · ${awaiting}`,
+          body:
+            message === ""
+              ? `From the session "${from}".`
+              : `From the session "${from}": ${message}`,
+          threadId: thread.id,
+        });
+        return { notified: true };
+      }),
+    ),
+    propose_time_entry: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        const ticket = yield* codeOr(input.ticketCode, code);
+        if (timeEntryHours(input.hours) === null) {
+          return yield* invalid("hours must be a number above 0 and at most 24.");
+        }
+        const card = yield* propose(
+          thread.id,
+          ticket,
+          {
+            kind: "timeEntry",
+            hours: Math.round(input.hours * 100) / 100,
+            description: input.description,
+            chain: input.chain?.trim() || null,
+            runningTotal: input.runningTotal?.trim() || null,
+          },
+          "time entries",
+        );
+        return {
+          cardId: card.id,
+          booked: false,
+          note: "The owner sees a card and decides. Nothing is booked until they click Book.",
+        };
+      }),
+    ),
+    draft_client_text: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        const ticket = yield* codeOr(input.ticketCode, code);
+        const card = yield* propose(
+          thread.id,
+          ticket,
+          { kind: "clientDraft", label: input.label ?? "client comment", text: input.text },
+          "client drafts",
+        );
+        return {
+          cardId: card.id,
+          posted: false,
+          note: "The owner reads, edits and approves it in Client drafts. Nothing is posted until they click Approve and post.",
+        };
+      }),
+    ),
+    propose_task: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        const parentCode =
+          input.parentCode === undefined ? undefined : yield* codeOr(input.parentCode, code);
+        const project = yield* projectFor(code, parentCode, input.project);
+        const card = yield* propose(
+          thread.id,
+          code,
+          {
+            kind: "task",
+            title: input.title,
+            description: input.description,
+            parentCode: parentCode ?? null,
+            project,
+          },
+          "task proposals",
+        );
+        return {
+          cardId: card.id,
+          created: false,
+          project,
+          note: "The owner sees a card and decides. Nothing is created until they click Create in Invoyer.",
+        };
+      }),
+    ),
+    harness_credentials_fill: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        yield* McpInvocationContext.requireThreadScope(scope, "This tool");
+        const result = yield* credentials.fillSignIn({
+          tabId: input.tabId,
+          siteUrl: input.siteUrl,
+          itemHint: input.itemHint,
+        });
+        const origin = siteOrigin(input.siteUrl);
+        // The work log shows "Filled <title> into <origin>"; neither may carry a vault value.
+        return {
+          ...result,
+          origin: origin === null ? null : yield* credentials.scrub(origin),
+        };
+      }),
+    ),
+  } satisfies McpToolAccess.Handlers<typeof HarnessToolkit.tools>;
+});
+
+export const layer = McpToolAccess.toLayer(HarnessToolkit, make);

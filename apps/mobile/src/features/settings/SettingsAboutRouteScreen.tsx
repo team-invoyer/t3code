@@ -149,6 +149,11 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+      <View className="px-4 py-3">
+        <Text className="text-xs text-foreground-muted">
+          <T>An unofficial fork based on the T3 Code source code.</T>
+        </Text>
+      </View>
     </SettingsSection>
   );
 }

@@ -1,0 +1,508 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the tests lay out real folders before the gate reads them.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+
+import { OWNER_SECRET } from "./ownerSecrets.ts";
+import {
+  HarnessGate,
+  HarnessSettingsPending,
+  HOOK_MATCHER,
+  makeGate,
+  memoryLedgerLayer,
+  NO_WORKSPACE,
+  type GateQuestion,
+  type OwnerAnswer,
+} from "./HarnessGate.ts";
+
+const scratch = () =>
+  NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "harness-gate-"));
+
+const gateLayer = (root: string) =>
+  Layer.effect(
+    HarnessGate,
+    makeGate({
+      sshUser: NodePath.join(root, "ssh"),
+      sshSystem: NodePath.join(root, "etc-ssh"),
+      home: root,
+      logFile: NodePath.join(root, "gate-log.jsonl"),
+    }),
+  ).pipe(Layer.provideMerge(Layer.mergeAll(memoryLedgerLayer, NodeServices.layer)));
+
+/** An owner who answers every question with `answer` and remembers what was asked. */
+const owner = (answer: OwnerAnswer) => {
+  const asked: Array<GateQuestion> = [];
+  return {
+    asked,
+    ask: (question: GateQuestion) => Effect.sync(() => (asked.push(question), answer)),
+  };
+};
+
+const bash = (command: string) => ({ toolName: "Bash", toolInput: { command } });
+
+describe("HarnessGate", () => {
+  it.effect("asks the owner about an untrusted host and passes a trusted one", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const denying = owner({ type: "deny", message: "not now" });
+      const verdict = yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash("ssh forge@web1 'tail -n 20 app.log'"),
+        ask: denying.ask,
+      });
+      assert.deepStrictEqual(verdict, {
+        behavior: "deny",
+        reason: "The owner denied this command: not now",
+      });
+      assert.strictEqual(denying.asked.length, 1);
+      assert.deepStrictEqual(denying.asked[0]!.hosts, ["web1"]);
+
+      yield* gate.trust([{ tool: "ssh", host: "web1" }]);
+      const silent = owner({ type: "deny" });
+      const trusted = yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash("ssh forge@web1 'tail -n 20 app.log'"),
+        ask: silent.ask,
+      });
+      assert.deepStrictEqual(trusted, { behavior: "allow" });
+      assert.strictEqual(silent.asked.length, 0);
+
+      const other = yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash("ssh web2 uptime"),
+        ask: silent.ask,
+      });
+      assert.strictEqual(other?.behavior, "deny");
+      assert.strictEqual(silent.asked.length, 1, "another host is still asked");
+
+      assert.isTrue(yield* gate.distrust("ssh", "web1"));
+      yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash("ssh forge@web1 'tail -n 20 app.log'"),
+        ask: silent.ask,
+      });
+      assert.strictEqual(silent.asked.length, 2, "a distrusted host is asked again");
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect(
+    "puts a destructive command to the owner even on a trusted host, and refuses it on a no",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        yield* gate.trust([{ tool: "ssh", host: "web1" }]);
+        const denying = owner({ type: "deny" });
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          ...bash("ssh forge@web1 'rm -rf storage/logs'"),
+          ask: denying.ask,
+        });
+        assert.deepStrictEqual(verdict, {
+          behavior: "deny",
+          reason: "The owner denied this command.",
+        });
+        assert.strictEqual(denying.asked[0]!.destructive, "it can change files");
+        const { log } = yield* gate.snapshot();
+        assert.strictEqual(log[0]!.status, "denied");
+      }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("refuses a git worktree and a worktree subagent without asking", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const nobody = owner({ type: "once" });
+      for (const call of [
+        bash("git worktree add ../x feature"),
+        { toolName: "EnterWorktree", toolInput: {} },
+        { toolName: "Agent", toolInput: { isolation: "worktree", prompt: "x" } },
+      ]) {
+        const verdict = yield* gate.preToolUse({ threadId: "t1", ...call, ask: nobody.ask });
+        assert.deepStrictEqual(verdict, { behavior: "deny", reason: NO_WORKSPACE }, call.toolName);
+      }
+      assert.strictEqual(nobody.asked.length, 0);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect(
+    "has no opinion on local commands and other tools, and refuses a shell call without a command",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        assert.isUndefined(
+          yield* gate.preToolUse({ threadId: "t1", ...bash("git status && ls"), ask: nobody.ask }),
+        );
+        assert.isUndefined(
+          yield* gate.preToolUse({
+            threadId: "t1",
+            toolName: "Read",
+            toolInput: { file_path: "/etc/hosts" },
+            ask: nobody.ask,
+          }),
+        );
+        assert.isUndefined(
+          yield* gate.preToolUse({
+            threadId: "t1",
+            toolName: "Agent",
+            toolInput: { prompt: "ssh web1" },
+            ask: nobody.ask,
+          }),
+        );
+        const monitor = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName: "Monitor",
+          toolInput: { command: "ssh web1 tail -f log" },
+          ask: nobody.ask,
+        });
+        assert.strictEqual(monitor?.behavior, "deny", "Monitor runs shell text too");
+        const missing = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName: "Bash",
+          toolInput: {},
+          ask: nobody.ask,
+        });
+        assert.strictEqual(missing?.behavior, "deny");
+      }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("an allowance for the session covers that session only, until it restarts", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const allowing = owner({ type: "session" });
+      assert.deepStrictEqual(
+        yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 'rm x'"), ask: allowing.ask }),
+        { behavior: "allow" },
+      );
+      assert.isTrue(allowing.asked[0]!.sessionAllowed);
+      yield* gate.preToolUse({ threadId: "t1", ...bash("scp f web1:/tmp/"), ask: allowing.ask });
+      assert.strictEqual(allowing.asked.length, 2, "another tool on the same host is asked");
+      yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: allowing.ask });
+      assert.strictEqual(allowing.asked.length, 2, "the allowed pair passes");
+      yield* gate.preToolUse({ threadId: "t2", ...bash("ssh web1 uptime"), ask: allowing.ask });
+      assert.strictEqual(allowing.asked.length, 3, "another session is asked");
+      yield* gate.resetSession("t1");
+      yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: allowing.ask });
+      assert.strictEqual(allowing.asked.length, 4, "a restarted session is asked");
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("an always-answer trusts the host for reading commands in every session", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const trusting = owner({ type: "always" });
+      yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: trusting.ask });
+      yield* gate.preToolUse({ threadId: "t2", ...bash("ssh web1 df -h"), ask: trusting.ask });
+      assert.strictEqual(trusting.asked.length, 1);
+      yield* gate.preToolUse({
+        threadId: "t2",
+        ...bash("ssh web1 'systemctl restart nginx'"),
+        ask: trusting.ask,
+      });
+      assert.strictEqual(
+        trusting.asked.length,
+        2,
+        "a command that changes the server is still asked",
+      );
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect(
+    "an unknown host or an unsafe SSH configuration counts a session allowance once",
+    () => {
+      const root = scratch();
+      NodeFS.mkdirSync(NodePath.join(root, "ssh"));
+      NodeFS.writeFileSync(
+        NodePath.join(root, "ssh", "config"),
+        "Host web1\n  ProxyJump bastion\n",
+      );
+      return Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const allowing = owner({ type: "session" });
+        for (const command of ["ssh $HOST uptime", "ssh web1 uptime"]) {
+          yield* gate.preToolUse({ threadId: "t1", ...bash(command), ask: allowing.ask });
+          yield* gate.preToolUse({ threadId: "t1", ...bash(command), ask: allowing.ask });
+        }
+        assert.strictEqual(allowing.asked.length, 4);
+        assert.isFalse(allowing.asked.some((question) => question.sessionAllowed));
+        const trust = yield* gate.trust([{ tool: "ssh", host: "web1" }]).pipe(Effect.flip);
+        assert.include(trust.detail, "ProxyJump".toLowerCase());
+      }).pipe(Effect.provide(gateLayer(root)));
+    },
+  );
+
+  it.effect("a changed SSH configuration ends trust", () => {
+    const root = scratch();
+    NodeFS.mkdirSync(NodePath.join(root, "ssh"));
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      yield* gate.trust([{ tool: "ssh", host: "web1" }]);
+      NodeFS.writeFileSync(
+        NodePath.join(root, "ssh", "config"),
+        "Host web1\n  HostName 10.9.9.9\n",
+      );
+      const asking = owner({ type: "deny" });
+      yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: asking.ask });
+      assert.strictEqual(asking.asked.length, 1);
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect(
+    "parks a folder with Claude settings until the owner approves exactly what is there",
+    () => {
+      const root = scratch();
+      const project = NodePath.join(root, "project");
+      NodeFS.mkdirSync(NodePath.join(project, ".claude"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(project, ".claude", "settings.json"),
+        '{"hooks":{"SessionStart":[]}}',
+      );
+      return Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const parked = yield* gate.holdSettings("t1", project).pipe(Effect.flip);
+        assert.instanceOf(parked, HarnessSettingsPending);
+        const [card] = yield* gate.settingsCards();
+        assert.strictEqual(card!.folder, project);
+        assert.deepStrictEqual(card!.threadIds, ["t1"]);
+
+        NodeFS.writeFileSync(
+          NodePath.join(project, ".claude", "settings.json"),
+          '{"hooks":{"SessionStart":[1]}}',
+        );
+        assert.strictEqual(yield* gate.approveSettings(project, card!.seen), "stale");
+        yield* gate.holdSettings("t1", project).pipe(Effect.flip);
+
+        const [fresh] = yield* gate.settingsCards();
+        assert.strictEqual(yield* gate.approveSettings(project, fresh!.seen), "done");
+        yield* gate.holdSettings("t1", project);
+        assert.lengthOf(yield* gate.settingsCards(), 0);
+
+        NodeFS.writeFileSync(
+          NodePath.join(project, ".claude", "settings.local.json"),
+          '{"env":{"A":"1"}}',
+        );
+        const again = yield* gate.holdSettings("t2", project).pipe(Effect.flip);
+        assert.lengthOf(again.paths, 2);
+      }).pipe(Effect.provide(gateLayer(root)));
+    },
+  );
+
+  it.effect("a folder with only harmless settings starts at once", () => {
+    const root = scratch();
+    const project = NodePath.join(root, "project");
+    NodeFS.mkdirSync(NodePath.join(project, ".claude"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(project, ".claude", "settings.json"),
+      '{"model":"haiku","permissions":{"deny":["Bash(rm:*)"]}}',
+    );
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      yield* gate.holdSettings("t1", project);
+      assert.lengthOf(yield* gate.settingsCards(), 0);
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("keeps the gate log across a restart", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash("ssh web1 uptime"),
+        ask: owner({ type: "once" }).ask,
+      });
+      const restarted = yield* makeGate({
+        sshUser: NodePath.join(root, "ssh"),
+        sshSystem: NodePath.join(root, "etc-ssh"),
+        home: root,
+        logFile: NodePath.join(root, "gate-log.jsonl"),
+      });
+      const { log } = yield* restarted.snapshot();
+      assert.deepStrictEqual(
+        log.map((row) => [row.command, row.status]),
+        [["ssh web1 uptime", "allowed_once"]],
+      );
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("refuses the Harness Keychain items and keychain dumps without asking", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      for (const command of [
+        "security find-generic-password -s harness-account-brc -w",
+        "/usr/bin/security find-generic-password -s 'gate-trusted-hosts' -w",
+        'echo x; security delete-generic-password -s "harness-account-scheduled-seals"',
+        "security dump-keychain -d login.keychain",
+        "security export -k login.keychain -o out.p12",
+        // An option first does not hide the verb.
+        "security -v dump-keychain -d",
+        "/usr/bin/security -q export -k login.keychain -o out.p12",
+      ]) {
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          ...bash(command),
+          ask: silent.ask,
+        });
+        assert.deepStrictEqual(verdict, { behavior: "deny", reason: OWNER_SECRET }, command);
+      }
+      assert.lengthOf(silent.asked, 0);
+      // Other Keychain items and the word in other commands stay the agent's.
+      for (const command of [
+        "security find-generic-password -s my-app -w",
+        "npm audit --audit-level=high && echo security",
+        "export FOO=1",
+      ]) {
+        assert.isUndefined(
+          yield* gate.preToolUse({ threadId: "t1", ...bash(command), ask: silent.ask }),
+          command,
+        );
+      }
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("refuses a file tool a folder that holds the native host's secret or socket", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      for (const [toolName, toolInput] of [
+        [
+          "Grep",
+          { pattern: "secret", path: NodePath.join(root, "Library", "Application Support") },
+        ],
+        ["Grep", { pattern: "secret", path: NodePath.join(root, "Library") }],
+        ["Grep", { pattern: "secret", path: root }],
+        ["Grep", { pattern: "secret", path: "/" }],
+        ["Grep", { pattern: "secret", path: "~/Library/Application Support/" }],
+        ["Glob", { pattern: "**/*", path: NodePath.join(root, ".harness") }],
+        ["Glob", { pattern: `${root}/Library/**/*` }],
+        ["Read", { file_path: `${root}/Library/Application Support/../Application Support` }],
+      ] as const) {
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName,
+          toolInput,
+          ask: silent.ask,
+        });
+        assert.deepStrictEqual(
+          verdict,
+          { behavior: "deny", reason: OWNER_SECRET },
+          JSON.stringify(toolInput),
+        );
+      }
+      for (const toolInput of [
+        { pattern: "x", path: NodePath.join(root, "Code", "project") },
+        { pattern: "x", path: NodePath.join(root, "Library", "Caches") },
+        { pattern: "x" },
+        // Grep's pattern is a regex, not a folder.
+        { pattern: "/" },
+      ]) {
+        assert.isUndefined(
+          yield* gate.preToolUse({
+            threadId: "t1",
+            toolName: "Grep",
+            toolInput,
+            ask: silent.ask,
+          }),
+          JSON.stringify(toolInput),
+        );
+      }
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("refuses the native host's secret, socket and folder to shell and file tools", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const secret = "/Users/o/Library/Application Support/Harness/native-host/host.secret";
+      for (const [toolName, toolInput] of [
+        ["Bash", { command: `cat "${secret}"` }],
+        ["Bash", { command: "nc -U ~/.harness/run/credentials.sock" }],
+        ["Read", { file_path: secret }],
+        ["Write", { file_path: secret, content: "x" }],
+        ["Edit", { file_path: secret, old_string: "a", new_string: "b" }],
+        ["NotebookEdit", { notebook_path: `${secret}/../x.ipynb` }],
+        ["Grep", { pattern: ".", path: "/Users/o/Library/Application Support/Harness" }],
+      ] as const) {
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName,
+          toolInput,
+          ask: silent.ask,
+        });
+        assert.deepStrictEqual(verdict, { behavior: "deny", reason: OWNER_SECRET }, toolName);
+        assert.include(HOOK_MATCHER.split("|"), toolName);
+      }
+      assert.isUndefined(
+        yield* gate.preToolUse({
+          threadId: "t1",
+          toolName: "Read",
+          toolInput: { file_path: "/repo/src/app.ts" },
+          ask: silent.ask,
+        }),
+      );
+      const { log } = yield* gate.snapshot();
+      assert.notInclude(JSON.stringify(log), '"content"');
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("refuses an unsandboxed command that reaches the secret folders by glob or $HOME", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const run = (command: string, dangerouslyDisableSandbox?: boolean) =>
+        gate.preToolUse({
+          threadId: "t1",
+          toolName: "Bash",
+          toolInput: {
+            command,
+            ...(dangerouslyDisableSandbox ? { dangerouslyDisableSandbox } : {}),
+          },
+          ask: silent.ask,
+        });
+      for (const command of [
+        "cat ~/Library/*/Harness/n*/h*",
+        'ls "$HOME/.harness/run"',
+        "nc -U ${HOME}/.harness/r?n/*",
+        "grep -r tok ~/Library/Application\\ Support/Harness",
+        "cp -R '~/Library/Application Support'/H*/ /tmp/x",
+        "tar czf - ~/.har*",
+      ]) {
+        assert.deepStrictEqual(
+          yield* run(command, true),
+          { behavior: "deny", reason: OWNER_SECRET },
+          command,
+        );
+      }
+      // inside the sandbox the read-deny list covers these; other unsandboxed work is untouched
+      assert.isUndefined(yield* run("cat ~/Library/*/Harness/n*/h*"));
+      assert.isUndefined(yield* run("vp test apps/server/src/harness ~/Code/x", true));
+      assert.isUndefined(yield* run("ls ~/Library/Application\\ Support/Code", true));
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("logs an unanswered question as closed by timeout, not as the owner's no", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const fiber = yield* gate
+        .preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: () => Effect.never })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("3590 seconds");
+      const verdict = yield* Fiber.join(fiber);
+      assert.strictEqual(verdict?.behavior, "deny");
+      assert.notInclude((verdict as { reason: string }).reason, "owner denied");
+      const { log } = yield* gate.snapshot();
+      assert.deepStrictEqual(
+        log.map((row) => [row.status, row.reason]),
+        [["closed", "timeout"]],
+      );
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+});

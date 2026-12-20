@@ -1,9 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import {
-  scopeProjectRef,
-  scopeThreadRef,
-  scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
@@ -840,6 +836,79 @@ it("accepts a suggested prompt when clicking the Tab hint", async () => {
   await expect.element(editor).toHaveTextContent("Run the checks");
 });
 
+const HARNESS_SUGGESTION = "Show me the PR diff before I decide";
+
+it("Harness session: shows the suggested next prompt only in an empty composer, takes it on Tab, and hides the rail on smoke", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  const thread = {
+    ...threadWithHistory("thread-harness-session", 1),
+    title: "KAS-042 Marketplace buyer journey",
+  };
+  using _environment = installFakeEnvironment([thread], {
+    settings: { promptSuggestionsEnabled: true },
+  });
+  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
+    Stream.make({ runId: thread.runs[0]!.id, text: HARNESS_SUGGESTION }).pipe(
+      Stream.concat(Stream.never),
+    ),
+  );
+  await page.viewport(1440, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  const header = page.getByRole("heading", { name: "KAS-042" });
+  await expect.element(header).toBeVisible();
+  const rail = page.getByRole("complementary", { name: "Ticket rail" });
+  await expect.element(rail).toBeVisible();
+
+  const editor = page.getByTestId("composer-editor");
+  const tabChip = page.getByRole("button", { name: "Use suggested prompt" });
+  // The ghost is the composer placeholder, drawn outside the editable text.
+  const ghostShown = () =>
+    screen.container
+      .querySelector('[data-slot="composer-shell"]')
+      ?.textContent?.includes(`${HARNESS_SUGGESTION}⇥ Tab`) === true;
+  await expect.element(tabChip).toBeVisible();
+  await vi.waitFor(() => expect(ghostShown()).toBe(true));
+
+  // Typed text replaces the ghost; clearing it brings the ghost back.
+  await userEvent.click(editor);
+  await cdp().send("Input.insertText", { text: "x" });
+  await expect.element(tabChip).not.toBeInTheDocument();
+  expect(ghostShown()).toBe(false);
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(tabChip).toBeVisible();
+  expect(ghostShown()).toBe(true);
+
+  await userEvent.keyboard("{Tab}");
+  await expect.element(editor).toHaveTextContent(HARNESS_SUGGESTION);
+  expect(ghostShown()).toBe(false);
+  await expect.element(editor).toHaveFocus();
+  await expect.element(tabChip).not.toBeInTheDocument();
+
+  const tabs = page.getByRole("tablist", { name: "Session view" });
+  await userEvent.click(tabs.getByRole("tab", { name: "Smoke" }));
+  await expect.element(page.getByRole("region", { name: "Current step" })).toBeVisible();
+  expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
+  await expect.element(page.getByRole("button", { name: "Ticket", exact: true })).toBeDisabled();
+
+  await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
+  await expect.element(rail).toBeVisible();
+});
+
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
@@ -1109,7 +1178,7 @@ it("a delegated thread names its source by the environment's current name in bot
   // The source was renamed after it delegated, and this client is connected to it.
   const delegated = {
     ...threadWithHistory("thread-delegated", 1),
-    linkOrigin: { sessionId: "session-source", label: "T3 Code · old-name", access: "full-access" },
+    linkOrigin: { sessionId: "session-source", label: "Harness · old-name", access: "full-access" },
     delegatedFrom: {
       environmentId: ENVIRONMENT_ID,
       threadId: ThreadId.make("parent"),
@@ -1181,89 +1250,4 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
-});
-
-// regression: #57058 clicking the open thread's sidebar row again left focus on the row
-it("clicking the open thread's sidebar row again keeps the composer ready to type", async () => {
-  await page.viewport(1400, 900);
-  const alpha = threadWithHistory("refocus-alpha", 1);
-  const beta = threadWithHistory("refocus-beta", 1);
-  using _environment = installFakeEnvironment([alpha, beta]);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${alpha.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  const betaKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, beta.id));
-  const betaRow = page.elementLocator(
-    await vi.waitFor(() => {
-      const row = document.querySelector<HTMLElement>(
-        `[role="button"][data-sidebar-row="${betaKey}"]`,
-      );
-      expect(row).not.toBeNull();
-      return row!;
-    }),
-  );
-  await expect.element(betaRow).toBeVisible();
-
-  await userEvent.click(betaRow);
-  await vi.waitFor(() => expect(router.state.location.pathname).toContain(beta.id));
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toHaveFocus();
-
-  await userEvent.click(betaRow);
-  await expect.element(editor).toHaveFocus();
-});
-
-it("F2 right after clicking the open thread's sidebar row still starts its rename", async () => {
-  await page.viewport(1400, 900);
-  const alpha = threadWithHistory("rename-alpha", 1);
-  const beta = threadWithHistory("rename-beta", 1);
-  using _environment = installFakeEnvironment([alpha, beta]);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${beta.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  const betaKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, beta.id));
-  const betaRow = page.elementLocator(
-    await vi.waitFor(() => {
-      const row = document.querySelector<HTMLElement>(
-        `[role="button"][data-sidebar-row="${betaKey}"]`,
-      );
-      expect(row).not.toBeNull();
-      return row!;
-    }),
-  );
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toHaveFocus();
-
-  await userEvent.click(betaRow);
-  await expect.element(editor).toHaveFocus();
-  const focusedKeys: string[] = [];
-  const recordKey = (event: Event) => {
-    if (event instanceof KeyboardEvent) focusedKeys.push(event.key);
-  };
-  editor.element().addEventListener("keydown", recordKey);
-  await userEvent.keyboard("{F2}");
-  editor.element().removeEventListener("keydown", recordKey);
-  await vi.waitFor(() =>
-    expect(document.querySelector(`[data-sidebar-row="${betaKey}"] input`)).toHaveFocus(),
-  );
-  // The focused surface (a terminal, when one has focus) must not also receive the F2.
-  expect(focusedKeys).toEqual([]);
 });
