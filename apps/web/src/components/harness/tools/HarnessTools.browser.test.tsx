@@ -100,10 +100,42 @@ describe("Harness tool screens", () => {
     await userEvent.click(page.getByRole("button", { name: "Link", exact: true }).nth(0));
     const dialog = page.getByRole("alertdialog");
     const loads = projects.mock.calls.length;
+    let finishReload = () => {};
+    projects.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finishReload = resolve));
+      return mockHarnessSource.projects();
+    });
     await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
-    await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
     expect(linkProject).toHaveBeenCalledWith(12, "~/Code/nordpresta");
     await vi.waitFor(() => expect(projects.mock.calls.length).toBeGreaterThan(loads));
+    // While the list reloads the dialog stays open with the reason, and after it too.
+    await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
+    finishReload();
+    await expect.element(page.getByText("existing", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
+  });
+
+  it("disables Link for a project that gives no folder", async () => {
+    const linkProject = vi.fn(mockHarnessSource.linkProject);
+    const projects = () =>
+      Promise.resolve({
+        root: "~/Code",
+        projects: [
+          {
+            invoyerProjectId: 7,
+            name: "...",
+            folder: "",
+            linked: false,
+            runningSessions: 0,
+            choices: [],
+          },
+        ],
+      });
+    await using _screen = await render(withSource({ projects, linkProject }, <ProjectsScreen />));
+    const link = page.getByRole("button", { name: "Link", exact: true });
+    await expect.element(link).toBeDisabled();
+    await expect.element(page.getByText("new", { exact: true })).not.toBeInTheDocument();
+    expect(linkProject).not.toHaveBeenCalled();
   });
 
   it("posts a client draft only on Approve and post, with the owner's edit", async () => {

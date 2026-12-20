@@ -35,6 +35,7 @@ describe("projectSlug", () => {
     assert.deepStrictEqual(slugVariants("BRC API"), ["brc-api"]);
     assert.deepStrictEqual(slugVariants(".."), []);
     assert.deepStrictEqual(slugVariants("a/b"), ["a-b"]);
+    assert.deepStrictEqual(slugVariants(".config"), ["config"]);
   });
 
   it("adds -2, -3 on a clash", () => {
@@ -56,7 +57,12 @@ const fakeWorkspaces = () => {
   const stopped: Array<string> = [];
   const t3: Array<{ folder: string; title: string }> = [];
   const service = ProjectWorkspaces.of({
-    ensureProject: (input) => Effect.sync(() => void ensured.push(input)),
+    // Like the real service: a linked folder also becomes a T3 project.
+    ensureProject: (input) =>
+      Effect.sync(() => {
+        ensured.push(input);
+        if (!t3.some((entry) => entry.folder === input.folder)) t3.push(input);
+      }),
     projectFolders: () => Effect.sync(() => [...t3]),
     runningSessions: (folder) => Effect.sync(() => running.get(folder) ?? 0),
     stopSessions: (folder) =>
@@ -352,6 +358,31 @@ it_("ProjectFolders", (it) => {
       ]);
       assert.deepStrictEqual(listed.projects[2]!.choices, [
         { folder: path.join(root, "kasdar-2"), existing: false },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never offers the root, an ancestor of it or home as a T3 folder", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, root, folders, workspaces } = yield* setup;
+      yield* fileSystem.makeDirectory(root);
+      for (const folder of [root, home, path.dirname(home)]) {
+        workspaces.t3.push({ folder, title: "Code" });
+      }
+      const listed = yield* folders.list([{ id: 1, name: "Code" }]);
+      assert.deepStrictEqual(listed.projects[0]!.choices, [
+        { folder: path.join(root, "code"), existing: false },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never offers a hidden folder", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      yield* fileSystem.makeDirectory(path.join(root, ".config"), { recursive: true });
+      const listed = yield* folders.list([{ id: 1, name: ".config" }]);
+      assert.deepStrictEqual(listed.projects[0]!.choices, [
+        { folder: path.join(root, "config"), existing: false },
       ]);
     }).pipe(Effect.scoped),
   );

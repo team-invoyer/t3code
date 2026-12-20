@@ -43,6 +43,11 @@ type Scan = {
   readonly root: string;
   readonly onDisk: ReadonlyArray<string>;
   readonly t3Folders: ReadonlyArray<{ readonly folder: string; readonly title: string }>;
+  /** realKey of each link's folder, by Invoyer project id. */
+  readonly linkKeys: ReadonlyMap<number, string>;
+  /** realKeys of folders never offered from T3: the root, its ancestors and home. */
+  readonly rootKey: string;
+  readonly homeKey: string;
 };
 
 export class ProjectFolders extends Context.Service<
@@ -92,16 +97,6 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
-  // What `list` and `link` read once per call: the root's entries and the T3 projects' folders.
-  const scan = Effect.fn("ProjectFolders.scan")(function* (state: State): Effect.fn.Return<Scan> {
-    const root = rootOf(state);
-    const onDisk = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
-    const t3Folders = yield* workspaces
-      .projectFolders()
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<{ folder: string; title: string }> => []));
-    return { root, onDisk, t3Folders };
-  });
-
   // macOS folders are case-insensitive, and a folder may be reached through a symlinked parent.
   const realKey = (folder: string) =>
     fileSystem.realPath(folder).pipe(
@@ -113,6 +108,29 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => folder),
       Effect.map((real) => real.toLowerCase()),
     );
+
+  // What `list` and `link` read once per call: the root's entries, the T3 projects' folders and
+  // the real paths of the links' folders.
+  const scan = Effect.fn("ProjectFolders.scan")(function* (state: State): Effect.fn.Return<Scan> {
+    const root = rootOf(state);
+    const onDisk = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
+    const t3Folders = yield* workspaces
+      .projectFolders()
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<{ folder: string; title: string }> => []));
+    const linkKeys = new Map(
+      yield* Effect.forEach(state.links, (link) =>
+        Effect.map(realKey(link.folder), (key) => [link.invoyerProjectId, key] as const),
+      ),
+    );
+    return {
+      root,
+      onDisk,
+      t3Folders,
+      linkKeys,
+      rootKey: yield* realKey(root),
+      homeKey: yield* realKey(home),
+    };
+  });
 
   const isDirectory = (folder: string) =>
     fileSystem.stat(folder).pipe(
@@ -129,11 +147,12 @@ const make = Effect.gen(function* () {
   const candidatesOf = Effect.fn("ProjectFolders.candidatesOf")(function* (
     state: State,
     project: TicketProject,
-    { root, onDisk, t3Folders }: Scan,
+    { root, onDisk, t3Folders, linkKeys, rootKey, homeKey }: Scan,
   ) {
     const own = state.links.find((link) => link.invoyerProjectId === project.id);
     const others = state.links.filter((link) => link.invoyerProjectId !== project.id);
-    const held = new Set(yield* Effect.forEach(others, (link) => realKey(link.folder)));
+    const held = new Set([...linkKeys].filter(([id]) => id !== project.id).map(([, key]) => key));
+    const ownKey = linkKeys.get(project.id);
     const variants = new Set(slugVariants(project.name));
     const choices: Array<HarnessProjectFolderChoice> = [];
     const seen = new Set<string>();
@@ -147,14 +166,13 @@ const make = Effect.gen(function* () {
     for (const t3 of t3Folders) {
       const matches =
         variants.has(projectSlug(t3.title)) || variants.has(path.basename(t3.folder).toLowerCase());
-      if (
-        matches &&
-        path.isAbsolute(t3.folder) &&
-        !isFilesystemRoot(path.resolve(t3.folder), path) &&
-        (yield* isDirectory(t3.folder))
-      ) {
-        yield* offer(t3.folder, true);
-      }
+      if (!matches || !path.isAbsolute(t3.folder)) continue;
+      if (isFilesystemRoot(path.resolve(t3.folder), path)) continue;
+      const key = yield* realKey(t3.folder);
+      // The project's kept folder is offered after the root's folders, not here (repo first).
+      if (key === ownKey || key === homeKey || key === rootKey) continue;
+      if (rootKey.startsWith(key.endsWith(path.sep) ? key : key + path.sep)) continue;
+      if (yield* isDirectory(t3.folder)) yield* offer(t3.folder, true);
     }
     for (const name of onDisk) {
       if (variants.has(name.toLowerCase()) && (yield* isPlainFolder(root, name))) {

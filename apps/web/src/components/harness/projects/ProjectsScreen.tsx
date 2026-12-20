@@ -56,8 +56,13 @@ export function ProjectsScreen() {
 
   // Each Link click opens a fresh dialog (`opened` keys it), so no pick or error carries over.
   const [linkRequest, setLinkRequest] = useState<{ id: number; opened: number } | null>(null);
+  // The dialog reads the last ready list, so a reload after a refusal does not close it.
+  const [lastProjects, setLastProjects] = useState(projects);
+  if (list.status === "ready" && lastProjects !== list.data.projects) {
+    setLastProjects(list.data.projects);
+  }
   const linking =
-    projects.find((row) => row.invoyerProjectId === linkRequest?.id && !row.linked) ?? null;
+    lastProjects.find((row) => row.invoyerProjectId === linkRequest?.id && !row.linked) ?? null;
 
   return (
     <HarnessPage
@@ -116,12 +121,17 @@ export function ProjectsScreen() {
                   <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
                 ) : (
                   <span className="grow text-xs text-label-tertiary">
-                    <span className="font-mono">{row.folder}</span> ·{" "}
-                    <span>
-                      {row.choices[0]?.existing
-                        ? gt({ context: "folder already on disk" })`existing`
-                        : gt({ context: "folder made on Link" })`new`}
-                    </span>
+                    <span className="font-mono">{row.folder}</span>
+                    {row.choices.length > 0 ? (
+                      <>
+                        {" · "}
+                        <span>
+                          {row.choices[0]?.existing
+                            ? gt({ context: "folder already on disk" })`existing`
+                            : gt({ context: "folder made on Link" })`new`}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                 )}
                 <span className="w-27.5 shrink-0 text-xs text-label-secondary">
@@ -134,7 +144,8 @@ export function ProjectsScreen() {
                 ) : (
                   <button
                     type="button"
-                    className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text"
+                    className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
+                    disabled={row.choices.length === 0}
                     onClick={() =>
                       setLinkRequest((last) => ({
                         id: row.invoyerProjectId,
@@ -458,7 +469,7 @@ function LinkProject(props: {
           <AlertDialogClose render={<Button variant="outline" />} disabled={busy}>
             {gt`Cancel`}
           </AlertDialogClose>
-          <Button onClick={confirm} disabled={busy || (choices.length > 0 && chosen === null)}>
+          <Button onClick={confirm} disabled={busy || chosen === null}>
             {gt({ context: "verb, links a project to its folder" })`Link`}
           </Button>
         </AlertDialogFooter>
