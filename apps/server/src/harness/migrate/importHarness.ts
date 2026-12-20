@@ -80,7 +80,7 @@ export const readOldHarness = (path: string) =>
   });
 
 /** The old app's Keychain item, read with `security`; the owner may be asked to allow it. */
-export const readOldKeychainItem = Effect.fn("HarnessImport.readOldKeychainItem")(function* (
+const readOldKeychainItem = Effect.fn("HarnessImport.readOldKeychainItem")(function* (
   accountKey: string,
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
@@ -170,7 +170,7 @@ const encodeJson = (value: unknown) =>
     ),
   );
 
-export const importTaskId = (oldId: number) => `scheduled-task:harness-import-${oldId}`;
+const importTaskId = (oldId: number) => `scheduled-task:harness-import-${oldId}`;
 
 export const importHarness = Effect.fn("HarnessImport.run")(function* (input: {
   readonly source: OldHarness;

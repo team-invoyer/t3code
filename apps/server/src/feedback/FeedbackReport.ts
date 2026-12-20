@@ -213,6 +213,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 policy templates",
   "t3 policy settings",
   "t3 triage",
+  "t3 import-harness",
   "t3 connect",
   "t3 connect link",
   "t3 connect login",

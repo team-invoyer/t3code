@@ -8,7 +8,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { HarnessPushSettings } from "@t3tools/contracts/settings";
-import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../config.ts";

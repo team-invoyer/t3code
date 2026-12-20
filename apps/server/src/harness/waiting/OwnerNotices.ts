@@ -33,7 +33,7 @@ export class OwnerNotices extends Context.Service<
   }
 >()("t3/harness/waiting/OwnerNotices") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const store = yield* jsonState("harness-owner-notices.json", StateSchema, {
     notices: [],
   } as State);

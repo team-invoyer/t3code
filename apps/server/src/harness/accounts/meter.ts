@@ -41,7 +41,7 @@ const windowsOf = (meter: Meter): ReadonlyArray<Window> =>
   [meter.fiveHour, meter.sevenDay].filter((window): window is Window => window !== null);
 
 /** Overage that still pays for the turn: the limit refused nothing. */
-export const overageAllowed = (info: SDKRateLimitInfo) =>
+const overageAllowed = (info: SDKRateLimitInfo) =>
   info.overageStatus === "allowed" ||
   info.overageStatus === "allowed_warning" ||
   info.isUsingOverage === true ||

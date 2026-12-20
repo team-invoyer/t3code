@@ -16,7 +16,7 @@ export const HARNESS_ARCHIVE_RPC_SCOPES = {
   [HARNESS_ARCHIVE_WS_METHODS.list]: AuthAccessReadScope,
 } as const;
 
-export const HARNESS_ARCHIVE_PAGE_MAX = 100;
+const HARNESS_ARCHIVE_PAGE_MAX = 100;
 
 export const HarnessArchiveListInput = Schema.Struct({
   /** The last `oldId` of the previous page; null for the first page. */

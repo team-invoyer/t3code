@@ -228,7 +228,7 @@ export const peerProcess = async (socket: NodeNet.Socket): Promise<PeerProcess |
  * host is. The host secret alone is a file an agent could read. Any doubt (an lsof that times
  * out included) refuses.
  */
-export const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean> => {
+const peerIsChromeHost = async (socket: NodeNet.Socket): Promise<boolean> => {
   const peer = await peerProcess(socket);
   return peer !== null && isChromeExecutable(peer.parentPath);
 };

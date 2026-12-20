@@ -65,6 +65,8 @@
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
         "src/provider/testFixtures/*.mjs",
+        // The Harness Keychain helper's manual build script (run by the owner, and by keychain.test).
+        "native/harness-keychain/build.mjs",
         // graphqlgen reads its config.
         "graphql.config.ts",
       ],

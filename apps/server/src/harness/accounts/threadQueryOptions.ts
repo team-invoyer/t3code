@@ -34,7 +34,7 @@ export const threadNeeds = (thread: ThreadFacts): SessionNeeds => ({
 });
 
 /** The threads whose ticket a unit or fork without its own runs under, nearest first. */
-export const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null> => [
+const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null> => [
   thread.lineage.parentThreadId,
   thread.delegatedFrom?.threadId ?? null,
 ];
