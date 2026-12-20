@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
-import { HarnessSettingsClientContext, type HarnessSettingsClient } from "./harnessSettingsClient";
+import { refreshProjects } from "../HarnessDataProviders";
+import { refreshWaitingItems } from "../waiting/harnessWaitingData";
+import {
+  connectThenRefresh,
+  HarnessSettingsClientContext,
+  INVOYER_REFRESHERS,
+  type HarnessSettingsClient,
+} from "./harnessSettingsClient";
 import { HarnessSettingsPage } from "./HarnessSettingsPage";
 
 const NEW_TOKEN = "invoyer-SENTINEL-token";
@@ -63,5 +70,18 @@ describe("Harness settings", () => {
     for (const input of document.querySelectorAll("input")) {
       expect(input.value).not.toContain("SENTINEL");
     }
+  });
+
+  it("a connected Invoyer token rereads Projects and Waiting; a refused one does not", async () => {
+    expect(INVOYER_REFRESHERS).toEqual([refreshProjects, refreshWaitingItems]);
+    const refreshed: string[] = [];
+    const refreshers = [() => refreshed.push("projects"), () => refreshed.push("waiting")];
+
+    await connectThenRefresh(async () => ({ _tag: "Failure" }), refreshers);
+    expect(refreshed).toEqual([]);
+
+    const result = await connectThenRefresh(async () => ({ _tag: "Success" }), refreshers);
+    expect(result._tag).toBe("Success");
+    expect(refreshed).toEqual(["projects", "waiting"]);
   });
 });

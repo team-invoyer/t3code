@@ -9,6 +9,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { HarnessDataState } from "../accounts/harnessAccountsClient";
+import { refreshProjects } from "../HarnessDataProviders";
+import { refreshWaitingItems } from "../waiting/harnessWaitingData";
 
 export interface InvoyerConnection {
   readonly connected: boolean;
@@ -47,6 +49,18 @@ export function useHarnessSettingsClient(): HarnessSettingsClient {
 
 const INVOYER_TRACKER = "invoyer";
 
+/** What a new Invoyer token changes: both lists were read with the old token, or with none. */
+export const INVOYER_REFRESHERS: ReadonlyArray<() => void> = [refreshProjects, refreshWaitingItems];
+
+export async function connectThenRefresh<R extends { readonly _tag: string }>(
+  connect: () => Promise<R>,
+  refreshers: ReadonlyArray<() => void>,
+): Promise<R> {
+  const result = await connect();
+  if (result._tag === "Success") for (const refresh of refreshers) refresh();
+  return result;
+}
+
 function InvoyerProvider(props: { environmentId: EnvironmentId; children: ReactNode }) {
   const outer = useHarnessSettingsClient();
   const query = useEnvironmentQuery(
@@ -71,10 +85,14 @@ function InvoyerProvider(props: { environmentId: EnvironmentId; children: ReactN
           };
   const replaceInvoyerToken = async (token: string) => {
     if (tracker === undefined) throw new Error("This server has no Invoyer connection.");
-    const result = await connect({
-      environmentId: props.environmentId,
-      input: { tracker: tracker.tracker, token: token.trim() },
-    });
+    const result = await connectThenRefresh(
+      () =>
+        connect({
+          environmentId: props.environmentId,
+          input: { tracker: tracker.tracker, token: token.trim() },
+        }),
+      INVOYER_REFRESHERS,
+    );
     if (result._tag !== "Success") throw squashAtomCommandFailure(result);
   };
   return (
