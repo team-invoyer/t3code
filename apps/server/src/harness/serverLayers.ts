@@ -235,6 +235,12 @@ const layerEnginePort = Layer.effectContext(
       startTicketSession: Effect.fn("HarnessEngine.startTicketSession")(function* (input) {
         return yield* (yield* engine).startTicketSession(input);
       }),
+      ticketCoordinators: Effect.fn("HarnessEngine.ticketCoordinators")(function* () {
+        return yield* (yield* engine).ticketCoordinators();
+      }),
+      continueTicketSession: Effect.fn("HarnessEngine.continueTicketSession")(function* (input) {
+        return yield* (yield* engine).continueTicketSession(input);
+      }),
       notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
         return yield* (yield* engine).notifyOwner(item);
       }),

@@ -1,9 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- randomUUID only makes dispatch command and night-run thread ids unique; nothing replays or seeds them.
 import * as NodeCrypto from "node:crypto";
 
-import { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  ThreadId,
+  isListedThreadLineage,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
@@ -26,6 +35,13 @@ import { PARKED_TOPIC } from "./UnitBoard.ts";
 
 const failWith = (operation: string) => (cause: { readonly message: string }) =>
   new HarnessEngineError({ operation, detail: cause.message });
+
+const coordinatorState = (shell: OrchestrationV2ThreadShell): HarnessCoordinatorState =>
+  shell.pendingRuntimeRequest !== null
+    ? "waiting"
+    : shell.activeRunId !== null
+      ? "working"
+      : "idle";
 
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -57,6 +73,100 @@ export const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(Effect.asVoid, Effect.mapError(failWith(`send ${label}`)));
+  };
+
+  const startTicketSession = Effect.fn("HarnessEngine.startTicketSession")(function* (input: {
+    readonly code: string;
+    readonly title: string;
+    readonly folder: string;
+    readonly unattended: boolean;
+  }) {
+    const project = yield* projects
+      .getByWorkspaceRoot(input.folder)
+      .pipe(Effect.mapError(failWith("startTicketSession")));
+    if (Option.isNone(project)) {
+      return yield* new HarnessEngineError({
+        operation: "startTicketSession",
+        detail: `no project at ${input.folder}`,
+      });
+    }
+    const current = yield* settings.getSettings.pipe(
+      Effect.mapError(failWith("startTicketSession")),
+    );
+    if (current.defaultModelSelection === null) {
+      return yield* new HarnessEngineError({
+        operation: "startTicketSession",
+        detail: "no default model is set",
+      });
+    }
+    // Marked before it exists, so its first turn already runs without Chrome on a token account.
+    const threadId = ThreadId.make(
+      `thread:${input.unattended ? "harness-night" : "harness-ticket"}:${NodeCrypto.randomUUID()}`,
+    );
+    if (input.unattended && Option.isSome(router)) {
+      yield* router.value
+        .markUnattended(threadId)
+        .pipe(Effect.mapError(failWith("startTicketSession")));
+    }
+    const launched = yield* launches
+      .launch({
+        commandId: CommandId.make(`harness:ticket:${input.code}:${NodeCrypto.randomUUID()}`),
+        threadId,
+        projectId: project.value.id,
+        title: input.title,
+        modelSelection: current.defaultModelSelection,
+        runtimeMode: current.defaultRuntimeMode,
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        ticketCode: input.code,
+        initialMessage: { text: input.code, attachments: [] },
+        // The owner's Start click is their own first turn; the night queue's is the server's.
+        ...(input.unattended
+          ? { createdBy: "agent" as const, creationSource: "server" as const }
+          : { createdBy: "user" as const, creationSource: "web" as const }),
+      })
+      .pipe(Effect.mapError(failWith("startTicketSession")));
+    return launched.threadId as string;
+  });
+
+  // The newest open root session per ticket; a rollover leaves the older one unarchived.
+  const coordinators = Effect.fn("HarnessEngine.ticketCoordinators")(function* () {
+    const { threads: shells } = yield* threads
+      .getShellSnapshot({ location: "active" })
+      .pipe(Effect.mapError(failWith("ticketCoordinators")));
+    const newest = new Map<string, OrchestrationV2ThreadShell>();
+    for (const shell of shells) {
+      if (
+        shell.archivedAt !== null ||
+        shell.lineage.parentThreadId !== null ||
+        !isListedThreadLineage(shell.lineage)
+      ) {
+        continue;
+      }
+      const code = ticketCodeOf(shell);
+      const seen = code === null ? undefined : newest.get(code);
+      if (
+        code !== null &&
+        (seen === undefined || DateTime.isGreaterThan(shell.createdAt, seen.createdAt))
+      ) {
+        newest.set(code, shell);
+      }
+    }
+    return Array.from(newest, ([code, shell]) => ({
+      code,
+      threadId: shell.id as string,
+      state: coordinatorState(shell),
+    }));
+  });
+
+  const ticketLocks = new Map<string, Semaphore.Semaphore>();
+  const ticketLock = (code: string) => {
+    let lock = ticketLocks.get(code);
+    if (lock === undefined) {
+      lock = Semaphore.makeUnsafe(1);
+      ticketLocks.set(code, lock);
+    }
+    return lock;
   };
 
   return HarnessEngine.of({
@@ -130,49 +240,19 @@ export const make = Effect.gen(function* () {
       );
     }),
 
-    startTicketSession: Effect.fn("HarnessEngine.startTicketSession")(function* (input) {
-      const project = yield* projects
-        .getByWorkspaceRoot(input.folder)
-        .pipe(Effect.mapError(failWith("startTicketSession")));
-      if (Option.isNone(project)) {
-        return yield* new HarnessEngineError({
-          operation: "startTicketSession",
-          detail: `no project at ${input.folder}`,
-        });
-      }
-      const current = yield* settings.getSettings.pipe(
-        Effect.mapError(failWith("startTicketSession")),
+    startTicketSession,
+
+    ticketCoordinators: coordinators,
+
+    continueTicketSession: Effect.fn("HarnessEngine.continueTicketSession")(function* (input) {
+      return yield* ticketLock(input.code).withPermits(1)(
+        Effect.gen(function* () {
+          const open = (yield* coordinators()).find((entry) => entry.code === input.code);
+          if (open !== undefined) return { threadId: open.threadId, reopened: true };
+          const threadId = yield* startTicketSession({ ...input, unattended: false });
+          return { threadId, reopened: false };
+        }),
       );
-      if (current.defaultModelSelection === null) {
-        return yield* new HarnessEngineError({
-          operation: "startTicketSession",
-          detail: "no default model is set",
-        });
-      }
-      // Marked before it exists, so its first turn already runs without Chrome on a token account.
-      const threadId = ThreadId.make(`thread:harness-night:${NodeCrypto.randomUUID()}`);
-      if (input.unattended && Option.isSome(router)) {
-        yield* router.value
-          .markUnattended(threadId)
-          .pipe(Effect.mapError(failWith("startTicketSession")));
-      }
-      const launched = yield* launches
-        .launch({
-          commandId: CommandId.make(`harness:ticket:${input.code}:${NodeCrypto.randomUUID()}`),
-          threadId,
-          projectId: project.value.id,
-          title: input.title,
-          modelSelection: current.defaultModelSelection,
-          runtimeMode: current.defaultRuntimeMode,
-          interactionMode: "default",
-          workspaceStrategy: { type: "root" },
-          ticketCode: input.code,
-          initialMessage: { text: input.code, attachments: [] },
-          createdBy: "agent",
-          creationSource: "server",
-        })
-        .pipe(Effect.mapError(failWith("startTicketSession")));
-      return launched.threadId as string;
     }),
 
     notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {

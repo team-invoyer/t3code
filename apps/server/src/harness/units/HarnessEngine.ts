@@ -1,3 +1,4 @@
+import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -68,6 +69,17 @@ export class HarnessEngine extends Context.Service<
       readonly folder: string;
       readonly unattended: boolean;
     }) => Run<string>;
+    /** Each ticket's open coordinator: its newest unarchived root session. */
+    readonly ticketCoordinators: () => Run<ReadonlyArray<HarnessTicketCoordinator>>;
+    /**
+     * The ticket's open coordinator (`reopened`), else a new owner session as
+     * `startTicketSession` starts one. Serialised per ticket, so two clicks never start two.
+     */
+    readonly continueTicketSession: (input: {
+      readonly code: string;
+      readonly title: string;
+      readonly folder: string;
+    }) => Run<{ readonly threadId: string; readonly reopened: boolean }>;
     /** Lists the item under Waiting on you; it never goes into a thread. */
     readonly notifyOwner: (item: WaitingItem) => Run;
     /** The item's wait is over: it leaves Waiting on you. */

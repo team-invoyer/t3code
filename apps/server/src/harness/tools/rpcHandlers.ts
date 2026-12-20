@@ -116,28 +116,43 @@ export const harnessToolsRpcHandlers = (currentSession: {
         Effect.mapError(toToolsError("scheduled")),
       );
 
+      const linkedTicket = (operation: string, raw: string) =>
+        preview(raw).pipe(
+          Effect.flatMap(({ code, title, folder }) =>
+            folder === null
+              ? Effect.fail(
+                  invalid(operation, "This task's project has no folder. Link it in Projects."),
+                )
+              : Effect.succeed({ code, title: `${code} ${title}`, folder }),
+          ),
+        );
+
+      const coordinators = () =>
+        engine.ticketCoordinators().pipe(Effect.mapError(toToolsError("coordinators")));
+
+      const continueSession = Effect.fn("HarnessTools.continue")(function* (raw: string) {
+        const code = yield* codeOf("continue", raw);
+        const open = (yield* coordinators()).find((entry) => entry.code === code);
+        if (open !== undefined) return { threadId: open.threadId, reopened: true };
+        const ticket = yield* linkedTicket("continue", code);
+        return yield* engine
+          .continueTicketSession(ticket)
+          .pipe(Effect.mapError(toToolsError("continue")));
+      });
+
       return HarnessToolsRpcs.of({
         [M.sessionPreview]: ({ code }) => preview(code),
         [M.sessionStart]: ({ code }) =>
-          preview(code).pipe(
+          linkedTicket("start", code).pipe(
             Effect.flatMap((ticket) =>
-              ticket.folder === null
-                ? Effect.fail(
-                    invalid("start", "This task's project has no folder. Link it in Projects."),
-                  )
-                : engine
-                    .startTicketSession({
-                      code: ticket.code,
-                      title: `${ticket.code} ${ticket.title}`,
-                      folder: ticket.folder,
-                      unattended: false,
-                    })
-                    .pipe(
-                      Effect.map((threadId) => ({ threadId })),
-                      Effect.mapError(toToolsError("start")),
-                    ),
+              engine.startTicketSession({ ...ticket, unattended: false }).pipe(
+                Effect.map((threadId) => ({ threadId })),
+                Effect.mapError(toToolsError("start")),
+              ),
             ),
           ),
+        [M.sessionContinue]: ({ code }) => continueSession(code),
+        [M.ticketCoordinators]: () => coordinators(),
 
         [M.queueRows]: ({ date }) => queue.rows(date).pipe(Effect.mapError(toToolsError("queue"))),
         [M.queueStart]: ({ date, codes }) =>

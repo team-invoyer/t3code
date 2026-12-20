@@ -52,8 +52,13 @@ export function parseHandoff(html: string | null): TicketHandoff {
     parked: listAfter("Parked Questions"),
     deviations: listAfter("Deviation Log"),
     nextAction: next === null || isNone(next) ? null : next,
+    authorizationConfirmed: CONFIRMED.test(valueAfter(state, "Authorization") ?? ""),
   };
 }
+
+// "Confirmed …", "Coding-start confirmed …" or "Coding-start confirmation: Confirmed …"; never the
+// template's "[Coding-start confirmation: Confirmed / Pending / Unknown]".
+const CONFIRMED = /^(?:coding-start\s+(?:confirmation\s*:\s*)?)?confirmed\b/iu;
 
 function valueAfter(blocks: ReadonlyArray<TicketHandoffBlock>, label: string): string | null {
   for (const block of blocks) {

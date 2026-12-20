@@ -68,6 +68,8 @@ export const TicketHandoff = Schema.Struct({
   parked: Schema.Array(Schema.String),
   deviations: Schema.Array(Schema.String),
   nextAction: Schema.NullOr(Schema.String),
+  /** CURRENT STATE records the owner's coding-start confirmation. Absent from older servers. */
+  authorizationConfirmed: Schema.optional(Schema.Boolean),
 });
 export type TicketHandoff = typeof TicketHandoff.Type;
 

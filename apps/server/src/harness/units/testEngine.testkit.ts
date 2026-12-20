@@ -59,6 +59,12 @@ export const recordingEngine = (
         sessions.push(input);
         return `session-${input.code}`;
       }),
+    ticketCoordinators: () => Effect.succeed([]),
+    continueTicketSession: (input) =>
+      Effect.sync(() => {
+        sessions.push({ ...input, unattended: false });
+        return { threadId: `session-${input.code}`, reopened: false };
+      }),
     notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
       if (notifyFailures > 0) {
         notifyFailures--;
