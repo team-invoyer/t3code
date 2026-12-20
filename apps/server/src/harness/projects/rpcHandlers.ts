@@ -16,7 +16,7 @@ const fromTicketError = (operation: string) => (error: TicketError) =>
     detail: error.detail,
   });
 
-/** Project names come from Invoyer here, never from the client, so no client names a folder. */
+/** Project names come from Invoyer here; a client only picks one of the folders the server offers. */
 export const harnessProjectRpcHandlers = HarnessProjectRpcs.toLayer(
   Effect.gen(function* () {
     const folders = yield* ProjectFolders;
@@ -26,7 +26,7 @@ export const harnessProjectRpcHandlers = HarnessProjectRpcs.toLayer(
     return HarnessProjectRpcs.of({
       [HARNESS_PROJECT_WS_METHODS.list]: () =>
         invoyerProjects("list").pipe(Effect.flatMap(folders.list)),
-      [HARNESS_PROJECT_WS_METHODS.link]: ({ invoyerProjectId }) =>
+      [HARNESS_PROJECT_WS_METHODS.link]: ({ invoyerProjectId, folder }) =>
         invoyerProjects("link").pipe(
           Effect.flatMap((projects) => {
             const project = projects.find((entry) => entry.id === invoyerProjectId);
@@ -38,7 +38,7 @@ export const harnessProjectRpcHandlers = HarnessProjectRpcs.toLayer(
                     detail: `Invoyer has no project ${invoyerProjectId}.`,
                   }),
                 )
-              : folders.link(project);
+              : folders.link(project, folder);
           }),
         ),
       [HARNESS_PROJECT_WS_METHODS.unlink]: ({ invoyerProjectId }) =>

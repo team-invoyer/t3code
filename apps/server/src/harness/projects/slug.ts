@@ -16,3 +16,25 @@ export function pickFolderName(slug: string, taken: (name: string) => boolean): 
     if (!taken(name)) return name;
   }
 }
+
+/**
+ * Folder names an existing repo folder for `name` may have: the slug, the slug without a real dot
+ * suffix (`Kasdar.lt` → `kasdar`) and the name itself lowercased (`akountable.me`). A hyphen part
+ * is never dropped, so "BRC API" does not match `brc`; a hidden name (`.config`) is never one.
+ */
+export function slugVariants(name: string): Array<string> {
+  const plain = name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, "-");
+  const variants = [
+    projectSlug(name),
+    projectSlug(name.trim().replace(/\.[a-z]{2,}$/iu, "")),
+    plain,
+  ];
+  return [...new Set(variants)].filter(
+    (variant) => variant !== "" && !variant.startsWith(".") && !/[/\\]/u.test(variant),
+  );
+}

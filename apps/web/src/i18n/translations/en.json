@@ -8972,9 +8972,6 @@
   "32f0bf2767460473": "Reload app",
   "636ff2633ab8e813": "Use bundled frontend",
   "e1ee7933d7e81c9e": "Error report",
-  "dc51ec5b41e61ba0": "Home",
-  "a1c2e064ead9e88d": "Couldn’t start a new thread",
-  "c9f0735ef91f895b": "The project is still available. Try opening the draft again.",
   "b3036052b23a9f21": "Could not open the link",
   "967eb96bfc72256f": ["Reconnect ", ["label"], " to set up its providers."],
   "e005ab50ede7a5e6": "Connect an environment to set up its providers.",
@@ -13011,8 +13008,6 @@
     },
     "…"
   ],
-  "41c978af6006ea19": "More agents in the ACP Registry",
-  "2e2db5059c528f47": "Browse",
   "53d6f3510e1d2505": "Bring in your projects",
   "0bbf018a6e9b7b3c": [
     "Harness can read your ",
@@ -22643,12 +22638,13 @@
   "26ea1bc60a71e117": "Waiting on you",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
+  "7f2ffeb1c5881331": "existing",
+  "a285cb0f11bdf7bb": "new",
   "c0b7650ea37f185f": "none planned",
   "080fb8a3786c1eda": [["count"], " planned"],
   "081f690f8342ec3f": "Link",
   "cec5eeccb0098637": [["name"], " · planned today"],
   "dbd7d58350634075": "Open",
-  "018423c4f392991e": "Folder · generated",
   "dac2929815030686": "Sessions in this folder",
   "fe70705ac4e523bf": "No session runs here.",
   "a2400c2a9b499621": "working",
@@ -22664,18 +22660,11 @@
   ],
   "104d54a565a523ab": ["The folder stays on disk. Link ", ["name"], " again to pick it back up."],
   "78d0d4276c0ae247": "Stop sessions and unlink",
-  "d7719ad37772dfe3": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "· made on Link"
-  ],
+  "948a69efe3c5cc4e": ["Link ", ["name"], "?"],
+  "f0798bd0bcb50867": "Pick the folder this project works in.",
+  "55b4cd1468eeff88": ["It works in the existing folder ", ["folder"], "."],
+  "e8edd23c6a8ebce7": ["A new folder ", ["folder"], " is made for it."],
+  "6e5a9f37b20607ca": "Folders",
   "c8bb682a364903a1": [
     ["live"],
     " live on ",
@@ -22973,6 +22962,7 @@
   "931e3d5601f76c4e": "Reading the gate log…",
   "660b07d99bc0f923": "No command has reached a server yet.",
   "512c0fd8ae5f4b68": "Archived",
+  "608882b8e386fd9b": ["Open ", ["code"]],
   "1c7369dcc388381f": "Rules & gates",
   "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
   "4015575549697876": "Read-only · Harness never edits your hooks",

@@ -66,10 +66,7 @@ vi.mock(import("../../remoteOpen"), async (importOriginal) => ({
 
 import { OpenInPicker } from "./OpenInPicker";
 import type { FileManagerAction } from "./OpenInPicker.logic";
-import {
-  registerOpenFavoriteEditorCommand,
-  useOpenFavoriteEditorShortcut,
-} from "./OpenInPickerShortcut";
+import { registerOpenFavoriteEditorCommand } from "./OpenInPickerShortcut";
 
 const primary = EnvironmentId.make("primary");
 const selected = EnvironmentId.make("selected");
@@ -142,17 +139,6 @@ async function setup() {
     return event;
   }
 
-  function FavoriteEditorFallback({ openInCwd = "/work/project" }: { openInCwd?: string }) {
-    useOpenFavoriteEditorShortcut({
-      enabled: true,
-      environmentId: selected,
-      keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
-      availableEditors: editors,
-      openInCwd,
-    });
-    return null;
-  }
-
   const environment = stack.move();
   return {
     screen,
@@ -162,7 +148,6 @@ async function setup() {
     menuItems,
     click,
     pressOpenFavorite,
-    FavoriteEditorFallback,
     [Symbol.asyncDispose]: () => environment.disposeAsync(),
   };
 }
@@ -192,14 +177,7 @@ describe("host editor access", () => {
 describe("previewed file targets", () => {
   it("opens a file whose name ends in a number as an exact path", async () => {
     await using fixture = await setup();
-    const {
-      screen,
-      renderPicker,
-      primaryButton,
-      click,
-      pressOpenFavorite,
-      FavoriteEditorFallback,
-    } = fixture;
+    const { renderPicker, primaryButton, click } = fixture;
     state.allowed.add(selected);
     const exact = {
       environmentId: selected,
@@ -208,13 +186,6 @@ describe("previewed file targets", () => {
 
     await renderPicker(editors, false, { openInCwd: "/work/report.txt:12" });
     await click(primaryButton());
-    expect(state.run).toHaveBeenLastCalledWith(exact);
-
-    state.run.mockClear();
-    await act(async () =>
-      screen.rerender(<FavoriteEditorFallback openInCwd="/work/report.txt:12" />),
-    );
-    await pressOpenFavorite();
     expect(state.run).toHaveBeenLastCalledWith(exact);
   });
 });

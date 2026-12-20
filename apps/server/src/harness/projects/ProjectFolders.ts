@@ -1,4 +1,5 @@
 import {
+  type HarnessProjectFolderChoice,
   HarnessProjectError,
   type HarnessProjectErrorReason,
   type HarnessProjectList,
@@ -17,11 +18,12 @@ import * as Schema from "effect/Schema";
 import { jsonState } from "../units/jsonState.ts";
 import { isFilesystemRoot } from "../../worktreesDirectory.ts";
 import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
-import { pickFolderName, projectSlug } from "./slug.ts";
+import { pickFolderName, projectSlug, slugVariants } from "./slug.ts";
 
-// Every Invoyer project works in one generated folder under one root (owner, 2026-12-18). A link
-// is kept after unlinking (linked: false) so linking again reuses the same folder; folders are
-// absolute, so changing the root never moves a folder already given out.
+// Every Invoyer project works in one folder: an existing repo folder for it (owner, 2026-12-20),
+// else one generated under one root (owner, 2026-12-18). A link is kept after unlinking
+// (linked: false) so linking again can reuse the same folder; folders are absolute, so changing
+// the root never moves a folder already given out.
 
 const LinkSchema = Schema.Struct({
   invoyerProjectId: Schema.Number,
@@ -37,6 +39,16 @@ const StateSchema = Schema.Struct({
 type State = typeof StateSchema.Type;
 
 type Run<A> = Effect.Effect<A, HarnessProjectError>;
+type Scan = {
+  readonly root: string;
+  readonly onDisk: ReadonlyArray<string>;
+  readonly t3Folders: ReadonlyArray<{ readonly folder: string; readonly title: string }>;
+  /** realKey of each link's folder, by Invoyer project id. */
+  readonly linkKeys: ReadonlyMap<number, string>;
+  /** realKeys of folders never offered from T3: the root, its ancestors and home. */
+  readonly rootKey: string;
+  readonly homeKey: string;
+};
 
 export class ProjectFolders extends Context.Service<
   ProjectFolders,
@@ -45,8 +57,11 @@ export class ProjectFolders extends Context.Service<
     readonly setRoot: (root: string) => Run<string>;
     /** The folder a linked Invoyer project works in; null when it is not linked. */
     readonly folderFor: (invoyerProjectId: number) => Run<string | null>;
-    /** Creates the folder if missing, adopts an unheld one of that name, and records the link. */
-    readonly link: (project: TicketProject) => Run<HarnessProjectRow>;
+    /**
+     * Links `project` to `folder`, which must be one of its offered choices (default: the first),
+     * creating the folder if missing, and records the link.
+     */
+    readonly link: (project: TicketProject, folder?: string) => Run<HarnessProjectRow>;
     /** Stops the folder's running sessions first; the folder, branches and commits stay. */
     readonly unlink: (invoyerProjectId: number) => Run<{ readonly stoppedSessions: number }>;
     /** One row per Invoyer project, plus linked ones Invoyer no longer lists. */
@@ -82,13 +97,91 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
-  // Under the store lock when linking, so two links cannot be handed the same folder.
-  const folderOf = Effect.fn("ProjectFolders.folderOf")(function* (
+  // macOS folders are case-insensitive, and a folder may be reached through a symlinked parent.
+  const realKey = (folder: string) =>
+    fileSystem.realPath(folder).pipe(
+      Effect.catch(() =>
+        Effect.map(fileSystem.realPath(path.dirname(folder)), (parent) =>
+          path.join(parent, path.basename(folder)),
+        ),
+      ),
+      Effect.orElseSucceed(() => folder),
+      Effect.map((real) => real.toLowerCase()),
+    );
+
+  // What `list` and `link` read once per call: the root's entries, the T3 projects' folders and
+  // the real paths of the links' folders.
+  const scan = Effect.fn("ProjectFolders.scan")(function* (state: State): Effect.fn.Return<Scan> {
+    const root = rootOf(state);
+    const onDisk = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
+    const t3Folders = yield* workspaces
+      .projectFolders()
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<{ folder: string; title: string }> => []));
+    const linkKeys = new Map(
+      yield* Effect.forEach(state.links, (link) =>
+        Effect.map(realKey(link.folder), (key) => [link.invoyerProjectId, key] as const),
+      ),
+    );
+    return {
+      root,
+      onDisk,
+      t3Folders,
+      linkKeys,
+      rootKey: yield* realKey(root),
+      homeKey: yield* realKey(home),
+    };
+  });
+
+  const isDirectory = (folder: string) =>
+    fileSystem.stat(folder).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /**
+   * The folders `project` may take, default first: repo folders for it (a T3 project's folder,
+   * then folders in the root named like it), then its kept folder from an earlier link, else a
+   * generated one. A folder another link holds is never offered. Under the store lock when
+   * linking, so two links cannot be handed the same folder.
+   */
+  const candidatesOf = Effect.fn("ProjectFolders.candidatesOf")(function* (
     state: State,
     project: TicketProject,
+    { root, onDisk, t3Folders, linkKeys, rootKey, homeKey }: Scan,
   ) {
     const own = state.links.find((link) => link.invoyerProjectId === project.id);
-    if (own !== undefined) return own.folder;
+    const others = state.links.filter((link) => link.invoyerProjectId !== project.id);
+    const held = new Set([...linkKeys].filter(([id]) => id !== project.id).map(([, key]) => key));
+    const ownKey = linkKeys.get(project.id);
+    const variants = new Set(slugVariants(project.name));
+    const choices: Array<HarnessProjectFolderChoice> = [];
+    const seen = new Set<string>();
+    const offer = Effect.fn("ProjectFolders.offer")(function* (folder: string, existing: boolean) {
+      const key = yield* realKey(folder);
+      if (held.has(key) || seen.has(key)) return;
+      seen.add(key);
+      choices.push({ folder, existing });
+    });
+
+    for (const t3 of t3Folders) {
+      const matches =
+        variants.has(projectSlug(t3.title)) || variants.has(path.basename(t3.folder).toLowerCase());
+      if (!matches || !path.isAbsolute(t3.folder)) continue;
+      if (isFilesystemRoot(path.resolve(t3.folder), path)) continue;
+      const key = yield* realKey(t3.folder);
+      // The project's kept folder is offered after the root's folders, not here (repo first).
+      if (key === ownKey || key === homeKey || key === rootKey) continue;
+      if (rootKey.startsWith(key.endsWith(path.sep) ? key : key + path.sep)) continue;
+      if (yield* isDirectory(t3.folder)) yield* offer(t3.folder, true);
+    }
+    for (const name of onDisk) {
+      if (variants.has(name.toLowerCase()) && (yield* isPlainFolder(root, name))) {
+        yield* offer(path.join(root, name), true);
+      }
+    }
+    if (own !== undefined) yield* offer(own.folder, yield* isDirectory(own.folder));
+    if (choices.length > 0) return choices;
+
     const slug = projectSlug(project.name);
     if (slug === "") {
       return yield* new HarnessProjectError({
@@ -97,25 +190,21 @@ const make = Effect.gen(function* () {
         detail: `"${project.name}" gives no folder name.`,
       });
     }
-    const root = rootOf(state);
-    const onDisk = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
-    // macOS folders are case-insensitive: "Kasdar" on disk takes "kasdar".
-    const held = new Set(
-      state.links
+    const taken = new Set([
+      ...onDisk.map((name) => name.toLowerCase()),
+      ...others
         .filter((link) => path.dirname(link.folder) === root)
         .map((link) => path.basename(link.folder).toLowerCase()),
-    );
-    // An existing folder named exactly the slug is adopted (owner, 2026-12-19) unless another
-    // project holds it; files and symlinks leading elsewhere still clash.
-    const existing = onDisk.find((name) => name.toLowerCase() === slug);
-    if (existing !== undefined && !held.has(slug) && (yield* isPlainFolder(root, existing))) {
-      return path.join(root, existing);
-    }
-    const taken = new Set([...onDisk.map((name) => name.toLowerCase()), ...held]);
-    return path.join(
-      root,
-      pickFolderName(slug, (name) => taken.has(name)),
-    );
+    ]);
+    return [
+      {
+        folder: path.join(
+          root,
+          pickFolderName(slug, (name) => taken.has(name)),
+        ),
+        existing: false,
+      },
+    ];
   });
 
   const root: ProjectFolders["Service"]["root"] = () => Effect.map(read, rootOf);
@@ -149,11 +238,27 @@ const make = Effect.gen(function* () {
     workspaces.runningSessions(folder).pipe(Effect.mapError(failWith("list", "unexpected")));
 
   const link: ProjectFolders["Service"]["link"] = Effect.fn("ProjectFolders.link")(
-    function* (project) {
+    function* (project, chosen) {
       const folder = yield* store
         .update((state) =>
           Effect.gen(function* () {
-            const folder = yield* folderOf(state, project);
+            const own = state.links.find(
+              (link) => link.invoyerProjectId === project.id && link.linked,
+            );
+            const choices =
+              own === undefined
+                ? yield* candidatesOf(state, project, yield* scan(state))
+                : [{ folder: own.folder, existing: true }];
+            const pick =
+              chosen === undefined ? choices[0] : choices.find((c) => c.folder === chosen);
+            if (pick === undefined) {
+              return yield* new HarnessProjectError({
+                operation: "link",
+                reason: "invalid",
+                detail: `"${chosen}" is not a folder offered for ${project.name}.`,
+              });
+            }
+            const folder = pick.folder;
             yield* fileSystem
               .makeDirectory(folder, { recursive: true })
               .pipe(Effect.mapError(failWith("link", "io")));
@@ -183,6 +288,7 @@ const make = Effect.gen(function* () {
         folder,
         linked: true,
         runningSessions: yield* running(folder),
+        choices: [],
       };
     },
   );
@@ -220,6 +326,7 @@ const make = Effect.gen(function* () {
   const list: ProjectFolders["Service"]["list"] = Effect.fn("ProjectFolders.list")(
     function* (invoyerProjects) {
       const state = yield* read;
+      const scanned = yield* scan(state);
       const known = new Set(invoyerProjects.map((project) => project.id));
       const orphans = state.links
         .filter((link) => link.linked && !known.has(link.invoyerProjectId))
@@ -230,13 +337,16 @@ const make = Effect.gen(function* () {
             (link) => link.invoyerProjectId === project.id && link.linked,
           );
           if (linked === undefined) {
-            const folder = yield* folderOf(state, project).pipe(Effect.orElseSucceed(() => ""));
+            const choices = yield* candidatesOf(state, project, scanned).pipe(
+              Effect.orElseSucceed((): ReadonlyArray<HarnessProjectFolderChoice> => []),
+            );
             return {
               invoyerProjectId: project.id,
               name: project.name,
-              folder,
+              folder: choices[0]?.folder ?? "",
               linked: false,
               runningSessions: 0,
+              choices,
             };
           }
           return {
@@ -245,6 +355,7 @@ const make = Effect.gen(function* () {
             folder: linked.folder,
             linked: true,
             runningSessions: yield* running(linked.folder),
+            choices: [],
           };
         }),
       );

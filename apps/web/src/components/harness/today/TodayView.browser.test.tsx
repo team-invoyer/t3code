@@ -90,6 +90,16 @@ describe("Today", () => {
       ),
     ).toEqual(["brainstorm", "coding", "testing", "blocked"]);
     expect(screen.container.textContent).not.toContain("BRC-2497");
+    expect(
+      [...screen.container.querySelectorAll("[data-harness-part] a")].map((row) =>
+        row.getAttribute("href"),
+      ),
+    ).toEqual([
+      "/tickets/NORD-121",
+      "/tickets/AKM-001",
+      "/tickets/INVOYER-021",
+      "/tickets/KAS-042",
+    ]);
 
     await screen.rerender(<TodayView {...props({ waits: [] })} />);
     await expect.element(page.getByText("Nothing waits on you")).toBeVisible();

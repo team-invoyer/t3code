@@ -8331,9 +8331,6 @@
   "32f0bf2767460473": "重新加载应用",
   "636ff2633ab8e813": "使用内置前端",
   "e1ee7933d7e81c9e": "错误报告",
-  "dc51ec5b41e61ba0": "首页",
-  "a1c2e064ead9e88d": "无法新建会话",
-  "c9f0735ef91f895b": "项目仍然可用，请再次尝试打开草稿。",
   "b3036052b23a9f21": "无法打开链接",
   "967eb96bfc72256f": ["请重新连接 ", ["label"], " 以设置其提供方。"],
   "e005ab50ede7a5e6": "连接一个环境以设置其提供方。",
@@ -12230,8 +12227,6 @@
     },
     "…"
   ],
-  "41c978af6006ea19": "ACP Registry 中的更多智能体",
-  "2e2db5059c528f47": "浏览",
   "53d6f3510e1d2505": "导入你的项目",
   "0bbf018a6e9b7b3c": [
     "Harness 可以读取你的 ",
@@ -21389,12 +21384,13 @@
   "26ea1bc60a71e117": "Waiting on you",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
+  "7f2ffeb1c5881331": "existing",
+  "a285cb0f11bdf7bb": "new",
   "c0b7650ea37f185f": "none planned",
   "080fb8a3786c1eda": [["count"], " planned"],
   "081f690f8342ec3f": "Link",
   "cec5eeccb0098637": [["name"], " · planned today"],
   "dbd7d58350634075": "Open",
-  "018423c4f392991e": "Folder · generated",
   "dac2929815030686": "Sessions in this folder",
   "fe70705ac4e523bf": "No session runs here.",
   "a2400c2a9b499621": "working",
@@ -21410,18 +21406,11 @@
   ],
   "104d54a565a523ab": ["The folder stays on disk. Link ", ["name"], " again to pick it back up."],
   "78d0d4276c0ae247": "Stop sessions and unlink",
-  "d7719ad37772dfe3": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "· made on Link"
-  ],
+  "948a69efe3c5cc4e": ["Link ", ["name"], "?"],
+  "f0798bd0bcb50867": "Pick the folder this project works in.",
+  "55b4cd1468eeff88": ["It works in the existing folder ", ["folder"], "."],
+  "e8edd23c6a8ebce7": ["A new folder ", ["folder"], " is made for it."],
+  "6e5a9f37b20607ca": "Folders",
   "c8bb682a364903a1": [
     ["live"],
     " live on ",
@@ -21719,6 +21708,7 @@
   "931e3d5601f76c4e": "Reading the gate log…",
   "660b07d99bc0f923": "No command has reached a server yet.",
   "512c0fd8ae5f4b68": "Archived",
+  "608882b8e386fd9b": ["Open ", ["code"]],
   "1c7369dcc388381f": "Rules & gates",
   "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
   "4015575549697876": "Read-only · Harness never edits your hooks",

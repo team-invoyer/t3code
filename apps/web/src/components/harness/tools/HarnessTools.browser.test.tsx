@@ -9,7 +9,7 @@ import { NewSessionScreen } from "../new-session/NewSessionScreen";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
 import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
 import { ClientDraftsScreen } from "./ClientDraftsScreen";
-import { HarnessSourceProvider, type HarnessSource } from "./harnessSource";
+import { HarnessSourceError, HarnessSourceProvider, type HarnessSource } from "./harnessSource";
 import { mockHarnessSource } from "./mockHarnessSource";
 import { RunPreviewScreen } from "./RunPreviewScreen";
 import { ScheduledScreen } from "./ScheduledScreen";
@@ -63,6 +63,79 @@ describe("Harness tool screens", () => {
     await userEvent.click(page.getByRole("button", { name: "Stop sessions and unlink" }));
     await vi.waitFor(() => expect(unlinkProject).toHaveBeenCalledWith(41));
     expect(unlinkProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the folder before linking and sends the folder picked by click", async () => {
+    const linkProject = vi.fn(mockHarnessSource.linkProject);
+    await using _screen = await render(withSource({ linkProject }, <ProjectsScreen />));
+
+    await expect.element(page.getByText("new", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("existing", { exact: true })).toBeVisible();
+    const rowLinks = page.getByRole("button", { name: "Link", exact: true });
+
+    await userEvent.click(rowLinks.nth(0));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(dialog.getByText("A new folder ~/Code/nordpresta is made for it."))
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(linkProject).not.toHaveBeenCalled();
+
+    await userEvent.click(rowLinks.nth(1));
+    await expect.element(dialog.getByText("~/Code/webstrum", { exact: true })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: /webstrum-site-2/u }));
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    await vi.waitFor(() => expect(linkProject).toHaveBeenCalledWith(3, "~/Code/webstrum-site-2"));
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it("keeps a refused link in the dialog with its reason and reloads the list", async () => {
+    const projects = vi.fn(mockHarnessSource.projects);
+    const linkProject = vi.fn(() =>
+      Promise.reject(new HarnessSourceError("invalid", "That folder is not offered.")),
+    );
+    await using _screen = await render(withSource({ projects, linkProject }, <ProjectsScreen />));
+
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }).nth(0));
+    const dialog = page.getByRole("alertdialog");
+    const loads = projects.mock.calls.length;
+    let finishReload = () => {};
+    projects.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finishReload = resolve));
+      return mockHarnessSource.projects();
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
+    expect(linkProject).toHaveBeenCalledWith(12, "~/Code/nordpresta");
+    await vi.waitFor(() => expect(projects.mock.calls.length).toBeGreaterThan(loads));
+    // While the list reloads the dialog stays open with the reason, and after it too.
+    await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
+    finishReload();
+    await expect.element(page.getByText("existing", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
+  });
+
+  it("disables Link for a project that gives no folder", async () => {
+    const linkProject = vi.fn(mockHarnessSource.linkProject);
+    const projects = () =>
+      Promise.resolve({
+        root: "~/Code",
+        projects: [
+          {
+            invoyerProjectId: 7,
+            name: "...",
+            folder: "",
+            linked: false,
+            runningSessions: 0,
+            choices: [],
+          },
+        ],
+      });
+    await using _screen = await render(withSource({ projects, linkProject }, <ProjectsScreen />));
+    const link = page.getByRole("button", { name: "Link", exact: true });
+    await expect.element(link).toBeDisabled();
+    await expect.element(page.getByText("new", { exact: true })).not.toBeInTheDocument();
+    expect(linkProject).not.toHaveBeenCalled();
   });
 
   it("posts a client draft only on Approve and post, with the owner's edit", async () => {

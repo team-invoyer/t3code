@@ -52,6 +52,18 @@ export class HarnessSessionRuleError extends Schema.TaggedError<HarnessSessionRu
   }
 }
 
+const isHarnessSessionRuleError = Schema.is(HarnessSessionRuleError);
+
+/** What a client shows for a failed launch: a Harness refusal anywhere in the cause chain. */
+export const launchErrorMessage = (cause: unknown): string => {
+  let at = cause;
+  for (let depth = 0; depth < 8 && typeof at === "object" && at !== null; depth++) {
+    if (isHarnessSessionRuleError(at)) return at.message;
+    at = (at as { readonly cause?: unknown }).cause;
+  }
+  return "Failed to launch thread";
+};
+
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
 /** A default instance's id is its driver's name; a custom one names its driver in settings. */

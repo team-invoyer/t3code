@@ -6,6 +6,7 @@ import {
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
+import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -15,6 +16,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { refreshProjects } from "~/components/harness/HarnessDataProviders";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -436,6 +438,38 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await expect.element(chip).toBeVisible();
 });
 
+// A new Invoyer token calls refreshProjects; the mounted Projects reader must ask the server again.
+it("refreshProjects makes the mounted projects reader read the list again", async () => {
+  using _environment = installFakeEnvironment([]);
+  let lists = 0;
+  using _list = answerRpc(HARNESS_PROJECT_WS_METHODS.list, () => {
+    lists += 1;
+    return Effect.succeed({ root: "~/Code", projects: [] });
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/today"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  // An earlier test may have left the shared query pending, which only a refresh replaces.
+  await vi.waitFor(
+    () => {
+      if (lists === 0) refreshProjects();
+      expect(lists).toBeGreaterThan(0);
+    },
+    { timeout: 10_000 },
+  );
+  const answered = lists;
+
+  refreshProjects();
+  await vi.waitFor(() => expect(lists).toBeGreaterThan(answered));
+});
+
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
 it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
   using _environment = installFakeEnvironment([]);
@@ -449,7 +483,8 @@ it("a draft opened with a pull request chip starts with the caret after the chip
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  // The home route lands on Today once the app has booted.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/today"));
 
   // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
   const draftId = DraftId.make("draft-52584");

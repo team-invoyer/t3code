@@ -1,7 +1,13 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import { createMemoryHistory, type AnyRouter } from "@tanstack/react-router";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
+import { AppRoot } from "~/AppRoot";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
+
+import { ENVIRONMENT_ID, installFakeEnvironment } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 import {
   startMainAppLocationTracking,
@@ -109,17 +115,30 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(THREAD_PATH));
   });
 
-  it("leaves no stop on Settings for history back after Start from the Settings importer", async () => {
-    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
-    const router = screen.router!;
+  it("Start on the welcome route lands on Today, leaving no stop on Settings for history back", async () => {
+    using _environment = installFakeEnvironment([]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/projects"] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-
     await settled(router, router.navigate({ href: "/settings/about" }));
-    await settled(router, router.navigate({ href: "/welcome#agents:environment-one" }));
-    // The importer's Start, as the /welcome route's onDone wires it.
-    await settled(router, router.navigate({ to: "/", replace: true }));
+    await settled(router, router.navigate({ href: `/welcome#agents:${ENVIRONMENT_ID}` }));
+
+    await userEvent.click(page.getByRole("button", { name: "Start without an agent" }));
+    // Leaving the importer forward drops Settings' entries: Today is pushed again over /projects.
+    await vi.waitFor(() => {
+      expect(router.state.resolvedLocation?.pathname).toBe("/today");
+      expect(router.state.location.state.__TSR_index).toBe(1);
+    });
     router.history.back();
-    await vi.waitFor(() => expect(router.state.resolvedLocation?.pathname).toBe(THREAD_PATH));
+    await vi.waitFor(() => expect(router.state.resolvedLocation?.pathname).toBe("/projects"));
   });
 
   it("closes Settings after Back from a project importer that has no page before it", async () => {
