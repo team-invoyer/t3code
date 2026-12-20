@@ -3,9 +3,11 @@ import {
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -27,11 +29,22 @@ const settingsCardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRun
   staleTimeMs: 15_000,
 });
 
+const itemsRevision = Atom.make(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("environment-data:harness-waiting:items-revision"),
+);
+
 const itemsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:items",
   tag: HARNESS_WAITING_WS_METHODS.items,
   staleTimeMs: 15_000,
+  refreshTrigger: () => itemsRevision,
 });
+
+/** Fetches every Waiting items list again, e.g. once the Invoyer token changed. */
+export function refreshWaitingItems(): void {
+  appAtomRegistry.update(itemsRevision, (revision) => revision + 1);
+}
 
 const actOnCardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:act-on-card",

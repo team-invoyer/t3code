@@ -134,6 +134,7 @@ export const mockHarnessSource: HarnessSource = {
           folder: "~/Code/kasdar",
           linked: true,
           runningSessions: 2,
+          choices: [],
         },
         {
           invoyerProjectId: 7,
@@ -141,6 +142,7 @@ export const mockHarnessSource: HarnessSource = {
           folder: "~/Code/brc",
           linked: true,
           runningSessions: 1,
+          choices: [],
         },
         {
           invoyerProjectId: 9,
@@ -148,6 +150,7 @@ export const mockHarnessSource: HarnessSource = {
           folder: "~/Code/garden-booking",
           linked: true,
           runningSessions: 0,
+          choices: [],
         },
         {
           invoyerProjectId: 12,
@@ -155,23 +158,29 @@ export const mockHarnessSource: HarnessSource = {
           folder: "~/Code/nordpresta",
           linked: false,
           runningSessions: 0,
+          choices: [{ folder: "~/Code/nordpresta", existing: false }],
         },
         {
           invoyerProjectId: 3,
           name: "Webstrum site",
-          folder: "~/Code/webstrum-site-2",
+          folder: "~/Code/webstrum",
           linked: false,
           runningSessions: 0,
+          choices: [
+            { folder: "~/Code/webstrum", existing: true },
+            { folder: "~/Code/webstrum-site-2", existing: false },
+          ],
         },
       ],
     }),
-  linkProject: (invoyerProjectId) =>
+  linkProject: (invoyerProjectId, folder) =>
     Promise.resolve({
       invoyerProjectId,
       name: "nordpresta",
-      folder: "~/Code/nordpresta",
+      folder: folder ?? "~/Code/nordpresta",
       linked: true,
       runningSessions: 0,
+      choices: [],
     }),
   unlinkProject: () => Promise.resolve({ stoppedSessions: 2 }),
   folderSessions: (folder) =>

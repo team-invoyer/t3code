@@ -22,6 +22,10 @@ export class ProjectWorkspaces extends Context.Service<
     /** The T3 project rooted at `folder`, created with `title` if there is none. */
     readonly ensureProject: (input: { readonly folder: string; readonly title: string }) => Run;
     readonly runningSessions: (folder: string) => Run<number>;
+    /** Every T3 project's root folder and title. */
+    readonly projectFolders: () => Run<
+      ReadonlyArray<{ readonly folder: string; readonly title: string }>
+    >;
     /** Stops every running session in `folder`; returns how many it stopped. */
     readonly stopSessions: (folder: string) => Run<number>;
   }

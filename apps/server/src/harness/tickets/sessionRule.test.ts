@@ -24,8 +24,38 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { ThreadLaunchError } from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as SessionRule from "./sessionRule.ts";
 import { refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
+
+describe("launchErrorMessage", () => {
+  it("shows the Harness refusal through the launch error chain, else the generic text", () => {
+    for (const reason of SessionRule.HarnessSessionRuleReason.literals) {
+      const refusal = new SessionRule.HarnessSessionRuleError({ reason });
+      const launch = new ThreadLaunchError({
+        operation: "create-thread",
+        commandId: CommandId.make("c"),
+        projectId: ProjectId.make("p"),
+        cause: new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: CommandId.make("c"),
+          commandType: "thread.create",
+          cause: refusal,
+        }),
+      });
+      assert.strictEqual(SessionRule.launchErrorMessage(launch), refusal.message);
+    }
+    assert.strictEqual(
+      SessionRule.launchErrorMessage(
+        new SessionRule.HarnessSessionRuleError({ reason: "ticket_code_required" }),
+      ),
+      "A Harness session needs an Invoyer task code.",
+    );
+    assert.strictEqual(
+      SessionRule.launchErrorMessage(new Error("disk full")),
+      "Failed to launch thread",
+    );
+  });
+});
 
 describe("inheritTicketLink", () => {
   const code = (key: string) =>

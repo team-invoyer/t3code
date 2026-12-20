@@ -314,7 +314,7 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { ticketRpcHandlers } from "./harness/tickets/rpcHandlers.ts";
 import { refusesNonOwnerAnswer } from "./harness/tickets/ownerConfirmation.ts";
-import { HarnessSessionRule } from "./harness/tickets/sessionRule.ts";
+import { HarnessSessionRule, launchErrorMessage } from "./harness/tickets/sessionRule.ts";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { credentialsRpcHandlers } from "./harness/credentials/rpcHandlers.ts";
@@ -3923,7 +3923,7 @@ const layerWsRpc = (
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,
                           projectId: input.projectId,
-                          message: "Failed to launch thread",
+                          message: launchErrorMessage(cause),
                           cause,
                           ...(isOrchestratorThreadAlreadyExistsError(cause.cause)
                             ? { threadIdTaken: true as const }

@@ -20,10 +20,11 @@ import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { HARNESS_TOOLS_WS_METHODS, harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { useNavigate } from "@tanstack/react-router";
-import type { AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { useContext, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
@@ -218,11 +219,21 @@ const gateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   tag: HARNESS_GATE_WS_METHODS.snapshot,
   refreshIntervalMs: 30_000,
 });
+const projectsRevision = Atom.make(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel(`${label(HARNESS_PROJECT_WS_METHODS.list)}:revision`),
+);
 const projectsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: `${label(HARNESS_PROJECT_WS_METHODS.list)}:root`,
   tag: HARNESS_PROJECT_WS_METHODS.list,
   staleTimeMs: 30_000,
+  refreshTrigger: () => projectsRevision,
 });
+
+/** Fetches the projects list again, e.g. once the Invoyer token changed. */
+export function refreshProjects(): void {
+  appAtomRegistry.update(projectsRevision, (revision) => revision + 1);
+}
 const credentialsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: label(CREDENTIALS_WS_METHODS.credentialsStatus),
   tag: CREDENTIALS_WS_METHODS.credentialsStatus,
@@ -326,7 +337,11 @@ function makeSource(
     startSession: (code) => run(command.sessionStart, { code }),
     openSession: open,
     projects: () => run(command.projectsList, {}),
-    linkProject: (invoyerProjectId) => run(command.projectsLink, { invoyerProjectId }),
+    linkProject: (invoyerProjectId, folder) =>
+      run(
+        command.projectsLink,
+        folder === undefined ? { invoyerProjectId } : { invoyerProjectId, folder },
+      ),
     unlinkProject: (invoyerProjectId) => run(command.projectsUnlink, { invoyerProjectId }),
     folderSessions: async (folder) => {
       const projectIds = new Set(
