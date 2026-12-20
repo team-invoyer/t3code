@@ -420,9 +420,11 @@ function TicketRow({ ticket }: { readonly ticket: TicketSummary }) {
   const gt = useGT();
   const state = ticketDayState(ticket);
   return (
-    <div
+    <Link
+      to="/tickets/$code"
+      params={{ code: ticket.code }}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-3 border-b border-border px-4 last:border-b-0",
+        "flex h-9 shrink-0 items-center gap-3 border-b border-border px-4 last:border-b-0 hover:bg-secondary",
         state !== "open" && "opacity-50",
       )}
       data-harness-ticket={ticket.code}
@@ -488,6 +490,6 @@ function TicketRow({ ticket }: { readonly ticket: TicketSummary }) {
           </span>
         ) : null}
       </span>
-    </div>
+    </Link>
   );
 }

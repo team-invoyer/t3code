@@ -1,8 +1,10 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { T, useGT } from "gt-react";
+import { useEffect, useRef } from "react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -10,6 +12,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
+import { localIsoDate } from "../tickets/ticketGroups";
+import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import type { PostOutcome } from "./TicketRail";
 import { TicketDetailView } from "./TicketDetailView";
 import {
@@ -25,6 +29,24 @@ const causeMessage = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
 };
+
+/** Refreshes today's cached list once per fresh detail whose stage the list does not show yet. */
+export function useTodayListStageSync(
+  detail: TicketDetail | null,
+  todayTickets: ReadonlyArray<TicketSummary> | null | undefined,
+  refreshToday: () => void,
+) {
+  const syncedFor = useRef<TicketDetail | null>(null);
+  const listed = todayTickets?.find((ticket) => ticket.code === detail?.code);
+  const stale = detail !== null && listed !== undefined && listed.stage !== detail.stage;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the day plan, an external cache, when a fresh detail shows another stage
+  useEffect(() => {
+    // Once per detail fetch: a list that stays stale must not refetch in a loop.
+    if (!stale || syncedFor.current === detail) return;
+    syncedFor.current = detail;
+    refreshToday();
+  }, [stale, detail, refreshToday]);
+}
 
 export function TicketDetailPage({ code }: { readonly code: string }) {
   const environmentId = usePrimaryEnvironmentId();
@@ -104,6 +126,8 @@ function TicketDetailLoaded(props: {
 
   const coordinator = units.units?.coordinatorThreadId ?? null;
   const ticket = detail._tag === "Success" ? detail.value : null;
+  const today = useTicketsToday(localIsoDate(useNowMs()));
+  useTodayListStageSync(ticket, today.tickets, today.refresh);
   return (
     <>
       <HarnessTopBar

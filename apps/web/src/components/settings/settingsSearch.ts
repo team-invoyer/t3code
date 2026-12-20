@@ -1912,7 +1912,7 @@ export function filterAvailableSettingsSearchItems(
 }
 
 /** The settings that exist on this platform and app channel. */
-export function settingsForThisPlatform(
+function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
 ): ReadonlyArray<SettingsSearchItem> {
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;

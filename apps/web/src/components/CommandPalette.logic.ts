@@ -615,7 +615,6 @@ export function filterCommandPaletteGroups(
       readonly nestedItems: ReadonlyArray<CommandPaletteActionItem>;
     };
     projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
-    settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
     threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     /** Threads whose messages match, best first; threads already listed are skipped. */
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
@@ -679,13 +678,6 @@ export function filterCommandPaletteGroups(
         value: "projects-search",
         label: resolve(msg("Projects")),
         items: input.projectSearchItems,
-      });
-    }
-    if (input.settingsSearchItems && input.settingsSearchItems.length > 0) {
-      searchableGroups.push({
-        value: "settings-search",
-        label: resolve(msg("Settings")),
-        items: input.settingsSearchItems,
       });
     }
   }

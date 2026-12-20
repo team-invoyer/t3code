@@ -1,5 +1,5 @@
 import type { HarnessTicketUnits } from "@t3tools/contracts/harnessUnits";
-import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
+import type { TicketComment, TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,6 +7,7 @@ import "~/index.css";
 
 import { render } from "../../../../test/render";
 import type { PostOutcome } from "./TicketRail";
+import { useTodayListStageSync } from "./TicketDetailPage";
 import { TicketDetailView, type TicketDetailViewProps } from "./TicketDetailView";
 import { stageParts } from "./ticketDetail.logic";
 
@@ -199,5 +200,49 @@ describe("Ticket detail", () => {
     await expect
       .element(page.getByText("No coordinator session yet: answer there once it starts."))
       .toBeVisible();
+  });
+});
+
+describe("Stage sync with today's list", () => {
+  const listed = (stage: number): TicketSummary => ({
+    code: "KAS-042",
+    title: "Marketplace buyer journey",
+    stage,
+    stageLabel: null,
+    blockedReason: null,
+    project: null,
+    severityLabel: null,
+    dailyStatusLabel: null,
+    finished: false,
+  });
+  function Sync(props: {
+    readonly detail: TicketDetail;
+    readonly list: ReadonlyArray<TicketSummary>;
+    readonly refresh: () => void;
+  }) {
+    // A new callback each render, as a query view hands out.
+    useTodayListStageSync(props.detail, props.list, () => props.refresh());
+    return null;
+  }
+
+  it("refreshes a stale list once per detail fetch, never in a loop", async () => {
+    const refresh = vi.fn();
+    const fresh = ticket({ stage: 7 });
+    await using screen = await render(<Sync detail={fresh} list={[listed(6)]} refresh={refresh} />);
+    expect(refresh).toHaveBeenCalledOnce();
+
+    // The list came back still stale; the same detail does not ask again.
+    await screen.rerender(<Sync detail={fresh} list={[listed(6)]} refresh={refresh} />);
+    expect(refresh).toHaveBeenCalledOnce();
+
+    await screen.rerender(
+      <Sync detail={ticket({ stage: 7 })} list={[listed(7)]} refresh={refresh} />,
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+
+    await screen.rerender(
+      <Sync detail={ticket({ stage: 8 })} list={[listed(7)]} refresh={refresh} />,
+    );
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 });

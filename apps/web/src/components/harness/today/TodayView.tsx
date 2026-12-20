@@ -301,9 +301,11 @@ function PartGroupRows({
         </span>
       </div>
       {tickets.map((ticket) => (
-        <div
+        <Link
           key={ticket.code}
-          className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3"
+          to="/tickets/$code"
+          params={{ code: ticket.code }}
+          className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3 hover:bg-secondary"
         >
           <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
             {ticket.code}
@@ -321,7 +323,7 @@ function PartGroupRows({
           <span className="flex w-32.5 shrink-0 justify-end">
             <StagePill ticket={ticket} className="rounded-md px-1.5 py-0" />
           </span>
-        </div>
+        </Link>
       ))}
     </div>
   );

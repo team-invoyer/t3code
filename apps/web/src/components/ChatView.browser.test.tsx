@@ -449,7 +449,8 @@ it("a draft opened with a pull request chip starts with the caret after the chip
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  // The home route lands on Today once the app has booted.
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/today"));
 
   // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
   const draftId = DraftId.make("draft-52584");
