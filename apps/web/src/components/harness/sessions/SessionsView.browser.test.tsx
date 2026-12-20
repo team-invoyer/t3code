@@ -100,5 +100,8 @@ describe("Sessions", () => {
     expect(onArchive).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Archive 1" }));
     await vi.waitFor(() => expect(onArchive).toHaveBeenCalledWith([thread]));
+
+    await userEvent.click(screen.getByText("Archived"));
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/archived"));
   });
 });

@@ -202,7 +202,7 @@ export const HARNESS_FOOTER_NAV: ReadonlyArray<HarnessNavItem> = [
   { id: "settings", label: msg("Settings"), target: route("/harness/settings"), icon: "settings" },
 ];
 
-const ALL_ITEMS = [
+export const ALL_ITEMS = [
   ...HARNESS_MAIN_NAV,
   ...HARNESS_PARTS_NAV,
   ...HARNESS_TOOLS_NAV,

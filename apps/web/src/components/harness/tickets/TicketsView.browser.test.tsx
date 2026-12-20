@@ -81,6 +81,7 @@ describe("Tickets", () => {
     expect(getComputedStyle(done).opacity).toBe("0.5");
     expect(getComputedStyle(failed).opacity).toBe("0.5");
     expect(getComputedStyle(open).opacity).toBe("1");
+    expect(open.closest("a")?.getAttribute("href")).toBe("/tickets/NORD-121");
     await expect.element(page.getByRole("img", { name: "Done" })).toBeVisible();
     await expect.element(page.getByRole("img", { name: "Failed" })).toBeVisible();
   });

@@ -42,6 +42,27 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
     }),
   };
 });
+vi.mock("./harness/tickets/TicketsPage", async (original) => ({
+  ...(await original<typeof import("./harness/tickets/TicketsPage")>()),
+  useTicketsToday: () => ({
+    tickets: [
+      {
+        code: "KAS-003",
+        title: "Checkout copy",
+        stage: 6,
+        stageLabel: "In development",
+        blockedReason: null,
+        project: null,
+        severityLabel: null,
+        dailyStatusLabel: null,
+        finished: false,
+      },
+    ],
+    failure: null,
+    syncedAt: null,
+    refresh: () => {},
+  }),
+}));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => entities.projects,
@@ -206,5 +227,28 @@ describe("CommandPalette open intents", () => {
     const option = page.getByRole("option", { name: /Scratchpad investigation/ });
     await expect.element(option).toBeVisible();
     await expect.element(option.getByText("Remote")).toBeVisible();
+  });
+
+  it("lists Harness screens and today's tickets, and opens a typed task code last", async () => {
+    setup();
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await expect.element(page.getByRole("option", { name: "Today", exact: true })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Tickets", exact: true })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /KAS-003 Checkout copy/ })).toBeVisible();
+
+    const input = page.getByRole("combobox");
+    await userEvent.fill(input, "kas-");
+    await expect.element(page.getByRole("option", { name: /KAS-003/ })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /^Open / })).not.toBeInTheDocument();
+
+    await userEvent.fill(input, "brc-120");
+    const open = page.getByRole("option", { name: "Open BRC-120" });
+    await expect.element(open).toBeVisible();
+    const options = page.getByRole("option").elements();
+    expect(options.at(-1)?.textContent).toContain("Open BRC-120");
+    await userEvent.click(open);
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/tickets/BRC-120"));
   });
 });

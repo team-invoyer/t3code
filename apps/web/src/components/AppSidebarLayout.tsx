@@ -279,8 +279,8 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
-      if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
-        void router.navigate({ to: "/settings" });
+      if (!/^\/harness\/settings(\/|$)/.test(router.state.location.pathname))
+        void router.navigate({ to: "/harness/settings" });
     }),
   ];
   return () => {

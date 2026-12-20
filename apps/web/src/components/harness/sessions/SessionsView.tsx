@@ -117,7 +117,7 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
           value={[view]}
           onValueChange={(next) => {
             const value = next[0];
-            if (value === "archived") void navigate({ to: "/settings/archived" });
+            if (value === "archived") void navigate({ to: "/archived" });
             else if (value === "live" || value === "ready") setView(value);
           }}
         >
