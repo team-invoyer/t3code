@@ -117,7 +117,7 @@ describe("main app return location", () => {
     await settled(router, router.navigate({ href: "/settings/about" }));
     await settled(router, router.navigate({ href: "/welcome#agents:environment-one" }));
     // The importer's Start, as the /welcome route's onDone wires it.
-    await settled(router, router.navigate({ to: "/", replace: true }));
+    await settled(router, router.navigate({ to: "/today", replace: true }));
     router.history.back();
     await vi.waitFor(() => expect(router.state.resolvedLocation?.pathname).toBe(THREAD_PATH));
   });
