@@ -1,6 +1,6 @@
 import type { HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -35,15 +35,13 @@ import {
   useHarnessSource,
 } from "../tools/harnessSource";
 
-/** G3: Invoyer projects, each in its own generated folder under the root. */
+/** G3: Invoyer projects, each in its own folder: an existing repo folder or one made under the root. */
 export function ProjectsScreen() {
   const gt = useGT();
   const navigate = useNavigate();
-  const source = useHarnessSource();
   const [list, reload] = useHarnessRead("projects", (read) => read.projects());
   const [today] = useHarnessRead(`today:${todayIsoDate()}`, (read) => read.today(todayIsoDate()));
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const projects = list.status === "ready" ? list.data.projects : [];
   const selected =
@@ -56,12 +54,10 @@ export function ProjectsScreen() {
       : [];
   const linkedCount = projects.filter((row) => row.linked).length;
 
-  const link = (row: HarnessProjectRow) => {
-    setActionError(null);
-    source
-      .linkProject(row.invoyerProjectId)
-      .then(reload, (error: Error) => setActionError(error.message));
-  };
+  // Each Link click opens a fresh dialog (`opened` keys it), so no pick or error carries over.
+  const [linkRequest, setLinkRequest] = useState<{ id: number; opened: number } | null>(null);
+  const linking =
+    projects.find((row) => row.invoyerProjectId === linkRequest?.id && !row.linked) ?? null;
 
   return (
     <HarnessPage
@@ -84,7 +80,6 @@ export function ProjectsScreen() {
           description={gt`${{ linked: linkedCount }} linked · ${{ notLinked: projects.length - linkedCount }} not linked · each Invoyer project gets one folder`}
         />
         {list.status === "failed" ? <ErrorLine>{list.error.message}</ErrorLine> : null}
-        {actionError ? <ErrorLine>{actionError}</ErrorLine> : null}
         <ListBox>
           <div className={HEAD_ROW}>
             <span className="w-40 shrink-0">{gt`Invoyer project`}</span>
@@ -121,12 +116,12 @@ export function ProjectsScreen() {
                   <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
                 ) : (
                   <span className="grow text-xs text-label-tertiary">
-                    <T>
-                      <span className="font-mono">
-                        <Var>{row.folder}</Var>
-                      </span>{" "}
-                      · made on Link
-                    </T>
+                    <span className="font-mono">{row.folder}</span> ·{" "}
+                    <span>
+                      {row.choices[0]?.existing
+                        ? gt({ context: "folder already on disk" })`existing`
+                        : gt({ context: "folder made on Link" })`new`}
+                    </span>
                   </span>
                 )}
                 <span className="w-27.5 shrink-0 text-xs text-label-secondary">
@@ -140,7 +135,12 @@ export function ProjectsScreen() {
                   <button
                     type="button"
                     className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text"
-                    onClick={() => link(row)}
+                    onClick={() =>
+                      setLinkRequest((last) => ({
+                        id: row.invoyerProjectId,
+                        opened: (last?.opened ?? 0) + 1,
+                      }))
+                    }
                   >
                     {gt({ context: "verb, links a project to its folder" })`Link`}
                   </button>
@@ -223,6 +223,16 @@ export function ProjectsScreen() {
       {selected?.linked ? (
         <ProjectRail key={selected.invoyerProjectId} project={selected} onUnlinked={reload} />
       ) : null}
+      <LinkProject
+        key={linkRequest?.opened ?? 0}
+        project={linking}
+        onClose={() => setLinkRequest(null)}
+        onLinked={() => {
+          setLinkRequest(null);
+          reload();
+        }}
+        onRefused={reload}
+      />
     </HarnessPage>
   );
 }
@@ -359,5 +369,100 @@ function UnlinkProject(props: {
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+}
+
+/**
+ * Link names the folder before anything is made: several offered folders are picked by click,
+ * never typed. A refusal stays in the dialog and reloads the list, whose choices may have moved.
+ */
+function LinkProject(props: {
+  readonly project: HarnessProjectRow | null;
+  readonly onClose: () => void;
+  readonly onLinked: () => void;
+  readonly onRefused: () => void;
+}) {
+  const gt = useGT();
+  const source = useHarnessSource();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { project } = props;
+  const choices = project?.choices ?? [];
+  // A pick the reloaded list no longer offers selects nothing rather than the default.
+  const chosen =
+    picked === null
+      ? (choices[0] ?? null)
+      : (choices.find((choice) => choice.folder === picked) ?? null);
+
+  const close = () => {
+    if (!busy) props.onClose();
+  };
+  const confirm = () => {
+    if (project === null) return;
+    setBusy(true);
+    setError(null);
+    source.linkProject(project.invoyerProjectId, chosen?.folder).then(
+      () => {
+        setBusy(false);
+        props.onLinked();
+      },
+      (failure: Error) => {
+        setBusy(false);
+        setError(failure.message);
+        props.onRefused();
+      },
+    );
+  };
+
+  return (
+    <AlertDialog open={project !== null} onOpenChange={(next) => !next && close()}>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{gt`Link ${{ name: project?.name ?? "" }}?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {choices.length > 1
+              ? gt`Pick the folder this project works in.`
+              : chosen?.existing
+                ? gt`It works in the existing folder ${{ folder: chosen.folder }}.`
+                : gt`A new folder ${{ folder: chosen?.folder ?? "" }} is made for it.`}
+          </AlertDialogDescription>
+          {choices.length > 1 ? (
+            <ul className="flex flex-col gap-1" aria-label={gt`Folders`}>
+              {choices.map((choice) => (
+                <li key={choice.folder}>
+                  <button
+                    type="button"
+                    aria-pressed={choice.folder === chosen?.folder}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs",
+                      choice.folder === chosen?.folder ? "bg-accent-subtle" : "bg-muted",
+                    )}
+                    onClick={() => setPicked(choice.folder)}
+                    disabled={busy}
+                  >
+                    <span className="grow font-mono text-label-primary">{choice.folder}</span>
+                    <span className="text-2xs text-label-secondary">
+                      {choice.existing
+                        ? gt({ context: "folder already on disk" })`existing`
+                        : gt({ context: "folder made on Link" })`new`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {error ? <ErrorLine>{error}</ErrorLine> : null}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />} disabled={busy}>
+            {gt`Cancel`}
+          </AlertDialogClose>
+          <Button onClick={confirm} disabled={busy || (choices.length > 0 && chosen === null)}>
+            {gt({ context: "verb, links a project to its folder" })`Link`}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }

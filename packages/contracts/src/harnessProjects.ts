@@ -1,7 +1,8 @@
 /**
  * Harness project folders (screens G3 Projects, G3b New project, G3c Unlink). A linked Invoyer
- * project works in one folder under the root folder; its name is generated on the server from
- * the Invoyer project name, so no client ever sends a path except the root itself.
+ * project works in one folder: an existing repo folder for it, or one the server generates under
+ * the root folder. The server lists the folders a project may take; a client only picks one of
+ * them back, so no client sends a path of its own except the root itself.
  */
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
@@ -23,13 +24,24 @@ export const HARNESS_PROJECT_RPC_SCOPES = {
   [HARNESS_PROJECT_WS_METHODS.setRoot]: AuthAccessWriteScope,
 } as const;
 
-/** `folder` is the linked folder, or for a project not linked the folder it would get. */
+/** `existing`: the folder is already there (a repo folder); otherwise linking creates it. */
+export const HarnessProjectFolderChoice = Schema.Struct({
+  folder: Schema.String,
+  existing: Schema.Boolean,
+});
+export type HarnessProjectFolderChoice = typeof HarnessProjectFolderChoice.Type;
+
+/**
+ * `folder` is the linked folder, or for a project not linked the folder it would get by default.
+ * `choices` lists, for a project not linked, the folders it may take, default first; else empty.
+ */
 export const HarnessProjectRow = Schema.Struct({
   invoyerProjectId: Schema.Number,
   name: Schema.String,
   folder: Schema.String,
   linked: Schema.Boolean,
   runningSessions: Schema.Number,
+  choices: Schema.Array(HarnessProjectFolderChoice),
 });
 export type HarnessProjectRow = typeof HarnessProjectRow.Type;
 
@@ -65,8 +77,12 @@ export const HarnessProjectRpcs = RpcGroup.make(
     success: HarnessProjectList,
     error: HarnessProjectError,
   }),
+  /** `folder` must be one of the project's `choices`; without it the default is taken. */
   Rpc.make(HARNESS_PROJECT_WS_METHODS.link, {
-    payload: ProjectIdInput,
+    payload: Schema.Struct({
+      invoyerProjectId: Schema.Number,
+      folder: Schema.optional(Schema.String),
+    }),
     success: HarnessProjectRow,
     error: HarnessProjectError,
   }),

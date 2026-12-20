@@ -50,6 +50,10 @@ const make = Effect.gen(function* () {
           Effect.mapError(failWith("ensureProject")),
         );
     }),
+    projectFolders: Effect.fn("ProjectWorkspaces.projectFolders")(function* () {
+      const shells = yield* projects.listShells().pipe(Effect.mapError(failWith("projectFolders")));
+      return shells.map((shell) => ({ folder: shell.workspaceRoot, title: shell.title }));
+    }),
     runningSessions: Effect.fn("ProjectWorkspaces.runningSessions")(function* (folder) {
       return (yield* running(folder, "runningSessions")).length;
     }),

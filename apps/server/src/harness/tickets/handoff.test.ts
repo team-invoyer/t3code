@@ -40,6 +40,21 @@ describe("parseHandoff", () => {
     );
   });
 
+  it("treats 'none' plus a status word as empty, but keeps sentences starting with none", () => {
+    const empty = parseHandoff(
+      "<p>Parked Questions: none open</p><p>Deviation Log: None raised.</p><p>NEXT ACTION: None.</p>",
+    );
+    assert.deepStrictEqual(empty.parked, []);
+    assert.deepStrictEqual(empty.deviations, []);
+    assert.strictEqual(empty.nextAction, null);
+    const real = parseHandoff(
+      "<p>Parked Questions: Nonexistent file missing</p><p>Deviation Log: None of the units agreed on X</p><p>NEXT ACTION: none yet, then deploy</p>",
+    );
+    assert.deepStrictEqual(real.parked, ["Nonexistent file missing"]);
+    assert.deepStrictEqual(real.deviations, ["None of the units agreed on X"]);
+    assert.strictEqual(real.nextAction, "none yet, then deploy");
+  });
+
   it("survives broken input and stays bounded", () => {
     assert.deepStrictEqual(parseHandoff(null).blocks, []);
     assert.strictEqual(parseHandoff("<p>open <b").blocks[0]?.text, "open <b");

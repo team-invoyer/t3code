@@ -64,7 +64,8 @@ function valueAfter(blocks: ReadonlyArray<TicketHandoffBlock>, label: string): s
   return null;
 }
 
-const isNone = (value: string) => value.trim().replace(/\.+$/u, "").toLowerCase() === "none";
+const isNone = (value: string) =>
+  /^none(\s+(open|raised|parked|pending|yet|so far))?[.!]*$/iu.test(value.trim());
 
 function blocks(input: string): Array<TicketHandoffBlock> {
   const out: Array<TicketHandoffBlock> = [];

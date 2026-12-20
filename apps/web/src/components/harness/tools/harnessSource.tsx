@@ -82,7 +82,8 @@ export interface HarnessSource {
   readonly openSession: (threadId: string) => void;
 
   readonly projects: () => Promise<HarnessProjectList>;
-  readonly linkProject: (invoyerProjectId: number) => Promise<HarnessProjectRow>;
+  /** `folder` is one of the row's `choices`; without it the server takes the default. */
+  readonly linkProject: (invoyerProjectId: number, folder?: string) => Promise<HarnessProjectRow>;
   readonly unlinkProject: (
     invoyerProjectId: number,
   ) => Promise<{ readonly stoppedSessions: number }>;

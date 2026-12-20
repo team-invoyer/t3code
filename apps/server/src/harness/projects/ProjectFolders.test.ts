@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import { ServerConfig } from "../../config.ts";
 import { layer as foldersLayer, ProjectFolders } from "./ProjectFolders.ts";
 import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
-import { pickFolderName, projectSlug } from "./slug.ts";
+import { pickFolderName, projectSlug, slugVariants } from "./slug.ts";
 
 describe("projectSlug", () => {
   it("makes lowercase kebab-case and folds Lithuanian letters", () => {
@@ -23,6 +23,18 @@ describe("projectSlug", () => {
     assert.strictEqual(projectSlug("A/B testing & v2.0"), "a-b-testing-v2-0");
     assert.strictEqual(projectSlug("../../etc"), "etc");
     assert.strictEqual(projectSlug("..."), "");
+  });
+
+  it("offers name variants without dropping hyphen parts or leaving the folder", () => {
+    assert.deepStrictEqual(slugVariants("Kasdar.lt"), ["kasdar-lt", "kasdar", "kasdar.lt"]);
+    assert.deepStrictEqual(slugVariants("akountable.me"), [
+      "akountable-me",
+      "akountable",
+      "akountable.me",
+    ]);
+    assert.deepStrictEqual(slugVariants("BRC API"), ["brc-api"]);
+    assert.deepStrictEqual(slugVariants(".."), []);
+    assert.deepStrictEqual(slugVariants("a/b"), ["a-b"]);
   });
 
   it("adds -2, -3 on a clash", () => {
@@ -42,8 +54,10 @@ const fakeWorkspaces = () => {
   const running = new Map<string, number>();
   const ensured: Array<{ folder: string; title: string }> = [];
   const stopped: Array<string> = [];
+  const t3: Array<{ folder: string; title: string }> = [];
   const service = ProjectWorkspaces.of({
     ensureProject: (input) => Effect.sync(() => void ensured.push(input)),
+    projectFolders: () => Effect.sync(() => [...t3]),
     runningSessions: (folder) => Effect.sync(() => running.get(folder) ?? 0),
     stopSessions: (folder) =>
       Effect.sync(() => {
@@ -53,7 +67,7 @@ const fakeWorkspaces = () => {
         return count;
       }),
   });
-  return { running, ensured, stopped, service };
+  return { running, ensured, stopped, t3, service };
 };
 
 const setup = Effect.gen(function* () {
@@ -220,5 +234,125 @@ it_("ProjectFolders", (it) => {
         assert.strictEqual(escaped.folder, path.join(root, "etc"));
         assert.strictEqual(absolute.folder, path.join(root, "etc-passwd"));
       }).pipe(Effect.scoped),
+  );
+  it.effect("offers matching repo folders, existing, before a generated one", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, root, folders, workspaces } = yield* setup;
+      yield* fileSystem.makeDirectory(path.join(root, "kasdar"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(root, "akountable.me"));
+      const brc = path.join(home, "elsewhere", "brc");
+      yield* fileSystem.makeDirectory(brc, { recursive: true });
+      workspaces.t3.push({ folder: brc, title: "BRC" });
+      const listed = yield* folders.list([
+        { id: 1, name: "Kasdar.lt" },
+        { id: 2, name: "akountable.me" },
+        { id: 3, name: "BRC" },
+        { id: 4, name: "Garden Booking" },
+        { id: 5, name: "BRC API" },
+      ]);
+      assert.deepStrictEqual(
+        listed.projects.map((row) => [row.folder, row.choices]),
+        [
+          [path.join(root, "kasdar"), [{ folder: path.join(root, "kasdar"), existing: true }]],
+          [
+            path.join(root, "akountable.me"),
+            [{ folder: path.join(root, "akountable.me"), existing: true }],
+          ],
+          [brc, [{ folder: brc, existing: true }]],
+          [
+            path.join(root, "garden-booking"),
+            [{ folder: path.join(root, "garden-booking"), existing: false }],
+          ],
+          [path.join(root, "brc-api"), [{ folder: path.join(root, "brc-api"), existing: false }]],
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a repo folder goes to one project only; the other falls back to a new one", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      yield* fileSystem.makeDirectory(path.join(root, "kasdar"), { recursive: true });
+      const projects = [
+        { id: 1, name: "Kasdar" },
+        { id: 2, name: "Kasdar.lt" },
+      ];
+      const before = yield* folders.list(projects);
+      assert.strictEqual(before.projects[1]!.choices[0]!.folder, path.join(root, "kasdar"));
+      assert.strictEqual((yield* folders.link(projects[0]!)).folder, path.join(root, "kasdar"));
+      const after = yield* folders.list(projects);
+      assert.deepStrictEqual(after.projects[1]!.choices, [
+        { folder: path.join(root, "kasdar-lt"), existing: false },
+      ]);
+      const error = yield* Effect.flip(folders.link(projects[1]!, path.join(root, "kasdar")));
+      assert.strictEqual(error.reason, "invalid");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("puts a matching repo folder before the kept folder of an earlier link", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setup;
+      const kept = yield* folders.link({ id: 1, name: "Kasdar.lt" });
+      assert.strictEqual(kept.folder, path.join(root, "kasdar-lt"));
+      yield* folders.unlink(1);
+      yield* fileSystem.makeDirectory(path.join(root, "kasdar"));
+      const listed = yield* folders.list([{ id: 1, name: "Kasdar.lt" }]);
+      assert.deepStrictEqual(listed.projects[0]!.choices, [
+        { folder: path.join(root, "kasdar"), existing: true },
+        { folder: kept.folder, existing: true },
+      ]);
+      const relinked = yield* folders.link({ id: 1, name: "Kasdar.lt" }, kept.folder);
+      assert.strictEqual(relinked.folder, kept.folder);
+      assert.deepStrictEqual(relinked.choices, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("links a chosen second candidate; refuses a folder never offered", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, root, folders, workspaces } = yield* setup;
+      const elsewhere = path.join(home, "elsewhere", "kasdar");
+      yield* fileSystem.makeDirectory(elsewhere, { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(root, "kasdar"), { recursive: true });
+      workspaces.t3.push({ folder: elsewhere, title: "Kasdar" });
+      const project = { id: 1, name: "Kasdar" };
+      const [row] = (yield* folders.list([project])).projects;
+      assert.deepStrictEqual(
+        row!.choices.map((choice) => choice.folder),
+        [elsewhere, path.join(root, "kasdar")],
+      );
+
+      for (const bad of [path.join(root, "evil"), path.join(root, "kasdar", ".."), "/tmp"]) {
+        assert.strictEqual((yield* Effect.flip(folders.link(project, bad))).reason, "invalid");
+      }
+      assert.isFalse(yield* fileSystem.exists(path.join(root, "evil")));
+      assert.strictEqual(yield* folders.folderFor(1), null);
+      assert.deepStrictEqual(workspaces.ensured, []);
+
+      const linked = yield* folders.link(project, path.join(root, "kasdar"));
+      assert.strictEqual(linked.folder, path.join(root, "kasdar"));
+      assert.strictEqual(yield* folders.folderFor(1), path.join(root, "kasdar"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never offers a T3 folder another link holds, nor a symlinked root entry", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, home, root, folders, workspaces } = yield* setup;
+      const first = yield* folders.link({ id: 1, name: "BRC" });
+      workspaces.t3.push({ folder: first.folder.toUpperCase(), title: "BRC" });
+      const outside = path.join(home, "outside");
+      yield* fileSystem.makeDirectory(outside);
+      yield* fileSystem.symlink(outside, path.join(root, "kasdar"));
+      const listed = yield* folders.list([
+        { id: 1, name: "BRC" },
+        { id: 2, name: "brc" },
+        { id: 3, name: "Kasdar" },
+      ]);
+      assert.deepStrictEqual(listed.projects[1]!.choices, [
+        { folder: path.join(root, "brc-2"), existing: false },
+      ]);
+      assert.deepStrictEqual(listed.projects[2]!.choices, [
+        { folder: path.join(root, "kasdar-2"), existing: false },
+      ]);
+    }).pipe(Effect.scoped),
   );
 });
