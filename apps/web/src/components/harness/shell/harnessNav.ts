@@ -62,7 +62,7 @@ export type HarnessBadgeKey =
   | "nightQueue"
   | "clientDrafts";
 
-export type HarnessDotKey = "accounts" | "runPreview";
+export type HarnessDotKey = "accounts" | "runPreview" | "settings";
 
 export interface HarnessNavItem {
   readonly id: string;
@@ -199,7 +199,13 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
 
 export const HARNESS_FOOTER_NAV: ReadonlyArray<HarnessNavItem> = [
   { id: "rules", label: msg("Rules & gates"), target: route("/rules"), icon: "rules" },
-  { id: "settings", label: msg("Settings"), target: route("/harness/settings"), icon: "settings" },
+  {
+    id: "settings",
+    label: msg("Settings"),
+    target: route("/harness/settings"),
+    icon: "settings",
+    dot: "settings",
+  },
 ];
 
 export const ALL_ITEMS = [

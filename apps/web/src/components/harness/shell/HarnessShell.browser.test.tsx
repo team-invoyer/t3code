@@ -1,13 +1,17 @@
+import { RegistryContext } from "@effect/atom-react";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { hasMcpFailuresAtom } from "~/state/presentation";
 
 import { act, render } from "../../../../test/render";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
 import { installCommandPaletteCommands } from "../../../shortcuts/commandPaletteCommands";
 
 import { CommandPalette } from "../../CommandPalette";
+import { HarnessAppSidebar } from "./HarnessAppSidebar";
 import { HarnessSidebar } from "./HarnessSidebar";
 import { HarnessTopBar } from "./HarnessTopBar";
 
@@ -44,6 +48,22 @@ function currentRows(container: HTMLElement) {
 }
 
 describe("Harness shell", () => {
+  it("marks Settings with a warning dot only while an MCP server failed to start", async () => {
+    for (const failed of [true, false]) {
+      const registry = AtomRegistry.make({
+        initialValues: [Atom.initialValue(hasMcpFailuresAtom, failed)],
+      });
+      await using screen = await render(
+        <RegistryContext value={registry}>
+          <HarnessAppSidebar />
+        </RegistryContext>,
+      );
+      const settings = screen.container.querySelector('[data-harness-nav="settings"]');
+      await expect.element(page.getByRole("link", { name: "Settings" })).toBeVisible();
+      expect(settings?.querySelector(".bg-warning") !== null).toBe(failed);
+    }
+  });
+
   it("renders every nav row and follows the route with the active row", async () => {
     await using screen = await render(<HarnessSidebar />, { router: "/sessions" });
     const nav = page.getByRole("navigation", { name: "Harness" });

@@ -272,7 +272,7 @@ function ProjectRail(props: {
           </span>
         </div>
         <div className="flex">
-          <span className="grow text-label-secondary">{gt`Folder · generated`}</span>
+          <span className="grow text-label-secondary">{gt`Folder`}</span>
           <span className="font-mono text-2xs leading-4 text-label-primary">{project.folder}</span>
         </div>
         <div className="flex pt-1">
