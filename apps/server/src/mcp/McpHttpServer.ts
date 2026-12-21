@@ -2088,5 +2088,6 @@ export const layer = Layer.mergeAll(
       Layer.provide(ToolFailures.layer),
     ),
   ),
-  layerCcd,
+  // /mcp's toolkit provides this layer too; one build shares it by reference.
+  layerCcd.pipe(Layer.provide(OrchestratorMcpService.layer)),
 );
