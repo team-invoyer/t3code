@@ -19,6 +19,10 @@ function ticketPartOf(stage: number, confirmed: boolean): TicketPart {
   return routed === 1 ? "brainstorm" : routed === 2 ? "coding" : "testing";
 }
 
+/** Stage 5–8 routes by the confirmation, and its handoff could not be read; it shows in Part 1. */
+export const confirmationUnknown = (ticket: TicketSummary): boolean =>
+  ticket.stage >= 5 && ticket.stage <= 8 && ticket.authorizationConfirmed === undefined;
+
 export interface PartGroup {
   readonly part: TicketPart;
   readonly tickets: ReadonlyArray<TicketSummary>;

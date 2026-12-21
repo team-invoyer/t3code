@@ -16120,10 +16120,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? withoutForeignApprovals(receivedTurnInput)
               : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
-            yield* harnessOwnerMessage(
-              receivedTurnInput.threadId,
-              receivedTurnInput.message.createdBy,
-            ).pipe(
+            yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
               Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
             );
             modelCatalog = yield* loadModelCatalog;
@@ -16791,10 +16788,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? withoutForeignApprovals(receivedTurnInput)
               : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
-            yield* harnessOwnerMessage(
-              receivedTurnInput.threadId,
-              receivedTurnInput.message.createdBy,
-            ).pipe(
+            yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
               Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
             );
             modelCatalog = yield* loadModelCatalog;

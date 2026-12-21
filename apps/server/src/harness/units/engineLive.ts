@@ -159,6 +159,8 @@ export const make = Effect.gen(function* () {
     }));
   });
 
+  /** The coordinator each ticket's Continue launched last, until the shells show it. */
+  const launchedFor = new Map<string, string>();
   const ticketLocks = new Map<string, Semaphore.Semaphore>();
   const ticketLock = (code: string) => {
     let lock = ticketLocks.get(code);
@@ -249,7 +251,17 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const open = (yield* coordinators()).find((entry) => entry.code === input.code);
           if (open !== undefined) return { threadId: open.threadId, reopened: true };
+          // The shells show a launched thread only once its projection catches up.
+          const launched = launchedFor.get(input.code);
+          if (launched !== undefined) {
+            const known = yield* threads
+              .getThreadShell(ThreadId.make(launched))
+              .pipe(Effect.mapError(failWith("continueTicketSession")));
+            if (known === null) return { threadId: launched, reopened: true };
+            launchedFor.delete(input.code);
+          }
           const threadId = yield* startTicketSession({ ...input, unattended: false });
+          launchedFor.set(input.code, threadId);
           return { threadId, reopened: false };
         }),
       );

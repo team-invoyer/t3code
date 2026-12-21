@@ -13,6 +13,7 @@ import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
+import { ConfirmationHint } from "../today/ConfirmationHint";
 import { groupByPart, type TicketPart } from "../today/todayModel";
 import { PART_DOT, usePartCopy } from "../today/TodayView";
 
@@ -88,6 +89,7 @@ export function PartsView(props: PartsViewProps) {
                         <span className="min-w-0 shrink-0 truncate text-harness-nav text-label-primary">
                           {ticket.title}
                         </span>
+                        <ConfirmationHint ticket={ticket} />
                         {ticket.project ? (
                           <span className="min-w-0 truncate text-xs text-label-tertiary">
                             {ticket.project.name}

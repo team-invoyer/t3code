@@ -307,6 +307,9 @@ export function startThreadNotifications(
           mode: getClientSettings().notificationMode,
           title: rawThread.title,
           body: message,
+          threadOnScreen:
+            activeThread().environmentId === environmentId &&
+            activeThread().threadId === rawThread.id,
           onClick: () => {
             const threadRef = { environmentId, threadId: rawThread.id };
             if (revealThreadPopout(threadRef)) return;

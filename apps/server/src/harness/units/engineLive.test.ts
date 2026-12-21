@@ -62,7 +62,11 @@ const shell = (
   pendingRuntimeRequest: options.asking === true ? { id: "request-1" } : null,
 });
 
-const services = (shells: Array<ReturnType<typeof shell>> = []) => {
+const services = (
+  shells: Array<ReturnType<typeof shell>> = [],
+  /** The launched thread shows in the shells only when the test adds it, as a lagging projection does. */
+  lagging = false,
+) => {
   const dispatched: Array<unknown> = [];
   const launched: Array<Launch> = [];
   const unattended: Array<string> = [];
@@ -77,6 +81,8 @@ const services = (shells: Array<ReturnType<typeof shell>> = []) => {
     } as never),
     Layer.succeed(ThreadManagementService, {
       getShellSnapshot: () => Effect.sync(() => ({ threads: [...shells] })),
+      getThreadShell: (threadId: string) =>
+        Effect.sync(() => shells.find((entry) => entry.id === threadId) ?? null),
     } as never),
     Layer.succeed(ThreadLaunchService, {
       // Yields before the thread exists, as a real launch does, so a concurrent caller can run.
@@ -86,7 +92,9 @@ const services = (shells: Array<ReturnType<typeof shell>> = []) => {
             Effect.sync(() => {
               order.push("launch");
               launched.push(input);
-              shells.push(shell(input.threadId ?? "", { code: input.ticketCode, at: 100 }));
+              if (!lagging) {
+                shells.push(shell(input.threadId ?? "", { code: input.ticketCode, at: 100 }));
+              }
               return { threadId: input.threadId };
             }),
           ),
@@ -241,6 +249,27 @@ describe("live HarnessEngine", () => {
       assert.strictEqual(recorded.launched.length, 1);
       assert.strictEqual(first.threadId, second.threadId);
       assert.deepStrictEqual([first.reopened, second.reopened].sort(), [false, true]);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("a Continue right after a launch the shells do not show yet starts none", () => {
+    const shells: Array<ReturnType<typeof shell>> = [];
+    const recorded = services(shells, true);
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const input = { code: "INVR-7", title: "INVR-7 Day work", folder: "/work/invr" };
+      const first = yield* engine.continueTicketSession(input);
+      const second = yield* engine.continueTicketSession(input);
+      assert.strictEqual(recorded.launched.length, 1);
+      assert.deepStrictEqual(second, { threadId: first.threadId, reopened: true });
+      // Once it shows and is archived, Continue starts a new one.
+      shells.push({
+        ...shell(first.threadId, { code: "INVR-7", at: 100 }),
+        archivedAt: DateTime.makeUnsafe(2),
+      });
+      const third = yield* engine.continueTicketSession(input);
+      assert.strictEqual(recorded.launched.length, 2);
+      assert.isFalse(third.reopened);
     }).pipe(Effect.provide(recorded.layer));
   });
 

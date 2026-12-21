@@ -26,6 +26,7 @@ import {
 } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import type { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -34,6 +35,8 @@ import * as Option from "effect/Option";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { parseHandoff } from "./handoff.ts";
+
+const CONFIRMATION_TTL_MS = 60_000;
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
 
 const REQUEST_TIMEOUT = "15 seconds";
@@ -355,6 +358,23 @@ export const make = Effect.gen(function* () {
       : notConfirmed(`Invoyer created ${code}, but not as asked.`, code);
   });
 
+  // The Today and Part pages re-read today often; a ticket's confirmation is read once a minute.
+  const confirmations = new Map<string, { readonly at: number; readonly value?: boolean }>();
+  /** `undefined` when the handoff cannot be read: the page shows the part as unknown. */
+  const confirmationOf = Effect.fn("TicketService.confirmationOf")(function* (code: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = confirmations.get(code);
+    if (cached !== undefined && now - cached.at < CONFIRMATION_TTL_MS) return cached.value;
+    const value = yield* readTask("today", code).pipe(
+      Effect.map(
+        (task) => parseHandoff(task.internal_description ?? null).authorizationConfirmed === true,
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+    confirmations.set(code, value === undefined ? { at: now } : { at: now, value });
+    return value;
+  });
+
   return TicketService.of({
     connected: Effect.fn("TicketService.connected")(function* () {
       return yield* token("connected").pipe(
@@ -374,17 +394,7 @@ export const make = Effect.gen(function* () {
         ({ code, row }) =>
           Effect.gen(function* () {
             const stage = row.ticket.internal_stage;
-            const confirmed =
-              stage >= 5 && stage <= 8
-                ? yield* readTask("today", code).pipe(
-                    Effect.map(
-                      (task) =>
-                        parseHandoff(task.internal_description ?? null).authorizationConfirmed ===
-                        true,
-                    ),
-                    Effect.orElseSucceed(() => false),
-                  )
-                : false;
+            const confirmed = stage >= 5 && stage <= 8 ? yield* confirmationOf(code) : false;
             return {
               code,
               title: row.ticket.title,
@@ -395,7 +405,7 @@ export const make = Effect.gen(function* () {
               severityLabel: text(row.severity_label),
               dailyStatusLabel: text(row.daily_status_label),
               finished: row.is_finished === true,
-              authorizationConfirmed: confirmed,
+              ...(confirmed === undefined ? {} : { authorizationConfirmed: confirmed }),
             };
           }),
         { concurrency: 4 },

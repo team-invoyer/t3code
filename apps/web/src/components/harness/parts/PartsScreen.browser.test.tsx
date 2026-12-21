@@ -41,6 +41,11 @@ const listed = (container: HTMLElement) =>
     (row) => row.dataset.harnessPartTicket,
   );
 
+const unknown = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLElement>("[data-harness-confirmation-unknown]")].map(
+    (hint) => hint.closest<HTMLElement>("[data-harness-part-ticket]")?.dataset.harnessPartTicket,
+  );
+
 describe("Part pages", () => {
   it("routes a stage 5 ticket by its coding-start confirmation", async () => {
     const coordinators = () => Promise.resolve([]);
@@ -48,10 +53,14 @@ describe("Part pages", () => {
     await expect.element(page.getByText("FIVE-1", { exact: true })).toBeVisible();
     // Stages 5–8 without a recorded confirmation go back to Brainstorm.
     expect(listed(screen.container)).toEqual(["NEW-1", "FIVE-1", "SIX-1"]);
+    // Their handoffs were not read: unknown, so Part 1 marks them.
+    expect(unknown(screen.container)).toEqual(["FIVE-1", "SIX-1"]);
 
     await screen.rerender(view({ coordinators }, { tickets: confirm("FIVE-1") }));
     await expect.element(page.getByText("NEW-1", { exact: true })).toBeVisible();
     expect(listed(screen.container)).toEqual(["NEW-1", "SIX-1"]);
+    // Read and not confirmed: no mark.
+    expect(unknown(screen.container)).toEqual([]);
 
     await screen.rerender(
       view({ coordinators }, { part: "coding", tickets: confirm("FIVE-1", "SIX-1") }),

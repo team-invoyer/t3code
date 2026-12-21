@@ -15,6 +15,9 @@ export class HarnessEngineError extends Schema.TaggedError<HarnessEngineError>()
   }
 }
 
+/** The Waiting-on-you item a session's PushNotification raises; the owner's next turn there ends it. */
+export const pushNoticeTopic = (threadId: string) => `push:${threadId}`;
+
 /** Where an injected message came from; the gate tags it so it is never taken as the owner's. */
 export type InjectedKind = "continueAfterLimit" | "handoffRequest" | "scheduled" | "nightQueue";
 

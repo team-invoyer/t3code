@@ -24,6 +24,8 @@ import {
   threadNeeds,
   threadTicketCode,
 } from "./threadQueryOptions.ts";
+import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { recordingEngine } from "../units/testEngine.testkit.ts";
 
 const shell = { zdotdir: "/state/zsh", envFile: "/state/session-env.sh" };
 const host = { PATH: "/host", INVOYER_API_TOKEN: "host-secret" };
@@ -242,10 +244,32 @@ it.effect("the owner's own message makes an unattended thread attended", () =>
     const router = Layer.succeed(AccountRouter, {
       markAttended: (threadId: string) => Effect.sync(() => void attended.push(threadId)),
     } as never);
-    yield* harnessOwnerMessage("t1", "agent").pipe(Effect.provide(router));
+    const agent = { createdBy: "agent", creationSource: "mcp" };
+    yield* harnessOwnerMessage("t1", agent).pipe(Effect.provide(router));
     assert.deepStrictEqual(attended, []);
-    yield* harnessOwnerMessage("t1", "user").pipe(Effect.provide(router));
+    yield* harnessOwnerMessage("t1", { createdBy: "user", creationSource: "web" }).pipe(
+      Effect.provide(router),
+    );
     assert.deepStrictEqual(attended, ["t1"]);
+  }),
+);
+
+it.effect("the owner's turn withdraws that thread's PushNotification wait, nothing else does", () =>
+  Effect.gen(function* () {
+    const recorded = recordingEngine();
+    const engine = Layer.succeed(HarnessEngine, recorded.engine);
+    yield* harnessOwnerMessage("t1", { createdBy: "agent", creationSource: "mcp" }).pipe(
+      Effect.provide(engine),
+    );
+    // Another client's words reach the session as the app's (`clientCreationSource`).
+    yield* harnessOwnerMessage("t1", { createdBy: "user", creationSource: "server" }).pipe(
+      Effect.provide(engine),
+    );
+    assert.deepStrictEqual(recorded.withdrawn, []);
+    yield* harnessOwnerMessage("t1", { createdBy: "user", creationSource: "mobile" }).pipe(
+      Effect.provide(engine),
+    );
+    assert.deepStrictEqual(recorded.withdrawn, ["push:t1"]);
   }),
 );
 

@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
@@ -315,14 +316,15 @@ describe("TicketService", () => {
               },
             });
       });
-      const today = yield* (yield* service).today("2026-12-21");
+      const tickets = yield* service;
+      const today = yield* tickets.today("2026-12-21");
       assert.deepStrictEqual(
         today.map((ticket) => [ticket.code, ticket.authorizationConfirmed]),
         [
           ["AA-1", false],
           ["BB-1", true],
-          // An unreadable handoff counts as unconfirmed.
-          ["CC-1", false],
+          // An unreadable handoff leaves the confirmation unknown.
+          ["CC-1", undefined],
           ["DD-1", false],
         ],
       );
@@ -333,6 +335,13 @@ describe("TicketService", () => {
           .toSorted(),
         ["BB-1", "CC-1"],
       );
+      // Within a minute the handoffs are not read again; after it they are.
+      const reads = () => requests.filter((seen) => seen.url.includes("/api/tasks/")).length;
+      yield* tickets.today("2026-12-21");
+      assert.strictEqual(reads(), 2);
+      yield* TestClock.adjust("61 seconds");
+      yield* tickets.today("2026-12-21");
+      assert.strictEqual(reads(), 4);
     }),
   );
 

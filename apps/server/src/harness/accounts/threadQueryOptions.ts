@@ -7,6 +7,7 @@ import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import { harnessQueryOptions } from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
+import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { onQueryPlaced } from "../units/Supervisor.ts";
 
 type ThreadFacts = Pick<
@@ -42,11 +43,19 @@ const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null> => [
 /** The owner's own message makes an unattended thread attended: it gets Chrome again. */
 export const harnessOwnerMessage = Effect.fn("HarnessAccounts.ownerMessage")(function* (
   threadId: string,
-  createdBy: string,
+  message: { readonly createdBy: string; readonly creationSource: string },
 ) {
-  if (createdBy !== "user") return;
+  if (message.createdBy !== "user") return;
   const router = yield* Effect.serviceOption(AccountRouter);
   if (Option.isSome(router)) yield* router.value.markAttended(threadId);
+  // The owner's turn in the thread answers its PushNotification, as it answers other waits.
+  const engine = yield* Effect.serviceOption(HarnessEngine);
+  if (
+    Option.isSome(engine) &&
+    (message.creationSource === "web" || message.creationSource === "mobile")
+  ) {
+    yield* engine.value.withdrawOwnerNotice(pushNoticeTopic(threadId));
+  }
 });
 
 /**

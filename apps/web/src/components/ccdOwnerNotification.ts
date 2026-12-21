@@ -30,6 +30,8 @@ export function showOwnerNotification(input: {
   readonly mode: NotificationMode;
   readonly title: string;
   readonly body: string;
+  /** The thread is the route this window shows. */
+  readonly threadOnScreen: boolean;
   readonly onClick: () => void;
 }): boolean {
   if (
@@ -37,7 +39,7 @@ export function showOwnerNotification(input: {
     typeof Notification === "undefined" ||
     Notification.permission !== "granted" ||
     // The owner is looking at the thread: the message is on screen already.
-    (document.visibilityState === "visible" && document.hasFocus())
+    (input.threadOnScreen && document.visibilityState === "visible" && document.hasFocus())
   ) {
     return false;
   }

@@ -18,7 +18,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
-import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
 
@@ -336,7 +336,7 @@ const makeSession = Effect.gen(function* () {
         // An agent's words are always shown as its session's, never as the app's.
         yield* engine
           .notifyOwner({
-            topic: `push:${self.id}`,
+            topic: pushNoticeTopic(self.id),
             title: `${code === null ? self.title : code}: ${input.message}`.slice(0, 200),
             body: `From the session "${self.title}".`,
             threadId: self.id,
