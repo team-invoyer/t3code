@@ -3,17 +3,20 @@ import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/
 import type { TicketComment } from "@t3tools/contracts/tickets";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { useQuietThreadShellSelector } from "~/state/entities";
+import { useQuietThreadProjection, useQuietThreadShellSelector } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { PostOutcome } from "../ticket/TicketRail";
 import {
   ticketCommentsQuery,
   ticketDetailQuery,
+  ticketMergePullRequest,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
+import { sessionTestingRun, type AskedQuestions, type TestingRun } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -23,7 +26,12 @@ export interface HarnessSessionInfo {
   readonly ticketTitle: string;
   /** The thread's worktree branch; null before one is created. */
   readonly branch: string | null;
-  readonly pullRequest: { readonly number: number; readonly state: PullRequestState | null } | null;
+  readonly pullRequest: {
+    readonly number: number;
+    readonly state: PullRequestState | null;
+    readonly headBranch: string | null;
+    readonly baseBranch: string | null;
+  } | null;
 }
 
 const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
@@ -54,7 +62,14 @@ export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSes
     ticketTitle: ticket.title,
     branch,
     pullRequest:
-      link === undefined ? null : { number: link.number, state: link.snapshot?.state ?? null },
+      link === undefined
+        ? null
+        : {
+            number: link.number,
+            state: link.snapshot?.state ?? null,
+            headBranch: link.snapshot?.headBranch ?? null,
+            baseBranch: link.snapshot?.baseBranch ?? null,
+          },
   };
 }
 
@@ -114,3 +129,59 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
 }
 
 export type SessionTicket = ReturnType<typeof useSessionTicket>;
+
+/** The thread's latest testing run, from the AskUserQuestion items the thread already carries. */
+export function useSessionTestingRun(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+): TestingRun | null {
+  const detail = useQuietThreadProjection(session === null ? null : threadRef);
+  if (detail === null) return null;
+  const { turnItems, runtimeRequests } = detail.projection;
+  const asked = turnItems.flatMap((item): AskedQuestions[] =>
+    item.type === "user_input_request"
+      ? [
+          {
+            requestId: item.requestId,
+            askedAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
+            questions: item.questions,
+          },
+        ]
+      : [],
+  );
+  if (asked.length === 0) return null;
+  return sessionTestingRun(
+    asked,
+    runtimeRequests.map((request) => ({
+      id: request.id,
+      status: request.status,
+      resolvedAt: request.resolvedAt === null ? null : DateTime.toEpochMillis(request.resolvedAt),
+      answers: request.answers,
+    })),
+  );
+}
+
+export type MergeOutcome =
+  | { readonly ok: true; readonly sha: string | null }
+  | { readonly ok: false; readonly message: string };
+
+/** The owner's Merge click; null where this connection may not merge or the thread has no ticket. */
+export function useSessionMerge(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+): (() => Promise<MergeOutcome>) | null {
+  const allowed = useAtomValue(
+    ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
+  );
+  const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
+  if (!allowed || session === null || threadRef === null) return null;
+  return async () => {
+    const result = await merge({
+      environmentId: session.environmentId,
+      input: { code: session.ticketCode, threadId: threadRef.threadId },
+    });
+    return result._tag === "Success"
+      ? { ok: true, sha: result.value.sha }
+      : { ok: false, message: causeMessage(result.cause) };
+  };
+}

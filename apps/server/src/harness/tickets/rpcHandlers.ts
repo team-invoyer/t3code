@@ -2,7 +2,11 @@ import type { AuthEnvironmentScope } from "@t3tools/contracts";
 import { TICKET_WS_METHODS, TicketError, TicketRpcs } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 
+import { mergeTicketPullRequest } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
+import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import type { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import type { HarnessEngine } from "../units/HarnessEngine.ts";
 import { TicketService, commentHtml } from "./TicketService.ts";
 
 /**
@@ -16,6 +20,9 @@ export const ticketRpcHandlers = (currentSession: {
   TicketRpcs.toLayer(
     Effect.gen(function* () {
       const tickets = yield* TicketService;
+      const mergeContext = yield* Effect.context<
+        TicketService | ThreadManagementService | PullRequestService | HarnessEngine
+      >();
       const owner = Effect.fn("TicketRpcs.owner")(function* (operation: string) {
         const confirmation = mintOwnerConfirmation(currentSession);
         if (confirmation === null) {
@@ -55,6 +62,11 @@ export const ticketRpcHandlers = (currentSession: {
             Effect.flatMap((confirmation) =>
               tickets.setStage(confirmation, code, stage, blockedReason),
             ),
+          ),
+        [TICKET_WS_METHODS.ticketsMergePullRequest]: (input) =>
+          owner("mergePullRequest").pipe(
+            Effect.flatMap((confirmation) => mergeTicketPullRequest(confirmation, input)),
+            Effect.provide(mergeContext),
           ),
       });
     }),

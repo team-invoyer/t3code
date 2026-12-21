@@ -19,7 +19,12 @@ export class HarnessEngineError extends Schema.TaggedError<HarnessEngineError>()
 export const pushNoticeTopic = (threadId: string) => `push:${threadId}`;
 
 /** Where an injected message came from; the gate tags it so it is never taken as the owner's. */
-export type InjectedKind = "continueAfterLimit" | "handoffRequest" | "scheduled" | "nightQueue";
+export type InjectedKind =
+  | "continueAfterLimit"
+  | "handoffRequest"
+  | "scheduled"
+  | "nightQueue"
+  | "ownerMerged";
 
 export interface QueuedUnit {
   readonly id: string;

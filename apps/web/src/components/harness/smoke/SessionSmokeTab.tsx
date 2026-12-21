@@ -7,7 +7,7 @@ import { HarnessPillButton } from "../session/HarnessPillButton";
 import { ChromeLiveFrame } from "./ChromeLiveFrame";
 import { passedCount, useSmokeRunControls, type SmokeRun, type SmokeStep } from "./smokeData";
 
-function StepRow({ step }: { readonly step: SmokeStep }) {
+export function StepRow({ step, at }: { readonly step: SmokeStep; readonly at?: string }) {
   const gt = useGT();
   const asking = step.state === "asking";
   const label = {
@@ -59,6 +59,9 @@ function StepRow({ step }: { readonly step: SmokeStep }) {
         >
           {step.title}
         </span>
+        {at === undefined ? null : (
+          <span className="shrink-0 text-2xs text-label-tertiary">{at}</span>
+        )}
         <span
           className={cn(
             "w-14 shrink-0 text-right text-2xs",

@@ -133,6 +133,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  // Merging may deploy production; only the owner's click sends it.
+  [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
   [CREDENTIALS_WS_METHODS.credentialsLock]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,

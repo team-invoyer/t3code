@@ -8,14 +8,19 @@ import { cn } from "~/lib/utils";
 import { TicketRail } from "../ticket/TicketRail";
 import "./harnessSession.css";
 import { SessionHeader, type SessionTab } from "./SessionHeader";
+import { SessionTestingRun } from "./SessionTestingRun";
 import { ShippingBar } from "./ShippingBar";
 import {
   deliveryStage,
   useHarnessSession,
+  useSessionMerge,
+  useSessionTestingRun,
   useSessionTicket,
   type HarnessSessionInfo,
+  type MergeOutcome,
   type SessionTicket,
 } from "./sessionData";
+import type { TestingRun } from "./testingRun";
 
 /**
  * Paper G4: Harness chrome around T3's thread view. `children` (the ChatView) keeps one tree
@@ -30,11 +35,15 @@ export function HarnessSessionFrame({
 }) {
   const session = useHarnessSession(threadRef);
   const ticket = useSessionTicket(session);
+  const testingRun = useSessionTestingRun(threadRef, session);
+  const merge = useSessionMerge(threadRef, session);
   return (
     <HarnessSessionView
       viewKey={threadRef === null ? null : scopedThreadKey(threadRef)}
       session={session}
       ticket={ticket}
+      testingRun={testingRun}
+      merge={merge}
     >
       {children}
     </HarnessSessionView>
@@ -45,11 +54,15 @@ export function HarnessSessionView({
   viewKey: key,
   session,
   ticket,
+  testingRun,
+  merge,
   children,
 }: {
   readonly viewKey: string | null;
   readonly session: HarnessSessionInfo | null;
   readonly ticket: SessionTicket;
+  readonly testingRun: TestingRun | null;
+  readonly merge: (() => Promise<MergeOutcome>) | null;
   readonly children: ReactNode;
 }) {
   const detail = ticket.ticket;
@@ -86,11 +99,14 @@ export function HarnessSessionView({
       >
         <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", tab !== "chat" && "hidden")}>
           {session?.pullRequest && detail !== null ? (
-            <ShippingBar stage={detail.stage} pullRequest={session.pullRequest} />
+            <ShippingBar stage={detail.stage} pullRequest={session.pullRequest} merge={merge} />
           ) : null}
           {children}
         </div>
-        {session && tab === "smoke" ? (
+        {session && tab === "smoke" && testingRun !== null ? (
+          <SessionTestingRun run={testingRun} />
+        ) : null}
+        {session && tab === "smoke" && testingRun === null ? (
           <p className="m-auto text-xs text-label-secondary">
             <T>No testing run for this session yet.</T>
           </p>

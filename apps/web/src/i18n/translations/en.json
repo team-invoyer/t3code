@@ -23044,6 +23044,7 @@
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
   "2212f7fe47f2f169": "Testing steps",
+  "29575eeb6cfb8126": "Not asked yet",
   "e4518ce077bd1741": "What is wrong?",
   "ccc1ac6411a26eee": "Current step",
   "532d011dbc0844f5": "Running in your Chrome…",
@@ -23059,6 +23060,11 @@
     },
     " passed"
   ],
+  "469e7a1c49c6ff8e": "You confirmed the PASS.",
+  "cb1cbdd9cfe67bd7": "You did not confirm the PASS.",
+  "fd8fea5dd839eb83": "Waiting for your confirmation in Chat.",
+  "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
+  "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
   "af5fa1f1026c6064": [
     "Browser ·",
     " ",
@@ -23308,6 +23314,30 @@
   "f644984768bc72fc": ["Next: ", ["next"]],
   "a20913e5862301dd": "Parked questions",
   "669650bc2aa7bfc9": "Shipping gates",
+  "6b76aed521a09798": "Merge",
+  "21e96e2dbf166c84": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "into",
+    " ",
+    {
+      "t": "span",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ". Merging may deploy production on some projects."
+  ],
+  "a76a071c564dd82b": "Merged",
   "51d18c7c64700295": [
     ["position"],
     " of ",
