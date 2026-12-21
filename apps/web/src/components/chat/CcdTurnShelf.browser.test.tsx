@@ -22,7 +22,6 @@ const STATE: CcdTurnState = {
     ask: "Commit it?",
     actions: [{ label: "Commit" }, { label: "Not now" }],
   },
-  notices: [],
 };
 
 describe("CcdTurnShelf", () => {
@@ -57,7 +56,7 @@ describe("CcdTurnShelf", () => {
 
   it("draws nothing without a plan or wrap-up, and no live buttons for a read-only client", async () => {
     await using screen = await render(
-      <CcdTurnShelf state={{ plan: null, wrapUp: null, notices: [] }} onReply={vi.fn()} />,
+      <CcdTurnShelf state={{ plan: null, wrapUp: null }} onReply={vi.fn()} />,
     );
     expect(screen.container.querySelector("[data-ccd-turn-shelf]")).toBeNull();
     await screen.rerender(<CcdTurnShelf state={STATE} onReply={null} />);

@@ -29,7 +29,7 @@ const unavailable = () =>
   });
 const event = (value: CcdTurnEvent) => ({ ok: true, event: value });
 
-export const sessionRow = (shell: Shell): CcdSessionRow => ({
+const sessionRow = (shell: Shell): CcdSessionRow => ({
   session_id: shell.id,
   title: shell.title,
   state:
@@ -45,7 +45,7 @@ export const sessionRow = (shell: Shell): CcdSessionRow => ({
 });
 
 /** The plan after one update_plan call; `null` when there is no list to change. */
-export function nextPlan(
+function nextPlan(
   current: ReadonlyArray<CcdPlanItem> | undefined,
   input: {
     readonly items?: ReadonlyArray<CcdPlanItem> | undefined;

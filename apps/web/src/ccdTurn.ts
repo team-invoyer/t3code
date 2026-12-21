@@ -66,7 +66,6 @@ export interface CcdTurnState {
   readonly plan: Of<"turn.plan"> | null;
   /** The latest wrap-up card, until the owner sends anything after it. */
   readonly wrapUp: (Of<"turn.wrapUp"> & { readonly itemId: string }) | null;
-  readonly notices: ReadonlyArray<{ readonly itemId: string; readonly message: string }>;
 }
 
 export function deriveCcdTurnState(
@@ -75,7 +74,6 @@ export function deriveCcdTurnState(
   let lastUser = Number.NEGATIVE_INFINITY;
   let plan: { event: Of<"turn.plan">; ordinal: number } | null = null;
   let wrapUp: { event: Of<"turn.wrapUp">; ordinal: number; itemId: string } | null = null;
-  const notices: Array<{ itemId: string; message: string }> = [];
   for (const { item } of rows) {
     if (item.type === "user_message") {
       lastUser = Math.max(lastUser, item.ordinal);
@@ -89,8 +87,6 @@ export function deriveCcdTurnState(
       (wrapUp === null || item.ordinal > wrapUp.ordinal)
     ) {
       wrapUp = { event, ordinal: item.ordinal, itemId: item.id };
-    } else if (event?.type === "owner.notify") {
-      notices.push({ itemId: item.id, message: event.message });
     }
   }
   const planOpen =
@@ -102,6 +98,5 @@ export function deriveCcdTurnState(
       wrapUp !== null && wrapUp.ordinal > lastUser
         ? { ...wrapUp.event, itemId: wrapUp.itemId }
         : null,
-    notices,
   };
 }

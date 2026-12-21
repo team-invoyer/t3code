@@ -13,7 +13,6 @@ import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { useConfirmedCodes } from "../tickets/useConfirmedCodes";
 import { groupByPart, type TicketPart } from "../today/todayModel";
 import { PART_DOT, usePartCopy } from "../today/TodayView";
 
@@ -21,7 +20,6 @@ export interface PartsViewProps {
   readonly part: TicketPart;
   /** Null while the first answer is on its way. */
   readonly tickets: ReadonlyArray<TicketSummary> | null;
-  readonly confirmedCodes: ReadonlySet<string>;
   readonly failure: TicketsFailure | null;
 }
 
@@ -31,9 +29,7 @@ export function PartsView(props: PartsViewProps) {
   const copy = usePartCopy(props.part);
   const coordinators = useTicketCoordinators();
   const tickets =
-    groupByPart(props.tickets ?? [], props.confirmedCodes).find(
-      (group) => group.part === props.part,
-    )?.tickets ?? [];
+    groupByPart(props.tickets ?? []).find((group) => group.part === props.part)?.tickets ?? [];
   const head = "text-2xs leading-3.5 font-medium text-label-secondary";
   return (
     <SidebarInset className="h-dvh">
@@ -149,8 +145,5 @@ function CoordinatorState({
 
 export function PartsPage({ part }: { readonly part: TicketPart }) {
   const { tickets, failure } = useTicketsToday(localIsoDate(useNowMs()));
-  const confirmedCodes = useConfirmedCodes(tickets);
-  return (
-    <PartsView part={part} tickets={tickets} confirmedCodes={confirmedCodes} failure={failure} />
-  );
+  return <PartsView part={part} tickets={tickets} failure={failure} />;
 }

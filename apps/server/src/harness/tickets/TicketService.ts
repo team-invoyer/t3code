@@ -364,23 +364,42 @@ export const make = Effect.gen(function* () {
     }),
     today: Effect.fn("TicketService.today")(function* (date) {
       const rows = yield* api.listSchedule(date).pipe(Effect.mapError(fromTracker));
-      return rows.flatMap((row) => {
+      const planned = rows.flatMap((row) => {
         const code = taskCode(row.ticket.ticket_id ?? "");
-        if (code === null) return [];
-        return [
-          {
-            code,
-            title: row.ticket.title,
-            stage: row.ticket.internal_stage,
-            stageLabel: text(row.ticket.internal_stage_label),
-            blockedReason: text(row.ticket.internal_stage_blocked_reason),
-            project: row.ticket.project ?? null,
-            severityLabel: text(row.severity_label),
-            dailyStatusLabel: text(row.daily_status_label),
-            finished: row.is_finished === true,
-          },
-        ];
+        return code === null ? [] : [{ code, row }];
       });
+      // Only stages 5–8 route by the coding-start confirmation, so only those handoffs are read.
+      return yield* Effect.forEach(
+        planned,
+        ({ code, row }) =>
+          Effect.gen(function* () {
+            const stage = row.ticket.internal_stage;
+            const confirmed =
+              stage >= 5 && stage <= 8
+                ? yield* readTask("today", code).pipe(
+                    Effect.map(
+                      (task) =>
+                        parseHandoff(task.internal_description ?? null).authorizationConfirmed ===
+                        true,
+                    ),
+                    Effect.orElseSucceed(() => false),
+                  )
+                : false;
+            return {
+              code,
+              title: row.ticket.title,
+              stage,
+              stageLabel: text(row.ticket.internal_stage_label),
+              blockedReason: text(row.ticket.internal_stage_blocked_reason),
+              project: row.ticket.project ?? null,
+              severityLabel: text(row.severity_label),
+              dailyStatusLabel: text(row.daily_status_label),
+              finished: row.is_finished === true,
+              authorizationConfirmed: confirmed,
+            };
+          }),
+        { concurrency: 4 },
+      );
     }),
     get: Effect.fn("TicketService.get")(function* (raw) {
       const code = yield* validCode("get", raw);

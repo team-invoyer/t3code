@@ -12,9 +12,6 @@ export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
 
 const PART_ORDER: ReadonlyArray<TicketPart> = ["brainstorm", "coding", "testing", "blocked"];
 
-/** Only stages 5–8 route by the handoff's coding-start confirmation. */
-export const partNeedsHandoff = (stage: number) => stage >= 5 && stage <= 8;
-
 /** The Part CLAUDE.md routes a ticket to; `confirmed` = its handoff records the coding-start confirmation. */
 function ticketPartOf(stage: number, confirmed: boolean): TicketPart {
   const routed = routedPart(stage, confirmed);
@@ -28,15 +25,12 @@ export interface PartGroup {
 }
 
 /** Today's open tickets by part; finished and failed ones are the Tickets screen's history. */
-export function groupByPart(
-  tickets: ReadonlyArray<TicketSummary>,
-  confirmedCodes: ReadonlySet<string>,
-): PartGroup[] {
+export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] {
   const open = tickets.filter((ticket) => ticketDayState(ticket) === "open");
   return PART_ORDER.map((part) => ({
     part,
     tickets: open.filter(
-      (ticket) => ticketPartOf(ticket.stage, confirmedCodes.has(ticket.code)) === part,
+      (ticket) => ticketPartOf(ticket.stage, ticket.authorizationConfirmed === true) === part,
     ),
   })).filter((group) => group.tickets.length > 0);
 }

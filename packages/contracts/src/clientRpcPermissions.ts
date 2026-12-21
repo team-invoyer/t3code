@@ -149,7 +149,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_ACCOUNT_WS_METHODS.markSignedIn]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.distrust]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.revokeSession]: AuthAccessWriteScope,
-  [HARNESS_TOOLS_WS_METHODS.sessionStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.queueStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.scheduledApprove]: AuthAccessWriteScope,
   [HARNESS_PUSH_WS_METHODS.register]: AuthAccessWriteScope,

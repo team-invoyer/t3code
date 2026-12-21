@@ -42,7 +42,6 @@ export function ticketPart(stage: number, codingStartConfirmed: boolean): 1 | 2 
 
 export const HARNESS_TOOLS_WS_METHODS = {
   sessionPreview: "harnessSessions.preview",
-  sessionStart: "harnessSessions.start",
   queueRows: "harnessNightQueue.rows",
   queueStart: "harnessNightQueue.start",
   queueRuns: "harnessNightQueue.runs",
@@ -65,7 +64,6 @@ export const HARNESS_TOOLS_WS_METHODS = {
 const M = HARNESS_TOOLS_WS_METHODS;
 export const HARNESS_TOOLS_RPC_SCOPES = {
   [M.sessionPreview]: AuthOrchestrationReadScope,
-  [M.sessionStart]: AuthAccessWriteScope,
   [M.queueRows]: AuthOrchestrationReadScope,
   [M.queueStart]: AuthAccessWriteScope,
   [M.queueRuns]: AuthOrchestrationReadScope,
@@ -266,12 +264,6 @@ export const HarnessToolsRpcs = RpcGroup.make(
     success: HarnessSessionPreview,
     error: HarnessToolsError,
   }),
-  /** Starts the ticket's session in its linked folder; returns the new thread id. */
-  Rpc.make(M.sessionStart, {
-    payload: CodeInput,
-    success: Schema.Struct({ threadId: Schema.String }),
-    error: HarnessToolsError,
-  }),
   Rpc.make(M.queueRows, {
     payload: Schema.Struct({ date: Schema.String }),
     success: Schema.Array(HarnessQueueRow),
@@ -353,7 +345,7 @@ export const HarnessToolsRpcs = RpcGroup.make(
     success: Schema.Array(Schema.String),
     error: HarnessToolsError,
   }),
-  /** Opens the ticket's coordinator (`reopened`), or starts one as `sessionStart` does. */
+  /** Opens the ticket's coordinator (`reopened`), or starts one in its linked folder. */
   Rpc.make(M.sessionContinue, {
     payload: CodeInput,
     success: Schema.Struct({ threadId: Schema.String, reopened: Schema.Boolean }),

@@ -27,8 +27,6 @@ export interface TodayViewProps {
   readonly waits: ReadonlyArray<TodayWait>;
   readonly sessions: ReadonlyArray<TodaySession>;
   readonly tickets: ReadonlyArray<TicketSummary> | null;
-  /** Codes whose handoff records the coding-start confirmation (CLAUDE.md routing). */
-  readonly confirmedCodes: ReadonlySet<string>;
   readonly ticketsFailure: TicketsFailure | null;
   readonly onRetryTickets: () => void;
 }
@@ -42,9 +40,7 @@ export function TodayView(props: TodayViewProps) {
   const gt = useGT();
   const state = todayState(props);
   const count = props.waits.length;
-  const ticketsSection = (
-    <TicketsByPart tickets={props.tickets ?? []} confirmedCodes={props.confirmedCodes} />
-  );
+  const ticketsSection = <TicketsByPart tickets={props.tickets ?? []} />;
   const sessionsSection = <LiveSessions sessions={props.sessions} />;
   return (
     <SidebarInset className="h-dvh">
@@ -273,16 +269,10 @@ export function usePartCopy(ticketPart: TicketPart) {
   }
 }
 
-function TicketsByPart({
-  tickets,
-  confirmedCodes,
-}: {
-  readonly tickets: ReadonlyArray<TicketSummary>;
-  readonly confirmedCodes: ReadonlySet<string>;
-}) {
+function TicketsByPart({ tickets }: { readonly tickets: ReadonlyArray<TicketSummary> }) {
   const gt = useGT();
   const coordinators = useTicketCoordinators();
-  const groups = groupByPart(tickets, confirmedCodes);
+  const groups = groupByPart(tickets);
   if (groups.length === 0) return null;
   return (
     <section className="flex flex-col gap-2 pt-4" data-harness-tickets-by-part="">

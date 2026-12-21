@@ -112,7 +112,7 @@ const appendRules = (systemPrompt: Options["systemPrompt"]): Options["systemProm
 };
 
 /** T3's own MCP server's address and sign-in, also at each `ccd_*` endpoint. */
-export const withCcdMcpServers = (servers: Options["mcpServers"]): Options["mcpServers"] => {
+const withCcdMcpServers = (servers: Options["mcpServers"]): Options["mcpServers"] => {
   const t3 = servers?.[T3_MCP_SERVER];
   if (servers === undefined || t3 === undefined || t3.type !== "http") return servers;
   const url = new URL(t3.url);

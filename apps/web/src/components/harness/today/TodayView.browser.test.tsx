@@ -57,8 +57,8 @@ function ticket(code: string, stage: number, overrides: Partial<TicketSummary> =
 
 const TICKETS = [
   ticket("NORD-121", 4),
-  ticket("AKM-001", 6),
-  ticket("INVOYER-021", 8),
+  ticket("AKM-001", 6, { authorizationConfirmed: true }),
+  ticket("INVOYER-021", 8, { authorizationConfirmed: true }),
   ticket("KAS-042", 13),
   ticket("BRC-2497", 12, { finished: true }),
 ];
@@ -69,7 +69,6 @@ function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
     waits: WAITS,
     sessions: SESSIONS,
     tickets: TICKETS,
-    confirmedCodes: new Set(["AKM-001", "INVOYER-021"]),
     ticketsFailure: null,
     onRetryTickets: () => {},
     ...overrides,
@@ -130,9 +129,7 @@ describe("Today", () => {
         ),
       );
     const tickets = [ticket("A-1", 5), ticket("B-1", 8), ticket("C-1", 9)];
-    await using screen = await render(
-      <TodayView {...props({ tickets, confirmedCodes: new Set() })} />,
-    );
+    await using screen = await render(<TodayView {...props({ tickets })} />);
     await expect.element(page.getByText("A-1", { exact: true })).toBeVisible();
     expect(parts(screen.container)).toEqual({
       "/tickets/A-1": "brainstorm",
@@ -141,7 +138,11 @@ describe("Today", () => {
     });
 
     await screen.rerender(
-      <TodayView {...props({ tickets, confirmedCodes: new Set(["A-1", "B-1"]) })} />,
+      <TodayView
+        {...props({
+          tickets: tickets.map((t) => ({ ...t, authorizationConfirmed: t.code !== "C-1" })),
+        })}
+      />,
     );
     await expect.element(page.getByText("2 · Coding")).toBeVisible();
     expect(parts(screen.container)).toEqual({

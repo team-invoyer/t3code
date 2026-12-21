@@ -8,7 +8,6 @@ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { CcdTurnShelf } from "./chat/CcdTurnShelf";
 import { deriveCcdTurnState, wrapUpReplyMessageId } from "../ccdTurn";
-import { notifyNewOwnerNotices, showOwnerNotification } from "./ccdOwnerNotification";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -278,7 +277,6 @@ import {
   shouldShowInstanceBadge,
 } from "../providerInstances";
 import {
-  getClientSettings,
   useClientSettings,
   useClientSettingsHydrated,
   useEnvironmentSettings,
@@ -2368,20 +2366,6 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendWrapUpReplyStable = useStableCallback(sendWrapUpReply);
-  const ccdNotices = ccdTurnState.notices;
-  const ccdThreadTitle = activeThread?.title ?? "";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a PushNotification call becomes an OS notification, an external system
-  useEffect(() => {
-    if (activeThreadKey === null) return;
-    notifyNewOwnerNotices(activeThreadKey, ccdNotices, (message) => {
-      showOwnerNotification({
-        mode: getClientSettings().notificationMode,
-        title: ccdThreadTitle,
-        body: message,
-        onClick: () => {},
-      });
-    });
-  }, [activeThreadKey, ccdNotices, ccdThreadTitle]);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;

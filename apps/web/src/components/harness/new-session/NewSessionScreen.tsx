@@ -79,7 +79,7 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
   const start = (preview: HarnessSessionPreview) => {
     setStarting(true);
     setStartError(null);
-    source.startSession(preview.code).then(
+    source.continueSession(preview.code).then(
       ({ threadId }) => {
         setStarting(false);
         source.openSession(threadId);

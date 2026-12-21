@@ -121,7 +121,6 @@ export const mockHarnessSource: HarnessSource = {
     }),
   runningSession: (code) =>
     Promise.resolve(code.toUpperCase() === "BRC-118" ? "thread-brc-118" : null),
-  startSession: (code) => Promise.resolve({ threadId: `thread-${code.toLowerCase()}` }),
   continueSession: (code) =>
     Promise.resolve({
       threadId: `thread-${code.toLowerCase()}`,

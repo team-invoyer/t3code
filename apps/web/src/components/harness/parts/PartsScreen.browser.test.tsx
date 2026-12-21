@@ -25,16 +25,13 @@ function ticket(code: string, stage: number): TicketSummary {
 
 const TICKETS = [ticket("NEW-1", 2), ticket("FIVE-1", 5), ticket("SIX-1", 6), ticket("BLK-1", 13)];
 
+const confirm = (...codes: string[]) =>
+  TICKETS.map((t) => ({ ...t, authorizationConfirmed: codes.includes(t.code) }));
+
 function view(source: Partial<HarnessSource>, props: Partial<PartsViewProps> = {}) {
   return (
     <HarnessSourceProvider source={{ ...mockHarnessSource, ...source }}>
-      <PartsView
-        part="brainstorm"
-        tickets={TICKETS}
-        confirmedCodes={new Set()}
-        failure={null}
-        {...props}
-      />
+      <PartsView part="brainstorm" tickets={TICKETS} failure={null} {...props} />
     </HarnessSourceProvider>
   );
 }
@@ -52,12 +49,12 @@ describe("Part pages", () => {
     // Stages 5–8 without a recorded confirmation go back to Brainstorm.
     expect(listed(screen.container)).toEqual(["NEW-1", "FIVE-1", "SIX-1"]);
 
-    await screen.rerender(view({ coordinators }, { confirmedCodes: new Set(["FIVE-1"]) }));
+    await screen.rerender(view({ coordinators }, { tickets: confirm("FIVE-1") }));
     await expect.element(page.getByText("NEW-1", { exact: true })).toBeVisible();
     expect(listed(screen.container)).toEqual(["NEW-1", "SIX-1"]);
 
     await screen.rerender(
-      view({ coordinators }, { part: "coding", confirmedCodes: new Set(["FIVE-1", "SIX-1"]) }),
+      view({ coordinators }, { part: "coding", tickets: confirm("FIVE-1", "SIX-1") }),
     );
     await expect.element(page.getByText("SIX-1", { exact: true })).toBeVisible();
     expect(listed(screen.container)).toEqual(["FIVE-1", "SIX-1"]);

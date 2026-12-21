@@ -275,6 +275,67 @@ describe("TicketService", () => {
     }),
   );
 
+  it.effect("today reads the confirmation only for stages 5–8", () =>
+    Effect.gen(function* () {
+      const confirmed =
+        "<h2>CURRENT STATE</h2><p>Authorization: Coding-start confirmation: Confirmed; plan</p>";
+      const pending = "<h2>CURRENT STATE</h2><p>Authorization: Pending</p>";
+      const planned = (code: string, stage: number) => ({
+        is_finished: false,
+        ticket: {
+          ticket_id: code,
+          title: code,
+          internal_stage: stage,
+          created_at: "2026-12-21",
+          updated_at: "2026-12-21",
+        },
+      });
+      const { service, requests } = fakeInvoyer((seen) => {
+        if (seen.url.includes("/schedule/")) {
+          return Response.json({
+            data: {
+              date: "2026-12-21",
+              tickets: [
+                planned("AA-1", 4),
+                planned("BB-1", 5),
+                planned("CC-1", 7),
+                planned("DD-1", 9),
+              ],
+            },
+          });
+        }
+        const code = seen.url.split("/").at(-1);
+        return code === "CC-1"
+          ? new Response("down", { status: 500 })
+          : Response.json({
+              data: {
+                ...TASK,
+                ticket_id: code,
+                internal_description: code === "BB-1" ? confirmed : pending,
+              },
+            });
+      });
+      const today = yield* (yield* service).today("2026-12-21");
+      assert.deepStrictEqual(
+        today.map((ticket) => [ticket.code, ticket.authorizationConfirmed]),
+        [
+          ["AA-1", false],
+          ["BB-1", true],
+          // An unreadable handoff counts as unconfirmed.
+          ["CC-1", false],
+          ["DD-1", false],
+        ],
+      );
+      assert.deepStrictEqual(
+        requests
+          .filter((seen) => seen.url.includes("/api/tasks/"))
+          .map((seen) => seen.url.split("/").at(-1))
+          .toSorted(),
+        ["BB-1", "CC-1"],
+      );
+    }),
+  );
+
   it.effect("get parses the handoff", () =>
     Effect.gen(function* () {
       const { service } = fakeInvoyer(() => Response.json({ data: TASK }));

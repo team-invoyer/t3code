@@ -142,15 +142,6 @@ export const harnessToolsRpcHandlers = (currentSession: {
 
       return HarnessToolsRpcs.of({
         [M.sessionPreview]: ({ code }) => preview(code),
-        [M.sessionStart]: ({ code }) =>
-          linkedTicket("start", code).pipe(
-            Effect.flatMap((ticket) =>
-              engine.startTicketSession({ ...ticket, unattended: false }).pipe(
-                Effect.map((threadId) => ({ threadId })),
-                Effect.mapError(toToolsError("start")),
-              ),
-            ),
-          ),
         [M.sessionContinue]: ({ code }) => continueSession(code),
         [M.ticketCoordinators]: () => coordinators(),
 

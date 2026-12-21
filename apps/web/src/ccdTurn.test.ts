@@ -54,7 +54,6 @@ describe("deriveCcdTurnState", () => {
     const state = deriveCcdTurnState(rows);
     expect(state.plan?.items).toEqual([{ content: "Write tests", status: "pending" }]);
     expect(state.wrapUp).toMatchObject({ recap: "new", itemId: "item-3" });
-    expect(state.notices).toEqual([{ itemId: "item-4", message: "Done" }]);
 
     const replied = deriveCcdTurnState([...rows, user(5)]);
     expect(replied.wrapUp).toBeNull();

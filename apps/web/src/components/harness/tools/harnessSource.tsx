@@ -79,7 +79,6 @@ export interface HarnessSource {
   readonly sessionPreview: (code: string) => Promise<HarnessSessionPreview>;
   /** The running session of this task, if any (client thread shells). */
   readonly runningSession: (code: string) => Promise<string | null>;
-  readonly startSession: (code: string) => Promise<{ readonly threadId: string }>;
   /** Start/Continue: reopens the ticket's open coordinator, or starts one (one per ticket). */
   readonly continueSession: (
     code: string,

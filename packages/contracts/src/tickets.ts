@@ -53,6 +53,8 @@ export const TicketSummary = Schema.Struct({
   severityLabel: Schema.NullOr(Schema.String),
   dailyStatusLabel: Schema.NullOr(Schema.String),
   finished: Schema.Boolean,
+  /** Stages 5–8: the handoff records the coding-start confirmation. Absent from older servers. */
+  authorizationConfirmed: Schema.optional(Schema.Boolean),
 });
 export type TicketSummary = typeof TicketSummary.Type;
 
