@@ -24590,13 +24590,11 @@
   "d87e7a2bb3c542f4": "Testing",
   "6b5a66379d2600cf": "Verified live",
   "4ac9b4a1bbe556dd": "Interview",
+  "d9d9a3d7a0cf8739": ["PR #", ["number"]],
+  "2d5f779b9b253e2e": ["PR #", ["number"], " · ", ["state"]],
   "d08274d07f35a253": "Session view",
   "47236cd982637ec6": "Ticket",
-  "bb9911c19877658c": "Ticket rail",
-  "2141b335131e33b9": "oldest first",
-  "d3c7d3d7c457c952": "you",
-  "de69229a2886f20a": "Client",
-  "8851215d8dc4f68f": "Internal",
+  "acb77832fd1e64ab": "Testing confirmed",
   "2fb651f723c4aabd": "Open",
   "7babc2cceaf32bd5": "Parts",
   "ebe797dbcd5c90ad": {
@@ -25276,28 +25274,12 @@
     "i": 1,
     "c": "Loading the ticket…"
   },
+  "a5b002d6d0b2185f": "Coding",
   "88e57540fa5032df": ["Subtask of ", ["parent"]],
   "8ff24541a0c1c3aa": "13 Blocked",
   "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
   "f644984768bc72fc": ["Next: ", ["next"]],
   "a20913e5862301dd": "Parked questions",
-  "c0666655552f1124": "Deviation log",
-  "15c113272adb22db": "Next action",
-  "39aed903102d01b0": [
-    "Comments · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
-  "aad1381c6c91c05a": [
-    "Handoff updated ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "669650bc2aa7bfc9": "Shipping gates",
   "51d18c7c64700295": [
     ["position"],
@@ -25331,8 +25313,6 @@
   "bf1dad624c1aa432": "Comment to the client",
   "00be3924e675c1be": "Write to the client…",
   "1e918ad6fb33c8dc": "Visible to client",
-  "40929e8c086d5e8d": "Post",
-  "f68404e15c50cbd7": "Flowchart",
   "32b9a8aee18479fd": "Posting…",
   "c15280d061337dec": "Post",
   "741cb133e5da1d1e": "just now · Posted · Read back ✓",
@@ -25410,6 +25390,7 @@
   "5c14b3ba4ee47877": "Testing, sign-off, PR, deploy, production testing",
   "79ebf44dd5ccdc02": "Blocked on you",
   "d60b6b409d88cae5": "Merged",
+  "227c63e074be5510": "Deployed",
   "bd0e898755773512": "Coding",
   "225beca6f100014b": "Done",
   "717fac18f45bb136": ["Parked · ", ["count"]],

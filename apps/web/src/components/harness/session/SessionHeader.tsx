@@ -8,31 +8,38 @@ export type SessionTab = "chat" | "interview" | "smoke";
 
 const PILL = "rounded-md bg-primary px-1.5 font-medium text-card";
 
-/** Harness-faithful: only the first, current and last stage are named. */
-function DeliveryStrip({ stage }: { readonly stage: DeliveryStage }) {
+/** Harness-faithful: the first and last stage are named, and the current one between them. */
+function DeliveryStrip({ stage }: { readonly stage: DeliveryStage | null }) {
   const gt = useGT();
+  const middle = stage === "coding" ? gt`Coding` : stage === "testing" ? gt`Testing` : null;
+  const item = (current: boolean, label: string, rest: string) => (
+    <span className={current ? PILL : rest} data-current={current ? "" : undefined}>
+      {label}
+    </span>
+  );
   return (
     <div className="flex shrink-0 items-center gap-1.5 text-2xs" data-harness-delivery-strip="">
-      <span className={stage === "scoping" ? PILL : "text-label-secondary"}>{gt`Scoping`}</span>
+      {item(stage === "scoping", gt`Scoping`, "text-label-secondary")}
       <span className="text-label-secondary">·</span>
-      {stage === "testing" ? <span className={PILL}>{gt`Testing`}</span> : null}
+      {middle === null ? null : item(true, middle, PILL)}
       <span className="text-label-tertiary">·</span>
       <span className="text-label-tertiary">·</span>
-      <span className={stage === "verified" ? PILL : "text-label-tertiary"}>
-        {gt`Verified live`}
-      </span>
+      {item(stage === "verified", gt`Verified live`, "text-label-tertiary")}
     </div>
   );
 }
 
 export function SessionHeader({
   session,
+  stage,
   tab,
   onTabChange,
   railOpen,
   onToggleRail,
 }: {
   readonly session: HarnessSessionInfo;
+  /** Null while the ticket loads or when it is blocked. */
+  readonly stage: DeliveryStage | null;
   readonly tab: SessionTab;
   readonly onTabChange: (tab: SessionTab) => void;
   readonly railOpen: boolean;
@@ -59,17 +66,20 @@ export function SessionHeader({
         <p className="text-label-secondary">{session.ticketTitle}</p>
       </div>
       <div className="flex min-w-0 grow items-center gap-2" data-harness-git-strip="">
-        <p className="truncate font-mono text-2xs leading-3.5 text-label-secondary">
-          {session.branch}
-        </p>
-        <p className="shrink-0 text-2xs leading-3.5 text-label-tertiary">{session.treeState}</p>
+        {session.branch === null ? null : (
+          <p className="truncate font-mono text-2xs leading-3.5 text-label-secondary">
+            {session.branch}
+          </p>
+        )}
         {session.pullRequest && tab !== "smoke" ? (
           <span className="shrink-0 rounded-md bg-secondary px-1.5 text-2xs font-medium text-label-secondary">
-            {session.pullRequest}
+            {session.pullRequest.state === null
+              ? gt`PR #${{ number: session.pullRequest.number }}`
+              : gt`PR #${{ number: session.pullRequest.number }} · ${{ state: session.pullRequest.state }}`}
           </span>
         ) : null}
       </div>
-      <DeliveryStrip stage={session.stage} />
+      <DeliveryStrip stage={stage} />
       <div
         role="tablist"
         aria-label={gt`Session view`}
