@@ -40,6 +40,7 @@ import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
 import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
+import { PullRequestSyncReactor } from "../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { projectCommandsForScopes } from "../ws.ts";
@@ -1007,6 +1008,7 @@ it.effect(
             Layer.succeed(ThreadManagementService, {} as never),
             Layer.succeed(PullRequestService.PullRequestService, {} as never),
             Layer.succeed(HarnessEngine, {} as never),
+            Layer.succeed(PullRequestSyncReactor, {} as never),
           ),
         ),
       );

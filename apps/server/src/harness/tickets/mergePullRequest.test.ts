@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -42,6 +43,7 @@ const setup = (input: {
 }) => {
   const recorded = recordingEngine();
   const actions: Array<PullRequestActionInput> = [];
+  const synced: Array<unknown> = [];
   const handlers = ticketRpcHandlers({
     sessionId: "client",
     scopes: input.owner === false ? [AuthOrchestrationReadScope] : [AuthAccessWriteScope],
@@ -55,6 +57,9 @@ const setup = (input: {
         }),
         Layer.succeed(TicketService, {
           get: (code: string) => Effect.succeed({ code, stage: input.stage }),
+        } as never),
+        Layer.succeed(PullRequestSyncReactor, {
+          requestSync: (key: unknown) => Effect.sync(() => void synced.push(key)),
         } as never),
         Layer.succeed(ThreadManagementService, {
           getThreadShell: () => Effect.succeed(shell(input.links ?? [link])),
@@ -78,12 +83,12 @@ const setup = (input: {
       threadId: "thread-coord",
     });
   }).pipe(Effect.provide(handlers));
-  return { recorded, actions, merge };
+  return { recorded, actions, synced, merge };
 };
 
 describe("tickets.mergePullRequest", () => {
   it.effect("merges the open PR at stage 9 and posts the server note to the coordinator", () => {
-    const { recorded, actions, merge } = setup({ stage: 9 });
+    const { recorded, actions, synced, merge } = setup({ stage: 9 });
     return Effect.gen(function* () {
       assert.deepStrictEqual(yield* merge, { number: 42, sha: "def456" });
       assert.deepStrictEqual(actions, [
@@ -100,6 +105,8 @@ describe("tickets.mergePullRequest", () => {
       assert.deepStrictEqual(recorded.sent, [
         { threadId: "thread-coord", text: "Owner merged PR #42 (def456).", kind: "ownerMerged" },
       ]);
+      // The session badge reads the merge now, not at the next sweep.
+      assert.deepStrictEqual(synced, [{ host: "github.com", repository: "team/app", number: 42 }]);
     }).pipe(Effect.scoped);
   });
 
@@ -113,12 +120,13 @@ describe("tickets.mergePullRequest", () => {
     { name: "no PR", options: { stage: 10, links: [] }, reason: "not-found" },
     { name: "a merged PR", options: { stage: 10, state: "merged" as const }, reason: "rejected" },
   ])("refuses $name and merges nothing", ({ options, reason }) => {
-    const { recorded, actions, merge } = setup(options);
+    const { recorded, actions, synced, merge } = setup(options);
     return Effect.gen(function* () {
       const error = yield* merge.pipe(Effect.flip);
       assert.strictEqual(error.reason, reason);
       assert.deepStrictEqual(actions, []);
       assert.deepStrictEqual(recorded.sent, []);
+      assert.deepStrictEqual(synced, []);
     }).pipe(Effect.scoped);
   });
 });

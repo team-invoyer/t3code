@@ -70,6 +70,7 @@ it.effect(
         "EnterWorktree",
         "ExitWorktree",
         "mcp__t3-code__t3_worktree_handoff",
+        "mcp__t3-code__pull_request_merge",
       ]);
       assert.deepStrictEqual(options.extraArgs, {
         "thinking-display": "summarized",
@@ -108,6 +109,8 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
       assert.include(options.disallowedTools ?? [], tool);
       assert.include(MAIN_SESSION_DISALLOWED_TOOLS, tool);
     }
+    // Merging is the owner's Merge click only.
+    assert.include(options.disallowedTools ?? [], "mcp__t3-code__pull_request_merge");
     assert.isUndefined(options.env.CLAUDE_CODE_OAUTH_TOKEN);
     assert.strictEqual(options.env.CLAUDE_CODE_ENABLE_CFC, "1");
   }),

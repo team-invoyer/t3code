@@ -29,6 +29,8 @@ const DISALLOWED_TOOLS: ReadonlyArray<string> = [
   "ExitWorktree",
   // A worktree only through start_session, which the units board tracks.
   "mcp__t3-code__t3_worktree_handoff",
+  // Merging may deploy production: only the owner's Merge click merges.
+  "mcp__t3-code__pull_request_merge",
 ];
 /** A main session smoke-tests in the owner's real Chrome only: no Playwright, no T3 browser panel. */
 // The SDK reads both server-level forms as "every tool of that server" (sdk.d.ts, AgentDefinition.disallowedTools).

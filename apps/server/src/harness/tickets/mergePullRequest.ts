@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 
+import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import { visibleThreadPullRequests } from "../../sourceControl/threadPullRequests.ts";
@@ -69,6 +70,11 @@ export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest
       ...(summary.headSha === undefined ? {} : { expectedHeadSha: summary.headSha }),
     })
     .pipe(Effect.mapError(failed));
+  yield* (yield* PullRequestSyncReactor).requestSync({
+    host: link.host,
+    repository: link.repository,
+    number: link.number,
+  });
 
   const sha = yield* pullRequests.detail(ref).pipe(
     Effect.map((detail) => detail.mergeCommitSha ?? summary.headSha ?? null),

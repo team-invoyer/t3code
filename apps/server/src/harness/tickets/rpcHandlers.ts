@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 
 import { mergeTicketPullRequest } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
+import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import type { PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import type { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -21,7 +22,11 @@ export const ticketRpcHandlers = (currentSession: {
     Effect.gen(function* () {
       const tickets = yield* TicketService;
       const mergeContext = yield* Effect.context<
-        TicketService | ThreadManagementService | PullRequestService | HarnessEngine
+        | TicketService
+        | ThreadManagementService
+        | PullRequestService
+        | PullRequestSyncReactor
+        | HarnessEngine
       >();
       const owner = Effect.fn("TicketRpcs.owner")(function* (operation: string) {
         const confirmation = mintOwnerConfirmation(currentSession);

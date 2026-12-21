@@ -558,6 +558,8 @@ const OrchestrationV2LastTitleRegeneration = Schema.Struct({
 });
 
 export const WORKSPACE_MISSING_ERROR_CODE = "t3_workspace_missing";
+/** The turn waits for the owner to approve a project's Claude settings in Waiting on you. */
+export const HARNESS_SETTINGS_PENDING_ERROR_CODE = "harness_settings_pending";
 
 const MISSING_WORKSPACE_MESSAGE_PREFIX =
   "This thread's workspace folder no longer exists or is not a directory: ";

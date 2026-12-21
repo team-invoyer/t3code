@@ -18,6 +18,7 @@ import {
   makeGate,
   memoryLedgerLayer,
   NO_WORKSPACE,
+  OWNER_MERGE_ONLY,
   type GateQuestion,
   type OwnerAnswer,
 } from "./HarnessGate.ts";
@@ -130,6 +131,24 @@ describe("HarnessGate", () => {
         // The CLI only asks the gate about tools the hook's matcher names.
         assert.include(HOOK_MATCHER.split("|"), call.toolName);
       }
+      assert.strictEqual(nobody.asked.length, 0);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("refuses an agent's pull request merge without asking, in any session", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const nobody = owner({ type: "once" });
+      for (const threadId of ["coordinator", "sub-session"]) {
+        const verdict = yield* gate.preToolUse({
+          threadId,
+          toolName: "mcp__t3-code__pull_request_merge",
+          toolInput: { number: 42 },
+          ask: nobody.ask,
+        });
+        assert.deepStrictEqual(verdict, { behavior: "deny", reason: OWNER_MERGE_ONLY });
+      }
+      assert.include(HOOK_MATCHER.split("|"), "mcp__t3-code__pull_request_merge");
       assert.strictEqual(nobody.asked.length, 0);
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );

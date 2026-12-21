@@ -30,6 +30,10 @@ export const NO_WORKSPACE =
   "This app works on a git branch in the project folder. Do not make a worktree or a second working folder yourself: a sub-session in its own worktree comes only from mcp__ccd_session__start_session. Commit or stash here and switch branch; if the changes here are not yours, ask the owner.";
 /** T3's tool that moves a thread into a new worktree, outside the units board. */
 const WORKTREE_HANDOFF_TOOL = "mcp__t3-code__t3_worktree_handoff";
+/** T3's merge tool; merging may deploy production, so only the owner's Merge click merges. */
+const PULL_REQUEST_MERGE_TOOL = "mcp__t3-code__pull_request_merge";
+export const OWNER_MERGE_ONLY =
+  "Only the owner merges, with the Merge button in the session. Tell the owner the pull request is ready to merge.";
 /** The tools that read or write a file by path; none may touch the owner's secrets. */
 const FILE_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
 export const HOOK_MATCHER = [
@@ -39,6 +43,7 @@ export const HOOK_MATCHER = [
   "Task",
   "EnterWorktree",
   WORKTREE_HANDOFF_TOOL,
+  PULL_REQUEST_MERGE_TOOL,
   ...FILE_TOOLS,
 ].join("|");
 /** The hook's limit in the CLI; when a hook runs out of time the CLI may let the command through. */
@@ -419,6 +424,9 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       // the app works on a branch in the project folder: no tool may open a second working folder
       if (toolName === "EnterWorktree" || toolName === WORKTREE_HANDOFF_TOOL) {
         return { behavior: "deny", reason: NO_WORKSPACE } as const;
+      }
+      if (toolName === PULL_REQUEST_MERGE_TOOL) {
+        return { behavior: "deny", reason: OWNER_MERGE_ONLY } as const;
       }
       if (toolName === "Agent" || toolName === "Task") {
         const isolation =
