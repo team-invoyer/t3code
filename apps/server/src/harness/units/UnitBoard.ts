@@ -87,6 +87,10 @@ export class UnitBoard extends Context.Service<
       readonly report: string | null;
       readonly threadId?: string | null;
     }) => Effect.Effect<void, HarnessStateError>;
+    /** `send_message` gave the ended unit's thread a new turn: it works again. */
+    readonly threadResumed: (threadId: string) => Effect.Effect<void, HarnessStateError>;
+    /** `archive_session` archived the unit's thread: a unit still working ends. */
+    readonly threadArchived: (threadId: string) => Effect.Effect<void, HarnessStateError>;
     readonly markMerged: (id: string) => Effect.Effect<void, HarnessStateError>;
     /** The owner answered the ticket's batch; its questions leave the open list. */
     readonly answerParked: (ticket: string) => Effect.Effect<void, HarnessStateError>;
@@ -151,24 +155,22 @@ const make = Effect.gen(function* () {
     return { next, batch, state: sent };
   };
 
-  const ended: UnitBoard["Service"]["ended"] = Effect.fn("UnitBoard.ended")(function* (input) {
+  /** Ends a working unit under the lock with `change`, then starts what waited for it. */
+  const finish = Effect.fn("UnitBoard.finish")(function* (
+    find: (unit: Unit) => boolean,
+    change: (unit: Unit) => Unit,
+    alert: boolean,
+    threadId: string | null | undefined,
+  ) {
     const { next, batch, finished } = yield* store.update<Ended, never, never>((state) => {
-      const unit = state.units.find((entry) => entry.id === input.id);
+      const unit = state.units.find(find);
       if (unit === undefined || unit.state === "ended") {
         return Effect.succeed([{ next: undefined, batch: null, finished: null }, state] as const);
       }
-      const done = replace(state, input.id, (entry) => ({
-        ...entry,
-        state: "ended",
-        end: input.end,
-        report: input.report,
-        parked: parkedQuestions(input.report),
-        parkedSent: false,
-        threadId: input.threadId ?? entry.threadId ?? null,
-      }));
+      const done = replace(state, unit.id, change);
       const settled = settle(done, unit.ticket, unit.folder);
       return Effect.succeed([
-        { next: settled.next, batch: settled.batch, finished: unit },
+        { next: settled.next, batch: settled.batch, finished: alert ? unit : null },
         settled.state,
       ] as const);
     });
@@ -177,7 +179,7 @@ const make = Effect.gen(function* () {
         pushAlert("unitFinished", {
           title: finished.title,
           ticket: finished.ticket,
-          threadId: input.threadId ?? finished.threadId ?? finished.coordinatorThreadId,
+          threadId: threadId ?? finished.threadId ?? finished.coordinatorThreadId,
         }),
       );
     }
@@ -213,6 +215,22 @@ const make = Effect.gen(function* () {
       );
     }
   });
+
+  const ended: UnitBoard["Service"]["ended"] = (input) =>
+    finish(
+      (unit) => unit.id === input.id,
+      (entry) => ({
+        ...entry,
+        state: "ended",
+        end: input.end,
+        report: input.report,
+        parked: parkedQuestions(input.report),
+        parkedSent: false,
+        threadId: input.threadId ?? entry.threadId ?? null,
+      }),
+      true,
+      input.threadId,
+    );
 
   return UnitBoard.of({
     request: Effect.fn("UnitBoard.request")(function* (input) {
@@ -258,6 +276,31 @@ const make = Effect.gen(function* () {
     }),
 
     ended,
+
+    threadResumed: Effect.fn("UnitBoard.threadResumed")(function* (threadId) {
+      yield* store.update((state) =>
+        Effect.succeed([
+          undefined,
+          {
+            units: state.units.map((unit) =>
+              unit.threadId === threadId && unit.state === "ended"
+                ? { ...unit, state: "working" as const }
+                : unit,
+            ),
+          },
+        ] as const),
+      );
+    }),
+
+    // Its report and parked questions stay as they were; ending it frees its folder.
+    threadArchived: Effect.fn("UnitBoard.threadArchived")(function* (threadId) {
+      yield* finish(
+        (unit) => unit.threadId === threadId && unit.state === "working",
+        (unit) => ({ ...unit, state: "ended", end: unit.end ?? "completed" }),
+        false,
+        threadId,
+      );
+    }),
 
     markMerged: Effect.fn("UnitBoard.markMerged")(function* (id) {
       yield* store.update((state) =>

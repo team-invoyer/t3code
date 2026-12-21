@@ -273,7 +273,12 @@ import {
   type GateVerdict,
   type OwnerAnswer,
 } from "../../harness/gate/HarnessGate.ts";
-import { humanTurn, sanitizeInjected } from "../../harness/gate/injection.ts";
+import {
+  humanTurn,
+  sanitizeInjected,
+  withoutForeignApprovals,
+} from "../../harness/gate/injection.ts";
+import { HarnessSessionRule } from "../../harness/tickets/sessionRule.ts";
 import { CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
@@ -3533,10 +3538,18 @@ function isSupportedClaudeImageMimeType(
 }
 
 /** The owner's own turn carries `origin: {kind: "human"}`, which their sign-off hooks trust. */
-export const withClaudeHumanOrigin = (
-  message: SDKUserMessage,
-  turnMessage: Parameters<typeof humanTurn>[0],
-): SDKUserMessage => (humanTurn(turnMessage) ? { ...message, origin: { kind: "human" } } : message);
+const withClaudeHumanOrigin = (message: SDKUserMessage, stamped: boolean): SDKUserMessage =>
+  stamped ? { ...message, origin: { kind: "human" } } : message;
+
+/**
+ * Only in Harness, where the owner's sign-off hooks read the stamp, does the owner's typed turn
+ * go stamped; then the text around their words loses every line that reads as an approval.
+ */
+const harnessStamps = (message: Parameters<typeof humanTurn>[0]) =>
+  Effect.map(
+    Effect.serviceOption(HarnessSessionRule),
+    (rule) => Option.isSome(rule) && humanTurn(message),
+  );
 
 export function makeClaudeUserMessage(input: {
   readonly text: string;
@@ -16102,10 +16115,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const startTurn = Effect.fn("ClaudeAdapter.startTurn")(
           function* (receivedTurnInput: ProviderAdapter.ProviderAdapterTurnInput) {
-            const turnInput = {
-              ...receivedTurnInput,
-              message: sanitizeInjected(receivedTurnInput.message),
-            };
+            const stamped = yield* harnessStamps(receivedTurnInput.message);
+            const turnInput = stamped
+              ? withoutForeignApprovals(receivedTurnInput)
+              : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
             yield* harnessOwnerMessage(
               receivedTurnInput.threadId,
@@ -16259,7 +16272,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
-                          withClaudeHumanOrigin(message, receivedTurnInput.message),
+                          withClaudeHumanOrigin(message, stamped),
                           unseenClaudeAppContext(appContext, delivered),
                           pdfReservation,
                         );
@@ -16773,10 +16786,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const steerTurn = Effect.fn("ClaudeAdapter.steerTurn")(
           function* (receivedTurnInput: ProviderAdapter.ProviderAdapterSteerInput) {
-            const turnInput = {
-              ...receivedTurnInput,
-              message: sanitizeInjected(receivedTurnInput.message),
-            };
+            const stamped = yield* harnessStamps(receivedTurnInput.message);
+            const turnInput = stamped
+              ? withoutForeignApprovals(receivedTurnInput)
+              : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
             yield* harnessOwnerMessage(
               receivedTurnInput.threadId,
@@ -16870,7 +16883,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
             // A second slash in the first word identifies a path, so send it literally.
-            const stampedPrompt = withClaudeHumanOrigin(prompt, receivedTurnInput.message);
+            const stampedPrompt = withClaudeHumanOrigin(prompt, stamped);
             const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
               ? { ...stampedPrompt, client_composed: true }
               : stampedPrompt;

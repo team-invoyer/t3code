@@ -215,3 +215,42 @@ export function sanitizeInjected<
   const stripped = stripApprovalLines(message.text);
   return stripped.removed ? { ...message, text: stripped.text } : message;
 }
+
+const INLINE_USER_MESSAGE = "\n\nUser message:\n";
+
+/**
+ * A stamped turn still carries text the owner did not type: the inline context ahead of their
+ * words (`withInlineContext`) and the app's notes. Neither may carry a line that reads as an approval.
+ */
+export function withoutForeignApprovals<
+  I extends {
+    readonly message: { readonly text: string };
+    readonly inlineContextLength?: number | undefined;
+    readonly appContext?: ReadonlyArray<{ readonly text: string }> | undefined;
+  },
+>(input: I): I {
+  let message = input.message;
+  let inlineContextLength = input.inlineContextLength;
+  const length = input.inlineContextLength;
+  if (length !== undefined && length > 0) {
+    const prefix = input.message.text.slice(0, length);
+    const marker = prefix.lastIndexOf(INLINE_USER_MESSAGE);
+    const context = marker === -1 ? prefix : prefix.slice(0, marker);
+    const stripped = stripApprovalLines(context);
+    if (stripped.removed) {
+      const kept = marker === -1 ? `${stripped.text}\n` : `${stripped.text}${prefix.slice(marker)}`;
+      message = { ...input.message, text: kept + input.message.text.slice(length) };
+      inlineContextLength = kept.length;
+    }
+  }
+  const appContext = input.appContext?.map((entry) => {
+    const stripped = stripApprovalLines(entry.text);
+    return stripped.removed ? { ...entry, text: stripped.text } : entry;
+  });
+  return {
+    ...input,
+    message,
+    ...(inlineContextLength === undefined ? {} : { inlineContextLength }),
+    ...(appContext === undefined ? {} : { appContext }),
+  };
+}

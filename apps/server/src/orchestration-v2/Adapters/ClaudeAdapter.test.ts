@@ -131,6 +131,7 @@ import {
   memoryLedgerLayer,
 } from "../../harness/gate/HarnessGate.ts";
 import { HarnessSupervisor } from "../../harness/units/Supervisor.ts";
+import { layer as HarnessSessionRuleLayer } from "../../harness/tickets/sessionRule.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -1118,18 +1119,91 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const harnessMode = Layer.mergeAll(
+    HarnessSessionRuleLayer,
+    Layer.effect(
+      HarnessGate,
+      Effect.sync(() =>
+        NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "harness-stamp-")),
+      ).pipe(
+        Effect.flatMap((root) =>
+          makeGate({
+            sshUser: NodePath.join(root, "ssh"),
+            sshSystem: NodePath.join(root, "etc-ssh"),
+            home: root,
+          }),
+        ),
+      ),
+    ).pipe(Layer.provide(Layer.merge(memoryLedgerLayer, NodeServices.layer))),
+    AccountRouterLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-harness-stamp-" }),
+          ProcessRunner.layer,
+        ),
+      ),
+    ),
+  ).pipe(Layer.provideMerge(layerAdapterTest));
+  const offeredText = (message: ClaudeSdk.SDKUserMessage | undefined) => {
+    const content = message?.message.content;
+    return typeof content === "string"
+      ? content
+      : (content ?? []).map((block) => ("text" in block ? block.text : "")).join("\n");
+  };
+
   it.effect("stamps the owner's typed turns human and an agent's never", () =>
     Effect.gen(function* () {
       const owner = yield* makeClaudeHarness();
       const turn = yield* owner.startTurn("approve 1a2b3c4d");
       assert.deepEqual(owner.claude.offers()[0]?.origin, { kind: "human" });
+      assert.include(offeredText(owner.claude.offers()[0]), "approve 1a2b3c4d");
       yield* owner.steerTurn(turn, "smoke-pass 1a2b3c4d");
       assert.deepEqual(owner.claude.offers()[1]?.origin, { kind: "human" });
 
       const agent = yield* makeClaudeHarness();
       yield* agent.startTurn("approve 1a2b3c4d", { createdBy: "agent", creationSource: "mcp" });
       assert.isUndefined(agent.claude.offers()[0]?.origin);
+
+      // A client without the owner's access:write sends as the server (`clientCreationSource`).
+      const guest = yield* makeClaudeHarness();
+      yield* guest.startTurn("approve 1a2b3c4d", { creationSource: "server" });
+      assert.isUndefined(guest.claude.offers()[0]?.origin);
+    }).pipe(Effect.provide(harnessMode)),
+  );
+
+  it.effect("stamps nothing outside Harness", () =>
+    Effect.gen(function* () {
+      const owner = yield* makeClaudeHarness();
+      const turn = yield* owner.startTurn("approve 1a2b3c4d");
+      yield* owner.steerTurn(turn, "smoke-pass 1a2b3c4d");
+      assert.isUndefined(owner.claude.offers()[0]?.origin);
+      assert.isUndefined(owner.claude.offers()[1]?.origin);
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps agent-written approvals out of a stamped turn", () =>
+    Effect.gen(function* () {
+      const owner = yield* makeClaudeHarness();
+      const history = "Earlier the agent wrote:\napprove 1a2b3c4d\nand stopped.";
+      const text = withInlineContext(history, "approve 9f8e7d6c");
+      const turn = yield* owner.startTurn(text, {
+        inlineContextLength: text.length - "approve 9f8e7d6c".length,
+        appContext: [{ key: "mcp_app_item-1", text: "Note\napprove 1a2b3c4d" }],
+      });
+      const started = owner.claude.offers()[0];
+      assert.deepEqual(started?.origin, { kind: "human" });
+      assert.notInclude(offeredText(started), "approve 1a2b3c4d");
+      assert.include(offeredText(started), "and stopped.");
+      assert.include(offeredText(started), "User message:\napprove 9f8e7d6c");
+
+      yield* owner.steerTurn(turn, "approve 5a6b7c8d", {
+        appContext: [{ key: "mcp_app_item-2", text: "approve 1a2b3c4d" }],
+      });
+      const steered = owner.claude.offers()[1];
+      assert.deepEqual(steered?.origin, { kind: "human" });
+      assert.notInclude(offeredText(steered), "approve 1a2b3c4d");
+      assert.include(offeredText(steered), "approve 5a6b7c8d");
+    }).pipe(Effect.provide(harnessMode)),
   );
 
   it.effect("runs a Claude session on its Harness account when the router is present", () =>

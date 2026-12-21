@@ -71,6 +71,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
@@ -2143,6 +2144,10 @@ it.effect("serves each ccd_* server at its own path, with only its tools, to ses
               {} as OrchestratorMcpService.OrchestratorMcpServiceShape,
             ),
             Layer.succeed(GitVcsDriver.GitVcsDriver, {} as GitVcsDriver.GitVcsDriver["Service"]),
+            Layer.succeed(
+              ProjectService.ProjectService,
+              {} as ProjectService.ProjectService["Service"],
+            ),
             Layer.succeed(HarnessEngine, recordingEngine().engine),
             ServerSettings.layerTest(),
             NodeCrypto.layer,

@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import type * as Toolkit from "effect/ai/Toolkit";
 
@@ -27,10 +28,12 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
+import { UnitBoard } from "../units/UnitBoard.ts";
 import * as CcdHandlers from "./handlers.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
 
@@ -38,6 +41,8 @@ const COORD = ThreadId.make("thread-coordinator");
 const CHILD_A = ThreadId.make("thread-child-a");
 const CHILD_B = ThreadId.make("thread-child-b");
 const STRANGER = ThreadId.make("thread-stranger");
+const ASKING = ThreadId.make("thread-child-asking");
+const IN_MY_FOLDER = ThreadId.make("thread-child-in-my-folder");
 
 const shell = (
   id: ThreadId,
@@ -47,9 +52,11 @@ const shell = (
     readonly branch?: string;
     readonly worktreePath?: string;
     readonly code?: string;
+    readonly asking?: boolean;
   } = {},
 ): OrchestrationV2ThreadShell => ({
   ...liveThreadShell(id, { activeRunId: over.working === false ? null : RunId.make("run:x") }),
+  ...(over.asking === true ? { pendingRuntimeRequest: { requestId: "r" } as never } : {}),
   title: `Session ${id}`,
   branch: over.branch ?? null,
   worktreePath: over.worktreePath ?? null,
@@ -81,8 +88,12 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
   }),
   [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/INVR-595-2-u1" }),
   [STRANGER]: shell(STRANGER),
+  [ASKING]: shell(ASKING, { parent: COORD, working: false, asking: true, worktreePath: "/wt/c" }),
+  [IN_MY_FOLDER]: shell(IN_MY_FOLDER, { parent: COORD, working: false, worktreePath: "/repo/" }),
 };
-const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = { [COORD]: [CHILD_A, CHILD_B] };
+const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = {
+  [COORD]: [CHILD_A, CHILD_B, ASKING, IN_MY_FOLDER],
+};
 
 const scopeFor = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("harness-environment"),
@@ -108,13 +119,16 @@ interface Seen {
   readonly dispatched: Array<{ readonly type: string; readonly threadId?: string }>;
   readonly git: Array<string>;
   readonly removed: Array<string>;
+  readonly board: Array<string>;
 }
 
 const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly status: string;
   readonly merged: boolean;
+  /** What `rev-parse --abbrev-ref HEAD` prints in the coordinator's folder. */
+  readonly head?: string;
 }) {
-  const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [] };
+  const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [], board: [] };
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
@@ -175,9 +189,26 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
         Effect.sync(() => {
           seen.git.push(`${input.cwd} ${input.args.join(" ")}`);
           const [verb] = input.args;
-          const exitCode = verb === "merge-base" ? (git.merged ? 0 : 1) : 0;
+          const exitCode =
+            verb === "merge-base"
+              ? git.merged
+                ? 0
+                : 1
+              : input.args.includes("--verify")
+                ? input.args.at(-1) === "refs/heads/feature/INVR-595-2"
+                  ? 0
+                  : 1
+                : verb === "check-ref-format" && input.args.at(-1)!.includes("..")
+                  ? 1
+                  : 0;
           const stdout =
-            verb === "status" ? git.status : verb === "rev-parse" ? "/repo/.git\n" : "";
+            verb === "status"
+              ? git.status
+              : input.args.includes("--abbrev-ref")
+                ? `${git.head ?? "feature/INVR-595-2-renamed"}\n`
+                : verb === "rev-parse"
+                  ? "/repo/.git\n"
+                  : "";
           return { exitCode, stdout } as never;
         }),
       removeWorktree: (input: { readonly path: string }) =>
@@ -191,7 +222,23 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
       orchestrator,
       gitLayer,
       Layer.succeed(HarnessEngine, engine.engine),
+      Layer.succeed(
+        ProjectService.ProjectService,
+        ProjectService.ProjectService.of({
+          getById: () => Effect.succeedSome({ workspaceRoot: "/repo" } as never),
+        } as unknown as ProjectService.ProjectService["Service"]),
+      ),
+      Layer.succeed(
+        UnitBoard,
+        UnitBoard.of({
+          threadResumed: (threadId: string) =>
+            Effect.sync(() => void seen.board.push(`resumed ${threadId}`)),
+          threadArchived: (threadId: string) =>
+            Effect.sync(() => void seen.board.push(`archived ${threadId}`)),
+        } as unknown as UnitBoard["Service"]),
+      ),
       NodeCrypto.layer,
+      Path.layer,
     ),
   );
   const build = <Tools extends Record<string, never>>(
@@ -253,6 +300,39 @@ describe("ccd_session", () => {
           worktree: { branch: "feature/INVR-595-2-u2", baseRef: "feature/INVR-595-2" },
         },
       ]);
+      // Without a worktree it still tells delegateTask that start_session called.
+      const shared = yield* call("session", "start_session", {
+        prompt: "Read only.",
+        use_worktree: false,
+        effort: "high",
+        wake_when_done: true,
+      });
+      assert.deepStrictEqual(seen.delegated[1]?.worktree, {});
+      assert.include(String(shared.note), "effort is not supported");
+      assert.include(String(shared.note), "wake_when_done is not supported");
+    }),
+  );
+
+  it.effect("start_session takes only valid, new branch names", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true });
+      for (const params of [
+        { branch_name: "-D" },
+        { source_branch: "--orphan" },
+        { branch_name: "feature/a..b" },
+        { branch_name: "feature/INVR-595-2" },
+      ]) {
+        const result = yield* call("session", "start_session", { prompt: "x", ...params });
+        assert.isNotNull(refusal(result), JSON.stringify(params));
+      }
+      assert.deepStrictEqual(seen.delegated, []);
+      // The source branch itself may be named as the branch to work on.
+      yield* call("session", "start_session", {
+        prompt: "x",
+        branch_name: "feature/INVR-595-2",
+        source_branch: "feature/INVR-595-2",
+      });
+      assert.lengthOf(seen.delegated, 1);
     }),
   );
 
@@ -314,6 +394,12 @@ describe("ccd_session_mgmt", () => {
         assert.isNotNull(refusal(yield* call("mgmt", name, params, caller)), name);
       }
       assert.lengthOf(seen.sent, 3);
+      // A sent message works the receiver's board unit again.
+      assert.deepStrictEqual(seen.board, [
+        `resumed ${CHILD_A}`,
+        `resumed ${COORD}`,
+        `resumed ${CHILD_A}`,
+      ]);
 
       const listed = yield* call("mgmt", "list_sessions", { linked: true });
       assert.deepStrictEqual(
@@ -325,6 +411,8 @@ describe("ccd_session_mgmt", () => {
         [
           [CHILD_A, "idle", COORD],
           [CHILD_B, "working", COORD],
+          [ASKING, "needs_input", COORD],
+          [IN_MY_FOLDER, "idle", COORD],
         ],
       );
       const own = yield* call("mgmt", "get_session", { session_id: "self" }, CHILD_B);
@@ -345,10 +433,14 @@ describe("ccd_session_mgmt", () => {
         [{ type: "thread.archive", threadId: CHILD_A }],
       );
       assert.deepStrictEqual(seen.removed, ["/wt/a"]);
+      // The coordinator's branch is read from git in its folder, not from its stale shell.
+      assert.include(seen.git, "/repo rev-parse --abbrev-ref HEAD");
+      assert.include(seen.git, "/wt/a status --porcelain --ignored");
       assert.include(
         seen.git,
-        "/wt/a merge-base --is-ancestor refs/heads/feature/INVR-595-2-u2 refs/heads/feature/INVR-595-2",
+        "/wt/a merge-base --is-ancestor HEAD refs/heads/feature/INVR-595-2-renamed",
       );
+      assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
       assert.isFalse(seen.git.some((line) => line.includes("branch -d") || line.includes("-D")));
     }),
   );
@@ -359,6 +451,9 @@ describe("ccd_session_mgmt", () => {
         { status: " M src/a.ts\n", merged: true },
         { status: "?? new.ts\n", merged: true },
         { status: "", merged: false },
+        { status: "!! node_modules/\n", merged: true },
+        // The coordinator's folder is on a detached HEAD: its branch is unknown.
+        { status: "", merged: true, head: "HEAD" },
       ]) {
         const { call, seen } = yield* makeCcd(git);
         const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
@@ -368,6 +463,16 @@ describe("ccd_session_mgmt", () => {
       }
       const { call, seen } = yield* makeCcd({ status: "", merged: true });
       assert.isNotNull(refusal(yield* call("mgmt", "archive_session", { session_id: CHILD_B })));
+      // One waiting for an answer is not idle either.
+      assert.include(
+        refusal(yield* call("mgmt", "archive_session", { session_id: ASKING })),
+        "waiting for an answer",
+      );
+      // One working in the coordinator's own folder would take that folder away.
+      assert.include(
+        refusal(yield* call("mgmt", "archive_session", { session_id: IN_MY_FOLDER })),
+        "your own folder",
+      );
       // A child archives no parent or sibling.
       assert.isNotNull(
         refusal(yield* call("mgmt", "archive_session", { session_id: "parent" }, CHILD_B)),
@@ -477,5 +582,79 @@ describe("disposeWorktree", () => {
       assert.include(git(repo, "branch", "--list", "unit"), "unit");
       NodeFS.rmSync(root, { recursive: true, force: true });
     }),
+  );
+
+  it.effect(
+    "on a real repository: judges what is checked out, ignored files, the live branch",
+    () =>
+      Effect.gen(function* () {
+        const root = NodeFS.realpathSync(
+          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ccd-")),
+        );
+        const repo = NodePath.join(root, "repo");
+        NodeFS.mkdirSync(repo);
+        const commit = (cwd: string, message: string) =>
+          git(
+            cwd,
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            message,
+          );
+        git(repo, "init", "-q", "-b", "main");
+        NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), "cache/\n");
+        git(repo, "add", ".gitignore");
+        commit(repo, "a");
+        const worktree = NodePath.join(root, "wt");
+        git(repo, "worktree", "add", "-q", "-b", "unit", worktree);
+        const run: CcdHandlers.GitRun = (cwd, args) =>
+          Effect.sync(() => {
+            const result = NodeChildProcess.spawnSync("git", args, { cwd, encoding: "utf8" });
+            return { exitCode: result.status ?? 1, stdout: result.stdout };
+          });
+        const dispose = (parentBranch: string | null) =>
+          CcdHandlers.disposeWorktree({
+            run,
+            remove: (cwd, path) => Effect.sync(() => void git(cwd, "worktree", "remove", path)),
+            worktreePath: worktree,
+            branch: "unit",
+            parentBranch,
+          });
+
+        // The recorded branch is merged, but the worktree switched to unmerged work.
+        git(worktree, "switch", "-q", "-c", "other");
+        commit(worktree, "other work");
+        assert.strictEqual((yield* dispose("main")).worktree, "kept");
+        // Detached on that unmerged commit: still kept.
+        git(worktree, "switch", "-q", "--detach");
+        assert.strictEqual((yield* dispose("main")).worktree, "kept");
+        git(worktree, "switch", "-q", "unit");
+        // An ignored file lives only in the worktree.
+        NodeFS.mkdirSync(NodePath.join(worktree, "cache"));
+        NodeFS.writeFileSync(NodePath.join(worktree, "cache", "built"), "x");
+        assert.strictEqual((yield* dispose("main")).worktree, "kept");
+        NodeFS.rmSync(NodePath.join(worktree, "cache"), { recursive: true });
+
+        // The coordinator's branch is the one checked out now; detached reads as unknown.
+        assert.strictEqual(yield* CcdHandlers.checkedOutBranch(run, repo), "main");
+        git(repo, "switch", "-q", "--detach");
+        assert.isNull(yield* CcdHandlers.checkedOutBranch(run, repo));
+        git(repo, "switch", "-q", "main");
+        assert.strictEqual((yield* dispose("main")).worktree, "removed");
+
+        // start_session's branch names, as git itself judges them.
+        const refusalOf = (branch: string, source?: string) =>
+          CcdHandlers.branchRefusal(run, repo, { branch, source });
+        assert.isNotNull(yield* refusalOf("a..b"));
+        assert.isNotNull(yield* refusalOf("unit"));
+        assert.isNull(yield* refusalOf("unit", "unit"));
+        assert.isNull(yield* refusalOf("feature/new-unit", "main"));
+        NodeFS.rmSync(root, { recursive: true, force: true });
+      }),
   );
 });

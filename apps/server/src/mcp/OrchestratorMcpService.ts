@@ -3340,13 +3340,17 @@ const make = Effect.gen(function* () {
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
+      // Harness `start_session` calls in with its worktree; its texts name its own tool.
+      const worktree = yield* DelegatedWorktree;
+      const tool = worktree === undefined ? "delegate_task" : "start_session";
+      const sharedHint = worktree === undefined ? 'isolation "shared"' : "use_worktree false";
       const environmentId =
         input.target === undefined
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
-        const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const scope = yield* requireThreadScope(callerScope, tool);
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3357,7 +3361,7 @@ const make = Effect.gen(function* () {
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      const { scope, parent } = yield* loadThreadCaller(callerScope, tool);
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -3378,6 +3382,17 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "parent_not_active",
           "Delegated tasks require an active run owned by this MCP provider session.",
+        );
+      }
+      // Harness: a sub-session nests no worktree children; its coordinator starts those.
+      if (
+        input.isolation === "worktree" &&
+        parent.thread.lineage.relationshipToParent === "subagent" &&
+        Option.isSome(yield* Effect.serviceOption(UnitBoard))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          'A sub-session cannot start a task in its own worktree. Use isolation "shared", or park the work and report it; your coordinator decides.',
         );
       }
       const providers = yield* loadProviders;
@@ -3406,7 +3421,6 @@ const make = Effect.gen(function* () {
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-      const worktree = yield* DelegatedWorktree;
       const childRepositories = Effect.fn("OrchestratorMcpService.childRepositories")(function* () {
         const repositories = yield* threadLaunch
           .childWorktreeRepositories({
@@ -3417,7 +3431,7 @@ const make = Effect.gen(function* () {
             Effect.mapError((error) =>
               failure(
                 "invalid_request",
-                `${error.detail} Use isolation "shared" to work in the parent's folder.`,
+                `${error.detail} Use ${sharedHint} to work in the parent's folder.`,
               ),
             ),
           );
@@ -3464,7 +3478,7 @@ const make = Effect.gen(function* () {
               Effect.mapError(() =>
                 failure(
                   "invalid_request",
-                  `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
+                  `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use ${sharedHint} to work in the parent's checkout.`,
                 ),
               ),
             );
@@ -3514,7 +3528,8 @@ const make = Effect.gen(function* () {
             coordinatorThreadId: scope.thread.threadId,
             brief: input.task,
             branch: worktree?.branch ?? parent.thread.branch,
-            worktree: input.isolation === "worktree",
+            // Only start_session's units run beside the others; a delegate_task one waits its turn.
+            worktree: worktree !== undefined && input.isolation === "worktree",
           })
           .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
         if (slot === "running") {
@@ -3526,7 +3541,7 @@ const make = Effect.gen(function* () {
         if (slot === "queued") {
           return yield* failure(
             "invalid_request",
-            `Queued: another unit of ${ticket} is working in this folder. Harness tells this thread when it ends; then call delegate_task again with the same title and prompt.`,
+            `Queued: another unit of ${ticket} is working in this folder. Harness tells this thread when it ends; then call ${tool} again with the same title and prompt.`,
           );
         }
       }

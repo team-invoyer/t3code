@@ -426,5 +426,13 @@ describe("clientCreationSource", () => {
       clientCreationSource({ harness: false, scopes: reader, requested: undefined }),
       "web",
     );
+    assert.strictEqual(
+      clientCreationSource({ harness: false, scopes: reader, requested: "mobile" }),
+      "mobile",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [], requested: "web" }),
+      "server",
+    );
   });
 });

@@ -196,6 +196,34 @@ describe("UnitBoard", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("a sent message works an ended unit again; archiving ends it, questions kept", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request({ ...unit("w1"), worktree: true });
+      yield* board.ended({
+        id: "w1",
+        end: "completed",
+        report: "Parked questions:\n1. CSV?",
+        threadId: "thread-w1",
+      });
+      yield* board.answerParked("INVR-595");
+      const notified = recorded.notified.length;
+      yield* board.threadResumed("thread-w1");
+      assert.strictEqual((yield* board.records())[0]?.state, "working");
+      assert.strictEqual((yield* board.board())[0]?.units[0]?.column, "working");
+      yield* board.threadArchived("thread-w1");
+      const [record] = yield* board.records();
+      assert.strictEqual(record?.state, "ended");
+      // The answered question is not asked again.
+      assert.deepStrictEqual(record?.parked, []);
+      assert.strictEqual(recorded.notified.length, notified);
+      // Another thread's archive changes nothing.
+      yield* board.threadResumed("thread-other");
+      assert.strictEqual((yield* board.records())[0]?.state, "ended");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a unit asked for again under its id keeps its open parked questions", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {

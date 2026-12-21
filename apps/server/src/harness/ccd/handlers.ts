@@ -8,14 +8,18 @@ import {
 import type { CcdPlanItem, CcdSessionRow, CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { UnitBoard } from "../units/UnitBoard.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
 
 type Shell = OrchestrationV2ThreadShell;
@@ -79,41 +83,53 @@ export type GitRun = (
   args: ReadonlyArray<string>,
 ) => Effect.Effect<{ readonly exitCode: number; readonly stdout: string }, GitCommandError>;
 
+/** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
+export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
+  run: GitRun,
+  cwd: string | undefined,
+) {
+  if (cwd === undefined) return null;
+  const head = yield* run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.option);
+  if (head._tag === "None" || head.value.exitCode !== 0) return null;
+  const branch = head.value.stdout.trim();
+  return branch === "" || branch === "HEAD" ? null : branch;
+});
+
 /**
- * F8: an archived session's worktree goes only when nothing lives only there: clean, and its
- * branch merged into the coordinator's. The branch itself is always kept.
+ * F8: an archived session's worktree goes only when nothing lives only there: clean (ignored
+ * files included), and what it has checked out merged into the coordinator's branch. The branch
+ * itself is always kept.
  */
 export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input: {
   readonly run: GitRun;
   readonly remove: (cwd: string, path: string) => Effect.Effect<void, GitCommandError>;
   readonly worktreePath: string | null;
   readonly branch: string | null;
+  /** The branch the coordinator has checked out now, read from git. */
   readonly parentBranch: string | null;
 }) {
   const kept = (note: string) => ({ worktree: "kept" as const, note });
   const path = input.worktreePath;
   if (path === null) return { worktree: "none" as const, note: "It had no worktree of its own." };
-  const status = yield* input.run(path, ["status", "--porcelain"]).pipe(Effect.option);
+  const status = yield* input.run(path, ["status", "--porcelain", "--ignored"]).pipe(Effect.option);
   if (status._tag === "None" || status.value.exitCode !== 0) {
     return kept(`Its worktree at ${path} could not be read, so it was kept.`);
   }
   if (status.value.stdout.trim() !== "") {
     return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
   }
-  if (input.branch === null || input.parentBranch === null) {
-    return kept(`Its worktree at ${path} was kept: without both branches its merge is unknown.`);
+  if (input.parentBranch === null) {
+    return kept(
+      `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
+    );
   }
+  // HEAD, not the recorded branch: the worktree may be detached or on another branch by now.
   const merged = yield* input
-    .run(path, [
-      "merge-base",
-      "--is-ancestor",
-      `refs/heads/${input.branch}`,
-      `refs/heads/${input.parentBranch}`,
-    ])
+    .run(path, ["merge-base", "--is-ancestor", "HEAD", `refs/heads/${input.parentBranch}`])
     .pipe(Effect.option);
   if (merged._tag === "None" || merged.value.exitCode !== 0) {
     return kept(
-      `Its branch ${input.branch} is not merged into ${input.parentBranch}, so its worktree at ${path} was kept.`,
+      `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
     );
   }
   const common = yield* input
@@ -128,12 +144,61 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
     ? kept(`Git did not remove its worktree at ${path}, so it was kept.`)
     : {
         worktree: "removed" as const,
-        note: `Its worktree was removed; its branch ${input.branch} is kept.`,
+        note:
+          input.branch === null
+            ? "Its worktree was removed."
+            : `Its worktree was removed; its branch ${input.branch} is kept.`,
       };
+});
+
+/**
+ * Why start_session may not use these branches, or `null`: each must be a valid branch name
+ * (`git check-ref-format --branch`), and the new one must not exist unless it is the source.
+ */
+export const branchRefusal = Effect.fn("Ccd.branchRefusal")(function* (
+  run: GitRun,
+  cwd: string | undefined,
+  input: { readonly branch: string | undefined; readonly source: string | undefined },
+) {
+  for (const [name, value] of [
+    ["branch_name", input.branch],
+    ["source_branch", input.source],
+  ] as const) {
+    if (value === undefined) continue;
+    // A leading dash would reach git as an option.
+    if (value.startsWith("-")) return `${name} ${value} is not a valid branch name.`;
+    if (cwd === undefined) continue;
+    const valid = yield* run(cwd, ["check-ref-format", "--branch", value]).pipe(Effect.option);
+    if (valid._tag === "None" || valid.value.exitCode !== 0) {
+      return `${name} ${value} is not a valid branch name.`;
+    }
+  }
+  if (input.branch === undefined || input.branch === input.source || cwd === undefined) return null;
+  const exists = yield* run(cwd, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `refs/heads/${input.branch}`,
+  ]).pipe(Effect.option);
+  return exists._tag === "Some" && exists.value.exitCode === 0
+    ? `Branch ${input.branch} already exists. Name a new branch, or leave branch_name out.`
+    : null;
 });
 
 const makeShared = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const projects = yield* ProjectService.ProjectService;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const run: GitRun = (cwd, args) =>
+    git.execute({ operation: "Ccd.session", cwd, args, allowNonZeroExit: true });
+  /** The folder the session works in: its worktree, else its project's root. */
+  const folderOf = (self: Shell) =>
+    self.worktreePath === null
+      ? projects.getById(self.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : Effect.succeed(self.worktreePath);
   const shellOf = (id: ThreadId) =>
     threads.getThreadShell(id).pipe(
       Effect.mapError(unavailable),
@@ -173,11 +238,11 @@ const makeShared = Effect.gen(function* () {
     }
     return found;
   });
-  return { threads, caller, family, member };
+  return { threads, caller, family, member, folderOf, git, run };
 });
 
 const makeSession = Effect.gen(function* () {
-  const { caller } = yield* makeShared;
+  const { caller, folderOf, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const engine = yield* HarnessEngine;
   return {
@@ -217,6 +282,13 @@ const makeSession = Effect.gen(function* () {
           );
         }
         const worktree = input.use_worktree !== false;
+        if (worktree) {
+          const refused = yield* branchRefusal(run, yield* folderOf(self), {
+            branch: input.branch_name,
+            source: input.source_branch,
+          });
+          if (refused !== null) return yield* invalid(refused);
+        }
         const title = input.title ?? input.name;
         const result = yield* orchestrator
           .delegateTask(scope, {
@@ -232,7 +304,8 @@ const makeSession = Effect.gen(function* () {
           .pipe(
             Effect.provideService(
               OrchestratorMcpService.DelegatedWorktree,
-              worktree ? { branch: input.branch_name, baseRef: input.source_branch } : undefined,
+              // Always given, so delegateTask knows start_session called and names it.
+              worktree ? { branch: input.branch_name, baseRef: input.source_branch } : {},
             ),
           );
         if (result.childThreadId === null) {
@@ -242,7 +315,7 @@ const makeSession = Effect.gen(function* () {
           session_id: result.childThreadId,
           title: title ?? "",
           status: result.status,
-          note: `${worktree ? "It works in its own worktree. " : ""}When it ends a turn you get a note quoting its final report. Message it with mcp__ccd_session_mgmt__send_message.${input.effort === undefined ? "" : " effort is not supported here and was left at yours."}`,
+          note: `${worktree ? "It works in its own worktree. " : ""}When it ends a turn you get a note quoting its final report. Message it with mcp__ccd_session_mgmt__send_message.${input.effort === undefined ? "" : " effort is not supported here and was left at yours."}${input.wake_when_done === undefined ? "" : " wake_when_done is not supported here: you get the note whenever it ends a turn."}`,
         };
       }),
     ),
@@ -280,11 +353,9 @@ const makeSession = Effect.gen(function* () {
 });
 
 const makeSessionMgmt = Effect.gen(function* () {
-  const { threads, caller, family, member } = yield* makeShared;
+  const { threads, caller, family, member, folderOf, git, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
-  const git = yield* GitVcsDriver.GitVcsDriver;
-  const run: GitRun = (cwd, args) =>
-    git.execute({ operation: "Ccd.archiveSession", cwd, args, allowNonZeroExit: true });
+  const path = yield* Path.Path;
   return {
     send_message: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
@@ -296,6 +367,11 @@ const makeSessionMgmt = Effect.gen(function* () {
           message: input.message,
           mode: "auto",
         });
+        // An ended unit given a new turn works again on the board.
+        const board = yield* Effect.serviceOption(UnitBoard);
+        if (Option.isSome(board)) {
+          yield* board.value.threadResumed(target.id).pipe(Effect.mapError(unavailable));
+        }
         return { delivered: true, session_id: target.id };
       }),
     ),
@@ -354,8 +430,21 @@ const makeSessionMgmt = Effect.gen(function* () {
         if (target.lineage.parentThreadId !== self.id) {
           return yield* invalid("You can archive only the sessions you started.");
         }
-        if (sessionRow(target).state === "working") {
-          return yield* invalid(`${target.title} is still working; archive it once it is idle.`);
+        const state = sessionRow(target).state;
+        if (state !== "idle") {
+          return yield* invalid(
+            `${target.title} is ${state === "working" ? "still working" : "waiting for an answer"}; archive it once it is idle.`,
+          );
+        }
+        const ownFolder = yield* folderOf(self);
+        if (
+          target.worktreePath !== null &&
+          ownFolder !== undefined &&
+          path.resolve(target.worktreePath) === path.resolve(ownFolder)
+        ) {
+          return yield* invalid(
+            `${target.title} works in your own folder; archiving it would take your folder away.`,
+          );
         }
         if (target.archivedAt === null) {
           const commandId = CommandId.make(
@@ -370,8 +459,12 @@ const makeSessionMgmt = Effect.gen(function* () {
           remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
           worktreePath: target.worktreePath,
           branch: target.branch,
-          parentBranch: self.branch,
+          parentBranch: yield* checkedOutBranch(run, ownFolder),
         });
+        const board = yield* Effect.serviceOption(UnitBoard);
+        if (Option.isSome(board)) {
+          yield* board.value.threadArchived(target.id).pipe(Effect.mapError(unavailable));
+        }
         return { archived: true, ...disposal };
       }),
     ),
