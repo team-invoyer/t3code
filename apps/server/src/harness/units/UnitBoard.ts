@@ -36,6 +36,8 @@ const UnitSchema = Schema.Struct({
   launchPending: Schema.optionalKey(Schema.Boolean),
   /** Works in its own worktree: it runs beside the others and holds no folder. */
   worktree: Schema.optionalKey(Schema.Boolean),
+  /** Questions the owner already answered; a later report repeating one does not ask again. */
+  answered: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
@@ -157,13 +159,13 @@ const make = Effect.gen(function* () {
 
   /** Ends a working unit under the lock with `change`, then starts what waited for it. */
   const finish = Effect.fn("UnitBoard.finish")(function* (
-    find: (unit: Unit) => boolean,
+    pick: (units: ReadonlyArray<Unit>) => Unit | undefined,
     change: (unit: Unit) => Unit,
     alert: boolean,
     threadId: string | null | undefined,
   ) {
     const { next, batch, finished } = yield* store.update<Ended, never, never>((state) => {
-      const unit = state.units.find(find);
+      const unit = pick(state.units);
       if (unit === undefined || unit.state === "ended") {
         return Effect.succeed([{ next: undefined, batch: null, finished: null }, state] as const);
       }
@@ -218,16 +220,27 @@ const make = Effect.gen(function* () {
 
   const ended: UnitBoard["Service"]["ended"] = (input) =>
     finish(
-      (unit) => unit.id === input.id,
-      (entry) => ({
-        ...entry,
-        state: "ended",
-        end: input.end,
-        report: input.report,
-        parked: parkedQuestions(input.report),
-        parkedSent: false,
-        threadId: input.threadId ?? entry.threadId ?? null,
-      }),
+      (units) =>
+        units.find((unit) => unit.id === input.id && unit.state !== "ended") ??
+        // A follow-up turn's task (send_message) ends under its own title or brief.
+        (input.threadId == null
+          ? undefined
+          : units.find((unit) => unit.threadId === input.threadId && unit.state === "working")),
+      (entry) => {
+        const parked = parkedQuestions(input.report).filter(
+          (question) => !(entry.answered ?? []).includes(question),
+        );
+        return {
+          ...entry,
+          state: "ended",
+          end: input.end,
+          report: input.report,
+          parked,
+          // Only a question not already sent makes the batch go out again.
+          parkedSent: entry.parkedSent && parked.every((q) => entry.parked.includes(q)),
+          threadId: input.threadId ?? entry.threadId ?? null,
+        };
+      },
       true,
       input.threadId,
     );
@@ -295,7 +308,7 @@ const make = Effect.gen(function* () {
     // Its report and parked questions stay as they were; ending it frees its folder.
     threadArchived: Effect.fn("UnitBoard.threadArchived")(function* (threadId) {
       yield* finish(
-        (unit) => unit.threadId === threadId && unit.state === "working",
+        (units) => units.find((unit) => unit.threadId === threadId && unit.state === "working"),
         (unit) => ({ ...unit, state: "ended", end: unit.end ?? "completed" }),
         false,
         threadId,
@@ -318,7 +331,14 @@ const make = Effect.gen(function* () {
           undefined,
           {
             units: state.units.map((unit) =>
-              unit.ticket === code ? { ...unit, parked: [], parkedSent: false } : unit,
+              unit.ticket === code
+                ? {
+                    ...unit,
+                    answered: [...new Set([...(unit.answered ?? []), ...unit.parked])],
+                    parked: [],
+                    parkedSent: false,
+                  }
+                : unit,
             ),
           },
         ] as const),

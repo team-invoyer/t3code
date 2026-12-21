@@ -273,6 +273,21 @@ describe("live HarnessEngine", () => {
     }).pipe(Effect.provide(recorded.layer));
   });
 
+  it.effect("a launched coordinator present and open but not yet listed starts no second", () => {
+    const shells: Array<ReturnType<typeof shell>> = [];
+    const recorded = services(shells, true);
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const input = { code: "INVR-7", title: "INVR-7 Day work", folder: "/work/invr" };
+      const first = yield* engine.continueTicketSession(input);
+      // The thread reads as open, but the active snapshot does not list it as a coordinator yet.
+      shells.push(shell(first.threadId, { at: 100 }));
+      const second = yield* engine.continueTicketSession(input);
+      assert.strictEqual(recorded.launched.length, 1);
+      assert.deepStrictEqual(second, { threadId: first.threadId, reopened: true });
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
   it.effect("coordinators report working, waiting on the owner, or idle", () => {
     const recorded = services([
       shell("a", { code: "INVR-1", running: true }),

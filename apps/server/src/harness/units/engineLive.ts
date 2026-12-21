@@ -257,7 +257,10 @@ export const make = Effect.gen(function* () {
             const known = yield* threads
               .getThreadShell(ThreadId.make(launched))
               .pipe(Effect.mapError(failWith("continueTicketSession")));
-            if (known === null) return { threadId: launched, reopened: true };
+            // Not shown yet, or shown but not yet listed: it is still the ticket's coordinator.
+            if (known === null || (known.archivedAt === null && known.deletedAt == null)) {
+              return { threadId: launched, reopened: true };
+            }
             launchedFor.delete(input.code);
           }
           const threadId = yield* startTicketSession({ ...input, unattended: false });

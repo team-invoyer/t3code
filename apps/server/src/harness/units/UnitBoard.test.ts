@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -222,6 +223,50 @@ describe("UnitBoard", () => {
       yield* board.threadResumed("thread-other");
       assert.strictEqual((yield* board.records())[0]?.state, "ended");
     }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a resumed unit ends on its follow-up task and asks only new questions", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request({ ...unit("w1"), worktree: true });
+      yield* board.ended({
+        id: "w1",
+        end: "completed",
+        report: "Parked questions:\n1. CSV?",
+        threadId: "thread-w1",
+      });
+      assert.lengthOf(recorded.notified, 1);
+      yield* board.answerParked("INVR-595");
+      yield* board.threadResumed("thread-w1");
+      // The follow-up task has its own brief, so it ends under another id, on the same thread.
+      const followUp = {
+        id: "unit:follow-up",
+        end: "completed" as const,
+        report: "Parked questions:\n1. CSV?\n2. Which list?",
+        threadId: "thread-w1",
+      };
+      yield* board.ended(followUp);
+      const [record] = yield* board.records();
+      assert.strictEqual(record?.state, "ended");
+      assert.deepStrictEqual(record?.parked, ["Which list?"]);
+      assert.lengthOf(recorded.notified, 2);
+      assert.include(recorded.notified[1]?.body, "Which list?");
+      assert.notInclude(recorded.notified[1]?.body, "CSV?");
+
+      // After a restart the answered questions are still known.
+      const restarted = yield* Layer.build(
+        unitBoardLayer.pipe(
+          Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
+          Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
+        ),
+      ).pipe(Effect.map((context) => Context.get(context, UnitBoard)));
+      yield* restarted.answerParked("INVR-595");
+      yield* restarted.threadResumed("thread-w1");
+      yield* restarted.ended(followUp);
+      assert.deepStrictEqual((yield* restarted.records())[0]?.parked, []);
+      assert.lengthOf(recorded.notified, 2);
+    }).pipe(Effect.scoped, Effect.provide(testLayer(recorded)));
   });
 
   it.effect("a unit asked for again under its id keeps its open parked questions", () => {

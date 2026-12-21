@@ -17,6 +17,7 @@ import {
   type OrchestratorMcpDelegateTaskInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
@@ -89,7 +90,11 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
   [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/INVR-595-2-u1" }),
   [STRANGER]: shell(STRANGER),
   [ASKING]: shell(ASKING, { parent: COORD, working: false, asking: true, worktreePath: "/wt/c" }),
-  [IN_MY_FOLDER]: shell(IN_MY_FOLDER, { parent: COORD, working: false, worktreePath: "/repo/" }),
+  [IN_MY_FOLDER]: shell(IN_MY_FOLDER, {
+    parent: COORD,
+    working: false,
+    worktreePath: "/repo-link",
+  }),
 };
 const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = {
   [COORD]: [CHILD_A, CHILD_B, ASKING, IN_MY_FOLDER],
@@ -239,6 +244,10 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
       ),
       NodeCrypto.layer,
       Path.layer,
+      Layer.succeed(FileSystem.FileSystem, {
+        realPath: (folder: string) =>
+          Effect.succeed(folder === "/repo-link" ? "/repo" : folder.replace(/\/$/u, "")),
+      } as unknown as FileSystem.FileSystem),
     ),
   );
   const build = <Tools extends Record<string, never>>(
@@ -320,6 +329,8 @@ describe("ccd_session", () => {
         { branch_name: "-D" },
         { source_branch: "--orphan" },
         { branch_name: "feature/a..b" },
+        { branch_name: "feature/x@{1}" },
+        { source_branch: "main@{yesterday}" },
         { branch_name: "feature/INVR-595-2" },
       ]) {
         const result = yield* call("session", "start_session", { prompt: "x", ...params });
@@ -425,8 +436,9 @@ describe("ccd_session_mgmt", () => {
 
   it.effect("archive_session removes a clean merged worktree and keeps the branch", () =>
     Effect.gen(function* () {
-      const { call, seen } = yield* makeCcd({ status: "", merged: true });
+      const { call, seen } = yield* makeCcd({ status: "!! node_modules/\n", merged: true });
       const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
+      // Ignored build output alone does not keep it.
       assert.strictEqual(result.worktree, "removed");
       assert.deepStrictEqual(
         seen.dispatched.map(({ type, threadId }) => ({ type, threadId })),
@@ -451,7 +463,7 @@ describe("ccd_session_mgmt", () => {
         { status: " M src/a.ts\n", merged: true },
         { status: "?? new.ts\n", merged: true },
         { status: "", merged: false },
-        { status: "!! node_modules/\n", merged: true },
+        { status: "!! node_modules/\n!! .env.local\n", merged: true },
         // The coordinator's folder is on a detached HEAD: its branch is unknown.
         { status: "", merged: true, head: "HEAD" },
       ]) {
@@ -468,16 +480,21 @@ describe("ccd_session_mgmt", () => {
         refusal(yield* call("mgmt", "archive_session", { session_id: ASKING })),
         "waiting for an answer",
       );
-      // One working in the coordinator's own folder would take that folder away.
-      assert.include(
-        refusal(yield* call("mgmt", "archive_session", { session_id: IN_MY_FOLDER })),
-        "your own folder",
-      );
+      // One working in the coordinator's own folder (through a symlink, here) is archived; the
+      // folder stays.
+      const mine = yield* call("mgmt", "archive_session", { session_id: IN_MY_FOLDER });
+      assert.strictEqual(mine.worktree, "kept");
+      assert.include(String(mine.note), "it is your folder");
+      assert.deepStrictEqual(seen.removed, []);
       // A child archives no parent or sibling.
       assert.isNotNull(
         refusal(yield* call("mgmt", "archive_session", { session_id: "parent" }, CHILD_B)),
       );
-      assert.deepStrictEqual(seen.dispatched, []);
+      // Only the session in the coordinator's folder was archived.
+      assert.deepStrictEqual(
+        seen.dispatched.map(({ threadId }) => threadId),
+        [IN_MY_FOLDER],
+      );
     }),
   );
 });
@@ -607,7 +624,7 @@ describe("disposeWorktree", () => {
             message,
           );
         git(repo, "init", "-q", "-b", "main");
-        NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), "cache/\n");
+        NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), "node_modules/\n.env\n.DS_Store\n");
         git(repo, "add", ".gitignore");
         commit(repo, "a");
         const worktree = NodePath.join(root, "wt");
@@ -634,11 +651,17 @@ describe("disposeWorktree", () => {
         git(worktree, "switch", "-q", "--detach");
         assert.strictEqual((yield* dispose("main")).worktree, "kept");
         git(worktree, "switch", "-q", "unit");
-        // An ignored file lives only in the worktree.
-        NodeFS.mkdirSync(NodePath.join(worktree, "cache"));
-        NodeFS.writeFileSync(NodePath.join(worktree, "cache", "built"), "x");
-        assert.strictEqual((yield* dispose("main")).worktree, "kept");
-        NodeFS.rmSync(NodePath.join(worktree, "cache"), { recursive: true });
+        // An ignored dotfile such as .env lives only in the worktree: kept, and the note says why.
+        NodeFS.writeFileSync(NodePath.join(worktree, ".env"), "SECRET=x");
+        const withEnv = yield* dispose("main");
+        assert.strictEqual(withEnv.worktree, "kept");
+        assert.include(withEnv.note, "ignored files: .env");
+        assert.notInclude(withEnv.note, "not committed");
+        NodeFS.rmSync(NodePath.join(worktree, ".env"));
+        // Build output and .DS_Store alone do not keep it.
+        NodeFS.mkdirSync(NodePath.join(worktree, "node_modules", "pkg"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(worktree, "node_modules", "pkg", "index.js"), "x");
+        NodeFS.writeFileSync(NodePath.join(worktree, ".DS_Store"), "x");
 
         // The coordinator's branch is the one checked out now; detached reads as unknown.
         assert.strictEqual(yield* CcdHandlers.checkedOutBranch(run, repo), "main");
@@ -654,6 +677,23 @@ describe("disposeWorktree", () => {
         assert.isNotNull(yield* refusalOf("unit"));
         assert.isNull(yield* refusalOf("unit", "unit"));
         assert.isNull(yield* refusalOf("feature/new-unit", "main"));
+        // Without the caller's folder no name can be checked, so none is taken.
+        assert.include(
+          yield* CcdHandlers.branchRefusal(run, undefined, {
+            branch: "feature/x",
+            source: undefined,
+          }),
+          "could not be read",
+        );
+        assert.isNotNull(
+          yield* CcdHandlers.branchRefusal(run, undefined, { branch: undefined, source: "main" }),
+        );
+        assert.isNull(
+          yield* CcdHandlers.branchRefusal(run, undefined, {
+            branch: undefined,
+            source: undefined,
+          }),
+        );
         NodeFS.rmSync(root, { recursive: true, force: true });
       }),
   );

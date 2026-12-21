@@ -217,10 +217,13 @@ export function sanitizeInjected<
 }
 
 const INLINE_USER_MESSAGE = "\n\nUser message:\n";
+/** Composer chips (`projectComposerContextForProvider`) follow the owner's words in this envelope. */
+const CONTEXT_ENVELOPE = "<t3_context";
 
 /**
  * A stamped turn still carries text the owner did not type: the inline context ahead of their
- * words (`withInlineContext`) and the app's notes. Neither may carry a line that reads as an approval.
+ * words (`withInlineContext`), the chips' context envelope after them, and the app's notes. None
+ * may carry a line that reads as an approval.
  */
 export function withoutForeignApprovals<
   I extends {
@@ -241,6 +244,14 @@ export function withoutForeignApprovals<
       const kept = marker === -1 ? `${stripped.text}\n` : `${stripped.text}${prefix.slice(marker)}`;
       message = { ...input.message, text: kept + input.message.text.slice(length) };
       inlineContextLength = kept.length;
+    }
+  }
+  const ownStart = inlineContextLength ?? 0;
+  const envelope = message.text.indexOf(CONTEXT_ENVELOPE, ownStart);
+  if (envelope !== -1) {
+    const stripped = stripApprovalLines(message.text.slice(envelope));
+    if (stripped.removed) {
+      message = { ...message, text: message.text.slice(0, envelope) + stripped.text };
     }
   }
   const appContext = input.appContext?.map((entry) => {

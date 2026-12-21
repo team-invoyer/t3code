@@ -8,6 +8,7 @@ import {
 import type { CcdPlanItem, CcdSessionRow, CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
@@ -96,9 +97,9 @@ export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
 });
 
 /**
- * F8: an archived session's worktree goes only when nothing lives only there: clean (ignored
- * files included), and what it has checked out merged into the coordinator's branch. The branch
- * itself is always kept.
+ * F8: an archived session's worktree goes only when nothing lives only there: clean, no ignored
+ * dotfile, and what it has checked out merged into the coordinator's branch. The branch itself is
+ * always kept.
  */
 export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input: {
   readonly run: GitRun;
@@ -115,8 +116,19 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
   if (status._tag === "None" || status.value.exitCode !== 0) {
     return kept(`Its worktree at ${path} could not be read, so it was kept.`);
   }
-  if (status.value.stdout.trim() !== "") {
+  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
+  if (entries.some((line) => !line.startsWith("!! "))) {
     return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
+  }
+  // Owner ruling: build output such as node_modules may go; an ignored dotfile (.env) may not.
+  const dotfiles = entries
+    .map((line) => line.slice(3).replace(/\/$/u, ""))
+    .filter((entry) => {
+      const name = entry.split("/").at(-1) ?? "";
+      return name.startsWith(".") && name !== ".DS_Store";
+    });
+  if (dotfiles.length > 0) {
+    return kept(`Its worktree at ${path} was kept: ignored files: ${dotfiles.join(", ")}.`);
   }
   if (input.parentBranch === null) {
     return kept(
@@ -165,9 +177,13 @@ export const branchRefusal = Effect.fn("Ccd.branchRefusal")(function* (
     ["source_branch", input.source],
   ] as const) {
     if (value === undefined) continue;
-    // A leading dash would reach git as an option.
-    if (value.startsWith("-")) return `${name} ${value} is not a valid branch name.`;
-    if (cwd === undefined) continue;
+    // A leading dash would reach git as an option; `@{` names a reflog entry, not a branch.
+    if (value.startsWith("-") || value.includes("@{")) {
+      return `${name} ${value} is not a valid branch name.`;
+    }
+    if (cwd === undefined) {
+      return `Your folder could not be read, so ${name} cannot be checked. Leave it out.`;
+    }
     const valid = yield* run(cwd, ["check-ref-format", "--branch", value]).pipe(Effect.option);
     if (valid._tag === "None" || valid.value.exitCode !== 0) {
       return `${name} ${value} is not a valid branch name.`;
@@ -356,6 +372,7 @@ const makeSessionMgmt = Effect.gen(function* () {
   const { threads, caller, family, member, folderOf, git, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   return {
     send_message: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
@@ -437,15 +454,13 @@ const makeSessionMgmt = Effect.gen(function* () {
           );
         }
         const ownFolder = yield* folderOf(self);
-        if (
+        const real = (folder: string) =>
+          fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
+        // Its thread is archived; the folder is the caller's too, so it stays.
+        const inMyFolder =
           target.worktreePath !== null &&
           ownFolder !== undefined &&
-          path.resolve(target.worktreePath) === path.resolve(ownFolder)
-        ) {
-          return yield* invalid(
-            `${target.title} works in your own folder; archiving it would take your folder away.`,
-          );
-        }
+          (yield* real(target.worktreePath)) === (yield* real(ownFolder));
         if (target.archivedAt === null) {
           const commandId = CommandId.make(
             `ccd:archive:${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`,
@@ -454,13 +469,15 @@ const makeSessionMgmt = Effect.gen(function* () {
             .dispatch({ type: "thread.archive", commandId, threadId: target.id })
             .pipe(Effect.mapError(unavailable));
         }
-        const disposal = yield* disposeWorktree({
-          run,
-          remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
-          worktreePath: target.worktreePath,
-          branch: target.branch,
-          parentBranch: yield* checkedOutBranch(run, ownFolder),
-        });
+        const disposal = inMyFolder
+          ? { worktree: "kept" as const, note: "Worktree kept: it is your folder." }
+          : yield* disposeWorktree({
+              run,
+              remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
+              worktreePath: target.worktreePath,
+              branch: target.branch,
+              parentBranch: yield* checkedOutBranch(run, ownFolder),
+            });
         const board = yield* Effect.serviceOption(UnitBoard);
         if (Option.isSome(board)) {
           yield* board.value.threadArchived(target.id).pipe(Effect.mapError(unavailable));
