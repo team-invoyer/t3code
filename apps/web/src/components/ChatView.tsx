@@ -6,6 +6,9 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { CcdTurnShelf } from "./chat/CcdTurnShelf";
+import { deriveCcdTurnState, wrapUpReplyMessageId } from "../ccdTurn";
+import { notifyNewOwnerNotices, showOwnerNotification } from "./ccdOwnerNotification";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -275,6 +278,7 @@ import {
   shouldShowInstanceBadge,
 } from "../providerInstances";
 import {
+  getClientSettings,
   useClientSettings,
   useClientSettingsHydrated,
   useEnvironmentSettings,
@@ -2337,6 +2341,47 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
+  const ccdTurnState = deriveCcdTurnState(serverVisibleTurnItems.filter(isCompleteTurnItemRow));
+  // The server alone decides whether a click counts as typed (an approval-shaped label never does).
+  const sendWrapUpReply = async (label: string) => {
+    if (!isServerThread || activeThreadId === null) {
+      throw new Error(gt`Replies need a started thread.`);
+    }
+    const result = await startThreadTurn({
+      environmentId,
+      input: {
+        threadId: activeThreadId,
+        message: {
+          messageId: wrapUpReplyMessageId(newMessageId()),
+          role: "user",
+          text: label,
+          attachments: [],
+        },
+        runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        dispatchMode: "queue",
+      },
+    });
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      throw error instanceof Error ? error : new Error(gt`Could not send the reply.`);
+    }
+  };
+  const sendWrapUpReplyStable = useStableCallback(sendWrapUpReply);
+  const ccdNotices = ccdTurnState.notices;
+  const ccdThreadTitle = activeThread?.title ?? "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a PushNotification call becomes an OS notification, an external system
+  useEffect(() => {
+    if (activeThreadKey === null) return;
+    notifyNewOwnerNotices(activeThreadKey, ccdNotices, (message) => {
+      showOwnerNotification({
+        mode: getClientSettings().notificationMode,
+        title: ccdThreadTitle,
+        body: message,
+        onClick: () => {},
+      });
+    });
+  }, [activeThreadKey, ccdNotices, ccdThreadTitle]);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
@@ -4410,6 +4455,12 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {embedded ? null : (
+                      <CcdTurnShelf
+                        state={ccdTurnState}
+                        onReply={canOperateThread ? sendWrapUpReplyStable : null}
+                      />
+                    )}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

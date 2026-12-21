@@ -103,21 +103,9 @@ function NavRow({
       : "text-label-primary hover:bg-secondary",
   );
   const ariaCurrent = active ? ("page" as const) : undefined;
-  const target = item.target;
-  return target.kind === "route" ? (
+  return (
     <Link
-      to={target.to}
-      activeOptions={{ exact: true }}
-      aria-current={ariaCurrent}
-      className={className}
-      data-harness-nav={item.id}
-    >
-      {content}
-    </Link>
-  ) : (
-    <Link
-      to="/soon/$screen"
-      params={{ screen: target.screen }}
+      to={item.target.to}
       activeOptions={{ exact: true }}
       aria-current={ariaCurrent}
       className={className}
@@ -181,11 +169,7 @@ function StatusCard({ status }: { readonly status: HarnessSidebarStatus }) {
             <div className="flex items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE[status.units.tone])} />
               <span className="grow text-label-primary">{status.units.text}</span>
-              <Link
-                to="/soon/$screen"
-                params={{ screen: "units" }}
-                className="text-accent-text hover:underline"
-              >
+              <Link to="/units" className="text-accent-text hover:underline">
                 {gt({ context: "verb, opens the units board" })`Open`}
               </Link>
             </div>

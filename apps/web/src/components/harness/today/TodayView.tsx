@@ -11,6 +11,11 @@ import { cn } from "~/lib/utils";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { StagePill } from "../tickets/StagePill";
+import {
+  TicketSessionButton,
+  useTicketCoordinators,
+  type TicketCoordinators,
+} from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
 import { groupByPart, type TicketPart, type TodaySession, type TodayWait } from "./todayModel";
 
@@ -22,6 +27,8 @@ export interface TodayViewProps {
   readonly waits: ReadonlyArray<TodayWait>;
   readonly sessions: ReadonlyArray<TodaySession>;
   readonly tickets: ReadonlyArray<TicketSummary> | null;
+  /** Codes whose handoff records the coding-start confirmation (CLAUDE.md routing). */
+  readonly confirmedCodes: ReadonlySet<string>;
   readonly ticketsFailure: TicketsFailure | null;
   readonly onRetryTickets: () => void;
 }
@@ -35,7 +42,9 @@ export function TodayView(props: TodayViewProps) {
   const gt = useGT();
   const state = todayState(props);
   const count = props.waits.length;
-  const ticketsSection = <TicketsByPart tickets={props.tickets ?? []} />;
+  const ticketsSection = (
+    <TicketsByPart tickets={props.tickets ?? []} confirmedCodes={props.confirmedCodes} />
+  );
   const sessionsSection = <LiveSessions sessions={props.sessions} />;
   return (
     <SidebarInset className="h-dvh">
@@ -243,14 +252,14 @@ function SectionHeader({ title, note }: { readonly title: ReactNode; readonly no
   );
 }
 
-const PART_DOT: Record<TicketPart, string> = {
+export const PART_DOT: Record<TicketPart, string> = {
   brainstorm: "bg-info",
   coding: "bg-primary",
   testing: "bg-success",
   blocked: "bg-destructive",
 };
 
-function usePartCopy(ticketPart: TicketPart) {
+export function usePartCopy(ticketPart: TicketPart) {
   const gt = useGT();
   switch (ticketPart) {
     case "brainstorm":
@@ -264,16 +273,28 @@ function usePartCopy(ticketPart: TicketPart) {
   }
 }
 
-function TicketsByPart({ tickets }: { readonly tickets: ReadonlyArray<TicketSummary> }) {
+function TicketsByPart({
+  tickets,
+  confirmedCodes,
+}: {
+  readonly tickets: ReadonlyArray<TicketSummary>;
+  readonly confirmedCodes: ReadonlySet<string>;
+}) {
   const gt = useGT();
-  const groups = groupByPart(tickets);
+  const coordinators = useTicketCoordinators();
+  const groups = groupByPart(tickets, confirmedCodes);
   if (groups.length === 0) return null;
   return (
     <section className="flex flex-col gap-2 pt-4" data-harness-tickets-by-part="">
       <SectionHeader title={gt`Tickets by part`} note={gt`synced from Invoyer`} />
       <div className="flex flex-col overflow-clip rounded-harness-card border border-border">
         {groups.map((group) => (
-          <PartGroupRows key={group.part} ticketPart={group.part} tickets={group.tickets} />
+          <PartGroupRows
+            key={group.part}
+            ticketPart={group.part}
+            tickets={group.tickets}
+            coordinators={coordinators}
+          />
         ))}
       </div>
     </section>
@@ -283,9 +304,11 @@ function TicketsByPart({ tickets }: { readonly tickets: ReadonlyArray<TicketSumm
 function PartGroupRows({
   ticketPart,
   tickets,
+  coordinators,
 }: {
   readonly ticketPart: TicketPart;
   readonly tickets: ReadonlyArray<TicketSummary>;
+  readonly coordinators: TicketCoordinators;
 }) {
   const gt = useGT();
   const copy = usePartCopy(ticketPart);
@@ -301,29 +324,40 @@ function PartGroupRows({
         </span>
       </div>
       {tickets.map((ticket) => (
-        <Link
+        <div
           key={ticket.code}
-          to="/tickets/$code"
-          params={{ code: ticket.code }}
-          className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3 hover:bg-secondary"
+          className="flex h-9 shrink-0 items-center gap-3 border-b border-border pe-3 hover:bg-secondary"
         >
-          <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
-            {ticket.code}
-          </span>
-          <span className="flex min-w-0 grow items-baseline gap-2">
-            <span className="min-w-0 shrink-0 truncate text-harness-nav font-medium text-label-primary">
-              {ticket.title}
+          <Link
+            to="/tickets/$code"
+            params={{ code: ticket.code }}
+            className="flex h-full min-w-0 grow items-center gap-3 ps-3"
+          >
+            <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
+              {ticket.code}
             </span>
-            {ticket.project ? (
-              <span className="min-w-0 truncate text-xs text-label-tertiary">
-                {ticket.project.name}
+            <span className="flex min-w-0 grow items-baseline gap-2">
+              <span className="min-w-0 shrink-0 truncate text-harness-nav font-medium text-label-primary">
+                {ticket.title}
               </span>
-            ) : null}
+              {ticket.project ? (
+                <span className="min-w-0 truncate text-xs text-label-tertiary">
+                  {ticket.project.name}
+                </span>
+              ) : null}
+            </span>
+            <span className="flex w-32.5 shrink-0 justify-end">
+              <StagePill ticket={ticket} className="rounded-md px-1.5 py-0" />
+            </span>
+          </Link>
+          <span className="flex w-20 shrink-0 justify-end">
+            <TicketSessionButton
+              code={ticket.code}
+              coordinator={coordinators.coordinatorOf(ticket.code)}
+              onDone={coordinators.refresh}
+            />
           </span>
-          <span className="flex w-32.5 shrink-0 justify-end">
-            <StagePill ticket={ticket} className="rounded-md px-1.5 py-0" />
-          </span>
-        </Link>
+        </div>
       ))}
     </div>
   );

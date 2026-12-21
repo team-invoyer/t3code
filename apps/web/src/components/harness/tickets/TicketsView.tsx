@@ -11,6 +11,11 @@ import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { StagePill } from "./StagePill";
 import {
+  TicketSessionButton,
+  useTicketCoordinators,
+  type TicketCoordinators,
+} from "./TicketSessionButton";
+import {
   groupBySeverity,
   isoDateToLocal,
   severityDotClass,
@@ -343,11 +348,11 @@ function EmptyDay({ day, isToday }: { readonly day: string; readonly isToday: bo
         </p>
       </div>
       <div className="flex items-center gap-5 pt-1 text-harness-nav font-medium text-accent-text">
-        <Link to="/soon/$screen" params={{ screen: "night-queue" }}>
+        <Link to="/night-queue">
           <T>Night queue →</T>
         </Link>
         <span className="h-3.5 w-px shrink-0 bg-border" />
-        <Link to="/soon/$screen" params={{ screen: "projects" }}>
+        <Link to="/projects">
           <T>Projects →</T>
         </Link>
       </div>
@@ -363,6 +368,7 @@ function TicketTable({
   readonly dimmed: boolean;
 }) {
   const head = "text-2xs leading-3.5 font-medium text-label-secondary";
+  const coordinators = useTicketCoordinators();
   return (
     <div
       className={cn(
@@ -383,6 +389,9 @@ function TicketTable({
         </span>
         <span className={cn(head, "w-19 shrink-0")}>
           <T>Today</T>
+        </span>
+        <span className={cn(head, "w-24 shrink-0 text-right")}>
+          <T>Session</T>
         </span>
       </div>
       {groupBySeverity(tickets).map((group) => (
@@ -408,7 +417,7 @@ function TicketTable({
             </span>
           </div>
           {group.tickets.map((ticket) => (
-            <TicketRow key={ticket.code} ticket={ticket} />
+            <TicketRow key={ticket.code} ticket={ticket} coordinators={coordinators} />
           ))}
         </section>
       ))}
@@ -416,80 +425,97 @@ function TicketTable({
   );
 }
 
-function TicketRow({ ticket }: { readonly ticket: TicketSummary }) {
+function TicketRow({
+  ticket,
+  coordinators,
+}: {
+  readonly ticket: TicketSummary;
+  readonly coordinators: TicketCoordinators;
+}) {
   const gt = useGT();
   const state = ticketDayState(ticket);
   return (
-    <Link
-      to="/tickets/$code"
-      params={{ code: ticket.code }}
+    <div
       className={cn(
-        "flex h-9 shrink-0 items-center gap-3 border-b border-border px-4 last:border-b-0 hover:bg-secondary",
+        "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary",
         state !== "open" && "opacity-50",
       )}
       data-harness-ticket={ticket.code}
       data-state={state}
     >
-      <span className="flex w-24 shrink-0 items-center gap-1.5">
-        <span className="font-mono text-xs font-medium text-accent-text">{ticket.code}</span>
-        {state === "done" ? (
-          <svg
-            role="img"
-            aria-label={gt`Done`}
-            viewBox="0 0 12 12"
-            className="size-3 shrink-0 text-success"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M2.5 6.2L5 8.5L9.5 3.5" />
-          </svg>
-        ) : state === "failed" ? (
-          <svg
-            role="img"
-            aria-label={gt`Failed`}
-            viewBox="0 0 12 12"
-            className="size-3 shrink-0 text-destructive"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          >
-            <path d="M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8" />
-          </svg>
-        ) : null}
-      </span>
-      <span className="flex min-w-0 grow items-baseline gap-2 overflow-clip">
-        <span className="shrink-0 text-harness-nav whitespace-pre text-label-primary">
-          {ticket.title}
+      <Link
+        to="/tickets/$code"
+        params={{ code: ticket.code }}
+        className="flex h-full min-w-0 grow items-center gap-3 ps-4"
+      >
+        <span className="flex w-24 shrink-0 items-center gap-1.5">
+          <span className="font-mono text-xs font-medium text-accent-text">{ticket.code}</span>
+          {state === "done" ? (
+            <svg
+              role="img"
+              aria-label={gt`Done`}
+              viewBox="0 0 12 12"
+              className="size-3 shrink-0 text-success"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M2.5 6.2L5 8.5L9.5 3.5" />
+            </svg>
+          ) : state === "failed" ? (
+            <svg
+              role="img"
+              aria-label={gt`Failed`}
+              viewBox="0 0 12 12"
+              className="size-3 shrink-0 text-destructive"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            >
+              <path d="M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8" />
+            </svg>
+          ) : null}
         </span>
-        {ticket.project ? (
-          <span className="min-w-0 shrink truncate text-xs text-label-tertiary">
-            {ticket.project.name}
+        <span className="flex min-w-0 grow items-baseline gap-2 overflow-clip">
+          <span className="shrink-0 text-harness-nav whitespace-pre text-label-primary">
+            {ticket.title}
           </span>
-        ) : null}
+          {ticket.project ? (
+            <span className="min-w-0 shrink truncate text-xs text-label-tertiary">
+              {ticket.project.name}
+            </span>
+          ) : null}
+        </span>
+        <span className="flex w-30 shrink-0">
+          <StagePill ticket={ticket} />
+        </span>
+        <span className="flex w-19 shrink-0">
+          {ticket.dailyStatusLabel ? (
+            <span
+              className={cn(
+                "rounded-full px-1.75 py-px text-2xs leading-3.5 font-medium whitespace-nowrap",
+                state === "done"
+                  ? "bg-success-subtle text-success"
+                  : state === "failed"
+                    ? "bg-destructive-subtle text-destructive"
+                    : "border border-border text-label-secondary",
+              )}
+            >
+              {ticket.dailyStatusLabel}
+            </span>
+          ) : null}
+        </span>
+      </Link>
+      <span className="flex w-24 shrink-0 justify-end">
+        <TicketSessionButton
+          code={ticket.code}
+          coordinator={coordinators.coordinatorOf(ticket.code)}
+          onDone={coordinators.refresh}
+        />
       </span>
-      <span className="flex w-30 shrink-0">
-        <StagePill ticket={ticket} />
-      </span>
-      <span className="flex w-19 shrink-0">
-        {ticket.dailyStatusLabel ? (
-          <span
-            className={cn(
-              "rounded-full px-1.75 py-px text-2xs leading-3.5 font-medium whitespace-nowrap",
-              state === "done"
-                ? "bg-success-subtle text-success"
-                : state === "failed"
-                  ? "bg-destructive-subtle text-destructive"
-                  : "border border-border text-label-secondary",
-            )}
-          >
-            {ticket.dailyStatusLabel}
-          </span>
-        ) : null}
-      </span>
-    </Link>
+    </div>
   );
 }

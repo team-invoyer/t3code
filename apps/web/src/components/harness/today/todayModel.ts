@@ -3,6 +3,7 @@ import {
   resolveThreadListStatus,
   resolveThreadRequest,
 } from "@t3tools/client-runtime/state/thread-status";
+import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 
 import { ticketDayState } from "../tickets/ticketGroups";
@@ -11,11 +12,14 @@ export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
 
 const PART_ORDER: ReadonlyArray<TicketPart> = ["brainstorm", "coding", "testing", "blocked"];
 
-function ticketPart(stage: number): TicketPart {
-  if (stage >= 13) return "blocked";
-  if (stage >= 7) return "testing";
-  if (stage >= 5) return "coding";
-  return "brainstorm";
+/** Only stages 5–8 route by the handoff's coding-start confirmation. */
+export const partNeedsHandoff = (stage: number) => stage >= 5 && stage <= 8;
+
+/** The Part CLAUDE.md routes a ticket to; `confirmed` = its handoff records the coding-start confirmation. */
+function ticketPartOf(stage: number, confirmed: boolean): TicketPart {
+  const routed = routedPart(stage, confirmed);
+  if (routed === "blocked") return "blocked";
+  return routed === 1 ? "brainstorm" : routed === 2 ? "coding" : "testing";
 }
 
 export interface PartGroup {
@@ -24,11 +28,16 @@ export interface PartGroup {
 }
 
 /** Today's open tickets by part; finished and failed ones are the Tickets screen's history. */
-export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] {
+export function groupByPart(
+  tickets: ReadonlyArray<TicketSummary>,
+  confirmedCodes: ReadonlySet<string>,
+): PartGroup[] {
   const open = tickets.filter((ticket) => ticketDayState(ticket) === "open");
   return PART_ORDER.map((part) => ({
     part,
-    tickets: open.filter((ticket) => ticketPart(ticket.stage) === part),
+    tickets: open.filter(
+      (ticket) => ticketPartOf(ticket.stage, confirmedCodes.has(ticket.code)) === part,
+    ),
   })).filter((group) => group.tickets.length > 0);
 }
 

@@ -69,6 +69,7 @@ function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
     waits: WAITS,
     sessions: SESSIONS,
     tickets: TICKETS,
+    confirmedCodes: new Set(["AKM-001", "INVOYER-021"]),
     ticketsFailure: null,
     onRetryTickets: () => {},
     ...overrides,
@@ -116,5 +117,37 @@ describe("Today", () => {
     expect(state(screen.container)).toBe("broke");
     expect(screen.container.querySelector("[data-harness-waits]")).not.toBeNull();
     expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(4);
+  });
+
+  it("routes stages 5–8 by the handoff's coding-start confirmation", async () => {
+    const parts = (container: HTMLElement) =>
+      Object.fromEntries(
+        [...container.querySelectorAll<HTMLElement>("[data-harness-part]")].flatMap((group) =>
+          [...group.querySelectorAll("a")].map((row) => [
+            row.getAttribute("href"),
+            group.dataset.harnessPart,
+          ]),
+        ),
+      );
+    const tickets = [ticket("A-1", 5), ticket("B-1", 8), ticket("C-1", 9)];
+    await using screen = await render(
+      <TodayView {...props({ tickets, confirmedCodes: new Set() })} />,
+    );
+    await expect.element(page.getByText("A-1", { exact: true })).toBeVisible();
+    expect(parts(screen.container)).toEqual({
+      "/tickets/A-1": "brainstorm",
+      "/tickets/B-1": "brainstorm",
+      "/tickets/C-1": "testing",
+    });
+
+    await screen.rerender(
+      <TodayView {...props({ tickets, confirmedCodes: new Set(["A-1", "B-1"]) })} />,
+    );
+    await expect.element(page.getByText("2 · Coding")).toBeVisible();
+    expect(parts(screen.container)).toEqual({
+      "/tickets/A-1": "coding",
+      "/tickets/B-1": "testing",
+      "/tickets/C-1": "testing",
+    });
   });
 });

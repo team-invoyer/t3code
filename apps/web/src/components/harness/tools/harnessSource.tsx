@@ -9,6 +9,7 @@ import type {
   HarnessScheduledRow,
   HarnessSessionPreview,
   HarnessTicketBoard,
+  HarnessTicketCoordinator,
   HarnessToolsErrorReason,
 } from "@t3tools/contracts/harnessTools";
 import type {
@@ -79,6 +80,12 @@ export interface HarnessSource {
   /** The running session of this task, if any (client thread shells). */
   readonly runningSession: (code: string) => Promise<string | null>;
   readonly startSession: (code: string) => Promise<{ readonly threadId: string }>;
+  /** Start/Continue: reopens the ticket's open coordinator, or starts one (one per ticket). */
+  readonly continueSession: (
+    code: string,
+  ) => Promise<{ readonly threadId: string; readonly reopened: boolean }>;
+  /** Each ticket's open coordinator; read on demand, never polled. */
+  readonly coordinators: () => Promise<ReadonlyArray<HarnessTicketCoordinator>>;
   readonly openSession: (threadId: string) => void;
 
   readonly projects: () => Promise<HarnessProjectList>;

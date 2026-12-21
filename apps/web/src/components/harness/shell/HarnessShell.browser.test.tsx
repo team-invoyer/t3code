@@ -91,6 +91,10 @@ describe("Harness shell", () => {
     await userEvent.click(nav.getByRole("link", { name: "Council", exact: true }));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/council"));
     expect(currentRows(screen.container)).toEqual(["Council"]);
+
+    await userEvent.click(nav.getByRole("link", { name: "2 · Coding" }));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/parts/coding"));
+    expect(currentRows(screen.container)).toEqual(["2 · Coding"]);
   });
 
   it("opens the command palette from the top bar search and its shortcut", async () => {

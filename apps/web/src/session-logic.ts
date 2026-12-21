@@ -29,6 +29,7 @@ import {
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
+import { ccdTurnEventOf } from "./ccdTurn";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
@@ -140,6 +141,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "chapter";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly title: string;
     }
   | {
       readonly id: string;
@@ -794,6 +802,23 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         historyOrdinal: item.ordinal,
         runId: item.runId,
         widgetId: homeWidgetId,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const chapter =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? ccdTurnEventOf(item)
+        : undefined;
+    if (chapter?.type === "turn.chapter") {
+      entries.push({
+        id: item.id,
+        kind: "chapter",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        title: chapter.title,
         ...attemptMetadata,
       });
       continue;

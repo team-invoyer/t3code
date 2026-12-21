@@ -162,11 +162,7 @@ function BoardColumn(props: {
                 {unit.note}
               </p>
               {column === "parked" ? (
-                <Link
-                  to="/soon/$screen"
-                  params={{ screen: "waiting" }}
-                  className="text-xs font-medium text-accent-text"
-                >
+                <Link to="/waiting" className="text-xs font-medium text-accent-text">
                   {gt`Answer in Waiting on you`}
                 </Link>
               ) : null}

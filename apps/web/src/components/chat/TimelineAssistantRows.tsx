@@ -151,6 +151,19 @@ export function HomeWidgetTimelineRow() {
   );
 }
 
+/** A chapter a Harness session marked with `mark_chapter`, as a separator in the thread. */
+export function ChapterTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "chapter" }> }) {
+  return (
+    <div className="flex items-center gap-3 px-1 py-1" role="separator" aria-label={row.title}>
+      <span className="h-px grow bg-border" />
+      <span className="max-w-2/3 truncate text-xs font-medium text-muted-foreground">
+        {row.title}
+      </span>
+      <span className="h-px grow bg-border" />
+    </div>
+  );
+}
+
 /** Text an agent sent with `send_to_user`, shown as its own words. */
 export function SentMessageTimelineRow({
   row,

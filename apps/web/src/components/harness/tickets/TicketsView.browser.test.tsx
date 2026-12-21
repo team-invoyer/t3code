@@ -81,7 +81,7 @@ describe("Tickets", () => {
     expect(getComputedStyle(done).opacity).toBe("0.5");
     expect(getComputedStyle(failed).opacity).toBe("0.5");
     expect(getComputedStyle(open).opacity).toBe("1");
-    expect(open.closest("a")?.getAttribute("href")).toBe("/tickets/NORD-121");
+    expect(open.querySelector("a")?.getAttribute("href")).toBe("/tickets/NORD-121");
     await expect.element(page.getByRole("img", { name: "Done" })).toBeVisible();
     await expect.element(page.getByRole("img", { name: "Failed" })).toBeVisible();
   });
@@ -117,7 +117,12 @@ describe("Tickets", () => {
   it("shows the empty day without totals or table", async () => {
     await using screen = await render(<TicketsView {...props({ tickets: [] })} />);
     await expect.element(page.getByText("Nothing planned for today")).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "Night queue →" })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Night queue →" }))
+      .toHaveAttribute("href", "/night-queue");
+    await expect
+      .element(page.getByRole("link", { name: "Projects →" }))
+      .toHaveAttribute("href", "/projects");
     expect(screen.container.querySelector("[data-harness-totals]")).toBeNull();
     expect(screen.container.querySelector("[data-harness-ticket-table]")).toBeNull();
   });

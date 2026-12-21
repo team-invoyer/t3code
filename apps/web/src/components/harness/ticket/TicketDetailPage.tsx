@@ -1,9 +1,8 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
-import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { T, useGT } from "gt-react";
+import { T } from "gt-react";
 import { useEffect, useRef } from "react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -13,6 +12,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { localIsoDate } from "../tickets/ticketGroups";
+import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import type { PostOutcome } from "./TicketRail";
 import { TicketDetailView } from "./TicketDetailView";
@@ -74,8 +74,6 @@ function TicketDetailLoaded(props: {
   readonly code: string;
   readonly environmentId: EnvironmentId;
 }) {
-  const gt = useGT();
-  const navigate = useNavigate();
   const detailAtom = ticketDetailQuery({
     environmentId: props.environmentId,
     input: { code: props.code },
@@ -124,7 +122,7 @@ function TicketDetailLoaded(props: {
       : { kind: "not-confirmed", message: result.value.message };
   };
 
-  const coordinator = units.units?.coordinatorThreadId ?? null;
+  const coordinators = useTicketCoordinators();
   const ticket = detail._tag === "Success" ? detail.value : null;
   const today = useTicketsToday(localIsoDate(useNowMs()));
   useTodayListStageSync(ticket, today.tickets, today.refresh);
@@ -138,20 +136,12 @@ function TicketDetailLoaded(props: {
             : [ticket.project?.name, ticket.title].filter(Boolean).join(" · ")
         }
         action={
-          coordinator === null ? undefined : (
-            <button
-              type="button"
-              className="flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-card"
-              onClick={() =>
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: { environmentId: props.environmentId, threadId: coordinator },
-                })
-              }
-            >
-              {gt`Open coordinator`}
-            </button>
-          )
+          <TicketSessionButton
+            code={props.code}
+            coordinator={coordinators.coordinatorOf(props.code)}
+            onDone={coordinators.refresh}
+            tone="primary"
+          />
         }
       />
       {ticket !== null ? (
