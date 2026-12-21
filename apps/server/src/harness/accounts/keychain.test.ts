@@ -82,7 +82,7 @@ const fakeKeychain = (
 const withRunner = (runner: ProcessRunner.ProcessRunner["Service"]) =>
   Effect.provideService(ProcessRunner.ProcessRunner, runner);
 
-it.effect("a locked Keychain item trusts only the signed Harness helper, never every app", () =>
+it.effect("a locked Keychain item trusts only the signed Resolver helper, never every app", () =>
   Effect.gen(function* () {
     const keychain = fakeKeychain();
     keychain.items.set("harness-account-a1", { value: "old", trusted: null });
@@ -353,7 +353,7 @@ it.effect("the seal ledger drops a seal whose signature does not match", () =>
 );
 
 it.effect.skipIf(!NodeFS.existsSync("/usr/bin/swiftc"))(
-  "the real helper refuses a caller that is not the signed Harness server, before any Keychain call",
+  "the real helper refuses a caller that is not the signed Resolver server, before any Keychain call",
   () =>
     Effect.sync(() => {
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "harness-keychain-test-"));

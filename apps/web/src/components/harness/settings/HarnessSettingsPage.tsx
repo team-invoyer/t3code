@@ -522,7 +522,7 @@ function NotificationsSection() {
     >
       <Row
         label={gt`Push when something waits on you`}
-        note={gt`Parked question batches, smoke steps, PR review, merge and deploy OKs.`}
+        note={gt`Parked question batches, testing steps, PR review, merge and deploy OKs.`}
       >
         <Switch
           aria-label={gt`Push when something waits on you`}
@@ -573,7 +573,7 @@ function PhoneAlertsSection() {
       />
       <TextSettingRow
         label={gt`iOS bundle id`}
-        note={gt`The Harness app's bundle id.`}
+        note={gt`The Resolver app's bundle id.`}
         value={push.apnsBundleId}
         placeholder="com.example.harness"
         onSave={save("apnsBundleId")}

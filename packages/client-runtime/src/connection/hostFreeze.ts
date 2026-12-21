@@ -33,6 +33,6 @@ export function hostFreezeNotice(
               },
             )}).`,
           )
-        : resolve(msg`Harness on ${{ host: hostLabel }} was too busy to answer.`),
+        : resolve(msg`Resolver on ${{ host: hostLabel }} was too busy to answer.`),
   };
 }

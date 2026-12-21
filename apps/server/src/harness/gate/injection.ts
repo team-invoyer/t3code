@@ -145,7 +145,8 @@ export function stripApprovalLines(text: string): {
   return { text: `${kept.join("\n")}\n${REMOVED_APPROVAL}`, removed: true };
 }
 
-const SENDER_NOTE = "[Harness: ";
+// Agent notes written before the rename to Resolver still carry the old name.
+const SENDER_NOTES = ["[Resolver: ", "[Harness: "];
 /** A guest's words the owner passed on (`decideGuestMessageSend`): the guest's, not the owner's. */
 const GUEST_MESSAGE = /^Message from guest [\s\S]*?, sent by the owner:\n/u;
 
@@ -163,7 +164,7 @@ function ownerTyped(message: {
     message.createdBy === "user" &&
     (message.creationSource === "web" || message.creationSource === "mobile") &&
     message.scheduledTaskId === undefined &&
-    !message.text.includes(SENDER_NOTE) &&
+    !SENDER_NOTES.some((note) => message.text.includes(note)) &&
     !GUEST_MESSAGE.test(message.text)
   );
 }

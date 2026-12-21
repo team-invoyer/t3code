@@ -229,7 +229,7 @@ export const make = Effect.gen(function* () {
     const base = HttpClientRequest.make(method)(`${INVOYER_ORIGIN}${path}`).pipe(
       HttpClientRequest.acceptJson,
       HttpClientRequest.bearerToken(bearer),
-      HttpClientRequest.setHeader("User-Agent", "Harness"),
+      HttpClientRequest.setHeader("User-Agent", "Resolver"),
     );
     const request = body === undefined ? base : base.pipe(HttpClientRequest.bodyJsonUnsafe(body));
     return yield* Effect.gen(function* () {

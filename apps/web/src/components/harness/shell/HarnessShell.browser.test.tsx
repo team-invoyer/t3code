@@ -21,7 +21,7 @@ const NAV_ROWS = [
   "Tickets",
   "Projects",
   "Sessions",
-  "Smoke runs",
+  "Testing runs",
   "Council",
   "Accounts & usage",
   "1 · Brainstorm",
@@ -47,7 +47,7 @@ function currentRows(container: HTMLElement) {
   );
 }
 
-describe("Harness shell", () => {
+describe("Resolver shell", () => {
   it("marks Settings with a warning dot only while an MCP server failed to start", async () => {
     for (const failed of [true, false]) {
       const registry = AtomRegistry.make({
@@ -66,7 +66,7 @@ describe("Harness shell", () => {
 
   it("renders every nav row and follows the route with the active row", async () => {
     await using screen = await render(<HarnessSidebar />, { router: "/sessions" });
-    const nav = page.getByRole("navigation", { name: "Harness" });
+    const nav = page.getByRole("navigation", { name: "Resolver" });
     await expect.element(nav).toBeVisible();
     const rows = [...screen.container.querySelectorAll("[data-harness-nav]")].map(
       (row) => row.textContent,

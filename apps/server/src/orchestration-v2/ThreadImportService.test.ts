@@ -54,7 +54,7 @@ const request = {
   modelSelection,
   runtimeMode: "full-access" as const,
   interactionMode: "default" as const,
-  linkOrigin: { sessionId: "session-laptop", label: "Harness · Laptop" },
+  linkOrigin: { sessionId: "session-laptop", label: "Resolver · Laptop" },
   messages: history,
   continuationPrompt: "Carry on from where you stopped on the laptop.",
 };
@@ -168,7 +168,7 @@ it.effect("an import writes the conversation as imported history, once", () =>
       const foreign = yield* imports
         .importThread({
           ...request,
-          linkOrigin: { sessionId: "session-other", label: "Harness · Other" },
+          linkOrigin: { sessionId: "session-other", label: "Resolver · Other" },
         })
         .pipe(Effect.flip);
       assert.equal(foreign._tag, "ThreadImportOtherLinkError");
@@ -200,7 +200,7 @@ it.effect("a continuation failure still confirms the imported thread", () =>
   }),
 );
 
-it.effect("Harness refuses a moved thread and writes nothing", () =>
+it.effect("Resolver refuses a moved thread and writes nothing", () =>
   Effect.gen(function* () {
     // Import ids are derived from the source, so a plain import elsewhere names the thread.
     const { threadId } = yield* ThreadImportService.ThreadImportService.use((imports) =>

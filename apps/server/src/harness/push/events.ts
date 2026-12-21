@@ -78,7 +78,7 @@ const watch = Effect.fn("HarnessPush.watch")(function* <
         if (seen.size > REMEMBERED) seen.delete(seen.values().next().value!);
         return push.alert(alert);
       }),
-      Effect.catch((error) => Effect.logWarning("Harness push: thread unreadable", { error })),
+      Effect.catch((error) => Effect.logWarning("Resolver push: thread unreadable", { error })),
     );
   });
 });
@@ -88,7 +88,7 @@ export const layer = Layer.effectDiscard(
     const engine = yield* Orchestrator.OrchestratorV2;
     yield* forkParked(
       watch(engine.streamDomainEvents, engine.getThreadShell).pipe(
-        Effect.catchCause((cause) => Effect.logError("Harness push watch stopped", cause)),
+        Effect.catchCause((cause) => Effect.logError("Resolver push watch stopped", cause)),
       ),
     );
   }),

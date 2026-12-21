@@ -197,7 +197,7 @@ export const make = Effect.gen(function* () {
     }).pipe(
       HttpClientRequest.acceptJson,
       HttpClientRequest.bearerToken(token),
-      HttpClientRequest.setHeader("User-Agent", "Harness"),
+      HttpClientRequest.setHeader("User-Agent", "Resolver"),
     );
     const unreachable = (cause: unknown) =>
       fail(operation, "failed", "Invoyer could not be reached.", { cause });

@@ -67,7 +67,7 @@ const make = Effect.gen(function* () {
               projectId: thread.projectId,
               commandId: CommandId.make(`harness:unlink:${NodeCrypto.randomUUID()}`),
               threadId: thread.id,
-              reason: "Harness unlinked this project.",
+              reason: "Resolver unlinked this project.",
             })
             .pipe(Effect.mapError(failWith("stopSessions"))),
         { discard: true },

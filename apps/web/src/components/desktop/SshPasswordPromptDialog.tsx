@@ -176,8 +176,8 @@ function ActiveSshPasswordPrompt({
               <code>
                 <Var>{target}</Var>
               </code>
-              . Harness passes your response to the local SSH process and keeps it in memory to
-              reuse for this host. Harness does not write it to disk.
+              . Resolver passes your response to the local SSH process and keeps it in memory to
+              reuse for this host. Resolver does not write it to disk.
             </T>
           </DialogDescription>
         </DialogHeader>

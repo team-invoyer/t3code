@@ -229,7 +229,7 @@ describe("CommandPalette open intents", () => {
     await expect.element(option.getByText("Remote")).toBeVisible();
   });
 
-  it("lists Harness screens and today's tickets, and opens a typed task code last", async () => {
+  it("lists Resolver screens and today's tickets, and opens a typed task code last", async () => {
     setup();
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 

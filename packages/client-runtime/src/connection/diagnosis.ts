@@ -113,7 +113,7 @@ function headline(
     case "approval_pending":
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
     case "outdated":
-      return resolve(msg`${{ host }} runs an older Harness`);
+      return resolve(msg`${{ host }} runs an older Resolver`);
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "session_expired":
@@ -121,11 +121,11 @@ function headline(
     case "session_revoked":
       return resolve(msg`This device's access to ${{ host }} was revoked`);
     case "missing_credential":
-      return resolve(msg`Harness on ${{ host }} did not receive this device's sign-in`);
+      return resolve(msg`Resolver on ${{ host }} did not receive this device's sign-in`);
     case "dpop_proof_rejected":
       return located.hop === "relay"
         ? resolve(msg("T3 Connect rejected this device's sign-in proof"))
-        : resolve(msg`Harness on ${{ host }} rejected this device's sign-in proof`);
+        : resolve(msg`Resolver on ${{ host }} rejected this device's sign-in proof`);
     case "not_linked":
       return resolve(msg`${{ host }} is not linked to your T3 Connect account`);
     case "relay_error":
@@ -138,9 +138,9 @@ function headline(
     case "tunnel_down":
       return resolve(msg`${{ host }}'s tunnel is offline`);
     case "origin_unreachable":
-      return resolve(msg`Tunnel works, but Harness on ${{ host }} did not answer`);
+      return resolve(msg`Tunnel works, but Resolver on ${{ host }} did not answer`);
     case "invalid_response":
-      return resolve(msg`Harness on ${{ host }} sent an unexpected answer`);
+      return resolve(msg`Resolver on ${{ host }} sent an unexpected answer`);
     case "dns":
       return resolve(msg`${{ host }}'s tunnel address did not resolve`);
     case "tls":
@@ -172,8 +172,8 @@ function headline(
         return resolve(msg`This device does not have permission to access ${{ host }}`);
       }
       return failure?.reason === "authentication"
-        ? resolve(msg`Harness on ${{ host }} did not accept this device`)
-        : resolve(msg`Harness on ${{ host }} did not answer`);
+        ? resolve(msg`Resolver on ${{ host }} did not accept this device`)
+        : resolve(msg`Resolver on ${{ host }} did not answer`);
   }
 }
 
@@ -189,11 +189,11 @@ function steps(
   );
   switch (located.cause) {
     case "offline":
-      return [resolve(msg("Connect this device to the internet. Harness reconnects on its own."))];
+      return [resolve(msg("Connect this device to the internet. Resolver reconnects on its own."))];
     case "session_pending":
       return [
-        resolve(msg("Wait a moment. Harness retries on its own.")),
-        resolve(msg("If it keeps waiting, reload or restart Harness on this device.")),
+        resolve(msg("Wait a moment. Resolver retries on its own.")),
+        resolve(msg("If it keeps waiting, reload or restart Resolver on this device.")),
       ];
     case "approval_pending": {
       const code =
@@ -212,7 +212,7 @@ function steps(
       ];
     }
     case "outdated":
-      return [resolve(msg`Update Harness on ${{ host }}.`)];
+      return [resolve(msg`Update Resolver on ${{ host }}.`)];
     case "clock_skew":
       return [
         resolve(
@@ -263,10 +263,10 @@ function steps(
         resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn T3 Connect on.`),
       ];
     case "tunnel_pending":
-      return [resolve(msg("Wait a minute. Harness retries on its own.")), checkHost];
+      return [resolve(msg("Wait a minute. Resolver retries on its own.")), checkHost];
     case "relay_error":
       return [
-        resolve(msg("Wait a few minutes. Harness retries on its own.")),
+        resolve(msg("Wait a few minutes. Resolver retries on its own.")),
         resolve(msg("If it keeps failing, copy the diagnostics and report it.")),
       ];
     case "tunnel_not_enabled":
@@ -276,7 +276,7 @@ function steps(
     case "released":
     case "tunnel_down":
       return [
-        resolve(msg`Make sure ${{ host }} is awake and Harness is running on it.`),
+        resolve(msg`Make sure ${{ host }} is awake and Resolver is running on it.`),
         checkHost,
         resolve(
           msg`A VPN or Tailscale exit node on ${{ host }} can block the tunnel (port 7844). Turn it off or allow the tunnel.`,
@@ -284,7 +284,7 @@ function steps(
       ];
     case "origin_unreachable":
     case "invalid_response":
-      return [resolve(msg`Open or restart Harness on ${{ host }}.`), checkHost];
+      return [resolve(msg`Open or restart Resolver on ${{ host }}.`), checkHost];
     // The relay saw these on its way to the host, so the fix is on the host.
     case "dns":
     case "tls":
@@ -298,7 +298,7 @@ function steps(
   switch (located.hop) {
     case "device":
       return [
-        resolve(msg("Restart Harness on this device.")),
+        resolve(msg("Restart Resolver on this device.")),
         resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
       ];
     case "relay":
@@ -333,14 +333,14 @@ function steps(
         ? [
             relayPath
               ? resolve(
-                  msg`Harness on ${{ host }} did not accept this device's sign-in. Retry, or sign out of T3 Connect and sign in again.`,
+                  msg`Resolver on ${{ host }} did not accept this device's sign-in. Retry, or sign out of T3 Connect and sign in again.`,
                 )
               : resolve(
                   msg`This device's sign-in to ${{ host }} expired or was revoked. Pair it again with a new pairing link from ${{ host }}.`,
                 ),
           ]
         : [
-            resolve(msg`Make sure Harness is running on ${{ host }}.`),
+            resolve(msg`Make sure Resolver is running on ${{ host }}.`),
             resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
           ];
   }
@@ -420,7 +420,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
     case "tunnel":
       return resolve(msg`${{ host }} tunnel`);
     case "server":
-      return resolve(msg`Harness on ${{ host }}`);
+      return resolve(msg`Resolver on ${{ host }}`);
   }
 }
 
@@ -503,7 +503,7 @@ const HOP_MARK = { ok: "ok", failed: "FAILED", unchecked: "not checked" } as con
 /** One plain-text block for bug reports. */
 export function connectionDiagnosisText(hostLabel: string, diagnosis: ConnectionDiagnosis): string {
   return [
-    `Harness connection to ${hostLabel}: ${diagnosis.headline}`,
+    `Resolver connection to ${hostLabel}: ${diagnosis.headline}`,
     "",
     ...diagnosis.hops.map((hop) => `${hop.label}: ${HOP_MARK[hop.result]}`),
     "",

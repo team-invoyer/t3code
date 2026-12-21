@@ -239,31 +239,14 @@ export function HarnessSidebar({
   const activeId = resolveActiveHarnessNavId(pathname);
   return (
     <nav
-      aria-label={gt`Harness`}
+      aria-label={gt`Resolver`}
       className="m-2.5 me-0 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-harness-panel border border-card bg-muted px-2 pt-3 pb-2 text-xs text-label-primary antialiased"
       data-harness-sidebar=""
     >
       {titlebarInset ? <div className="drag-region h-6 shrink-0" /> : null}
       <div className="flex items-center gap-2.5 px-1.5 pb-2.5">
-        <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 16 16"
-            className="size-3.5 text-primary-foreground"
-            fill="none"
-          >
-            <path
-              d="M3 4.5L6.5 8L3 11.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path d="M8.5 11.5H13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </div>
         <div className="flex min-w-0 flex-col">
-          <p className="text-harness-nav font-semibold">Harness</p>
+          <p className="text-harness-nav font-semibold">Resolver</p>
           {hostLabel ? <p className="truncate text-2xs text-label-secondary">{hostLabel}</p> : null}
         </div>
       </div>

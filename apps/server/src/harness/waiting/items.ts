@@ -121,7 +121,7 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
     .records()
     .pipe(
       Effect.catch((error) =>
-        Effect.logWarning("Harness waiting: unit board unreadable", { error }).pipe(Effect.as([])),
+        Effect.logWarning("Resolver waiting: unit board unreadable", { error }).pipe(Effect.as([])),
       ),
     );
   const signoffs = yield* Effect.forEach(
@@ -129,7 +129,7 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
     (threadId) =>
       signoffOf(threadId).pipe(
         Effect.catch((error) =>
-          Effect.logWarning("Harness waiting: request unreadable", { threadId, error }).pipe(
+          Effect.logWarning("Resolver waiting: request unreadable", { threadId, error }).pipe(
             Effect.as([]),
           ),
         ),
@@ -156,7 +156,7 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* (
     .list()
     .pipe(
       Effect.catch((error) =>
-        Effect.logWarning("Harness waiting: notices unreadable", { error }).pipe(Effect.as([])),
+        Effect.logWarning("Resolver waiting: notices unreadable", { error }).pipe(Effect.as([])),
       ),
     );
   const connected = yield* tickets.connected();

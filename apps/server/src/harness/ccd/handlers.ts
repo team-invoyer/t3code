@@ -272,12 +272,12 @@ const makeSession = Effect.gen(function* () {
         }
         if ((input.initiation ?? "user_asked") !== "user_asked") {
           return yield* invalid(
-            "Harness starts only sessions with initiation user_asked. Name the proposed work in your reply instead of a card.",
+            "Resolver starts only sessions with initiation user_asked. Name the proposed work in your reply instead of a card.",
           );
         }
         if (input.context === "fork") {
           return yield* invalid(
-            'Harness has no forked sessions. Use context "fresh" with a self-contained prompt and background.',
+            'Resolver has no forked sessions. Use context "fresh" with a self-contained prompt and background.',
           );
         }
         const elsewhere = (
@@ -294,7 +294,7 @@ const makeSession = Effect.gen(function* () {
         ).filter((key) => input[key] !== undefined);
         if (elsewhere.length > 0) {
           return yield* invalid(
-            `Harness starts sessions only in this project on this computer; ${elsewhere.join(", ")} is not supported. Leave it out.`,
+            `Resolver starts sessions only in this project on this computer; ${elsewhere.join(", ")} is not supported. Leave it out.`,
           );
         }
         const worktree = input.use_worktree !== false;

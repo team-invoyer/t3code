@@ -153,7 +153,7 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
     yield* electronDialog.showErrorBox(
-      m(msg("Harness failed to start")),
+      m(msg("Resolver failed to start")),
       `Stage: ${stage}\n${message}${detail}`,
     );
   }
@@ -246,7 +246,7 @@ const startLocalBackend = Effect.gen(function* () {
     !(yield* DesktopHomeOwner.awaitHomeAvailable())
   ) {
     const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
-    yield* logBootstrapWarning("bootstrap found another server owning the Harness home", {
+    yield* logBootstrapWarning("bootstrap found another server owning the Resolver home", {
       owner: Option.getOrNull(owner),
     });
     yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(

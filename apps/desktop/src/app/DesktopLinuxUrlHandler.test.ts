@@ -26,7 +26,7 @@ interface RecordedRegistration {
 const ICON_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const HANDLER_PATH = "/home/alice/.local/share/com.invoyer.Harness/open-url";
 const CURRENT_HANDLER = DesktopLinuxUrlHandler.renderAppImageUrlHandler({
-  appImagePath: "/home/alice/Applications/Harness.AppImage",
+  appImagePath: "/home/alice/Applications/Resolver.AppImage",
   executablePath: process.execPath,
   pid: process.pid,
   t3Home: Option.none(),
@@ -37,11 +37,11 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     platform: "linux",
     isPackaged: true,
     isDevelopment: false,
-    displayName: "Harness (Alpha)",
+    displayName: "Resolver (Alpha)",
     linuxDesktopEntryName: "com.invoyer.Harness.desktop",
     linuxApplicationsDir: "/home/alice/.local/share/applications",
     desktopLauncherPath: Option.none(),
-    appImagePath: Option.some("/home/alice/Applications/Harness.AppImage"),
+    appImagePath: Option.some("/home/alice/Applications/Resolver.AppImage"),
     configuredT3Home: Option.none(),
     path,
     ...overrides,
@@ -201,13 +201,13 @@ const emptyRecording = (): RecordedRegistration => ({
 
 describe("DesktopLinuxUrlHandler", () => {
   it.each([
-    { from: "Harness-0.1.8-x86_64.AppImage", to: "Harness-x86_64.AppImage", restored: true },
-    { from: "Harness-x86_64.AppImage", to: "Harness-x86_64.AppImage", restored: false },
+    { from: "Resolver-0.1.8-x86_64.AppImage", to: "Resolver-x86_64.AppImage", restored: true },
+    { from: "Resolver-x86_64.AppImage", to: "Resolver-x86_64.AppImage", restored: false },
   ])("finds the launch path an update from $from to $to removed", ({ from, to, restored }) => {
     for (const dir of ["/home/alice/Applications", '/home/al ice/My "100%" $Apps\\x']) {
       const previous = dir + "/" + from;
       const previousEntry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-        displayName: "Harness (Beta)",
+        displayName: "Resolver (Beta)",
         execTarget: previous,
         scheme: "harness",
       });
@@ -284,7 +284,7 @@ describe("DesktopLinuxUrlHandler", () => {
       assert.include(
         recorded.files[0]?.content,
         DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-          displayName: "Harness (Alpha)",
+          displayName: "Resolver (Alpha)",
           execTarget: process.execPath,
           scheme: "harness",
           iconPath: "/home/alice/.local/share/icons/com.invoyer.Harness.desktop.png",

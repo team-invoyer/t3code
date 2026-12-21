@@ -6,6 +6,6 @@ export class AgentSessionImportRefusedError extends Schema.TaggedError<AgentSess
   {},
 ) {
   override get message(): string {
-    return "Harness does not import sessions: an imported session has no Invoyer task code. Start a new session under a task code instead.";
+    return "Resolver does not import sessions: an imported session has no Invoyer task code. Start a new session under a task code instead.";
   }
 }

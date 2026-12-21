@@ -12848,7 +12848,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               failure: makeProviderFailure({
                 class: "provider_error",
                 code: "claude_mod_ui_unsupported",
-                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Harness cannot show. Disable the mod for sessions run from Harness, or run the task in the Claude Code terminal.`,
+                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Resolver cannot show. Disable the mod for sessions run from Resolver, or run the task in the Claude Code terminal.`,
               }),
             });
             // Closing ends the CLI process and abandons the held tool call
@@ -16121,7 +16121,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
             yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
-              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+              Effect.catch((error) =>
+                Effect.logWarning("Resolver attended mark failed", { error }),
+              ),
             );
             modelCatalog = yield* loadModelCatalog;
             const startedAt = yield* DateTime.now;
@@ -16789,7 +16791,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
             yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
-              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+              Effect.catch((error) =>
+                Effect.logWarning("Resolver attended mark failed", { error }),
+              ),
             );
             modelCatalog = yield* loadModelCatalog;
             const existing = yield* Ref.get(queryContext);

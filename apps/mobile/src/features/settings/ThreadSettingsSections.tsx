@@ -379,7 +379,7 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   {
     mode: "auto",
     label: msg("Automatic"),
-    description: msg("Agents also report Harness problems they hit on their own."),
+    description: msg("Agents also report Resolver problems they hit on their own."),
   },
 ];
 

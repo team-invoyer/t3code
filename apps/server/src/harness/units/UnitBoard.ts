@@ -188,7 +188,7 @@ const make = Effect.gen(function* () {
     if (batch !== null) {
       yield* engine.notifyOwner(batch).pipe(
         Effect.catch((error) =>
-          Effect.logError("Harness parked batch not delivered", { error }).pipe(
+          Effect.logError("Resolver parked batch not delivered", { error }).pipe(
             // Still open: the next unit end of the ticket offers the whole batch again.
             Effect.andThen(
               store.update((state) =>
@@ -347,7 +347,7 @@ const make = Effect.gen(function* () {
         .withdrawOwnerNotice(`${PARKED_TOPIC}${code}`)
         .pipe(
           Effect.catch((error) =>
-            Effect.logWarning("Harness parked notice not withdrawn", { error }),
+            Effect.logWarning("Resolver parked notice not withdrawn", { error }),
           ),
         );
     }),

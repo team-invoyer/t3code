@@ -112,7 +112,7 @@ export function SessionSmokeTab({ run: initial }: { readonly run: SmokeRun }) {
               </T>
             </p>
           </div>
-          <ol aria-label={gt`Smoke steps`} className="contents">
+          <ol aria-label={gt`Testing steps`} className="contents">
             {run.steps.map((step) => (
               <li key={step.n} className="contents">
                 <StepRow step={step} />

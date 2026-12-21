@@ -11,7 +11,7 @@ export class HarnessEngineError extends Schema.TaggedError<HarnessEngineError>()
   { operation: Schema.String, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Harness engine ${this.operation} failed: ${this.detail}.`;
+    return `Resolver engine ${this.operation} failed: ${this.detail}.`;
   }
 }
 

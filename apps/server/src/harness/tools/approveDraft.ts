@@ -55,7 +55,7 @@ const decide = Effect.fn("HarnessTools.approveDraft.decide")(function* (
       .restore(card)
       .pipe(
         Effect.catch((error) =>
-          Effect.logError("Harness draft not restored", { id: card.id, error }),
+          Effect.logError("Resolver draft not restored", { id: card.id, error }),
         ),
       );
   if (draft === null || draft.proposal.kind !== "clientDraft") {
@@ -99,7 +99,7 @@ export const discardDraft = Effect.fn("HarnessTools.discardDraft")(function* (
           .restore(card)
           .pipe(
             Effect.catch((error) =>
-              Effect.logError("Harness card not restored", { id: card.id, error }),
+              Effect.logError("Resolver card not restored", { id: card.id, error }),
             ),
           );
         return yield* discardRefused("invalid", "That card is not a client draft.");

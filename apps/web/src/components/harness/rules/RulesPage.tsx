@@ -50,8 +50,8 @@ export function RulesPage() {
       title={gt`Rules & gates`}
       subtitle={
         report
-          ? gt`Read-only · last ${{ days: report.days }} days · Harness never edits your hooks`
-          : gt`Read-only · Harness never edits your hooks`
+          ? gt`Read-only · last ${{ days: report.days }} days · Resolver never edits your hooks`
+          : gt`Read-only · Resolver never edits your hooks`
       }
     >
       <div className="flex items-center gap-6 pb-3">

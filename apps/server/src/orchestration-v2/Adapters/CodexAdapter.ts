@@ -7381,7 +7381,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                         context,
                         `mcp-approval-save-failed:${artifacts.request.id}`,
                         "Tool approval not saved",
-                        `Approved ${projectApproval.tool} for this call only. Harness couldn't save the project approval and will ask again next time.`,
+                        `Approved ${projectApproval.tool} for this call only. Resolver couldn't save the project approval and will ask again next time.`,
                         "warning",
                       ),
                   }),
@@ -10858,7 +10858,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   catch: () =>
                     new ProviderMcpSignInError({
                       server,
-                      detail: `Codex returned a sign-in page for ${server} that Harness can't open.`,
+                      detail: `Codex returned a sign-in page for ${server} that Resolver can't open.`,
                     }),
                 });
                 const redirectUri = params.get("redirect_uri");

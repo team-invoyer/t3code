@@ -28,7 +28,7 @@ const nativeUpdater = vi.hoisted(() => {
   electronModule.exports = {
     app: {
       getVersion: () => "1.0.0",
-      getName: () => "Harness",
+      getName: () => "Resolver",
       isPackaged: true,
       quit: () => undefined,
       once: () => undefined,
@@ -120,8 +120,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-appimage-install-" });
-        const appImagePath = path.join(dir, "Harness.AppImage");
-        const stagedPath = path.join(dir, "Harness-1.0.1.AppImage");
+        const appImagePath = path.join(dir, "Resolver.AppImage");
+        const stagedPath = path.join(dir, "Resolver-1.0.1.AppImage");
         const fdReportPath = path.join(dir, "relaunched-fds.txt");
         yield* fileSystem.writeFileString(appImagePath, "old AppImage");
         yield* fileSystem.writeFileString(

@@ -212,7 +212,7 @@ export const make = Effect.fn("CredentialsService.make")(function* (
       ...(result.candidates === undefined ? {} : { candidates: result.candidates.map(clean) }),
       ...(result.filledFields === undefined ? {} : { filledFields: result.filledFields }),
     };
-    yield* Effect.logInfo("Harness credentials fill").pipe(
+    yield* Effect.logInfo("Resolver credentials fill").pipe(
       Effect.annotateLogs({
         status: safe.status,
         origin: clean(siteOrigin(input.siteUrl) ?? "invalid"),

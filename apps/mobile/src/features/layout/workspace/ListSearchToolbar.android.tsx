@@ -61,7 +61,7 @@ export function ListSearchToolbar(props: {
   }, [searching, closeSearch, navigation, isTabActive, section]);
   return (
     <AppBar
-      title="Harness"
+      title="Resolver"
       titleContent={
         <WorkspaceConnectionTitle
           grow

@@ -91,11 +91,11 @@ export function resolveProviderCompatibility(
       : "unknown";
   const message =
     status === "broken"
-      ? "This provider version is known to be incompatible with this Harness release."
+      ? "This provider version is known to be incompatible with this Resolver release."
       : status === "unsupported"
-        ? "This provider version is outside the supported range for this Harness release."
+        ? "This provider version is outside the supported range for this Resolver release."
         : status === "graceful"
-          ? "This provider version has limited compatibility with this Harness release."
+          ? "This provider version has limited compatibility with this Resolver release."
           : null;
   const recommendedVersion = policy.recommendedVersion ?? null;
   const recommendedRange = policy.recommendedRange ?? null;

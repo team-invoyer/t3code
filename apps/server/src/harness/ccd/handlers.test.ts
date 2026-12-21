@@ -293,7 +293,7 @@ describe("ccd_session", () => {
         initiation: "user_asked",
         title: "U2 ccd tools",
         prompt: "Build U2.",
-        background: "Ticket INVR-595-2 makes Harness run Parts like desktop.",
+        background: "Ticket INVR-595-2 makes Resolver run Parts like desktop.",
         branch_name: "feature/INVR-595-2-u2",
         source_branch: "feature/INVR-595-2",
       });
@@ -301,7 +301,7 @@ describe("ccd_session", () => {
       assert.deepStrictEqual(seen.delegated, [
         {
           input: {
-            task: "Ticket INVR-595-2 makes Harness run Parts like desktop.\n\nBuild U2.",
+            task: "Ticket INVR-595-2 makes Resolver run Parts like desktop.\n\nBuild U2.",
             title: "U2 ccd tools",
             isolation: "worktree",
             mode: "async",

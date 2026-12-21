@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 // out plaintext fills. An agent's tools are refused them outright, never asked about.
 
 export const OWNER_SECRET =
-  "That is one of the owner's secrets (a Harness Keychain item or the 1Password native host), which agents may not touch.";
+  "That is one of the owner's secrets (a Resolver Keychain item or the 1Password native host), which agents may not touch.";
 
 // A folder that holds them counts too: a recursive search reads what is inside.
 const SECRET_NAMES = [

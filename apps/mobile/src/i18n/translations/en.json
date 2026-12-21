@@ -256,12 +256,12 @@
   "82bcca755b3375da": "The preview tunnel is off there, so its local servers only open in the streamed browser.",
   "02149a5e94cf92b9": "This device can't open localhost pages",
   "01e9eeba94f16e47": [["reason"], " You can still use the streamed browser for this tab."],
-  "f5e9ab215e967274": ["Update Harness on ", ["environment"]],
+  "1d2b0b6eacc0371f": ["Update Resolver on ", ["environment"]],
   "75468727bc97f171": ["Not connected to ", ["environment"]],
   "ef0966762e0bc8a2": ["Can't reach ", ["host"]],
-  "d0537e6f4007c069": [
+  "5999662af60e1f59": [
     ["environment"],
-    " runs a version of Harness that can't open its localhost pages on this device. Update it there, then try again."
+    " runs a version of Resolver that can't open its localhost pages on this device. Update it there, then try again."
   ],
   "e0024a2eaf9b5531": [
     "Pages on ",
@@ -317,13 +317,13 @@
       }
     ]
   ],
-  "fb04e18ec4983a45": [
+  "6e8adfe1683530b8": [
     ["device"],
     " connected through ",
     ["product"],
-    ". If this was not you, remove it in Settings → Access in Harness on that computer."
+    ". If this was not you, remove it in Settings → Access in Resolver on that computer."
   ],
-  "068550347605cac4": [
+  "6dcfb6c1d546c46b": [
     [
       "count",
       "plural",
@@ -334,15 +334,15 @@
     ],
     " connected through ",
     ["product"],
-    ". If this was not you, remove them in Settings → Access in Harness on that computer."
+    ". If this was not you, remove them in Settings → Access in Resolver on that computer."
   ],
-  "7a037238e4dc534d": [
+  "52d5cf957dfd1c0d": [
     ["device"],
     " connected through ",
     ["product"],
-    ". If this was not you, remove it in Settings → Access in Harness on each computer."
+    ". If this was not you, remove it in Settings → Access in Resolver on each computer."
   ],
-  "717fcf3cd51bfeaa": [
+  "b26540852be0bd60": [
     [
       "count",
       "plural",
@@ -353,7 +353,7 @@
     ],
     " connected through ",
     ["product"],
-    ". If this was not you, remove them in Settings → Access in Harness on each computer."
+    ". If this was not you, remove them in Settings → Access in Resolver on each computer."
   ],
   "1b724aa461039271": "Deny",
   "24cb27df6ff1c9fc": "Approve",
@@ -593,17 +593,17 @@
   "20de429f218cecde": [["name"], " is overloaded"],
   "cc68f10e6c5a1150": "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.",
   "86bfd4007360f1b2": "Agents fail once the disk is full. Remove worktrees you no longer need.",
-  "73269797c1e18e47": [
+  "84e7f283ba4b881f": [
     ["free"],
-    " left where Harness keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+    " left where Resolver keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
   "a2ef71d438eccb33": "Some tasks are waiting for a free CPU.",
   "17fa2f20e4ca5c3f": "Some tasks are waiting for disk reads or writes.",
-  "c861f5380512dc8c": "macOS can include local agents and their tools in Harness’s memory total.",
-  "8b486238fcb96aaf": [
+  "2cb4fced427e0d9a": "macOS can include local agents and their tools in Resolver’s memory total.",
+  "dca13d2e2651b970": [
     "Local agents and their tools use about ",
     ["usage"],
-    ". macOS can include this in Harness’s memory total."
+    ". macOS can include this in Resolver’s memory total."
   ],
   "8331636ba4228be0": [["agent"], " (shared)"],
   "c1063e828b48acfd": "Could not force stop the agent",
@@ -839,7 +839,7 @@
   "ae0851d12d2bdf5d": "Issues from your environments' projects appear here.",
   "06f372b474ad4cc7": "Environment offline",
   "d499607681259951": "Reconnect to load issues.",
-  "30b8b0f5329f2962": "Update the environment's Harness server to browse issues.",
+  "d4325e737c3fce41": "Update the environment's Resolver server to browse issues.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
   "a20baba0c6f9c47f": "Connect an environment",
   "6302509a41c43566": "Add an environment in Settings to browse its issues.",
@@ -2015,10 +2015,10 @@
   "f1717c61ed32a017": "The page could not be loaded.",
   "0b069aa27d11360d": "Try Again",
   "ca49803f0ea85df9": "Connection diagnostics",
-  "a35264713691cae1": [
+  "4453c6b041a65d7d": [
     "When the app connects to a computer through ",
     ["product"],
-    ", it sends the Harness team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
+    ", it sends the Resolver team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
   "ae81653f020635c8": "Send connection traces",
   "16f7045d6e848fd9": "Startup crashes",
@@ -2127,7 +2127,7 @@
   "200b118f02777c45": "Add",
   "a7ddc2e3231f2462": "Refresh environments",
   "b7a9f45c51f95881": ["Sign in to your T3 account to set up ", ["product"], "."],
-  "95075c69711fc245": "Helps the Harness team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Harness > Diagnostics.",
+  "3025e8e3d28f97ed": "Helps the Resolver team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Resolver > Diagnostics.",
   "ec88a8212d95fe67": "Don't show this again",
   "f340e3b7ed882d90": [
     "It stays on your ",
@@ -2208,7 +2208,7 @@
   "67b629d0f2dcabdb": "When I ask",
   "0c642bfe7530bfda": "When you ask, you see a short report and send it if you approve.",
   "7649181bd2173f19": "Automatic",
-  "6616e09a0960118b": "Agents also report Harness problems they hit on their own.",
+  "d123d6e2e0660341": "Agents also report Resolver problems they hit on their own.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Fast worktree checkout",
   "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
@@ -3187,7 +3187,7 @@
   "08ace06c89b1257e": "Finish sign-in",
   "702686f194689cec": "Don't ask again",
   "688280f8a1e75025": "Turn off",
-  "a8e8a9a51bf779e3": ["Turn off ", ["server"], " for agents in Harness"],
+  "ebc345a48a85af70": ["Turn off ", ["server"], " for agents in Resolver"],
   "2f534072153fe558": "Turned off",
   "a10f79215faceff5": [["preview"], ", turned off"],
   "9fe86c1eda93d28b": ["Image unavailable. ", ["detail"]],
@@ -3922,10 +3922,10 @@
   "ece7c59acc26a52f": "Resolving deltas",
   "72ff7998c0bc5796": "Checking out files",
   "f999afca00c8768e": "Stalled",
-  "bf6d2053b867a573": [["organization"], " manages Harness updates."],
-  "33a2d1a95d00a8d8": [
+  "db0c8f0e6391a0e0": [["organization"], " manages Resolver updates."],
+  "61806ccef1bebb4f": [
     ["organization"],
-    " manages Harness updates. Only stable releases can be installed."
+    " manages Resolver updates. Only stable releases can be installed."
   ],
   "78f24f0bffc911e5": [["organization"], " limits threads to Supervised."],
   "3d01047596ba4f86": [["organization"], " limits threads to Auto-accept edits."],
@@ -3947,12 +3947,12 @@
     ["organization"],
     "'s policy does not allow project worktree layout commands."
   ],
-  "be297e66bac6a12c": [
+  "7150a9e0d9528eb4": [
     "Prepare context while the agent works with ",
     ["providers"],
     ". For ",
     ["openCode"],
-    ", changes apply the next time Harness starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
+    ", changes apply the next time Resolver starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
   ],
   "5d32a2f2dc3fa825": "Use default",
   "9166fb07e13f1ba7": "When you return",
@@ -3961,7 +3961,7 @@
   "173fdc5b4643db9d": "Not installed on this machine.",
   "844111bf06abda7b": "Needs Keychain access to read its cookies.",
   "5200d1e06ba2b6af": "No encryption key in your Keychain. Sign in to that browser once, then retry.",
-  "4b5fc225064a1325": "Give Harness Full Disk Access in System Settings → Privacy & Security, then retry.",
+  "e8aae6faa5b9d441": "Give Resolver Full Disk Access in System Settings → Privacy & Security, then retry.",
   "0014fd338f658c7e": "Quit the browser first so its cookie database can be read.",
   "a9c9b92f663fa340": "Importing from this browser isn't possible on this platform.",
   "d8429a8868b599d8": "The system keyring could not be accessed. Make sure your desktop keyring is running and unlocked, then retry.",
@@ -6595,23 +6595,23 @@
     ["host"],
     "."
   ],
-  "f1b94907790b8d84": [
-    "This client requires a newer server. Update Harness on ",
+  "8ef1980beb2626ef": [
+    "This client requires a newer server. Update Resolver on ",
     ["host"],
     " to connect."
   ],
   "061db4286660c980": "This device is offline",
   "7ada273df5553bca": "This device is still loading its T3 Connect sign-in",
   "bc1e9f13486ec3a5": [["host"], " is waiting for someone to approve this device"],
-  "98efd8375500cba2": [["host"], " runs an older Harness"],
+  "74cbd5037a3e123c": [["host"], " runs an older Resolver"],
   "1264a8595d7f54c0": "This device's clock is off",
   "7f1fbbeca06af652": [["host"], " is not linked to your T3 Connect account"],
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
   "57dea97fc7fb406f": ["T3 Connect is not turned on for ", ["host"]],
   "ec84381209552a7a": [["host"], "'s tunnel is offline"],
-  "38ac1be0e431a85c": ["Tunnel works, but Harness on ", ["host"], " did not answer"],
-  "7723b72a9dc45b57": ["Harness on ", ["host"], " sent an unexpected answer"],
+  "6b8b45f649608372": ["Tunnel works, but Resolver on ", ["host"], " did not answer"],
+  "9f350d7164345fa2": ["Resolver on ", ["host"], " sent an unexpected answer"],
   "1eaee247ae41504e": [["host"], "'s tunnel address did not resolve"],
   "e10f24b8aaffb6cc": ["Secure connection to ", ["host"], "'s tunnel failed"],
   "89afd6fd3f7e1da0": [["host"], "'s tunnel refused the connection"],
@@ -6626,9 +6626,9 @@
     ["host"],
     ", check Settings > Sharing & access or run `t3 connect status`."
   ],
-  "7e352d164a5bd48d": "Connect this device to the internet. Harness reconnects on its own.",
-  "47b2039f369a682c": "Wait a moment. Harness retries on its own.",
-  "73ab842b3acd4f06": "If it keeps waiting, reload or restart Harness on this device.",
+  "0077ad60b73c5078": "Connect this device to the internet. Resolver reconnects on its own.",
+  "a96f873011c3c19f": "Wait a moment. Resolver retries on its own.",
+  "c58d9aef14ef7156": "If it keeps waiting, reload or restart Resolver on this device.",
   "d8acbd125d2486c5": [
     "On a device already connected to ",
     ["host"],
@@ -6642,7 +6642,7 @@
     ", open Settings > Sharing & access and approve this device."
   ],
   "f3e316ff9ac84c8f": ["Or run `t3 auth connect-device approve ", ["code"], "` on ", ["host"], "."],
-  "75ec9df807e10946": ["Update Harness on ", ["host"], "."],
+  "0a0c718fc0252f43": ["Update Resolver on ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Turn on automatic date and time on this device and on ",
     ["host"],
@@ -6654,18 +6654,18 @@
     ["host"],
     ", open Settings > Sharing & access and turn T3 Connect on."
   ],
-  "9876552febc75e90": "Wait a minute. Harness retries on its own.",
-  "87f9833a429c8ed3": "Wait a few minutes. Harness retries on its own.",
+  "1cb5050ad185397e": "Wait a minute. Resolver retries on its own.",
+  "46a88e323a484115": "Wait a few minutes. Resolver retries on its own.",
   "e3f82d69d5f4af68": "If it keeps failing, copy the diagnostics and report it.",
-  "3e83191a0e0c97e5": ["Make sure ", ["host"], " is awake and Harness is running on it."],
+  "7e5ce0c0922d0424": ["Make sure ", ["host"], " is awake and Resolver is running on it."],
   "39eb7a38b5f05efa": [
     "A VPN or Tailscale exit node on ",
     ["host"],
     " can block the tunnel (port 7844). Turn it off or allow the tunnel."
   ],
-  "68a558c893e7f306": ["Open or restart Harness on ", ["host"], "."],
+  "1593ab6f6eb977a8": ["Open or restart Resolver on ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Make sure ", ["host"], " is awake and online."],
-  "ed688f3716c1a0fd": "Restart Harness on this device.",
+  "c246ae2069363111": "Restart Resolver on this device.",
   "a06bdd94d9a766d7": [
     "If it keeps failing, remove ",
     ["host"],
@@ -6683,10 +6683,10 @@
     ["host"],
     "."
   ],
-  "bd5ec42cc04d544c": ["Make sure Harness is running on ", ["host"], "."],
+  "80e6bf73615e23e8": ["Make sure Resolver is running on ", ["host"], "."],
   "908211dc25baaa25": "Retry. If it keeps failing, copy the diagnostics.",
   "febd60fc49e52e52": [["host"], " tunnel"],
-  "5c02c4fffadabcde": ["Harness on ", ["host"]],
+  "a5016de4b55ed7d9": ["Resolver on ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "HTTP status",
   "5097e97ca9105f0b": "Attempts",
@@ -6700,8 +6700,8 @@
   "1a0b465bc6ae14a6": [["host"], " did not answer on any saved route."],
   "f5ab5f07f6647836": ["Connection profile ", ["connectionId"], " is unavailable."],
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
-  "9836f583a82e363e": [
-    "This address now runs a different Harness install (",
+  "3711f49a3b14bd05": [
+    "This address now runs a different Resolver install (",
     ["actual"],
     ", not ",
     ["expected"],
@@ -6728,7 +6728,7 @@
     ],
     ")."
   ],
-  "c8f34ab4cf787026": ["Harness on ", ["host"], " was too busy to answer."],
+  "247c3019536aad1c": ["Resolver on ", ["host"], " was too busy to answer."],
   "8abbb805af80b2a5": "The pairing details are invalid.",
   "f0d1a3ad1f6a872f": [
     "That address reaches ",
@@ -6738,8 +6738,8 @@
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
-  "f8293d14f1c2a10d": ["Update Harness on ", ["host"], " manually; it cannot update itself."],
-  "6552cc012cfb4345": [["host"], " did not come back on a compatible Harness version."],
+  "70ac677558b3d660": ["Update Resolver on ", ["host"], " manually; it cannot update itself."],
+  "0536d8c8c76be5d2": [["host"], " did not come back on a compatible Resolver version."],
   "967e098b5f1cd486": "Available",
   "e5178e2feb17b236": "Connecting...",
   "fc6c336587b4276a": "Waiting for approval on the host",
@@ -6861,7 +6861,7 @@
   "95690dfe04bff138": ["Relay encountered an internal error (", ["reason"], ")."],
   "451052f59781a678": "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
   "cd1b7f7fe4209f60": ["Relay returned an unexpected HTTP ", ["status"], "."],
-  "ce93a806b472f005": "Offline for a while, so its T3 Connect tunnel was removed. Start Harness on that computer and update it to the latest version to reconnect.",
+  "7252f54437e17037": "Offline for a while, so its T3 Connect tunnel was removed. Start Resolver on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "Could not load relay DPoP proof key.",
   "9516251633488486": "Relay DPoP access token exchange timed out.",
   "1860144bdea16f13": "Relay environment listing timed out.",
@@ -7233,8 +7233,8 @@
   "94e485621988ab44": ["Path: ", ["path"]],
   "ff56417bdb195448": ["Environment: ", ["environment"]],
   "d4c2ae84e841347e": ["This removes ", ["count"], " grouped project entries."],
-  "f94a44d0eb0d7989": "Those threads and any archived threads are deleted from Harness. Provider sessions are kept.",
-  "587e4c1b4ccf3b64": "Any archived threads are deleted from Harness. Provider sessions are kept.",
+  "8e0ad9abc365a823": "Those threads and any archived threads are deleted from Resolver. Provider sessions are kept.",
+  "76bff97502695c3e": "Any archived threads are deleted from Resolver. Provider sessions are kept.",
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",
@@ -7299,7 +7299,7 @@
     "."
   ],
   "bea831d808c58a30": "Server update failed:",
-  "684fb98fbc26e426": "Harness tools",
+  "f600c0a2da3bd81a": "Resolver tools",
   "4794fd5ae2302a97": [["count"], " always allowed"],
   "7d58eea9b7b3617b": "Could not synchronize environment data.",
   "1f18ce565b54190e": [
@@ -7480,7 +7480,7 @@
   "86fd5e56fce46f08": "Configured hook",
   "983f531acc51c3c2": "Why am I being asked this?",
   "2f74dfe54d8347e3": "Full access skips approvals, but an ask rule in the agent's own settings matches this action, so it still asks. Remove or narrow that rule to stop these prompts.",
-  "33537e98e627fbff": "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. Harness can't turn these off, so check the request and approve it if it's what you expect.",
+  "94c9e701e551b99f": "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. Resolver can't turn these off, so check the request and approve it if it's what you expect.",
   "1c7d050a23500052": [
     [
       "count",
@@ -9549,15 +9549,15 @@
   "b6696b946a92478c": [["name"], " (setup, on settle)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
   "88cabe9d3d76aa3c": [["name"], " (on settle)"],
-  "d9625c1536fe117b": [
+  "ed85ea113699ab56": [
     "This prompt is longer than ",
     ["maxLength"],
-    " characters, so Harness did not open it."
+    " characters, so Resolver did not open it."
   ],
-  "8974a4830ddd4929": "This prompt had only hidden characters, so it may be malicious. Harness did not open it.",
-  "4e98b12410e05e0d": "This link names a pull request Harness cannot read.",
+  "e5625a09591d5579": "This prompt had only hidden characters, so it may be malicious. Resolver did not open it.",
+  "a192817296a1eb0b": "This link names a pull request Resolver cannot read.",
   "7e2a2a42f64ae9aa": "This link has no prompt.",
-  "203a6ebb86a2ed55": "This link names a repository Harness cannot read.",
+  "97fb6cf9ba3f8751": "This link names a repository Resolver cannot read.",
   "f6dd82054d2c8b75": [
     "After you stop, ",
     ["environment"],
@@ -9832,7 +9832,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Preview",
   "72204cfcf2944f48": "Mobile control surface for your live coding environments",
-  "a11076a423f4a54d": "Harness, Threads",
+  "d907a204f7194553": "Resolver, Threads",
   "fef8fba3d31d6e90": ["Retry uploading ", ["name"]],
   "c487d01b5d9e8bf4": ["Uploading ", ["name"], ", ", ["percent"], "%"],
   "b7fc3c8b11777d62": ["Open ", ["name"]],
@@ -10670,7 +10670,7 @@
   "dc7bb245682702c3": "Send crash reports",
   "93eb8ae0bf209025": "Reading crash log…",
   "4429ccae147b2b2f": "Paste the report into a GitHub issue. It contains the app version, the JavaScript error message, and the component stack. Error messages can quote values from the app, so read it over before sharing.",
-  "79e5200999f2b219": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Harness team. Each launch also sends startup timings. Reports carry a random ID for this install.",
+  "5dd6bce6a8098ea5": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Resolver team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "1dd993097b000338": "Could not display diff",
   "9f5803fbf9c4c9f2": "Try loading the diff view again.",
   "6303d25312581389": "Retry diff",
@@ -12126,7 +12126,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "a2195e7a986c1341": "Pending",
   "c2cd1abeed1da46d": "Context compaction",
-  "e04a72e13b001e6d": "Sent by Harness",
+  "ae0222061d9fdc96": "Sent by Resolver",
   "c37f986818531665": "Edit pending message",
   "de5331276861cb54": "Copy message",
   "afe99176d9110617": "Fork from this response",
@@ -12510,7 +12510,7 @@
   ],
   "1f8486f9b5a75976": "Could not save usage access",
   "411d9136c9e0dae3": "Show agent usage?",
-  "d9aa42cf3767ebcd": "Harness reads these from each agent, system-wide. Pick which agents to allow.",
+  "bbf7485dd858ba24": "Resolver reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "You can change this for each agent in web or desktop Settings → Providers.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Allow",
@@ -12662,7 +12662,7 @@
   "7b24d6356be51736": "Start dictation",
   "6cd19936ba9f9f89": "Retry dictation",
   "136e886dfbe5951a": "The voice recorder isn’t ready. Try again.",
-  "6dc2e5c8c6af57f2": "Update Harness to transcribe on an environment.",
+  "1048d53a593efb19": "Update Resolver to transcribe on an environment.",
   "60fbd9ca94b40a70": ["Reason for ", ["title"]],
   "5609160185fd6322": [
     "asked",
@@ -13004,12 +13004,12 @@
   "d026e4c5624bd14c": ["Pin ", ["title"]],
   "4b3c32488aeb6888": ["This device's session on ", ["host"], " expired"],
   "4f999b756625e3c9": ["This device's access to ", ["host"], " was revoked"],
-  "48230567ef67d86b": ["Harness on ", ["host"], " did not receive this device's sign-in"],
+  "dc8baf83189a5ce9": ["Resolver on ", ["host"], " did not receive this device's sign-in"],
   "96b19540d3b0d48b": "T3 Connect rejected this device's sign-in proof",
-  "bbb53d5f1179af1e": ["Harness on ", ["host"], " rejected this device's sign-in proof"],
+  "d94e88f045fd8b13": ["Resolver on ", ["host"], " rejected this device's sign-in proof"],
   "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
-  "be82b147b89d04bb": ["Harness on ", ["host"], " did not accept this device"],
-  "458ea02ff39a9669": ["Harness on ", ["host"], " did not answer"],
+  "db7a83277cd79570": ["Resolver on ", ["host"], " did not accept this device"],
+  "56a97b5e0561e1e8": ["Resolver on ", ["host"], " did not answer"],
   "f121312ffb55e385": [
     "This device's session on ",
     ["host"],
@@ -13061,8 +13061,8 @@
     ["host"],
     " that grants the needed permissions."
   ],
-  "13e9e63d4fbd1e85": [
-    "Harness on ",
+  "6b197646544ea817": [
+    "Resolver on ",
     ["host"],
     " did not accept this device's sign-in. Retry, or sign out of T3 Connect and sign in again."
   ],
@@ -13071,7 +13071,7 @@
   "3db2fe8775c0c11c": "The environment session was revoked.",
   "dfed99393c514126": "This environment session has expired. Refresh the page or pair this device again.",
   "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
-  "defe17d0fad0e703": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen Harness.",
+  "0340b620de38b343": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen Resolver.",
   "efe351f7ec99eea8": "Could not read this response.",
   "15dd6ee655517763": "Could not resume speech.",
   "a64fc1719e73c34e": "Read from here",
@@ -13141,7 +13141,7 @@
   "06159fe223ae0433": "Skip code blocks",
   "95be9183d2878d55": "Stop preview",
   "92d17671e6a4dff8": "Play preview",
-  "ff0cbd805781a06a": "This is Harness. Your agent’s response is ready to read aloud.",
+  "714845a12611c26d": "This is Resolver. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "Runs on the selected environment, so replies are read without leaving it.",
   "635dac88b4f0e978": ["Cancel ", ["name"], " download"],
   "f3df412f1662e110": [["percent"], "% downloaded"],
@@ -13386,7 +13386,7 @@
   "ef47854ab3206640": "Pairing…",
   "38d7dab5d4d934bd": "Pair directly",
   "4d46008614db6682": "Connect to this environment through T3 Connect before pairing directly.",
-  "e3653cb8913e7afa": "Update Harness on this environment to pair directly.",
+  "693fa47cb3bb03a7": "Update Resolver on this environment to pair directly.",
   "392aee0f679754d8": "You signed out of T3 Connect while pairing.",
   "e5b172ccc7d67441": "Paired directly",
   "58e50732a57c3e94": "Removed when you sign out of T3 Connect or switch accounts.",
@@ -13509,8 +13509,8 @@
   "36f90da0385c22bf": ["Connecting to ", ["target"], "…"],
   "a225a064cdcfc41a": [["target"], " has not approved this device yet."],
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
-  "08222896b5d04bd2": [["target"], " is not online in Harness."],
-  "ef053b9793b94ca7": "Start Harness there, then reconnect to link without a pairing code.",
+  "6e248bb7fc0484b4": [["target"], " is not online in Resolver."],
+  "18e010c44211c8fc": "Start Resolver there, then reconnect to link without a pairing code.",
   "652e3e4292197762": "Only when a thread needs you",
   "c484a6192b725afd": "Approvals, questions and failures. Finished turns stay quiet.",
   "733b1f24386eec96": "Couldn't update notifications",

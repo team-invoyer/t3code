@@ -83,7 +83,7 @@ const StartSessionTool = Tool.make("start_session", {
 
 const DismissTaskTool = Tool.make("dismiss_task", {
   description:
-    "Withdraw a proposed task card. Harness shows no proposal cards, so this always succeeds.",
+    "Withdraw a proposed task card. Resolver shows no proposal cards, so this always succeeds.",
   parameters: Schema.Struct({
     task_id: Text(200, "The proposal's task id."),
     reason: Schema.optional(Text(500, "Why it is no longer needed.")),

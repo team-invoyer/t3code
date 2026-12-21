@@ -323,7 +323,7 @@ export const mockHarnessSource: HarnessSource = {
       },
       {
         taskId: "s2",
-        title: "Weekly smoke of checkout",
+        title: "Weekly testing of checkout",
         prompt:
           "Open https://staging.kasdar.lt/checkout with headless Playwright. Add the test product to the cart, go to the payment step and stop before paying. Report each step as PASS or FAIL with a screenshot. Change no data and send no e-mail.",
         enabled: false,

@@ -86,7 +86,7 @@ const layerKeychainRequests = Layer.unwrap(
       };
       if (!requested.relock && !requested.unlock) return Layer.empty;
       if ((yield* Keychain.KeychainLock).trustedApp === null) {
-        yield* Effect.logError("Harness Keychain request needs the signed helper, which is off", {
+        yield* Effect.logError("Resolver Keychain request needs the signed helper, which is off", {
           requested,
         });
         return Layer.empty;
@@ -100,7 +100,7 @@ const layerKeychainRequests = Layer.unwrap(
         SEAL_LEDGER_ITEM,
         ...tokens,
       ]);
-      yield* Effect.logInfo("Harness Keychain request", { action, outcome });
+      yield* Effect.logInfo("Resolver Keychain request", { action, outcome });
       if (action === "refused" || Object.values(outcome).includes("failed")) return Layer.empty;
       if (action === "relock") yield* fileSystem.remove(relockFile);
       if (action !== "unlock") return Layer.empty;
@@ -111,7 +111,7 @@ const layerKeychainRequests = Layer.unwrap(
     });
     return yield* handle.pipe(
       Effect.catchCause((cause) =>
-        Effect.logError("Harness Keychain request failed", cause).pipe(Effect.as(Layer.empty)),
+        Effect.logError("Resolver Keychain request failed", cause).pipe(Effect.as(Layer.empty)),
       ),
     );
   }),
@@ -153,7 +153,7 @@ export const layerCredentials = Layer.unwrap(
       // No socket (path too long, folder not writable): fills answer extension_unavailable.
       Layer.catchCause((cause) =>
         Layer.unwrap(
-          Effect.logWarning("Harness credentials socket unavailable", cause).pipe(
+          Effect.logWarning("Resolver credentials socket unavailable", cause).pipe(
             Effect.as(ExtensionBridge.layerUnavailable),
           ),
         ),

@@ -233,7 +233,7 @@ export const make = Effect.gen(function* () {
           projectId: current.projectId,
           commandId: CommandId.make(`harness:stop:${NodeCrypto.randomUUID()}`),
           threadId: current.id,
-          reason: "Harness rolled this session over.",
+          reason: "Resolver rolled this session over.",
         })
         .pipe(Effect.asVoid, Effect.mapError(failWith("stopThread")));
     }),
@@ -242,7 +242,7 @@ export const make = Effect.gen(function* () {
     launchUnit: Effect.fn("HarnessEngine.launchUnit")(function* (unit) {
       yield* send(
         unit.coordinatorThreadId,
-        `[Harness: unit board] The folder is free: unit "${unit.title}" of ${unit.ticket} may start now. Call delegate_task again with the same title and this prompt:\n\n${unit.brief}`,
+        `[Resolver: unit board] The folder is free: unit "${unit.title}" of ${unit.ticket} may start now. Call delegate_task again with the same title and this prompt:\n\n${unit.brief}`,
         "unit",
       );
     }),

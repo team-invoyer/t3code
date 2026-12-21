@@ -64,7 +64,7 @@ export function HarnessSessionFrame({
             <SessionSmokeTab run={session.smokeRun} />
           ) : (
             <p className="m-auto text-xs text-label-secondary">
-              <T>No smoke run for this session yet.</T>
+              <T>No testing run for this session yet.</T>
             </p>
           )
         ) : null}

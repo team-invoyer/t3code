@@ -124,9 +124,11 @@ export const makeWith = Effect.fn("SealedTasks.make")(function* (tasks: TaskStor
   // Every change to the list is checked, so an edit switches its task off at once.
   yield* tasks.subscribeList().pipe(
     Stream.runForEach(() =>
-      settle.pipe(Effect.catch((error) => Effect.logError("Harness seal check failed", { error }))),
+      settle.pipe(
+        Effect.catch((error) => Effect.logError("Resolver seal check failed", { error })),
+      ),
     ),
-    Effect.catchCause((cause) => Effect.logError("Harness seal watcher stopped", cause)),
+    Effect.catchCause((cause) => Effect.logError("Resolver seal watcher stopped", cause)),
     Effect.forkScoped,
   );
 

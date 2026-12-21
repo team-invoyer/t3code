@@ -41,14 +41,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))((it) => {
           return yield* describeRunningServer(statePath, current);
         });
 
-      assert.include(yield* describeRunningServer(statePath, installed), "No Harness server");
+      assert.include(yield* describeRunningServer(statePath, installed), "No Resolver server");
       assert.include(yield* running(installed), "loaded this policy.");
       assert.include(
         yield* running(yield* loaded("Other Corp")),
         "loaded Other Corp's policy from /etc/t3code/policy.json",
       );
-      assert.include(yield* running(null), "loaded no policy. Restart Harness");
-      assert.include(yield* running(installed, null), "Restart Harness to apply");
+      assert.include(yield* running(null), "loaded no policy. Restart Resolver");
+      assert.include(yield* running(installed, null), "Restart Resolver to apply");
       assert.include(yield* running(null, null), "runs without a policy, as installed");
       assert.include(yield* running(undefined), "does not report which policy it loaded");
     }),

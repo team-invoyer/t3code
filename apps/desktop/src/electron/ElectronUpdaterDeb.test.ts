@@ -34,7 +34,7 @@ const electronApp = vi.hoisted(() => {
   electronModule.exports = {
     app: {
       getVersion: () => "1.0.0",
-      getName: () => "Harness",
+      getName: () => "Resolver",
       isPackaged: true,
       relaunch: () => {
         state.relaunches += 1;

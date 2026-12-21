@@ -18,7 +18,7 @@ interface Seen {
 
 const TASK = {
   ticket_id: "INVR-595",
-  title: "Harness on T3",
+  title: "Resolver on T3",
   internal_stage: 6,
   internal_stage_label: "In development",
   project: { id: 15, name: "invoyer admin" },

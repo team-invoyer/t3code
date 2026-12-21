@@ -73,7 +73,7 @@ export const layer = Layer.effect(
     let hostSeen = yield* seenStore.read.pipe(
       Effect.map((state) => state.seen),
       Effect.catch((error) =>
-        Effect.logWarning("Harness Chrome host flag unreadable", { error }).pipe(Effect.as(false)),
+        Effect.logWarning("Resolver Chrome host flag unreadable", { error }).pipe(Effect.as(false)),
       ),
     );
     let saving: Fiber.Fiber<unknown> | null = null;
@@ -101,7 +101,7 @@ export const layer = Layer.effect(
               .update(() => Effect.succeed([undefined, { seen: true }] as const))
               .pipe(
                 Effect.catch((error) =>
-                  Effect.logWarning("Harness Chrome host flag not saved", { error }),
+                  Effect.logWarning("Resolver Chrome host flag not saved", { error }),
                 ),
               ),
           );

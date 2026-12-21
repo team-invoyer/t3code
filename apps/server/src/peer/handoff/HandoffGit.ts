@@ -206,9 +206,9 @@ export class HandoffGit extends Context.Service<
 >()("t3/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
-  GIT_AUTHOR_NAME: "Harness",
+  GIT_AUTHOR_NAME: "Resolver",
   GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "Harness",
+  GIT_COMMITTER_NAME: "Resolver",
   GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
 };
 
@@ -1242,7 +1242,7 @@ const make = Effect.gen(function* () {
       const staged =
         indexTree === tipTree || (input.extra && indexTree === tree)
           ? null
-          : yield* commitTree(indexTree, tip, "Harness handoff index");
+          : yield* commitTree(indexTree, tip, "Resolver handoff index");
       const uncommitted = tree !== tipTree || staged !== null;
       const snapshot =
         input.extra && !uncommitted
@@ -1360,7 +1360,7 @@ const make = Effect.gen(function* () {
       topLevel,
       tip,
       indexPath,
-      message: `Harness handoff ${input.handoffId}`,
+      message: `Resolver handoff ${input.handoffId}`,
       env: packNoHooksEnv,
     });
     // `origin` first: the peer most likely has it. The branch's own remote covers a clone without one.
@@ -1425,7 +1425,7 @@ const make = Effect.gen(function* () {
             tree,
             ...[...parents].flatMap((id) => ["-p", id]),
             "-m",
-            `Harness handoff branches ${input.handoffId}`,
+            `Resolver handoff branches ${input.handoffId}`,
           ],
           { env: { ...packNoHooksEnv, ...IDENTITY } },
         );

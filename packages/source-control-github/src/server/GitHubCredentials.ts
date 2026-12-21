@@ -58,7 +58,7 @@ const SETTINGS = "Settings → Source control & issues";
  * through gh in a shell says nothing, and the repository stays unreachable from Harness.
  */
 export const ACCESS_HINT_STAKES =
-  "Until then Harness's own features stay broken for this repository, even if gh in a shell works, so the user needs to know.";
+  "Until then Resolver's own features stay broken for this repository, even if gh in a shell works, so the user needs to know.";
 
 /** A GitHub login, with the underscore enterprise-managed ones carry. Tokens are longer. */
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
@@ -76,13 +76,13 @@ export function credentialAccessHint(input: {
   const as = account === undefined ? "" : ` (account ${account})`;
   switch (source) {
     case "gh":
-      return `Harness used ${account === undefined ? "the active gh account" : `the gh account ${account}`} for ${host}. If another account can see it, pick that account in ${SETTINGS}.`;
+      return `Resolver used ${account === undefined ? "the active gh account" : `the gh account ${account}`} for ${host}. If another account can see it, pick that account in ${SETTINGS}.`;
     case "settings":
-      return `Harness used the token saved in Settings for ${host}${as}. If another account can see it, replace the token in ${SETTINGS}.`;
+      return `Resolver used the token saved in Settings for ${host}${as}. If another account can see it, replace the token in ${SETTINGS}.`;
     case "env":
-      return `Harness used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}. If another account can see it, change or unset that token.`;
+      return `Resolver used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}. If another account can see it, change or unset that token.`;
     case "app":
-      return `Harness used its ${GitHubClient.APP_SIGN_IN.appName} sign-in for ${host}${as}, which reaches only repositories where the app is installed. Change how Harness signs in under ${SETTINGS}.`;
+      return `Resolver used its ${GitHubClient.APP_SIGN_IN.appName} sign-in for ${host}${as}, which reaches only repositories where the app is installed. Change how Resolver signs in under ${SETTINGS}.`;
     case undefined:
       return `If another GitHub account can see it, pick that account in ${SETTINGS}.`;
   }

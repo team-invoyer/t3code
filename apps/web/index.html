@@ -439,12 +439,6 @@
         height: 96px;
       }
 
-      #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
-      }
-
       #boot-shell-progress {
         position: absolute;
         top: calc(100% + 8px);
@@ -735,13 +729,12 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>Harness</title>
+    <title>Resolver</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="Harness splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Harness" />
+        <div id="boot-shell-card" aria-label="Resolver splash screen">
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">
@@ -753,7 +746,7 @@
               ><span id="boot-shell-progress-elapsed" aria-hidden="true"></span>
             </p>
             <p id="boot-shell-progress-hint" hidden>
-              This step can take a while with a lot of chat history. Harness opens when it's done.
+              This step can take a while with a lot of chat history. Resolver opens when it's done.
             </p>
           </div>
         </div>

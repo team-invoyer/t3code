@@ -1149,7 +1149,7 @@ function ThreadRouteContent(
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Harness",
+      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Resolver",
     });
   };
 
@@ -1431,7 +1431,7 @@ function ThreadRouteContent(
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Harness",
+      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "Resolver",
     });
     navigation.dispatch(
       StackActions.replace("Thread", {

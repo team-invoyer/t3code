@@ -173,7 +173,7 @@ export const mcpToolSession = (
     if (!response.ok) {
       yield* discardResponseBody(response);
       return yield* new AcpMcpBridgeError({
-        message: `Harness MCP endpoint responded with HTTP ${response.status}.`,
+        message: `Resolver MCP endpoint responded with HTTP ${response.status}.`,
       });
     }
     const payloads: Array<unknown> = [];
@@ -199,7 +199,7 @@ export const mcpToolSession = (
     if (envelope === null || envelope.error !== undefined) {
       const rpcError = Option.getOrUndefined(decodeRpcError(envelope?.error));
       return yield* new AcpMcpBridgeError({
-        message: `Harness MCP ${method} failed${envelope?.error === undefined ? "." : `: ${JSON.stringify(envelope.error)}`}`,
+        message: `Resolver MCP ${method} failed${envelope?.error === undefined ? "." : `: ${JSON.stringify(envelope.error)}`}`,
         ...(rpcError === undefined ? {} : { rpcError }),
       });
     }
@@ -318,7 +318,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
           if (envelope.id !== undefined) {
             yield* respondWithError(
               envelope.id,
-              `Harness MCP endpoint responded with HTTP ${response.status}.`,
+              `Resolver MCP endpoint responded with HTTP ${response.status}.`,
             );
           }
           return yield* discardResponseBody(response);
@@ -332,7 +332,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
             const error = Cause.squash(cause);
             return respondWithError(
               envelope.id,
-              `Harness MCP bridge request failed: ${error instanceof Error ? error.message : String(error)}`,
+              `Resolver MCP bridge request failed: ${error instanceof Error ? error.message : String(error)}`,
             );
           }),
         ),
@@ -499,7 +499,7 @@ export async function runAcpMcpCliFastPath(
     const missing = rpcError?.code === -32602 && rpcError.message === `Tool '${tool}' not found`;
     process.stderr.write(
       missing
-        ? `acp-mcp-call: Tool '${tool}' not found. This command reaches only Harness's own tools; tools of other MCP servers are not served here.\n`
+        ? `acp-mcp-call: Tool '${tool}' not found. This command reaches only Resolver's own tools; tools of other MCP servers are not served here.\n`
         : `acp-mcp-call ${tool} failed: ${message.replaceAll(/\s*\n\s*/g, " ")}\n`,
     );
     process.exitCode = 1;

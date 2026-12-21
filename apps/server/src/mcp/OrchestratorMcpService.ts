@@ -3541,7 +3541,7 @@ const make = Effect.gen(function* () {
         if (slot === "queued") {
           return yield* failure(
             "invalid_request",
-            `Queued: another unit of ${ticket} is working in this folder. Harness tells this thread when it ends; then call ${tool} again with the same title and prompt.`,
+            `Queued: another unit of ${ticket} is working in this folder. Resolver tells this thread when it ends; then call ${tool} again with the same title and prompt.`,
           );
         }
       }

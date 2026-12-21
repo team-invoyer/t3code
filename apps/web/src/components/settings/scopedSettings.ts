@@ -796,10 +796,10 @@ async function persistScopedSettingsPlan(
             resolveVersionMismatch(environment.serverVersion) === null
               ? m(
                   msg(
-                    "This setting no longer exists in the Harness version this environment runs.",
+                    "This setting no longer exists in the Resolver version this environment runs.",
                   ),
                 )
-              : m(msg("This environment does not support this setting. Update Harness on it.")),
+              : m(msg("This environment does not support this setting. Update Resolver on it.")),
         },
       ];
     }

@@ -258,7 +258,7 @@ describe("Waiting on you", () => {
     }
     await using screen = await render(<Probe />);
     await expect.element(page.getByText(/2 parked questions/)).toBeVisible();
-    await expect.element(page.getByText(/Smoke passed · confirm to unlock push/)).toBeVisible();
+    await expect.element(page.getByText(/Testing passed · confirm to unlock push/)).toBeVisible();
     await expect.element(page.getByText(/Invoyer is not connected/)).toBeVisible();
     await expect.element(page.getByText(/Merged branch can be deleted/)).toBeVisible();
     await expect.element(page.getByText(/#48 · Checkout fix/)).toBeVisible();

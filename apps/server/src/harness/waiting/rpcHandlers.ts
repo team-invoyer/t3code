@@ -104,7 +104,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
         cards
           .restore(back)
           .pipe(
-            Effect.catch((error) => Effect.logError("Harness card not restored", { id, error })),
+            Effect.catch((error) => Effect.logError("Resolver card not restored", { id, error })),
           );
       const result = yield* accept(tickets, confirmation, card).pipe(
         Effect.mapError(ticketError("actOnCard")),

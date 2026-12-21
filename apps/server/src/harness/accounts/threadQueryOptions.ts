@@ -68,7 +68,7 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
   const router = yield* Effect.serviceOption(AccountRouter);
   if (Option.isNone(router)) {
     if (Option.isNone(yield* Effect.serviceOption(HarnessSessionRule))) return base;
-    return yield* new AccountRefused({ detail: "the Harness account router is not running" });
+    return yield* new AccountRefused({ detail: "the Resolver account router is not running" });
   }
   const placement = yield* router.value.placeThread({
     threadId: thread.id,
@@ -90,7 +90,7 @@ export const harnessGateOrRefuse = Effect.fn("HarnessAccounts.gateOrRefuse")(fun
   const gate = yield* Effect.serviceOption(HarnessGate);
   if (Option.isNone(gate) && Option.isSome(yield* Effect.serviceOption(HarnessSessionRule))) {
     return yield* new HarnessGateError({
-      detail: "The Harness gate is not running, so this session may not start.",
+      detail: "The Resolver gate is not running, so this session may not start.",
     });
   }
   return gate;

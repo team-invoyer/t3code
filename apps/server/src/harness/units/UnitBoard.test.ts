@@ -394,7 +394,7 @@ describe("reconcileWorking", () => {
         {
           unitId: idOf("Never delegated"),
           end: "cancelled",
-          report: "It never started: Harness restarted before it was delegated again.",
+          report: "It never started: Resolver restarted before it was delegated again.",
         },
       ]);
     }).pipe(Effect.provide(testLayer(recorded)));

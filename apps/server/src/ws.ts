@@ -3224,7 +3224,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               new OrchestrationV2DispatchCommandError({
                 commandId: command.commandId,
                 commandType: command.type,
-                message: "Only the owner answers questions in Harness.",
+                message: "Only the owner answers questions in Resolver.",
               }),
             )
           : Effect.void;

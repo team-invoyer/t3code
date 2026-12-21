@@ -1628,7 +1628,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     version: input.enabled === false ? null : "test",
     status: input.enabled === false ? "disabled" : "ready",
     auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in Harness settings." } : {}),
+    ...(input.enabled === false ? { message: "Provider is disabled in Resolver settings." } : {}),
     checkedAt: "2026-09-13T00:00:00.000Z",
     models:
       input.model === undefined
@@ -2751,7 +2751,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
-  it.effect("asks the Harness unit board first and launches only a started unit", () =>
+  it.effect("asks the Resolver unit board first and launches only a started unit", () =>
     Effect.gen(function* () {
       const commands: Array<OrchestrationV2ServerCommand> = [];
       const requests: Array<UnitRequest> = [];

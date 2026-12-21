@@ -39,7 +39,7 @@ function fakeClient(overrides: Partial<HarnessSettingsClient> = {}): HarnessSett
   };
 }
 
-describe("Harness settings", () => {
+describe("Resolver settings", () => {
   it("offers Claude and no other provider", async () => {
     await using screen = await render(
       <HarnessSettingsClientContext.Provider value={fakeClient()}>

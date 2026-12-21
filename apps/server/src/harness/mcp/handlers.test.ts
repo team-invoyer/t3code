@@ -38,7 +38,7 @@ const FREE = ThreadId.make("thread-free");
 
 const TASK = {
   ticket_id: "INVR-595",
-  title: "Harness on T3",
+  title: "Resolver on T3",
   internal_stage: 6,
   project: { id: 15, name: "invoyer admin" },
   scope: "S".repeat(FIELD_CHARS + 5),
@@ -249,7 +249,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
 
 const writes = (requests: ReadonlyArray<Seen>) => requests.filter((seen) => seen.method !== "GET");
 
-describe("Harness MCP tools", () => {
+describe("Resolver MCP tools", () => {
   it.effect("get_ticket reads the caller's own task and cuts long fields", () =>
     Effect.gen(function* () {
       const { call, requests } = yield* makeHarness();
@@ -439,7 +439,7 @@ describe("Harness MCP tools", () => {
           itemTitle: "Local shop",
           filledFields: ["username", "password"],
         });
-        assert.isTrue(logs.some((line) => line.includes("Harness credentials fill")));
+        assert.isTrue(logs.some((line) => line.includes("Resolver credentials fill")));
         const seen = JSON.stringify(result) + logs.join("\n");
         assert.notInclude(seen, SENTINEL);
         assert.notInclude(seen, "owner@example.test");

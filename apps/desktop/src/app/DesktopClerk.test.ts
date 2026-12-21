@@ -392,7 +392,7 @@ describe("DesktopClerk", () => {
     } as unknown as ElectronWindow.ElectronWindow["Service"];
     const nightly = {
       stageLabel: "Nightly",
-      execPath: NodePath.join(clerkStateDir, "Harness (Nightly)"),
+      execPath: NodePath.join(clerkStateDir, "Resolver (Nightly)"),
     };
 
     return Effect.gen(function* () {

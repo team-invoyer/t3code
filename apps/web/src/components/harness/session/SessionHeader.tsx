@@ -42,7 +42,7 @@ export function SessionHeader({
   const tabs: ReadonlyArray<{ readonly id: SessionTab; readonly label: string }> = [
     { id: "chat", label: gt`Chat` },
     { id: "interview", label: gt`Interview` },
-    { id: "smoke", label: gt`Smoke` },
+    { id: "smoke", label: gt`Testing` },
   ];
   // The rail never shows on smoke: the live view takes the room.
   const railToggleDisabled = tab === "smoke";

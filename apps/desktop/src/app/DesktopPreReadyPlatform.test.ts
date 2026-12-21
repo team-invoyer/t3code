@@ -129,7 +129,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/com.invoyer.Harness/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
         assert.include(identity.handler ?? "", "T3CODE_HOME='/home/alice/.t3-desktop'");
-        assert.include(identity.desktopEntry ?? "", "Name=Harness (Beta)");
+        assert.include(identity.desktopEntry ?? "", "Name=Resolver (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/harness;");
         assert.include(
           identity.desktopEntry ?? "",
@@ -151,7 +151,9 @@ describe("DesktopPreReadyPlatform", () => {
       vi.stubEnv("VITE_DEV_SERVER_URL", "");
       getSwitchValueMock.mockReturnValue("");
       const entryPath = "/xdg/applications/com.invoyer.Harness.desktop";
-      const files = new Map([[entryPath, "Exec=/Applications/Harness-0.1.8-x86_64.AppImage %U\n"]]);
+      const files = new Map([
+        [entryPath, "Exec=/Applications/Resolver-0.1.8-x86_64.AppImage %U\n"],
+      ]);
       readFileSyncMock.mockImplementation((path: string) => files.get(path) ?? "{}");
       writeFileSyncMock.mockImplementation((path: string, contents: string | Buffer) => {
         files.set(path, String(contents));
@@ -165,7 +167,7 @@ describe("DesktopPreReadyPlatform", () => {
               Layer.provide(
                 DesktopConfig.layerTest({
                   XDG_DATA_HOME: "/xdg",
-                  APPIMAGE: "/Applications/Harness-x86_64.AppImage",
+                  APPIMAGE: "/Applications/Resolver-x86_64.AppImage",
                   APPIMAGE_SILENT_INSTALL: relaunchedByUpdater,
                 }),
               ),
@@ -174,12 +176,12 @@ describe("DesktopPreReadyPlatform", () => {
           assert.deepEqual(
             symlinkSyncMock.mock.calls,
             restored
-              ? [["Harness-x86_64.AppImage", "/Applications/Harness-0.1.8-x86_64.AppImage"]]
+              ? [["Resolver-x86_64.AppImage", "/Applications/Resolver-0.1.8-x86_64.AppImage"]]
               : [],
           );
           assert.include(
             files.get("/xdg/com.invoyer.Harness/open-url"),
-            "app='/Applications/Harness-x86_64.AppImage'",
+            "app='/Applications/Resolver-x86_64.AppImage'",
           );
         }),
       ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));

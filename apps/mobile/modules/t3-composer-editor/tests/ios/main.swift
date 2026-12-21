@@ -120,7 +120,7 @@ do {
   let view = makeEditor("hello ")
   view.editor.selectedRange = NSRange(location: 6, length: 0)
   view.editor.setMarkedText("wor", selectedRange: NSRange(location: 3, length: 0))
-  check(view.editor.markedTextRange != nil, "Harness could not start a composition")
+  check(view.editor.markedTextRange != nil, "Resolver could not start a composition")
   let revision = view.onComposerChange.payloads.last?["eventCount"] as? Int ?? 0
   view.setControlledDocumentJson(document("", revision: revision, resetGeneration: 1))
   view.editor.unmarkText()
@@ -151,7 +151,7 @@ do {
   let draft = "hi! @README.md @README.md"
   let view = makeEditor("hi @README.md @README.md", tokensJson: mention("README.md", at: 3))
   let rendered = view.chip(at: 3)
-  check(rendered != nil, "Harness could not render the chip")
+  check(rendered != nil, "Resolver could not render the chip")
   view.editor.selectedRange = NSRange(location: 2, length: 0)
   view.editor.insertText("!")
   let revision = view.onComposerChange.payloads.last?["eventCount"] as? Int ?? 0

@@ -411,8 +411,10 @@ export function linkPairingNotice(
       };
     case "offline":
       return {
-        title: resolve(msg`${{ target }} is not online in Harness.`),
-        detail: resolve(msg("Start Harness there, then reconnect to link without a pairing code.")),
+        title: resolve(msg`${{ target }} is not online in Resolver.`),
+        detail: resolve(
+          msg("Start Resolver there, then reconnect to link without a pairing code."),
+        ),
         reconnect: true,
       };
   }

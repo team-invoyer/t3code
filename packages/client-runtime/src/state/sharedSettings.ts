@@ -15,7 +15,7 @@ export function supportsSharedSettingsSync(environment: {
   return environment.connection.phase === "connected" && environment.serverConfig !== null;
 }
 
-export const T3_TOOLS_TITLE = msg("Harness tools");
+export const T3_TOOLS_TITLE = msg("Resolver tools");
 export const alwaysAllowedCount = (count: number) => msg`${{ count }} always allowed`;
 
 export function projectToolApprovals(

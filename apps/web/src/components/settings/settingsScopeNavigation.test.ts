@@ -20,7 +20,7 @@ import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
 const checkoutSearch = {
   project: "repository:t3code",
   machine: "remote-server",
-  checkout: "remote-server:/home/user/Harness",
+  checkout: "remote-server:/home/user/Resolver",
 };
 
 function createSettingsRouter(initialEntry = "/settings/general") {

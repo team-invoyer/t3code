@@ -19,7 +19,7 @@ function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
   return <HarnessSourceProvider source={source}>{node}</HarnessSourceProvider>;
 }
 
-describe("Harness tool screens", () => {
+describe("Resolver tool screens", () => {
   it("refuses a new session for anything but a task code", async () => {
     const sessionPreview = vi.fn(mockHarnessSource.sessionPreview);
     const continueSession = vi.fn(mockHarnessSource.continueSession);
@@ -178,7 +178,7 @@ describe("Harness tool screens", () => {
   it("switches a scheduled task on only on the owner's click and shows an edited one as switched off", async () => {
     const scheduledApprove = vi.fn(mockHarnessSource.scheduledApprove);
     await using screen = await render(withSource({ scheduledApprove }, <ScheduledScreen />));
-    await expect.element(page.getByText("Weekly smoke of checkout")).toBeVisible();
+    await expect.element(page.getByText("Weekly testing of checkout")).toBeVisible();
 
     const edited = screen.container.querySelector('[data-scheduled-state="switchedOff"]');
     expect(edited?.textContent).toContain("Switched off: text changed");

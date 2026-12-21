@@ -42,7 +42,7 @@ const devPhone: HarnessPushDevice = {
 const pixel: HarnessPushDevice = { platform: "android", token: "fcm-token-1" };
 
 const alert = pushAlert("waiting", {
-  title: "INVR-595 · Harness on T3 coordinator",
+  title: "INVR-595 · Resolver on T3 coordinator",
   ticket: "INVR-595",
   threadId: "thread-1",
 });
@@ -139,7 +139,7 @@ describe("HarnessPush", () => {
       );
       assert.deepStrictEqual(JSON.parse(request.body), {
         aps: {
-          alert: { title: "INVR-595 · Harness on T3 coordinator", body: "Waiting on you" },
+          alert: { title: "INVR-595 · Resolver on T3 coordinator", body: "Waiting on you" },
           sound: "default",
         },
         body: { kind: "waiting", environmentId: "env-1", threadId: "thread-1", ticket: "INVR-595" },
@@ -177,7 +177,7 @@ describe("HarnessPush", () => {
       assert.deepStrictEqual(JSON.parse(send.body), {
         message: {
           token: "fcm-token-1",
-          notification: { title: "INVR-595 · Harness on T3 coordinator", body: "Waiting on you" },
+          notification: { title: "INVR-595 · Resolver on T3 coordinator", body: "Waiting on you" },
           data: {
             kind: "waiting",
             environmentId: "env-1",

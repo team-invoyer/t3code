@@ -196,7 +196,7 @@ it.effect("without the account router a thread keeps T3's own options", () =>
 );
 
 it.effect(
-  "in Harness mode a missing router or gate refuses the session instead of running it",
+  "in Resolver mode a missing router or gate refuses the session instead of running it",
   () =>
     Effect.gen(function* () {
       const refused = yield* harnessThreadQueryOptions(t3Options, thread, host).pipe(
@@ -274,7 +274,7 @@ it.effect("the owner's turn withdraws that thread's PushNotification wait, nothi
 );
 
 it.effect(
-  "every Harness session starts with the native host's folders denied for read and its socket folder for write",
+  "every Resolver session starts with the native host's folders denied for read and its socket folder for write",
   () =>
     Effect.gen(function* () {
       const hostFolders = [

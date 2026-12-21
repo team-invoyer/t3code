@@ -72,7 +72,7 @@ describe("InvoyerApi", () => {
       const [seen] = requests;
       assert.strictEqual(seen?.headers["authorization"], "Bearer inv_secret");
       assert.strictEqual(seen?.headers["accept"], "application/json");
-      assert.strictEqual(seen?.headers["user-agent"], "Harness");
+      assert.strictEqual(seen?.headers["user-agent"], "Resolver");
     }),
   );
 

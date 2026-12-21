@@ -91,7 +91,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Smoke runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
+  { id: "smoke-runs", label: msg("Testing runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
   {
     id: "council",
     label: msg("Council"),

@@ -760,7 +760,7 @@ it.effect(
           input: {},
         });
 
-        expect(headlessTab.profileWarning).toContain("no Harness window");
+        expect(headlessTab.profileWarning).toContain("no Resolver window");
         expect(desktopTab.profileWarning).toBeUndefined();
 
         const events = yield* (yield* Manager.PreviewManager).subscribeEvents;
@@ -773,7 +773,7 @@ it.effect(
           operation: "status",
           input: {},
         });
-        expect(popup.profileWarning).toContain("no Harness window");
+        expect(popup.profileWarning).toContain("no Resolver window");
       }),
     ).pipe(Effect.provide(layer)),
 );

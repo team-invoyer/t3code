@@ -2458,7 +2458,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               driver: MUSE_PROVIDER,
               providerThreadId: args.providerThread.id,
               checkpointId: args.target.checkpointId,
-              cause: "Muse Code does not support conversation rollback in Harness.",
+              cause: "Muse Code does not support conversation rollback in Resolver.",
             }),
           ),
         forkThread: (args) =>
@@ -2466,7 +2466,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             new ProviderAdapter.ProviderAdapterForkThreadError({
               driver: MUSE_PROVIDER,
               providerThreadId: args.sourceProviderThread.id,
-              cause: "Muse Code does not support native forks in Harness.",
+              cause: "Muse Code does not support native forks in Resolver.",
             }),
           ),
       };

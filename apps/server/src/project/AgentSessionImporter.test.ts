@@ -1081,7 +1081,7 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("Harness refuses the import and writes no thread", () =>
+it.effect("Resolver refuses the import and writes no thread", () =>
   Effect.gen(function* () {
     const events = yield* EventStore.EventStoreV2;
     const source = candidate(CODEX_MODEL_SELECTION, "harness");

@@ -103,7 +103,7 @@ it.effect("archives only root sessions without a task code, and a second run doe
   }),
 );
 
-it.effect("does nothing on a server without the Harness rule", () =>
+it.effect("does nothing on a server without the Resolver rule", () =>
   Effect.gen(function* () {
     const fake = fakeThreads();
     assert.strictEqual(yield* archiveCodelessThreads().pipe(Effect.provide(fake.layer)), 0);

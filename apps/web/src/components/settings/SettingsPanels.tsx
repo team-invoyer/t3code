@@ -2679,7 +2679,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data Harness collects.`
+              ? gt`How we handle your data, including the pseudonymous product usage data Resolver collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={
@@ -2694,7 +2694,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by Harness.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by Resolver.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

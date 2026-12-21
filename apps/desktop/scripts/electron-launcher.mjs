@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Harness (Dev)" : "Harness (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "Resolver (Dev)" : "Resolver (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.invoyer.harness.dev.${devBundleIdSuffix || "local"}`
   : "com.invoyer.harness";
@@ -268,8 +268,8 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Harness captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription: "Harness reads project files you open in the desktop app.",
+      "Resolver captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "Resolver reads project files you open in the desktop app.",
   };
 }
 

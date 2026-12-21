@@ -19,7 +19,7 @@ export function SmokeRunsPage() {
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
         <HarnessTopBar
-          title={gt`Smoke runs`}
+          title={gt`Testing runs`}
           subtitle={gt`${{ running }} running · ${{ signOff }} waits for sign-off · ${{ unfinished }} left unfinished`}
         />
         <HarnessContentCard>

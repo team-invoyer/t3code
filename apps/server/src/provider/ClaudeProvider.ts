@@ -800,7 +800,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Claude is disabled in Harness settings.",
+        message: "Claude is disabled in Resolver settings.",
       },
     });
   }
@@ -1046,7 +1046,7 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Claude is disabled in Harness settings.",
+          message: "Claude is disabled in Resolver settings.",
         },
       });
     }

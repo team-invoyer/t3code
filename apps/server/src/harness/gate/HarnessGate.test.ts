@@ -335,7 +335,7 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(root)));
   });
 
-  it.effect("refuses the Harness Keychain items and keychain dumps without asking", () =>
+  it.effect("refuses the Resolver Keychain items and keychain dumps without asking", () =>
     Effect.gen(function* () {
       const gate = yield* HarnessGate;
       const silent = owner({ type: "once" });

@@ -11,7 +11,7 @@ export class HarnessStateError extends Schema.TaggedError<HarnessStateError>()(
   { file: Schema.String, operation: Schema.String, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Harness state ${this.file} ${this.operation} failed: ${this.detail}.`;
+    return `Resolver state ${this.file} ${this.operation} failed: ${this.detail}.`;
   }
 }
 

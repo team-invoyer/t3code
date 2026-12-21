@@ -16,7 +16,7 @@ const T3_MCP_SERVER = "t3-code";
 
 /** What every Harness session is told on top of the owner's own instructions. */
 export const SESSION_RULES =
-  "This session runs inside the Harness app. Work in this folder, on a git branch of this repository. " +
+  "This session runs inside the Resolver app. Work in this folder, on a git branch of this repository. " +
   "Never create a git worktree, a clone or a copy of the project yourself: the app refuses it. " +
   "A sub-session in its own worktree comes only from mcp__ccd_session__start_session. " +
   "If the folder holds changes that are not yours, stop and ask the owner. " +

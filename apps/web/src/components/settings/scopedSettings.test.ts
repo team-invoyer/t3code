@@ -261,7 +261,7 @@ describe("scoped settings writes", () => {
     const unsupported = [
       {
         label: server.label,
-        message: "This environment does not support this setting. Update Harness on it.",
+        message: "This environment does not support this setting. Update Resolver on it.",
       },
     ];
 
@@ -288,7 +288,7 @@ describe("scoped settings writes", () => {
         upgradedLaptop({ reviewGuidesEnabled: true }),
       );
       expect(result.failed).toHaveLength(1);
-      expect(result.failed[0]!.message).not.toContain("Update Harness on it");
+      expect(result.failed[0]!.message).not.toContain("Update Resolver on it");
     });
 
     it("accepts a write that matches what the environment already had", async () => {

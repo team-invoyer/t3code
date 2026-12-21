@@ -971,7 +971,7 @@ export function ReadAloudSettingsSection() {
                     ? readAloudController.stop()
                     : void readAloudController.start(
                         "read-aloud-preview",
-                        gt`This is Harness. Your agent’s response is ready to read aloud.`,
+                        gt`This is Resolver. Your agent’s response is ready to read aloud.`,
                         settings,
                       )
                 }

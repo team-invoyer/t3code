@@ -163,11 +163,11 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
     }
     if (outcome === "drop") {
       yield* removeToken(device.token);
-      yield* Effect.logInfo("Harness push: dropped a device whose token is gone", {
+      yield* Effect.logInfo("Resolver push: dropped a device whose token is gone", {
         platform: device.platform,
       });
     } else if (outcome !== "sent") {
-      yield* Effect.logWarning("Harness push not delivered", {
+      yield* Effect.logWarning("Resolver push not delivered", {
         platform: device.platform,
         outcome,
       });
@@ -196,7 +196,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
     yield* notices.put({
       topic: PUSH_OFF_TOPIC,
       title: "Phone alerts are off",
-      body: `A phone registered for alerts, but this host has no ${missing.join(" and no ")}. Set them in Harness settings or the environment.`,
+      body: `A phone registered for alerts, but this host has no ${missing.join(" and no ")}. Set them in Resolver settings or the environment.`,
       threadId: null,
     });
   });
@@ -211,7 +211,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
       if (devices.length === 0) return;
       const config = yield* input.config;
       yield* hint(devices, config).pipe(
-        Effect.catch((error) => Effect.logWarning("Harness push hint not updated", { error })),
+        Effect.catch((error) => Effect.logWarning("Resolver push hint not updated", { error })),
       );
       const environmentId = yield* input.environmentId;
       yield* Effect.forEach(
@@ -219,7 +219,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
         (device) =>
           sendTo(device, alert, config, environmentId).pipe(
             Effect.catchCause((cause) =>
-              Effect.logWarning("Harness push send failed", {
+              Effect.logWarning("Resolver push send failed", {
                 platform: device.platform,
                 cause,
               }),
@@ -230,7 +230,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
         { discard: true },
       );
     },
-    Effect.catchCause((cause) => Effect.logWarning("Harness push alert failed", { cause })),
+    Effect.catchCause((cause) => Effect.logWarning("Resolver push alert failed", { cause })),
   );
   const worker = yield* makeDrainableWorker(deliver);
 
@@ -250,7 +250,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
       );
       const config = yield* input.config;
       yield* hint(yield* devicesNow, config).pipe(
-        Effect.catch((error) => Effect.logWarning("Harness push hint not updated", { error })),
+        Effect.catch((error) => Effect.logWarning("Resolver push hint not updated", { error })),
       );
       return device.platform === "ios" ? config.apns !== null : config.fcm !== null;
     }),
@@ -258,7 +258,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
       yield* removeToken(token);
       const config = yield* input.config;
       yield* hint(yield* devicesNow, config).pipe(
-        Effect.catch((error) => Effect.logWarning("Harness push hint not updated", { error })),
+        Effect.catch((error) => Effect.logWarning("Resolver push hint not updated", { error })),
       );
     }),
     alert: Effect.fn("HarnessPush.alert")(function* (alert) {
