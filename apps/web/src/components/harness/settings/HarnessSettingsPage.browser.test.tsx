@@ -24,6 +24,17 @@ function fakeClient(overrides: Partial<HarnessSettingsClient> = {}): HarnessSett
     setProjectsRoot: async () => undefined,
     credentials: { kind: "ready", value: { unlockedUntil: "2099-01-01T10:00:00.000Z" } },
     lockCredentials: async () => undefined,
+    claudeModel: {
+      kind: "ready",
+      value: {
+        selected: null,
+        models: [
+          { slug: "claude-opus-5-5", name: "Opus 5.5" },
+          { slug: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+        ],
+      },
+    },
+    setClaudeModel: () => undefined,
     ...overrides,
   };
 }
@@ -42,6 +53,20 @@ describe("Harness settings", () => {
     }
     for (const gone of ["T3 Connect", "Devices", "Sharing"]) expect(text).not.toContain(gone);
     await expect.element(page.getByText("~/Code")).toBeVisible();
+  });
+
+  it("the session model reads Claude default when unset and saves a picked model", async () => {
+    const setClaudeModel = vi.fn((_model: string | null) => undefined);
+    await using _screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient({ setClaudeModel })}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    const trigger = page.getByRole("combobox", { name: "Session model" });
+    await expect.element(trigger).toHaveTextContent("Claude default");
+    await userEvent.click(trigger);
+    await userEvent.click(page.getByRole("option", { name: "Sonnet 5.5" }));
+    expect(setClaudeModel).toHaveBeenCalledExactlyOnceWith("claude-sonnet-5-5");
   });
 
   it("Lock now locks the 1Password cache", async () => {

@@ -3,9 +3,13 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   CommandId,
+  DEFAULT_MODEL,
+  DEFAULT_MODEL_BY_PROVIDER,
+  defaultInstanceIdForDriver,
   MessageId,
   ThreadId,
   isListedThreadLineage,
+  ProviderDriverKind,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
@@ -35,6 +39,13 @@ import { PARKED_TOPIC } from "./UnitBoard.ts";
 
 const failWith = (operation: string) => (cause: { readonly message: string }) =>
   new HarnessEngineError({ operation, detail: cause.message });
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+// Harness Settings leaves the model unset for "Claude default": the same model T3 opens Claude with.
+const CLAUDE_DEFAULT_MODEL_SELECTION = {
+  instanceId: defaultInstanceIdForDriver(CLAUDE_DRIVER),
+  model: DEFAULT_MODEL_BY_PROVIDER[CLAUDE_DRIVER] ?? DEFAULT_MODEL,
+};
 
 const coordinatorState = (shell: OrchestrationV2ThreadShell): HarnessCoordinatorState =>
   shell.pendingRuntimeRequest !== null
@@ -93,12 +104,6 @@ export const make = Effect.gen(function* () {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(failWith("startTicketSession")),
     );
-    if (current.defaultModelSelection === null) {
-      return yield* new HarnessEngineError({
-        operation: "startTicketSession",
-        detail: "no default model is set",
-      });
-    }
     // Marked before it exists, so its first turn already runs without Chrome on a token account.
     const threadId = ThreadId.make(
       `thread:${input.unattended ? "harness-night" : "harness-ticket"}:${NodeCrypto.randomUUID()}`,
@@ -114,7 +119,7 @@ export const make = Effect.gen(function* () {
         threadId,
         projectId: project.value.id,
         title: input.title,
-        modelSelection: current.defaultModelSelection,
+        modelSelection: current.defaultModelSelection ?? CLAUDE_DEFAULT_MODEL_SELECTION,
         runtimeMode: current.defaultRuntimeMode,
         interactionMode: "default",
         workspaceStrategy: { type: "root" },

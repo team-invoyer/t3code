@@ -24667,6 +24667,8 @@
   "1a11f9bb714ede9c": "Ready to archive",
   "19aff4647ccfe6ae": "merged, idle, branch kept",
   "0655e16549e03538": "Kept: coordinators, anything working or waiting on you",
+  "a88fd1308133c66d": "Claude default",
+  "073000fe48c44900": "Session model",
   "977162de96dabe4c": "Claude",
   "6136820ac28050cf": "Every session runs on Claude Code. No other provider is offered here.",
   "99dc2bc33b72657d": "Accounts",
@@ -24675,6 +24677,7 @@
     ". A session moves to another account when its 5 h window runs out."
   ],
   "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
+  "f0dc0d19571be225": "Ticket sessions and night runs start on this model.",
   "310e0f718d9f195f": "Invoyer",
   "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
   "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",

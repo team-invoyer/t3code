@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  ProjectId,
+  ProviderDriverKind,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,6 +31,7 @@ interface Launch {
   readonly createdBy?: string;
   readonly creationSource?: string;
   readonly initialMessage?: { readonly text: string };
+  readonly modelSelection?: unknown;
 }
 
 const shell = (
@@ -66,6 +72,7 @@ const services = (
   shells: Array<ReturnType<typeof shell>> = [],
   /** The launched thread shows in the shells only when the test adds it, as a lagging projection does. */
   lagging = false,
+  defaultModelSelection: unknown = { instanceId: "claudeAgent", model: "claude-opus-5-5" },
 ) => {
   const dispatched: Array<unknown> = [];
   const launched: Array<Launch> = [];
@@ -106,7 +113,7 @@ const services = (
     } as never),
     Layer.succeed(ServerSettingsService, {
       getSettings: Effect.succeed({
-        defaultModelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+        defaultModelSelection,
         defaultRuntimeMode: "full-access",
       }),
     } as never),
@@ -191,6 +198,29 @@ describe("live HarnessEngine", () => {
       });
       assert.deepStrictEqual(recorded.order, ["launch"]);
       assert.deepStrictEqual(recorded.unattended, []);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("with no default model, owner and night starts both run on Claude's default", () => {
+    const recorded = services([], false, null);
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      for (const unattended of [false, true]) {
+        yield* engine.startTicketSession({
+          code: "INVR-7",
+          title: "INVR-7 Work",
+          folder: "/work/invr",
+          unattended,
+        });
+      }
+      const claudeDefault = {
+        instanceId: "claudeAgent",
+        model: DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
+      };
+      assert.deepStrictEqual(
+        recorded.launched.map((launch) => launch.modelSelection),
+        [claudeDefault, claudeDefault],
+      );
     }).pipe(Effect.provide(recorded.layer));
   });
 

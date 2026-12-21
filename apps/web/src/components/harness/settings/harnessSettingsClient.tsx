@@ -1,9 +1,17 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { CredentialsStatus } from "@t3tools/contracts/credentialVault";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { createContext, useContext, type ReactNode } from "react";
 
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  usePrimaryEnvironmentId,
+} from "~/state/environments";
 import { issueTrackerEnvironment } from "~/state/issueTrackers";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -19,6 +27,12 @@ export interface InvoyerConnection {
   readonly detail: string | null;
 }
 
+/** The model ticket sessions start on; `selected: null` is "Claude default". */
+export interface ClaudeModelChoice {
+  readonly selected: string | null;
+  readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string }>;
+}
+
 /** Secrets only travel client → server here; no read returns a token. */
 export interface HarnessSettingsClient {
   readonly invoyer: HarnessDataState<InvoyerConnection>;
@@ -27,6 +41,8 @@ export interface HarnessSettingsClient {
   readonly setProjectsRoot: (root: string) => Promise<void>;
   readonly credentials: HarnessDataState<CredentialsStatus>;
   readonly lockCredentials: () => Promise<void>;
+  readonly claudeModel: HarnessDataState<ClaudeModelChoice>;
+  readonly setClaudeModel: (model: string | null) => void;
 }
 
 const notWired = () => Promise.reject(new Error("This server does not serve it yet."));
@@ -38,6 +54,8 @@ const UNWIRED_SETTINGS_CLIENT: HarnessSettingsClient = {
   setProjectsRoot: notWired,
   credentials: { kind: "unwired" },
   lockCredentials: notWired,
+  claudeModel: { kind: "unwired" },
+  setClaudeModel: () => undefined,
 };
 
 export const HarnessSettingsClientContext =
@@ -102,12 +120,44 @@ function InvoyerProvider(props: { environmentId: EnvironmentId; children: ReactN
   );
 }
 
+const CLAUDE_INSTANCE = defaultInstanceIdForDriver(ProviderDriverKind.make("claudeAgent"));
+
+/** The server's own default model setting, offered with the models its Claude instance lists. */
+function ClaudeModelProvider(props: { environmentId: EnvironmentId; children: ReactNode }) {
+  const outer = useHarnessSettingsClient();
+  const selection = usePrimarySettings((settings) => settings.defaultModelSelection);
+  const updateSettings = useUpdatePrimarySettings();
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(props.environmentId);
+  const claude = providers?.find((provider) => provider.instanceId === CLAUDE_INSTANCE);
+  const claudeModel: HarnessDataState<ClaudeModelChoice> =
+    providers === undefined
+      ? { kind: "loading" }
+      : {
+          kind: "ready",
+          value: {
+            selected: selection?.model ?? null,
+            models: (claude?.models ?? []).map(({ slug, name }) => ({ slug, name })),
+          },
+        };
+  const setClaudeModel = (model: string | null) =>
+    updateSettings({
+      defaultModelSelection: model === null ? null : { instanceId: CLAUDE_INSTANCE, model },
+    });
+  return (
+    <HarnessSettingsClientContext.Provider value={{ ...outer, claudeModel, setClaudeModel }}>
+      {props.children}
+    </HarnessSettingsClientContext.Provider>
+  );
+}
+
 /** Invoyer rides on the issue-tracker RPCs that already exist; the rest waits for wiring. */
 export function HarnessSettingsLiveProvider({ children }: { readonly children: ReactNode }) {
   const environmentId = usePrimaryEnvironmentId();
   return environmentId === null ? (
     children
   ) : (
-    <InvoyerProvider environmentId={environmentId}>{children}</InvoyerProvider>
+    <InvoyerProvider environmentId={environmentId}>
+      <ClaudeModelProvider environmentId={environmentId}>{children}</ClaudeModelProvider>
+    </InvoyerProvider>
   );
 }
