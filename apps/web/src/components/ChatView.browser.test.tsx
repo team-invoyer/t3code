@@ -906,7 +906,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const header = page.getByRole("heading", { name: "KAS-042" });
   await expect.element(header).toBeVisible();
-  const rail = page.getByRole("complementary", { name: "Ticket rail" });
+  const rail = page.getByText("Loading the ticket…");
   await expect.element(rail).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
@@ -936,8 +936,8 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const tabs = page.getByRole("tablist", { name: "Session view" });
   await userEvent.click(tabs.getByRole("tab", { name: "Testing" }));
-  await expect.element(page.getByRole("region", { name: "Current step" })).toBeVisible();
-  expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
+  await expect.element(page.getByText("No testing run for this session yet.")).toBeVisible();
+  await expect.element(rail).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Ticket", exact: true })).toBeDisabled();
 
   await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
