@@ -73,7 +73,7 @@ function useRuleCopy(): Record<HarnessRule, RuleCopy> {
       yours: true,
     },
     smokeTest: {
-      name: gt`Smoke gate script`,
+      name: gt`Testing gate script`,
       refuses: gt`Commands while the gate's own script fails to run`,
       help: gt`Repair the hook. The reason has its error.`,
       yours: true,
@@ -133,7 +133,7 @@ export function RulesView({
             </HarnessNotice>
           ) : (
             <div className="overflow-x-auto rounded-harness-card border border-border">
-              <table className="w-full min-w-250 table-fixed text-left">
+              <table className="w-full min-w-270 table-fixed text-left">
                 <thead>
                   <tr className="text-2xs/3.5 text-label-secondary [&>th]:border-b [&>th]:border-border [&>th]:px-3 [&>th]:py-1.5 [&>th]:font-medium">
                     <th scope="col" className="w-46">
@@ -147,6 +147,9 @@ export function RulesView({
                     </th>
                     <th scope="col" className="w-20 text-right">
                       <T>Asked you</T>
+                    </th>
+                    <th scope="col" className="w-24 text-right">
+                      <T>Let through</T>
                     </th>
                     <th scope="col" className="w-68">
                       <T>Last reason</T>
@@ -182,6 +185,9 @@ export function RulesView({
                           {row.count}
                         </td>
                         <td className="text-right font-mono text-label-secondary">{row.asked}</td>
+                        <td className="text-right font-mono text-label-secondary">
+                          {row.letThrough}
+                        </td>
                         <td className="wrap-anywhere text-label-secondary">
                           {row.lastReason ?? <T>none given</T>}
                           <span className="block text-2xs/3.5 text-label-tertiary">

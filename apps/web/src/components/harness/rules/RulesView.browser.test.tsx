@@ -19,10 +19,19 @@ const REPORT: HarnessRulesReport = {
       source: "smoke_gate.py, protect-paths.sh",
       count: 4,
       asked: 0,
+      letThrough: 0,
       lastReason: "push blocked. No smoke-test PASS for this exact content.",
       lastAt: AT,
     },
-    { rule: "servers", source: null, count: 1, asked: 3, lastReason: null, lastAt: AT },
+    {
+      rule: "servers",
+      source: null,
+      count: 1,
+      asked: 3,
+      letThrough: 2,
+      lastReason: null,
+      lastAt: AT,
+    },
   ],
 };
 
@@ -33,7 +42,7 @@ async function wideWindow() {
 }
 
 describe("Rules & gates", () => {
-  it("lists what each rule refused and asked, with whose rule it is", async () => {
+  it("lists what each rule refused, asked and let through, with whose rule it is", async () => {
     await using _window = await wideWindow();
     await using screen = await render(<RulesView report={REPORT} error={null} />, {
       router: "/rules",
@@ -42,12 +51,15 @@ describe("Rules & gates", () => {
     const rows = [...screen.container.querySelectorAll("tbody tr")].map((row) =>
       [...row.children].map((cell) => cell.textContent ?? ""),
     );
-    expect(rows.map(([rule, , refused, asked]) => [rule, refused, asked])).toEqual([
-      ["Sign-off gatesmoke_gate.py, protect-paths.sh", "4", "0"],
-      ["Server commandsResolver's own gate", "1", "3"],
+    expect(
+      rows.map(([rule, , refused, asked, through]) => [rule, refused, asked, through]),
+    ).toEqual([
+      ["Sign-off gatesmoke_gate.py, protect-paths.sh", "4", "0", "0"],
+      ["Server commandsResolver's own gate", "1", "3", "2"],
     ]);
-    expect(rows[0]![4]).toContain("No smoke-test PASS for this exact content.");
-    expect(rows[1]![4]).toContain("none given");
+    await expect.element(screen.getByRole("columnheader", { name: "Let through" })).toBeVisible();
+    expect(rows[0]![5]).toContain("No smoke-test PASS for this exact content.");
+    expect(rows[1]![5]).toContain("none given");
     await expect.element(screen.getByText(/counted your own hooks since/)).toBeVisible();
     // The mock's figure had no source.
     await expect.element(screen.getByText(/passed without you/)).not.toBeInTheDocument();
@@ -56,7 +68,14 @@ describe("Rules & gates", () => {
   it("says testing in its own words and leaves a hook's words as written", async () => {
     await using _window = await wideWindow();
     const reason = "production smoke test FAILED. No smoke-pass <tree> yet.";
-    const row = { source: "smoke_gate.py", count: 1, asked: 0, lastReason: reason, lastAt: AT };
+    const row = {
+      source: "smoke_gate.py",
+      count: 1,
+      asked: 0,
+      letThrough: 0,
+      lastReason: reason,
+      lastAt: AT,
+    };
     const rules = ["signOff", "productionSmoke", "smokeTest"] as const;
     await using screen = await render(
       <RulesView
@@ -69,7 +88,7 @@ describe("Rules & gates", () => {
     const rows = [...screen.container.querySelectorAll("tbody tr")].map((element) =>
       [...element.children].map((cell) => cell.textContent ?? ""),
     );
-    expect(rows.map(([name, refuses, , , , help]) => [name, refuses, help])).toEqual([
+    expect(rows.map(([name, refuses, , , , , help]) => [name, refuses, help])).toEqual([
       [
         "Sign-off gatesmoke_gate.py",
         "Commits, pushes and pull requests without a testing PASS you confirmed",
@@ -80,14 +99,13 @@ describe("Rules & gates", () => {
         "Work after a failed or blocked production test",
         "Tell the session how to go on.",
       ],
-      // Named after the owner's file, smoke-gate.sh.
       [
-        "Smoke gate scriptsmoke_gate.py",
+        "Testing gate scriptsmoke_gate.py",
         "Commands while the gate's own script fails to run",
         "Repair the hook. The reason has its error.",
       ],
     ]);
-    for (const cells of rows) expect(cells[4]!.startsWith(reason)).toBe(true);
+    for (const cells of rows) expect(cells[5]!.startsWith(reason)).toBe(true);
   });
 
   it("tells a quiet week from a failed read", async () => {

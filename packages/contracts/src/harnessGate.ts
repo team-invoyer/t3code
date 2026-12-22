@@ -87,7 +87,10 @@ export const HarnessRulesReport = Schema.Struct({
       count: Schema.Int,
       /** Questions the rule put to the owner, answered or not. */
       asked: Schema.Int,
+      /** Questions the owner answered with yes. What the gate lets through on its own is not here. */
+      letThrough: Schema.Int,
       lastReason: Schema.NullOr(Schema.String),
+      /** When the last reason was given; without a reason, when the rule last refused or asked. */
       lastAt: Schema.Number,
     }),
   ),

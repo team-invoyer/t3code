@@ -43,7 +43,7 @@ export const ticketPostComment = createEnvironmentRpcCommand(connectionAtomRunti
             (m) =>
               ({
                 outcome: "not_confirmed",
-                message: m(msg("The connection dropped before the answer arrived.")),
+                message: m(msg("No usable answer came back.")),
                 code: input.code,
               }) satisfies TicketWriteResult,
           ),

@@ -1,9 +1,15 @@
-import { HARNESS_COUNCIL_WS_METHODS, HarnessCouncilRpcs } from "@t3tools/contracts/harnessCouncil";
 import { assert, describe, it } from "@effect/vitest";
+import {
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  RpcScopeAuthorization,
+} from "@t3tools/contracts";
+import { HARNESS_COUNCIL_WS_METHODS, HarnessCouncilRpcs } from "@t3tools/contracts/harnessCouncil";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import { baseLayer } from "../units/testEngine.testkit.ts";
 import * as CouncilStore from "./CouncilStore.ts";
 import { harnessCouncilRpcHandlers } from "./rpcHandlers.ts";
@@ -26,6 +32,22 @@ const listed = Effect.gen(function* () {
 });
 
 describe("CouncilStore", () => {
+  it.effect("answers only a client that may read sessions", () =>
+    Effect.gen(function* () {
+      const clientWith = (
+        scope: typeof AuthOrchestrationReadScope | typeof AuthSettingsWriteScope,
+      ) =>
+        RpcTest.makeClient(HarnessCouncilRpcs.middleware(RpcScopeAuthorization)).pipe(
+          Effect.provide(Layer.merge(harnessCouncilRpcHandlers, RpcAuthorization.layer([scope]))),
+        );
+      const reader = yield* clientWith(AuthOrchestrationReadScope);
+      assert.deepStrictEqual(yield* reader[HARNESS_COUNCIL_WS_METHODS.list]({}), []);
+      const other = yield* clientWith(AuthSettingsWriteScope);
+      const refused = yield* other[HARNESS_COUNCIL_WS_METHODS.list]({}).pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "EnvironmentAuthorizationError");
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
   it.effect("lists newest first, a repeated round once and in its new place", () =>
     Effect.gen(function* () {
       const store = yield* CouncilStore.CouncilStore;

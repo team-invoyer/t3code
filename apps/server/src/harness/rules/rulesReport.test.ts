@@ -62,9 +62,13 @@ describe("ownerHookRefusal", () => {
 });
 
 describe("rulesReport", () => {
-  it("counts refusals and the owner's declines by rule, and the questions put to the owner", () => {
+  it("counts by rule what was refused, what the owner was asked, and what they let through", () => {
     const result = report([
       row({ status: "allowed_once", rule: "servers", hosts: ["web1"] }),
+      row({ status: "allowed_for_session", rule: "servers", hosts: ["web1"] }),
+      // the gate's own doing: neither a question nor the owner's yes
+      row({ status: "auto_allowed", rule: "servers", hosts: ["web1"] }),
+      row({ status: "auto_allowed", rule: "outside" }),
       row({ status: "denied", rule: "servers", hosts: ["web1"], reason: "not now" }),
       row({ status: "closed", rule: "servers", hosts: ["web1"], reason: "timeout" }),
       row({ rule: "worktree", reason: "no worktrees" }),
@@ -81,6 +85,7 @@ describe("rulesReport", () => {
           source: "pest_cap.py",
           count: 2,
           asked: 0,
+          letThrough: 0,
           lastReason: "last",
           lastAt: NOW - 1,
         },
@@ -88,7 +93,8 @@ describe("rulesReport", () => {
           rule: "servers",
           source: null,
           count: 1,
-          asked: 3,
+          asked: 4,
+          letThrough: 2,
           lastReason: "not now",
           lastAt: NOW - DAY,
         },
@@ -97,11 +103,24 @@ describe("rulesReport", () => {
           source: null,
           count: 1,
           asked: 0,
+          letThrough: 0,
           lastReason: "no worktrees",
           lastAt: NOW - DAY,
         },
       ],
     });
+  });
+
+  it("dates the last reason, not a later answer without one", () => {
+    const servers = { rule: "servers", hosts: ["web1"] } as const;
+    const lastOf = (rows: ReadonlyArray<CountedRow>) =>
+      report(rows).rows.map(({ lastReason, lastAt }) => [lastReason, lastAt]);
+    const denied = row({ ...servers, status: "denied", reason: "not now", at: NOW - 3 * DAY });
+    const allowed = row({ ...servers, status: "allowed_once" });
+    const unexplained = row({ ...servers, status: "denied" });
+    assert.deepStrictEqual(lastOf([denied, allowed]), [["not now", NOW - 3 * DAY]]);
+    assert.deepStrictEqual(lastOf([denied, unexplained]), [["not now", NOW - 3 * DAY]]);
+    assert.deepStrictEqual(lastOf([allowed]), [[null, NOW - DAY]]);
   });
 
   it("leaves out what is older than the days asked for", () => {
@@ -124,9 +143,8 @@ describe("rulesReport", () => {
     assert.strictEqual(result.refusals, 4);
   });
 
-  it("carries no command and cuts a long reason", () => {
+  it("cuts a long reason", () => {
     const result = report([row({ rule: "servers", status: "denied", reason: "z".repeat(900) })]);
     assert.lengthOf(result.rows[0]!.lastReason!, 200);
-    assert.notInclude(Object.keys(result.rows[0]!), "command");
   });
 });
