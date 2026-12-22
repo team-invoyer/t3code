@@ -41,7 +41,8 @@ export interface TodayWait {
   readonly threadId: EnvironmentThreadShell["id"];
   readonly title: string;
   readonly branch: string | null;
-  readonly kind: OwnerRequest;
+  /** `settings`: it cannot start before the owner approves its folder's settings. */
+  readonly kind: OwnerRequest | "settings";
   readonly since: string;
 }
 
@@ -53,18 +54,30 @@ export interface TodaySession {
   readonly activeAt: string;
 }
 
-/** Threads that wait on the owner (oldest first) and threads at work (latest first). */
-export function todayThreads(shells: ReadonlyArray<EnvironmentThreadShell>) {
+/**
+ * Threads that wait on the owner (oldest first) and threads at work (latest first). `settingsHolds`
+ * lists the sessions each folder's unapproved settings hold; a folder is one thing to decide.
+ */
+export function todayThreads(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  settingsHolds: ReadonlyArray<ReadonlyArray<EnvironmentThreadShell>> = [],
+) {
   const waits: TodayWait[] = [];
   const sessions: TodaySession[] = [];
   const requests = ownerRequests(shells);
+  const baseOf = (shell: EnvironmentThreadShell) => ({
+    environmentId: shell.environmentId,
+    threadId: shell.id,
+    title: shell.title,
+    branch: shell.branch,
+  });
+  for (const [shell] of settingsHolds) {
+    if (shell !== undefined) {
+      waits.push({ ...baseOf(shell), kind: "settings", since: shell.updatedAt });
+    }
+  }
   for (const shell of shells) {
-    const base = {
-      environmentId: shell.environmentId,
-      threadId: shell.id,
-      title: shell.title,
-      branch: shell.branch,
-    };
+    const base = baseOf(shell);
     const kind = requests.get(shell);
     if (kind !== undefined) {
       waits.push({ ...base, kind, since: shell.pendingUserInputAt ?? shell.updatedAt });

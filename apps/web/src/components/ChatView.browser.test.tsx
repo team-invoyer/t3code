@@ -25,6 +25,10 @@ import {
   type CcdTurnEvent,
 } from "@t3tools/contracts/harnessCcd";
 import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
+import {
+  HARNESS_WAITING_WS_METHODS,
+  type HarnessSettingsCard,
+} from "@t3tools/contracts/harnessWaiting";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -662,6 +666,49 @@ it.each([
     await vi.waitFor(() => expect(row()).toBeNull());
   },
 );
+
+it("counts and lists settings that hold a session as soon as it is held, and no longer once approved", async () => {
+  const session = {
+    ...harnessThread("thread-held-by-settings", "KAS-142"),
+    issues: [invoyerLink("KAS-142")],
+  };
+  using _environment = installFakeEnvironment([session]);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  // Wide enough for the sidebar.
+  await page.viewport(1440, 900);
+  const folder = "~/Code/akieron-com";
+  let cards: ReadonlyArray<HarnessSettingsCard> = [];
+  using _cards = answerRpc(HARNESS_WAITING_WS_METHODS.settingsCards, () => Effect.succeed(cards));
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/today"] }));
+  await using screen = await openApp("/today", router);
+  const badge = () => screen.container.querySelector('[data-harness-nav="waiting"]')?.textContent;
+  await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
+  expect(badge()).toBe("Waiting on you");
+
+  cards = [
+    {
+      folder,
+      sources: [{ path: `${folder}/.claude/settings.local.json`, text: "{}" }],
+      seen: "seen-1",
+      threadIds: [session.id],
+    },
+  ];
+  updateThread({ ...session, lastError: "The owner has not approved the Claude settings." });
+  await expect.element(page.getByText("1 thing waits on you")).toBeVisible();
+  expect(badge()).toBe("Waiting on you1");
+  await userEvent.click(page.getByRole("main").getByRole("link", { name: "Open", exact: true }));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/waiting"));
+  const row = () => screen.container.querySelector("[data-harness-waiting-item^=settings]");
+  await vi.waitFor(() => expect(row()?.textContent).toContain("KAS-142"));
+
+  cards = [];
+  updateThread(session);
+  await vi.waitFor(() => expect(row()).toBeNull());
+  expect(badge()).toBe("Waiting on you");
+});
 
 // A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
 // Tickets reads the plan alone, Today with the open sessions' tickets.

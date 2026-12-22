@@ -146,7 +146,7 @@ function AllClear() {
 
 function WaitIcon({ kind }: { readonly kind: TodayWait["kind"] }) {
   const path =
-    kind === "approval" ? (
+    kind === "approval" || kind === "settings" ? (
       <>
         <path d="M9 2L15 4.5V8.5C15 12 12.5 14.8 9 16C5.5 14.8 3 12 3 8.5V4.5L9 2Z" />
         <path d="M6.5 9L8.3 10.8L11.5 7.3" />
@@ -189,6 +189,8 @@ function useWaitKindLabel(kind: TodayWait["kind"]) {
       return gt`Action needed`;
     case "request":
       return gt`Guest message waiting`;
+    case "settings":
+      return gt`Approve the folder's hooks and permissions`;
   }
 }
 
@@ -199,7 +201,7 @@ function WaitsList({ waits }: { readonly waits: ReadonlyArray<TodayWait> }) {
       data-harness-waits=""
     >
       {waits.map((wait) => (
-        <WaitRow key={`${wait.environmentId}:${wait.threadId}`} wait={wait} />
+        <WaitRow key={`${wait.environmentId}:${wait.threadId}:${wait.kind}`} wait={wait} />
       ))}
     </div>
   );
@@ -227,10 +229,14 @@ function WaitRow({ wait }: { readonly wait: TodayWait }) {
           size="xs"
           variant="outline"
           render={
-            <Link
-              to="/$environmentId/$threadId"
-              params={{ environmentId: wait.environmentId, threadId: wait.threadId }}
-            />
+            wait.kind === "settings" ? (
+              <Link to="/waiting" />
+            ) : (
+              <Link
+                to="/$environmentId/$threadId"
+                params={{ environmentId: wait.environmentId, threadId: wait.threadId }}
+              />
+            )
           }
         >
           <T>Open</T>

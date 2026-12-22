@@ -5,7 +5,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 
-import { useHarnessConnectionProblem } from "../waiting/harnessWaitingData";
+import { useHarnessConnectionProblem, useSettingsHolds } from "../waiting/harnessWaitingData";
 import { HarnessSidebar } from "./HarnessSidebar";
 import { ownerRequests, ownListStatus, sidebarSessions } from "./sidebarSessions";
 
@@ -14,7 +14,7 @@ export function HarnessAppSidebar() {
   const shells = useQuietThreadShells();
   const connectionProblem = useHarnessConnectionProblem();
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
-  const waiting = ownerRequests(shells).size;
+  const waiting = ownerRequests(shells).size + useSettingsHolds().length;
   const working = shells.filter((shell) => ownListStatus(shell) === "working").length;
   return (
     <HarnessSidebar

@@ -252,6 +252,8 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  /** Makes this a thread whose last turn could not start, for this reason. */
+  readonly lastError?: string;
   readonly id: ThreadId;
   readonly title: string;
   /** The branch recorded on the thread; defaults to main. */
@@ -402,7 +404,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     latestRunId: latest?.id ?? null,
     activeRunId: latest?.status === "running" ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest?.status ?? "idle",
+    status: thread.lastError === undefined ? (latest?.status ?? "idle") : "failed",
+    ...(thread.lastError === undefined ? {} : { lastError: thread.lastError }),
     pendingRuntimeRequest: pending
       ? { id: pending.id, kind: pending.kind, createdAt: pending.createdAt }
       : null,
