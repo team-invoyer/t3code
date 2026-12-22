@@ -6,8 +6,18 @@ export type Column = "working" | "parked" | "done" | "merged";
 export type UnitEnd = "completed" | "failed" | "cancelled" | "interrupted";
 
 const NOTE_CHARS = 140;
-/** A "Parked…" answer that parks nothing, as the whole text after the colon or a whole item. */
-const NONE = /^(?:none|nothing|no|no questions|n\/a|na|-|–|—|0)\.?$/iu;
+const PLAN_TOPIC = String.raw`(?:rulings|decisions|deviations)`;
+/** What reports write next to the parked line: "Deviations:", "Decisions and rulings made:". */
+const PLAN_LABEL = String.raw`${PLAN_TOPIC}(?:\s*(?:\/|&|,|and)\s*${PLAN_TOPIC})*(?:\s+(?:made|taken|from the plan))?\s*:`;
+/** "none" and its like as a complete statement, alone or with decisions and deviations behind it. */
+const NONE = new RegExp(
+  String.raw`^(?:none|nothing(?: parked)?|no(?: (?:open |parked )?questions)?|n\/a|na|-|0)` +
+    String.raw`(?:[\s.!]*|\s*[.,;!-]+\s*(${PLAN_LABEL}.*|(?:no ${PLAN_TOPIC}[\s.,;!]*)+))$`,
+  "isu",
+);
+const PLAN_ITEM = new RegExp(`^${PLAN_LABEL}(.*)$`, "isu");
+/** Text behind "none" that still asks: a lost question is worse than a false one. */
+const ASKS = /\?|\b(?:questions?|parked)\b/iu;
 /**
  * The line that opens the parked section, never one that merely mentions parking: "Parked…",
  * "2 parked questions:", "Questions parked:" or "Open questions (parked):".
@@ -26,6 +36,12 @@ const plainLine = (line: string) =>
     .replace(/^[\s#>•-]+/u, "")
     .replace(/[\s#>•-]+$/u, "");
 
+/** An entry that says nothing is parked, whatever it adds about decisions or deviations. */
+export function parksNothing(entry: string): boolean {
+  const none = NONE.exec(entry.trim().replace(/[–—]/gu, "-"));
+  return none !== null && !ASKS.test(none[1] ?? "");
+}
+
 /**
  * The questions a report parks: the text after a "Parked…:" line, and the list items under it.
  * A report that says there are none parks nothing.
@@ -38,14 +54,19 @@ export function parkedQuestions(report: string | null): ReadonlyArray<string> {
   const header = plainLine(lines[at]!);
   const colon = header.indexOf(":");
   const inline = colon === -1 ? "" : header.slice(colon + 1).trim();
-  if (NONE.test(inline)) return [];
+  if (parksNothing(inline)) return [];
   const items: Array<string> = [];
   for (const line of lines.slice(at + 1)) {
     const item = BULLET.exec(line.replace(/[*_`]/gu, ""))?.[1];
     if (item === undefined) break;
+    // "Deviations: none." is the report's next line, not a second question.
+    if (parksNothing(PLAN_ITEM.exec(item)?.[1] ?? "")) continue;
     items.push(item.trim());
   }
-  if (items.length > 0) return items.filter((item) => !NONE.test(item));
+  if (items.length > 0) {
+    const asked = inline.includes("?") ? [inline] : [];
+    return [...asked, ...items.filter((item) => !parksNothing(item))];
+  }
   if (colon !== -1) return inline === "" ? [] : [inline];
   // "Parked 2 questions" without a list still says something waits; a bare heading does not.
   return /\b[1-9]\d*\b/u.test(header) ? [header] : [];

@@ -4,10 +4,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
-import { column, parkedQuestions, type Column, type UnitEnd } from "./board.ts";
+import { column, parkedQuestions, parksNothing, type Column, type UnitEnd } from "./board.ts";
 import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngine.ts";
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
 
@@ -15,6 +16,17 @@ import { jsonState, type HarnessStateError } from "./jsonState.ts";
 // asked for while another works in its folder waits here; when one ends the next starts. A unit
 // in its own worktree (`start_session`, 2026-12-21) never waits and holds no folder. Parked
 // questions wait until no unit of the ticket is working, then go to the owner as one item.
+
+/** Drops entries stored as questions before `parksNothing` knew them, for every reader at once. */
+const StoredParked = Schema.Array(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.Array(Schema.String),
+    SchemaTransformation.transform<ReadonlyArray<string>, ReadonlyArray<string>>({
+      decode: (parked) => parked.filter((entry) => !parksNothing(entry)),
+      encode: (parked) => parked,
+    }),
+  ),
+);
 
 const UnitSchema = Schema.Struct({
   id: Schema.String,
@@ -28,7 +40,7 @@ const UnitSchema = Schema.Struct({
   end: Schema.NullOr(Schema.Literals(["completed", "failed", "cancelled", "interrupted"])),
   report: Schema.NullOr(Schema.String),
   merged: Schema.Boolean,
-  parked: Schema.Array(Schema.String),
+  parked: StoredParked,
   parkedSent: Schema.Boolean,
   /** The unit's own thread, known once its task ends; absent on units recorded before. */
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
