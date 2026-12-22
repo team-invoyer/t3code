@@ -2,12 +2,20 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  RunId,
+  RuntimeRequestId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
+import {
+  HARNESS_QUESTIONS_WS_METHODS,
+  type HarnessAskedQuestions,
+  type HarnessQuestionsListInput,
+} from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { TICKET_WS_METHODS, TicketError, type TicketDetail } from "@t3tools/contracts/tickets";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -35,7 +43,10 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateThread,
+  withOpenQuestion,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -880,7 +891,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
   };
   const thread = {
     ...threadWithHistory("thread-harness-session", 1),
-    title: "KAS-042 Marketplace buyer journey",
+    title: "KAS-042 — Marketplace buyer journey",
   };
   using _environment = installFakeEnvironment([thread], {
     settings: { promptSuggestionsEnabled: true },
@@ -889,6 +900,9 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
     Stream.make({ runId: thread.runs[0]!.id, text: HARNESS_SUGGESTION }).pipe(
       Stream.concat(Stream.never),
     ),
+  );
+  using _questions = answerRpc(HARNESS_QUESTIONS_WS_METHODS.list, () =>
+    Effect.succeed({ rows: [], truncated: false }),
   );
   await page.viewport(1440, 900);
   __setClientSettingsForTests({
@@ -906,6 +920,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const header = page.getByRole("heading", { name: "KAS-042" });
   await expect.element(header).toBeVisible();
+  expect(header.element().nextElementSibling?.textContent).toBe("Marketplace buyer journey");
   const rail = page.getByText("Loading the ticket…");
   await expect.element(rail).toBeVisible();
 
@@ -943,6 +958,470 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
   await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
   await expect.element(rail).toBeVisible();
 });
+
+const askedStep = (
+  thread: FakeThread,
+  n: number,
+  total: number,
+  answer: string | null,
+): HarnessAskedQuestions => ({
+  threadId: thread.id,
+  threadTitle: thread.title,
+  ticketCode: "KAS-042",
+  requestId: RuntimeRequestId.make(`step-${n}`),
+  status: answer === null ? "pending" : "answered",
+  askedAt: new Date(2026, 11, 22, 10, n).toISOString(),
+  questions: [
+    {
+      id: "q",
+      header: "Testing",
+      question: `smoke-step 3f9a2c1e ${n}/${total} Step ${n}`,
+      options: ["Pass", "Feedback"],
+    },
+  ],
+  answers: answer === null ? null : { q: answer },
+  answeredAt: answer === null ? null : new Date(2026, 11, 22, 11, n).toISOString(),
+});
+
+/** The app's stylesheet, which the other tests here do without, until disposed. */
+async function appStyles(): Promise<Disposable> {
+  const { default: css } = await import("~/index.css?inline");
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  return { [Symbol.dispose]: () => style.remove() };
+}
+
+async function openApp(
+  location: string,
+  router = getRouter(createMemoryHistory({ initialEntries: [location] })),
+) {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await router.load();
+  // AppRoot brings its own router.
+  return render(<AppRoot router={router} />, { router: false });
+}
+
+const harnessThread = (name: string, code = "KAS-042"): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  title: `${code} Marketplace buyer journey`,
+});
+
+it("Resolver session: Testing lists every step from the server, and reads them again when a question closes", async () => {
+  const idle = harnessThread("thread-harness-testing");
+  const thread = withOpenQuestion(idle, "step-12", "smoke-step 3f9a2c1e 12/12 Step 12");
+  using _environment = installFakeEnvironment([thread]);
+  const inputs: HarnessQuestionsListInput[] = [];
+  let last: string | null = null;
+  using _questions = answerRpc(
+    HARNESS_QUESTIONS_WS_METHODS.list,
+    (input: HarnessQuestionsListInput) => {
+      inputs.push(input);
+      const rows = Array.from({ length: 12 }, (_, index) =>
+        askedStep(thread, index + 1, 12, index === 11 ? last : "Pass"),
+      ).toReversed();
+      return Effect.succeed({ rows, truncated: false });
+    },
+  );
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}?sessionTab=smoke`);
+  const states = () =>
+    [...screen.container.querySelectorAll("[data-smoke-step]")].map((row) =>
+      row.getAttribute("data-state"),
+    );
+  await expect.element(page.getByText("Step 1", { exact: true })).toBeVisible();
+  expect(states()).toEqual([...Array.from({ length: 11 }, () => "pass"), "asking"]);
+  expect(inputs.every((input) => input.threadId === thread.id)).toBe(true);
+
+  last = "Pass";
+  const reads = inputs.length;
+  updateThread({
+    ...thread,
+    runtimeRequests: thread.runtimeRequests!.map((request) => ({ ...request, status: "resolved" })),
+  });
+  await vi.waitFor(() => expect(states().at(-1)).toBe("pass"));
+  expect(inputs.length).toBe(reads + 1);
+});
+
+it("Resolver: Testing runs reads its list again when a session starts or stops waiting", async () => {
+  const thread = harnessThread("thread-harness-runs");
+  using _environment = installFakeEnvironment([thread]);
+  let rows: HarnessAskedQuestions[] = [];
+  using _questions = answerRpc(
+    HARNESS_QUESTIONS_WS_METHODS.list,
+    (input: HarnessQuestionsListInput) => {
+      expect(input).toEqual({ contains: "smoke-" });
+      return Effect.succeed({ rows, truncated: false });
+    },
+  );
+  await using _screen = await openApp("/smoke-runs");
+  await expect.element(page.getByText("No session has run a test with you yet.")).toBeVisible();
+
+  rows = [askedStep(thread, 1, 1, null)];
+  const waiting = withOpenQuestion(thread, "step-1", "smoke-step 3f9a2c1e 1/1 Step 1");
+  updateThread(waiting);
+  await expect.element(page.getByText("Step 1 waits on you")).toBeVisible();
+
+  rows = [askedStep(thread, 1, 1, "Pass")];
+  updateThread(thread);
+  await expect.element(page.getByText("Not confirmed yet")).toBeVisible();
+});
+
+it.each([
+  ["a typed answer", "The label is cut off"],
+  ["a number key", "Pass"],
+])(
+  "Resolver session: Interview sends %s once, with only the answer box of Chat on screen",
+  async (kind, answer) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    using _styles = await appStyles();
+    const idle = harnessThread(`thread-harness-interview-${answer.length}`);
+    const thread = withOpenQuestion(idle, "step-2", "smoke-step 3f9a2c1e 2/2 Step 2");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _questions = answerRpc(HARNESS_QUESTIONS_WS_METHODS.list, () =>
+      Effect.succeed({
+        rows: [askedStep(thread, 2, 2, null), askedStep(thread, 1, 2, "Pass")],
+        truncated: false,
+      }),
+    );
+    await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}?sessionTab=interview`);
+    const answers = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "runtime-request.respond" ? [command.answers] : [],
+      );
+    const list = page.getByRole("list", { name: "Questions" });
+    await expect.element(list.getByText("Waiting for your answer")).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toBeVisible();
+    const box = screen.container.querySelector("[data-chat-composer-overlay]")!;
+    // The answer box sits under the list and inside the window.
+    expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      list.element().getBoundingClientRect().bottom,
+    );
+    expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(screen.container.querySelectorAll("[data-pending-user-input-toggle]")).toHaveLength(1);
+    const timeline = screen.container.querySelector('[data-workspace-area="conversation"]')!;
+    expect(timeline.checkVisibility()).toBe(false);
+
+    if (kind === "a typed answer") {
+      await userEvent.click(editor);
+      await insertText(answer);
+      await userEvent.keyboard("{Enter}");
+    } else {
+      await userEvent.keyboard("1");
+    }
+    await vi.waitFor(() => expect(answers()).toEqual([{ q: answer }]));
+
+    updateThread({
+      ...thread,
+      runtimeRequests: thread.runtimeRequests!.map((request) => ({
+        ...request,
+        status: "resolved",
+      })),
+    });
+    await expect.element(editor).not.toBeVisible();
+    await userEvent.keyboard("1");
+    expect(answers()).toHaveLength(1);
+  },
+);
+
+const harnessTicket = (code: string, stage: number): TicketDetail => ({
+  code,
+  title: "Marketplace buyer journey",
+  stage,
+  stageLabel: null,
+  blockedReason: null,
+  status: null,
+  project: null,
+  parentCode: null,
+  gameplan: null,
+  scope: null,
+  acceptanceCriteria: null,
+  testQaPlan: null,
+  flowchart: null,
+  estimatedHours: null,
+  loggedHours: null,
+  handoff: { blocks: [], parked: [], deviations: [], nextAction: null },
+});
+
+/**
+ * Invoyer behind the ticket query: its current stage, or down, and every request it got. Tickets
+ * stay cached between tests, so each test here has its own.
+ */
+function fakeInvoyer(stage: number) {
+  const invoyer = {
+    stage,
+    down: false,
+    /** Requests wait here until the test lets them through; like a real one, none answers at once. */
+    gate: Promise.resolve(),
+    requests: 0,
+    open: 0,
+    mostOpen: 0,
+  };
+  const answer = answerRpc(TICKET_WS_METHODS.ticketsGet, (input: { readonly code: string }) =>
+    Effect.gen(function* () {
+      invoyer.requests += 1;
+      invoyer.open += 1;
+      invoyer.mostOpen = Math.max(invoyer.mostOpen, invoyer.open);
+      const { stage: current, down, gate } = invoyer;
+      yield* Effect.promise(() => gate);
+      if (down) {
+        return yield* new TicketError({
+          operation: "get",
+          reason: "unreachable",
+          detail: "Invoyer does not answer",
+        });
+      }
+      return harnessTicket(input.code, current);
+    }).pipe(Effect.ensuring(Effect.sync(() => (invoyer.open -= 1)))),
+  );
+  // The browser moves the real focus when it likes; here only the test's own events count.
+  const ignoreRealFocus = (event: Event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  };
+  window.addEventListener("focus", ignoreRealFocus, true);
+  return Object.assign(invoyer, {
+    [Symbol.dispose]: () => {
+      window.removeEventListener("focus", ignoreRealFocus, true);
+      answer[Symbol.dispose]();
+    },
+  });
+}
+
+/** The thread with one more turn, at work or finished. */
+const withTurn = (thread: FakeThread, status: "running" | "completed"): FakeThread => {
+  const last = thread.runs.at(-1)!;
+  const ordinal = last.ordinal + 1;
+  return {
+    ...thread,
+    runs: [
+      ...thread.runs,
+      {
+        ...last,
+        id: RunId.make(`${thread.id}-turn-${ordinal}`),
+        ordinal,
+        status,
+        completedAt: status === "running" ? null : last.completedAt,
+      },
+    ],
+  };
+};
+
+const focusWindow = () => window.dispatchEvent(new Event("focus"));
+const currentStage = (screen: { readonly container: Element }) =>
+  screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
+  null;
+
+it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
+  const thread: FakeThread = {
+    ...harnessThread("thread-harness-stage", "KAS-101"),
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "team/render",
+        number: 14,
+        url: "https://github.com/team/render/pull/14",
+        source: "created",
+        linkedAt: "2026-03-17T19:12:28.000Z",
+        snapshot: {
+          state: "open",
+          title: "Buyer journey",
+          headBranch: "feature/KAS-042",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-03-17T19:12:28.000Z",
+        },
+        stack: null,
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+  await expect.element(page.getByText(/Testing confirmed/)).toBeVisible();
+  await expect.element(merge).not.toBeInTheDocument();
+  const chat = screen.container.querySelector("[data-harness-session-chat] > *");
+
+  // Work, a new title and an open turn are no reason to ask.
+  invoyer.stage = 9;
+  updateThread({ ...withTurn(thread, "running"), title: "KAS-101 Renamed journey" });
+  await expect.element(page.getByText("Renamed journey").first()).toBeVisible();
+  expect(invoyer.requests).toBe(1);
+  expect(currentStage(screen)).toBe("Scoping");
+
+  const done = withTurn(thread, "completed");
+  updateThread(done);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+  await expect.element(merge).toBeVisible();
+  expect(invoyer.requests).toBe(2);
+  expect(screen.container.querySelector("[data-harness-session-chat] > *")).toBe(chat);
+
+  invoyer.down = true;
+  updateThread(withTurn(done, "running"));
+  updateThread(withTurn(done, "completed"));
+  await vi.waitFor(() => expect(invoyer.requests).toBe(3));
+  // A request goes out only when none is open, so the fourth shows the failure has landed.
+  const held = Promise.withResolvers<void>();
+  invoyer.gate = held.promise;
+  await vi.waitFor(() => {
+    focusWindow();
+    expect(invoyer.requests).toBe(4);
+  });
+  await act(() => {});
+  expect(currentStage(screen)).toBe("Testing");
+  await expect.element(merge).toBeVisible();
+
+  held.resolve();
+  Object.assign(invoyer, { gate: Promise.resolve(), down: false, stage: 12 });
+  await vi.waitFor(() => {
+    focusWindow();
+    expect(currentStage(screen)).toBe("Verified live");
+  });
+  await expect.element(merge).not.toBeInTheDocument();
+  expect(invoyer.mostOpen).toBe(1);
+});
+
+it("Resolver session: a turn that ends during a ticket request asks once more after it", async () => {
+  const thread = harnessThread("thread-harness-one-request", "KAS-102");
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+
+  const held = Promise.withResolvers<void>();
+  invoyer.gate = held.promise;
+  focusWindow();
+  await vi.waitFor(() => expect(invoyer.requests).toBe(2));
+  // The open request read the stage before this turn moved it.
+  invoyer.stage = 7;
+  updateThread({ ...withTurn(thread, "completed"), title: "KAS-102 Coded journey" });
+  await expect.element(page.getByText("Coded journey").first()).toBeVisible();
+  focusWindow();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(invoyer.requests).toBe(2);
+  expect(currentStage(screen)).toBe("Scoping");
+
+  invoyer.gate = Promise.resolve();
+  held.resolve();
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
+  expect(invoyer.requests).toBe(3);
+  expect(invoyer.mostOpen).toBe(1);
+});
+
+it("Resolver session: out of sight it asks nothing, and catches up once when it is back", async () => {
+  const thread = harnessThread("thread-harness-hidden", "KAS-103");
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await using screen = await openApp(location, router);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+
+  await act(() => router.navigate({ to: "/settings/general" }));
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[inert] [data-harness-delivery-strip]")).not.toBeNull(),
+  );
+  invoyer.stage = 7;
+  updateThread({ ...withTurn(thread, "completed"), title: "KAS-103 Coded journey" });
+  await vi.waitFor(() => expect(screen.container.textContent).toContain("Coded journey"));
+  focusWindow();
+  await act(() => {});
+  expect(invoyer.requests).toBe(1);
+
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
+  expect(invoyer.requests).toBe(2);
+
+  // The same for a browser tab nobody looks at.
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  invoyer.stage = 8;
+  updateThread({
+    ...withTurn(withTurn(thread, "completed"), "completed"),
+    title: "KAS-103 Tested",
+  });
+  await expect.element(page.getByText("Tested", { exact: true }).first()).toBeVisible();
+  focusWindow();
+  expect(invoyer.requests).toBe(2);
+  visibility.mockRestore();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+  expect(invoyer.requests).toBe(3);
+});
+
+it.each(["closed", "beside the chat"])(
+  "number keys answer no question under a maximized right panel, and one answer once it is %s",
+  async (after) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    using _styles = await appStyles();
+    const idle = threadWithHistory(`thread-covered-question-${after.length}`, 1);
+    const thread = withOpenQuestion(idle, "covered", "Does the label fit?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const answers = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "runtime-request.respond" ? [command.answers] : [],
+      );
+    const picked = () =>
+      screen.container.querySelectorAll('[data-chat-composer-overlay] [aria-pressed="true"]');
+    const covered = () =>
+      screen.container
+        .querySelector("[data-chat-column]")!
+        .getAttribute("data-chat-column-maximized-away");
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(page.getByText("Does the label fit?").first()).toBeVisible();
+
+    const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    await act(() => {
+      useRightPanelStore.getState().open(threadRef, "diff");
+      useRightPanelStore.getState().setMaximized(threadRef, true);
+    });
+    await vi.waitFor(() => expect(covered()).toBe("true"));
+    await userEvent.keyboard("1");
+    expect(picked()).toHaveLength(0);
+    // The editor can still hold the focus for a moment after the panel covers it.
+    editor.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "¡",
+        code: "Digit1",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await act(() => {});
+    expect(picked()).toHaveLength(0);
+    expect(answers()).toEqual([]);
+
+    if (after === "closed") {
+      await act(() => useRightPanelStore.getState().close(threadRef));
+    } else {
+      await userEvent.keyboard("{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}");
+    }
+    await vi.waitFor(() => expect(covered()).toBe("false"));
+    await userEvent.keyboard("1");
+    await vi.waitFor(() => expect(answers()).toEqual([{ q: "Pass" }]));
+    await userEvent.keyboard("1");
+    expect(answers()).toHaveLength(1);
+  },
+);
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };

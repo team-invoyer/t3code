@@ -1,4 +1,4 @@
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
@@ -6,13 +6,20 @@ import "~/index.css";
 import type { ChromeMirrorEvent } from "@t3tools/contracts/harnessChrome";
 
 import { act, render } from "../../../../test/render";
+import { ChromeLiveFrame } from "./ChromeLiveFrame";
 import { ChromeMirrorSourceContext, type ChromeMirrorSource } from "./LiveChromeMirror";
-import { SessionSmokeTab } from "./SessionSmokeTab";
-import { SmokeRunPage } from "./SmokeRunPage";
-import { SMOKE_RUN_SESSION_FIXTURE, smokeRunFixture } from "./smokeData";
 
-const stepState = (container: HTMLElement, n: number) =>
-  container.querySelector(`[data-smoke-step="${n}"]`)?.getAttribute("data-state");
+const liveFrame = (tab = 3) => (
+  <ChromeLiveFrame
+    connected
+    account="owner"
+    capture={{ url: "https://invoyer-rs.test/companies/create", tab }}
+    stepNumber={8}
+  />
+);
+const offlineFrame = (
+  <ChromeLiveFrame connected={false} account="owner" capture={null} stepNumber={8} />
+);
 
 const BROWSER_CHOICE = /headless|built-in|in-app|playwright|preview browser/i;
 
@@ -35,93 +42,6 @@ async function desktopViewport(): Promise<AsyncDisposable> {
   await page.viewport(1280, 800);
   return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
 }
-
-describe("Resolver smoke", () => {
-  it("answers the current step with clicks only", async () => {
-    await using _viewport = await desktopViewport();
-    await using screen = await render(<SessionSmokeTab run={SMOKE_RUN_SESSION_FIXTURE} />);
-    const current = page.getByRole("region", { name: "Current step" });
-    await expect
-      .element(current.getByRole("heading", { name: "Invoice PDF shows both VAT rates" }))
-      .toBeVisible();
-    expect(stepState(screen.container, 5)).toBe("asking");
-    // No typed approval anywhere: the only text field is the feedback note, and only after a click.
-    expect(screen.container.querySelectorAll("input, textarea")).toHaveLength(0);
-
-    await userEvent.click(current.getByRole("button", { name: "Feedback", exact: true }));
-    const note = page.getByRole("textbox", { name: "What is wrong?" });
-    await userEvent.fill(note, "Invoice shows the old logo");
-    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
-    expect(stepState(screen.container, 5)).toBe("feedback");
-    await expect.element(page.getByText("Invoice shows the old logo")).toBeVisible();
-
-    await userEvent.click(current.getByRole("button", { name: "Pass", exact: true }));
-    expect(stepState(screen.container, 5)).toBe("pass");
-    expect(stepState(screen.container, 6)).toBe("asking");
-    // The next step has no result yet, so there is nothing to answer.
-    await expect.element(current.getByRole("button", { name: "Pass", exact: true })).toBeDisabled();
-  });
-
-  it("asks for the final smoke-pass as a click once every step passed", async () => {
-    await using _viewport = await desktopViewport();
-    await using screen = await render(
-      <SessionSmokeTab
-        run={{
-          ...SMOKE_RUN_SESSION_FIXTURE,
-          steps: SMOKE_RUN_SESSION_FIXTURE.steps.map((step) => ({ ...step, state: "pass" })),
-          current: null,
-        }}
-      />,
-    );
-    await expect.element(page.getByText("smoke-pass 8c41e02")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Yes, PASS" }));
-    await expect.element(page.getByText("Your answer: PASS.")).toBeVisible();
-    expect(screen.container.querySelectorAll("input, textarea")).toHaveLength(0);
-  });
-
-  it("offers no headless or built-in browser anywhere", async () => {
-    await using _viewport = await desktopViewport();
-    for (const ui of [
-      <SessionSmokeTab key="tab" run={SMOKE_RUN_SESSION_FIXTURE} />,
-      <SmokeRunPage key="run" run={smokeRunFixture("7c2e91a4")!} />,
-      <SmokeRunPage key="offline" run={smokeRunFixture("7c2e91a4-offline")!} />,
-    ]) {
-      await using screen = await render(ui);
-      await expect
-        .element(page.getByRole("region", { name: "Your Chrome · headed" }))
-        .toBeVisible();
-      for (const name of controlNames(screen.container)) expect(name).not.toMatch(BROWSER_CHOICE);
-    }
-  });
-
-  it("blocks the run without Chrome and offers no fallback", async () => {
-    await using _viewport = await desktopViewport();
-    await using screen = await render(<SmokeRunPage run={smokeRunFixture("7c2e91a4-offline")!} />);
-    await expect
-      .element(
-        page
-          .getByRole("alert")
-          .getByText("Your Chrome isn't connected. Testing steps only run in your real Chrome."),
-      )
-      .toBeVisible();
-    expect(stepState(screen.container, 8)).toBe("paused");
-    await expect.element(page.getByText("No live view. Step 8 has not run.")).toBeVisible();
-    expect(page.getByRole("button", { name: "Pass", exact: true }).elements()).toHaveLength(0);
-    const buttons = [...screen.container.querySelectorAll("button")].map(
-      (button) => button.getAttribute("aria-label") ?? button.textContent,
-    );
-    expect(buttons).toEqual(["Search", "Reconnect Chrome", "How to connect"]);
-  });
-
-  it("shows no ticket rail on a smoke run", async () => {
-    await using _viewport = await desktopViewport();
-    await using screen = await render(<SmokeRunPage run={smokeRunFixture("7c2e91a4")!} />);
-    await expect.element(page.getByText("Does step 8 pass?")).toBeVisible();
-    expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
-    await userEvent.click(page.getByRole("button", { name: "Pass", exact: true }));
-    expect(stepState(screen.container, 8)).toBe("pass");
-  });
-});
 
 /** A fake `harnessChrome.mirror` stream: records each viewer and whether it is still subscribed. */
 function fakeMirror() {
@@ -150,10 +70,8 @@ const FRAME: ChromeMirrorEvent = {
   title: "Create company",
 };
 
-const runWithMirror = (mirror: ReturnType<typeof fakeMirror>) => (
-  <ChromeMirrorSourceContext value={mirror.source}>
-    <SmokeRunPage run={smokeRunFixture("7c2e91a4")!} />
-  </ChromeMirrorSourceContext>
+const runWithMirror = (mirror: ReturnType<typeof fakeMirror>, tab = 3) => (
+  <ChromeMirrorSourceContext value={mirror.source}>{liveFrame(tab)}</ChromeMirrorSourceContext>
 );
 
 async function setVisibility(state: DocumentVisibilityState) {
@@ -162,6 +80,17 @@ async function setVisibility(state: DocumentVisibilityState) {
 }
 
 describe("Live Chrome mirror", () => {
+  it("offers no headless or built-in browser anywhere", async () => {
+    await using _viewport = await desktopViewport();
+    for (const ui of [liveFrame(), offlineFrame]) {
+      await using screen = await render(ui);
+      await expect
+        .element(page.getByRole("region", { name: "Your Chrome · headed" }))
+        .toBeVisible();
+      for (const name of controlNames(screen.container)) expect(name).not.toMatch(BROWSER_CHOICE);
+    }
+  });
+
   it("shows the frames of the run's tab, view-only, and stops on unmount", async () => {
     await using _viewport = await desktopViewport();
     const mirror = fakeMirror();
@@ -217,16 +146,10 @@ describe("Live Chrome mirror", () => {
   it("never shows the previous tab's frame for a new tab", async () => {
     await using _viewport = await desktopViewport();
     const mirror = fakeMirror();
-    const run = smokeRunFixture("7c2e91a4")!;
-    const withTab = (tab: number) => (
-      <ChromeMirrorSourceContext value={mirror.source}>
-        <SmokeRunPage run={{ ...run, capture: { url: run.capture!.url, tab } }} />
-      </ChromeMirrorSourceContext>
-    );
-    await using screen = await render(withTab(3));
+    await using screen = await render(runWithMirror(mirror, 3));
     await mirror.emit(FRAME);
     await expect.element(page.getByRole("img", { name: "Create company" })).toBeVisible();
-    await screen.rerender(withTab(4));
+    await screen.rerender(runWithMirror(mirror, 4));
     await expect.element(page.getByText("Connecting to your Chrome…")).toBeVisible();
     expect(page.getByRole("img", { name: "Create company" }).elements()).toHaveLength(0);
     expect(mirror.live().map((viewer) => viewer.tabId)).toEqual([4]);
@@ -236,9 +159,7 @@ describe("Live Chrome mirror", () => {
     await using _viewport = await desktopViewport();
     const mirror = fakeMirror();
     await using _screen = await render(
-      <ChromeMirrorSourceContext value={mirror.source}>
-        <SmokeRunPage run={smokeRunFixture("7c2e91a4-offline")!} />
-      </ChromeMirrorSourceContext>,
+      <ChromeMirrorSourceContext value={mirror.source}>{offlineFrame}</ChromeMirrorSourceContext>,
     );
     await expect.element(page.getByText("No live view. Step 8 has not run.")).toBeVisible();
     expect(mirror.viewers).toHaveLength(0);

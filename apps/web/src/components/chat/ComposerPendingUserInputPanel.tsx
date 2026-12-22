@@ -194,6 +194,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Under a maximized right panel the question is out of sight, so a key must not answer it.
+      if (optionsRef.current?.closest("[inert]")) return;
       const target = event.target;
       if (isInSideChatPane(target)) return;
       // Focus starts in the answer box, where a bare digit types, so a modifier selects there.

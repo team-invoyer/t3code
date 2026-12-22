@@ -1,29 +1,41 @@
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentQuery } from "~/state/query";
 
+import { askedQuestionsQuery } from "../session/askedQuestionsQuery";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { MOCK_SMOKE_RUNS } from "./harnessSmokeRunsMock";
 import { SmokeRunsView } from "./SmokeRunsView";
 
 export function SmokeRunsPage() {
   const gt = useGT();
-  const runs = MOCK_SMOKE_RUNS;
-  const running = runs.filter((run) => run.state === "waitsOnYou").length;
-  const signOff = runs.filter((run) => run.state === "needsProdPass").length;
-  const unfinished = runs.filter(
-    (run) => run.state === "staleTree" || run.state === "blocked",
-  ).length;
+  const environmentId = usePrimaryEnvironmentId();
+  const questions = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : askedQuestionsQuery({ environmentId, input: { contains: "smoke-" } }),
+  );
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
         <HarnessTopBar
           title={gt`Testing runs`}
-          subtitle={gt`${{ running }} running · ${{ signOff }} waits for sign-off · ${{ unfinished }} left unfinished`}
+          subtitle={gt`Every step you were asked, and what you answered`}
         />
         <HarnessContentCard>
-          <SmokeRunsView runs={runs} />
+          {environmentId === null ? (
+            <p className="m-auto text-xs text-label-secondary">
+              <T>Loading the testing runs…</T>
+            </p>
+          ) : (
+            <SmokeRunsView
+              environmentId={environmentId}
+              list={questions.data}
+              error={questions.error}
+            />
+          )}
         </HarnessContentCard>
       </div>
     </SidebarInset>

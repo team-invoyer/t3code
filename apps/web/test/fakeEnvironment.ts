@@ -6,12 +6,15 @@ import {
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
   MessageId,
+  NodeId,
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
+  RuntimeRequestId,
   ServerConfig,
   ThreadId,
   TurnItemId,
@@ -286,11 +289,55 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
+/** The thread with one Pass or Feedback question open in its composer. */
+export function withOpenQuestion(thread: FakeThread, id: string, question: string): FakeThread {
+  const requestId = RuntimeRequestId.make(id);
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, thread.runs.at(-1)!.id, `${id}-item`, thread.items.length),
+        type: "user_input_request",
+        requestId,
+        questions: [
+          {
+            id: "q",
+            header: "Testing",
+            question,
+            options: [
+              { label: "Pass", description: "It works" },
+              { label: "Feedback", description: "It does not" },
+            ],
+          },
+        ],
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make(id),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("session-1"),
+        },
+        createdAt: AT,
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const pending = thread.runtimeRequests?.find((request) => request.status === "pending");
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -316,10 +363,12 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdBy: thread.providerSubagentOf ? "agent" : "user",
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
-    activeRunId: null,
+    activeRunId: latest?.status === "running" ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
+    status: latest?.status ?? "idle",
+    pendingRuntimeRequest: pending
+      ? { id: pending.id, kind: pending.kind, createdAt: pending.createdAt }
+      : null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -683,6 +732,21 @@ export async function rejectPendingCommand(message: string): Promise<void> {
         message,
       }),
     ),
+  );
+}
+
+/** Replaces a served thread and sends its new state to the app. */
+export function updateThread(next: FakeThread): void {
+  threads = threads.map((thread) => (thread.id === next.id ? next : thread));
+  publishSnapshots();
+  const subscriber = threadSubscribers.get(next.id);
+  // Only an open thread has one.
+  if (!subscriber) return;
+  Effect.runSync(
+    Queue.offerAll(subscriber, [
+      { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(next) },
+      { kind: "synchronized" },
+    ]),
   );
 }
 

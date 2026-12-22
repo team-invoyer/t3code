@@ -1,12 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
 import type { TicketComment } from "@t3tools/contracts/tickets";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import {
   useProject,
   useQuietThreadProjection,
@@ -23,7 +24,8 @@ import {
   ticketMergePullRequest,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
-import { sessionTestingRun, type AskedQuestions, type TestingRun } from "./testingRun";
+import { followedTicketAtom } from "./followedTicket";
+import { LEADING_SEPARATOR } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -41,15 +43,18 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
+const TICKET_CODE = /^[A-Z][A-Z0-9]*-\d+\b/;
 const NO_PULL_REQUESTS: never[] = [];
 
 /** Reads the ticket code a Harness session puts first in its thread title. */
 function ticketFromThreadTitle(
   title: string | null | undefined,
 ): { readonly code: string; readonly title: string } | null {
-  const match = title ? TICKET_TITLE.exec(title.trim()) : null;
-  return match ? { code: match[1]!, title: match[2] ?? "" } : null;
+  const text = title?.trim() ?? "";
+  const code = TICKET_CODE.exec(text)?.[0];
+  return code === undefined
+    ? null
+    : { code, title: text.slice(code.length).replace(LEADING_SEPARATOR, "") };
 }
 
 /**
@@ -124,12 +129,22 @@ const IDLE = Atom.make(AsyncResult.initial<never, never>()).pipe(
  * The session's ticket from Invoyer, through the same queries as the ticket detail page.
  * Takes null outside a Harness session so the frame keeps one shape and ChatView never remounts.
  */
-export function useSessionTicket(session: HarnessSessionInfo | null) {
+export function useSessionTicket(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+  onScreen: boolean,
+) {
   const query =
     session === null
       ? null
       : { environmentId: session.environmentId, input: { code: session.ticketCode } };
-  const detail = useAtomValue(query === null ? IDLE : ticketDetailQuery(query));
+  const detail = useAtomValue(
+    query === null || threadRef === null
+      ? IDLE
+      : onScreen
+        ? followedTicketAtom(threadRef, query.input.code)
+        : ticketDetailQuery(query),
+  );
   const commentsAtom = query === null ? IDLE : ticketCommentsQuery(query);
   const comments = useAtomValue(commentsAtom);
   const refreshComments = useAtomRefresh(commentsAtom);
@@ -147,7 +162,8 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
             : { kind: "not-confirmed", message: result.value.message };
         };
   return {
-    ticket: detail._tag === "Success" ? detail.value : null,
+    // A failed request keeps the last ticket it read.
+    ticket: AsyncResult.getOrElse(detail, () => null),
     ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
     comments:
       comments._tag === "Success"
@@ -162,34 +178,23 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
 
 export type SessionTicket = ReturnType<typeof useSessionTicket>;
 
-/** The thread's latest testing run, from the AskUserQuestion items the thread already carries. */
-export function useSessionTestingRun(
+/**
+ * True while the thread's composer holds a question the owner can answer. Under a maximized right
+ * panel the composer is out of sight and takes no clicks.
+ */
+export function useAnswerBox(
   threadRef: ScopedThreadRef | null,
   session: HarnessSessionInfo | null,
-): TestingRun | null {
+): boolean {
   const detail = useQuietThreadProjection(session === null ? null : threadRef);
-  if (detail === null) return null;
-  const { turnItems, runtimeRequests } = detail.projection;
-  const asked = turnItems.flatMap((item): AskedQuestions[] =>
-    item.type === "user_input_request"
-      ? [
-          {
-            requestId: item.requestId,
-            askedAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
-            questions: item.questions,
-          },
-        ]
-      : [],
-  );
-  if (asked.length === 0) return null;
-  return sessionTestingRun(
-    asked,
-    runtimeRequests.map((request) => ({
-      id: request.id,
-      status: request.status,
-      resolvedAt: request.resolvedAt === null ? null : DateTime.toEpochMillis(request.resolvedAt),
-      answers: request.answers,
-    })),
+  const covered = useRightPanelStore((state) => {
+    const panel = selectThreadRightPanelState(state.byThreadKey, threadRef);
+    return panel.isOpen && panel.maximized === true;
+  });
+  return (
+    detail !== null &&
+    !covered &&
+    derivePendingThreadRequests(detail.projection).userInputs.length > 0
   );
 }
 

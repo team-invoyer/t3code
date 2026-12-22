@@ -9,7 +9,7 @@ export type SessionTab = "chat" | "interview" | "smoke";
 
 const PILL = "rounded-md bg-primary px-1.5 font-medium text-card";
 
-/** Harness-faithful: the first and last stage are named, and the current one between them. */
+/** The first and last stage are always named, and the current one between them. */
 function DeliveryStrip({ stage }: { readonly stage: DeliveryStage | null }) {
   const gt = useGT();
   const middle = stage === "coding" ? gt`Coding` : stage === "testing" ? gt`Testing` : null;
@@ -18,13 +18,17 @@ function DeliveryStrip({ stage }: { readonly stage: DeliveryStage | null }) {
       {label}
     </span>
   );
+  const dot = <span className="text-label-tertiary">·</span>;
   return (
     <div className="flex shrink-0 items-center gap-1.5 text-2xs" data-harness-delivery-strip="">
       {item(stage === "scoping", gt`Scoping`, "text-label-secondary")}
-      <span className="text-label-secondary">·</span>
-      {middle === null ? null : item(true, middle, PILL)}
-      <span className="text-label-tertiary">·</span>
-      <span className="text-label-tertiary">·</span>
+      {dot}
+      {middle === null ? null : (
+        <>
+          {item(true, middle, PILL)}
+          {dot}
+        </>
+      )}
       {item(stage === "verified", gt`Verified live`, "text-label-tertiary")}
     </div>
   );

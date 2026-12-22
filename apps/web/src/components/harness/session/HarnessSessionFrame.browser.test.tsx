@@ -1,6 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { use, useRef, type ReactNode } from "react";
@@ -12,6 +14,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
 import { environmentProjects } from "~/state/projects";
 import { environmentThreadShells } from "~/state/threads";
@@ -25,7 +28,8 @@ import {
   type MergeOutcome,
   type SessionTicket,
 } from "./sessionData";
-import { sessionTestingRun, type TestingRun } from "./testingRun";
+import type { SessionTab } from "./SessionHeader";
+import { SessionQuestionsView, type SessionQuestions } from "./SessionQuestionsTab";
 
 const ticket: TicketDetail = {
   code: "INVR-596",
@@ -62,11 +66,34 @@ const loaded: SessionTicket = {
   onPost: () => Promise.resolve({ kind: "confirmed" }),
 };
 
+/** One request; an answer of null was dismissed, undefined is still open. */
+const asked = (
+  minute: number,
+  question: string,
+  answer: string | null | undefined,
+): HarnessAskedQuestions => ({
+  threadId: ThreadId.make("thread-1"),
+  threadTitle: "INVR-596 Harness hello",
+  ticketCode: "INVR-596",
+  requestId: RuntimeRequestId.make(`request-${minute}`),
+  status: answer === undefined ? "pending" : answer === null ? "closed" : "answered",
+  askedAt: new Date(2026, 11, 22, 10, minute).toISOString(),
+  questions: [{ id: "q", header: "Testing", question, options: ["Pass", "Feedback"] }],
+  answers: typeof answer === "string" ? { q: answer } : null,
+  answeredAt: typeof answer === "string" ? new Date(2026, 11, 22, 11, minute).toISOString() : null,
+});
+const questionsOf = (
+  rows: ReadonlyArray<HarnessAskedQuestions>,
+  truncated = false,
+): SessionQuestions => ({ list: { rows: rows.toReversed(), truncated }, error: null });
+
 const frame = (
   options: {
     readonly session?: HarnessSessionInfo;
     readonly ticket?: SessionTicket;
-    readonly testingRun?: TestingRun | null;
+    readonly questions?: SessionQuestions;
+    readonly answerBox?: boolean;
+    readonly startTab?: SessionTab;
     readonly merge?: (() => Promise<MergeOutcome>) | null;
     readonly chat?: ReactNode;
   } = {},
@@ -75,7 +102,11 @@ const frame = (
     viewKey="env-1:thread-1"
     session={options.session ?? session}
     ticket={options.ticket ?? loaded}
-    testingRun={options.testingRun ?? null}
+    answerBox={options.answerBox ?? false}
+    renderQuestions={(tab) => (
+      <SessionQuestionsView tab={tab} {...(options.questions ?? questionsOf([]))} />
+    )}
+    startTab={options.startTab}
     merge={options.merge ?? null}
   >
     {options.chat ?? <div />}
@@ -114,45 +145,146 @@ describe("Session frame", () => {
     expect(screen.container.querySelector("aside")?.textContent).not.toContain("In testing");
   });
 
+  it.each([
+    [1, "Scoping·Verified live"],
+    [7, "Scoping·Coding·Verified live"],
+    [9, "Scoping·Testing·Verified live"],
+    [12, "Scoping·Verified live"],
+    [13, "Scoping·Verified live"],
+  ])("puts one dot between the delivery stages it names at stage %i", async (stage, expected) => {
+    await using screen = await render(frame({ ticket: atStage(stage) }), { router: false });
+    const strip = screen.container.querySelector("[data-harness-delivery-strip]");
+    expect(strip?.textContent).toBe(expected);
+  });
+
+  it.each([
+    ["smoke", "[data-smoke-step]"],
+    ["interview", "[data-harness-question] time"],
+  ] as const)("shows times on %s in the chosen time format", async (startTab, selector) => {
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    const questions = questionsOf([asked(1, "smoke-step 3f9a2c1e 1/1 Step 1", "Pass")]);
+    const shown = async (timestampFormat: "12-hour" | "24-hour") => {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat });
+      await using screen = await render(frame({ startTab, questions }), { router: false });
+      return [...screen.container.querySelectorAll(selector)].map((row) => row.textContent);
+    };
+    const times = [...(await shown("24-hour")), ...(await shown("12-hour"))];
+    const half = times.length / 2;
+    expect(half).toBeGreaterThan(0);
+    for (const time of times.slice(0, half)) expect(time).toMatch(/1[01]:01(?!\s[AP]M)/);
+    for (const time of times.slice(half)) expect(time).toMatch(/1[01]:01\sAM/);
+  });
+
   it("lists the session's testing run with each step's answer", async () => {
-    const question = (n: number, title: string) => `smoke-step 3f9a2c1e ${n}/3 ${title}`;
-    const run = sessionTestingRun(
-      [1, 2, 3].map((n) => ({
-        requestId: `r${n}`,
-        askedAt: n,
-        questions: [{ id: question(n, `Step ${n}`), question: question(n, `Step ${n}`) }],
-      })),
-      [
-        {
-          id: "r1",
-          status: "resolved",
-          resolvedAt: 10,
-          answers: { [question(1, "Step 1")]: "Pass" },
-        },
-        {
-          id: "r2",
-          status: "resolved",
-          resolvedAt: 11,
-          answers: { [question(2, "Step 2")]: "Label cut off" },
-        },
-        {
-          id: "r3",
-          status: "resolved",
-          resolvedAt: 12,
-          answers: { [question(3, "Step 3")]: "Pass" },
-        },
-      ],
+    await using screen = await render(
+      frame({
+        startTab: "smoke",
+        questions: questionsOf([
+          asked(1, "smoke-step 3f9a2c1e 1/3 Step 1", "Pass"),
+          asked(3, "smoke-step 3f9a2c1e 2/3 Step 2", "Label cut off"),
+          asked(5, "smoke-step 3f9a2c1e 3/3 Step 3", null),
+        ]),
+      }),
+      { router: false },
     );
-    await using screen = await render(frame({ testingRun: run }), { router: false });
-    await screen.getByRole("tab", { name: "Testing" }).click();
     await expect.element(screen.getByText("Run 3f9a2c1e")).toBeVisible();
     const rows = [...screen.container.querySelectorAll("[data-smoke-step]")];
-    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual(["pass", "feedback", "pass"]);
+    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
+      "pass",
+      "feedback",
+      "pending",
+    ]);
     expect(rows[1]?.textContent).toContain("Label cut off");
     expect(screen.container.textContent).not.toContain("No testing run for this session yet.");
   });
 
-  it("answers a question by digit only while Chat is shown", async () => {
+  it("never says a session has no questions while they load or fail to load", async () => {
+    const loading: SessionQuestions = { list: null, error: null };
+    for (const startTab of ["smoke", "interview"] as const) {
+      await using screen = await render(frame({ startTab, questions: loading }), { router: false });
+      await expect.element(screen.getByText("Loading the questions…")).toBeVisible();
+      await screen.rerender(
+        frame({ startTab, questions: { ...loading, error: "The server is away" } }),
+      );
+      await expect.element(screen.getByRole("alert")).toHaveTextContent("The server is away");
+      expect(screen.container.textContent).not.toContain("yet");
+      expect(screen.container.textContent).not.toContain("Loading the questions…");
+    }
+  });
+
+  it("Interview lists every question oldest first with the owner's own answer", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1280, 800);
+    const partly: HarnessAskedQuestions = {
+      ...asked(7, "Which colour?", "Blue"),
+      questions: [
+        { id: "q", header: "Colour", question: "Which colour?", options: ["Blue", "Red"] },
+        { id: "size", header: "Size", question: "Which size?", options: [] },
+      ],
+    };
+    await using screen = await render(
+      frame({
+        startTab: "interview",
+        questions: questionsOf(
+          [
+            asked(1, "Start coding?", "Yes, start coding"),
+            asked(3, "Use the old table?", null),
+            asked(5, "Any notes?", ""),
+            partly,
+            asked(9, "Which day?", undefined),
+          ],
+          true,
+        ),
+      }),
+      { router: false },
+    );
+    await expect.element(screen.getByText("Start coding?")).toBeVisible();
+    const rows = [...screen.container.querySelectorAll("[data-harness-question]")].map((row) => [
+      row.querySelector("[data-question-text]")?.textContent,
+      row.querySelector("[data-answer]")?.getAttribute("data-answer"),
+      row.querySelector("[data-answer]")?.textContent,
+    ]);
+    expect(rows).toEqual([
+      ["Start coding?", "given", "Yes, start coding"],
+      ["Use the old table?", "none", "Not answered"],
+      ["Any notes?", "empty", "Left empty"],
+      ["Which colour?", "given", "Blue"],
+      ["Which size?", "none", "Not answered"],
+      ["Which day?", "open", "Waiting for your answer"],
+    ]);
+    await expect.element(screen.getByText("Older questions aren't listed.")).toBeVisible();
+    const first = screen.container.querySelector("[data-harness-question] time");
+    expect(first?.getAttribute("datetime")).toBe(new Date(2026, 11, 22, 10, 1).toISOString());
+  });
+
+  it("Interview says when a session asked nothing", async () => {
+    await using screen = await render(frame({ startTab: "interview" }), { router: false });
+    await expect
+      .element(screen.getByText("This session hasn't asked you anything yet."))
+      .toBeVisible();
+  });
+
+  it("opens on the tab a link asked for once, and on Chat otherwise", async () => {
+    const selected = () =>
+      screen.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+    await using screen = await render(frame({ startTab: "smoke" }), { router: false });
+    expect(selected()).toBe("Testing");
+    await screen.getByRole("tab", { name: "Chat" }).click();
+    expect(selected()).toBe("Chat");
+    // Settings covers the session and drops the link's search; coming back restores it.
+    await screen.rerender(frame());
+    await screen.rerender(frame({ startTab: "smoke" }));
+    expect(selected()).toBe("Chat");
+    await screen.rerender(frame({ startTab: "interview" }));
+    expect(selected()).toBe("Interview");
+  });
+
+  it("answers a question by digit only while its answer box is shown", async () => {
     const onToggleOption = vi.fn(() => true);
     const onAdvance = vi.fn();
     const chat = (
@@ -187,16 +319,31 @@ describe("Session frame", () => {
         onDismiss={vi.fn()}
       />
     );
-    await using screen = await render(frame({ chat }));
-    for (const name of ["Testing", "Interview"]) {
+    const answerBox = () =>
+      screen.container.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!;
+    const press = async (name: string, open: boolean) => {
+      onToggleOption.mockClear();
+      onAdvance.mockClear();
+      await screen.rerender(frame({ chat, answerBox: open }));
       await screen.getByRole("tab", { name }).click();
       await userEvent.keyboard("1");
-      expect(onToggleOption, name).not.toHaveBeenCalled();
+    };
+    await using screen = await render(frame({ chat }));
+    for (const [name, open] of [
+      ["Testing", true],
+      ["Testing", false],
+      ["Interview", false],
+    ] as const) {
+      await press(name, open);
+      expect(onToggleOption, `${name} ${open}`).not.toHaveBeenCalled();
+      expect(answerBox().checkVisibility()).toBe(false);
     }
-    await screen.getByRole("tab", { name: "Chat" }).click();
-    await userEvent.keyboard("1");
-    expect(onToggleOption.mock.calls).toEqual([["step", "Pass"]]);
-    await vi.waitFor(() => expect(onAdvance).toHaveBeenCalledOnce());
+    for (const name of ["Interview", "Chat"]) {
+      await press(name, true);
+      expect(onToggleOption.mock.calls, name).toEqual([["step", "Pass"]]);
+      expect(answerBox().checkVisibility()).toBe(true);
+      await vi.waitFor(() => expect(onAdvance).toHaveBeenCalledOnce());
+    }
   });
 
   it("sends no dictation and takes no paste while Chat is hidden", async () => {
@@ -241,6 +388,8 @@ describe("Session frame", () => {
     );
     expect(state()).toBe("true false");
     await screen.getByRole("tab", { name: "Testing" }).click();
+    expect(state()).toBe("true true");
+    await screen.getByRole("tab", { name: "Interview" }).click();
     expect(state()).toBe("true true");
   });
 

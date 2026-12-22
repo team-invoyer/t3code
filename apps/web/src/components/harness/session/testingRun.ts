@@ -1,151 +1,197 @@
-import type { SmokeStepState } from "../smoke/smokeData";
+import type { ThreadId } from "@t3tools/contracts";
+import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 
-/** One AskUserQuestion the agent put to the owner, as the thread's user_input_request item. */
-export interface AskedQuestions {
-  readonly requestId: string;
-  readonly askedAt: number;
-  readonly questions: ReadonlyArray<{ readonly id: string; readonly question: string }>;
-}
-
-/** The thread's runtime request behind an asked item, carrying the owner's answers. */
-export interface AnsweredRequest {
-  readonly id: string;
-  readonly status: "pending" | "resolved" | "expired" | "cancelled";
-  readonly resolvedAt: number | null;
-  readonly answers?: { readonly [question: string]: unknown } | undefined;
-}
+export type TestingStepState = "pass" | "asking" | "pending" | "feedback";
 
 export interface TestingStep {
   readonly n: number;
   readonly title: string;
-  readonly state: SmokeStepState;
+  readonly state: TestingStepState;
   readonly note?: string;
   readonly at: number | null;
 }
 
-export interface TestingSignOff {
-  readonly tree: string;
+interface OwnerConfirmation {
   readonly state: "asking" | "confirmed" | "declined";
   readonly at: number | null;
 }
 
-export interface TestingRun {
-  readonly id: string;
-  readonly steps: ReadonlyArray<TestingStep>;
-  readonly signOff: TestingSignOff | null;
+export interface TestingSignOff extends OwnerConfirmation {
+  readonly tree: string;
 }
 
-const STEP_TOKEN = /\bsmoke-step ([0-9a-f]{8}) (\d+)\/(\d+)\b/;
-// `prod-smoke-pass` signs off a deploy, not this run.
-const PASS_TOKEN = /(?<![\w-])smoke-pass ([0-9a-f]{7,64})\b/;
+export interface TestingRun {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly threadTitle: string;
+  readonly ticketCode: string | null;
+  /** When the run last asked something. */
+  readonly askedAt: number;
+  readonly steps: ReadonlyArray<TestingStep>;
+  /** The owner's `smoke-pass` answer. */
+  readonly signOff: TestingSignOff | null;
+  /** The owner's `prod-smoke-pass` answer, on a run that checked production. */
+  readonly production: OwnerConfirmation | null;
+}
+
+// The same tokens and answers the owner's gate (smoke_gate.py) counts.
+const STEP_TOKEN = /(?<![\w-])smoke-step\s+([0-9a-f]{8})\s+(\d+)\/(\d+)\b/g;
+const PASS_TOKEN = /(?<![\w-])smoke-pass\s+([0-9a-f]{12,40})\b/;
+const PRODUCTION_TOKEN = /(?<![\w-])prod-smoke-pass\s+[0-9a-f]{12}\b/;
 
 export function parseStepToken(
   text: string,
 ): { readonly run: string; readonly n: number; readonly total: number } | null {
-  const match = STEP_TOKEN.exec(text);
-  if (match === null) return null;
+  const [match] = text.matchAll(STEP_TOKEN);
+  if (match === undefined) return null;
   const n = Number(match[2]);
   const total = Number(match[3]);
   if (n < 1 || total < 1 || n > total || total > 500) return null;
   return { run: match[1]!, n, total };
 }
 
-const answerText = (answer: unknown) =>
-  (Array.isArray(answer) ? answer.join(", ") : typeof answer === "string" ? answer : "").trim();
+/** What agents put between a token or ticket code and the text after it. */
+export const LEADING_SEPARATOR = /^[\s·:—–-]+/;
 
 const stepTitle = (question: string) =>
-  question
-    .replace(STEP_TOKEN, "")
-    .replace(/^[\s·:–-]+/, "")
-    .split("\n")[0]!
-    .trim();
+  question.replace(STEP_TOKEN, "").replace(LEADING_SEPARATOR, "").split("\n")[0]!.trim();
+
+/** The owner approves one step at a time, so a request naming several steps counts for none. */
+function soleStep(row: HarnessAskedQuestions) {
+  const asked = row.questions.filter((question) => question.question.search(STEP_TOKEN) !== -1);
+  const [question] = asked;
+  if (question === undefined || asked.length > 1) return null;
+  if ([...question.question.matchAll(STEP_TOKEN)].length > 1) return null;
+  const token = parseStepToken(question.question);
+  return token === null ? null : { ...token, question };
+}
+
+const answeredAt = (row: HarnessAskedQuestions) =>
+  row.answeredAt === null ? null : Date.parse(row.answeredAt);
+
+function confirmation(
+  row: HarnessAskedQuestions,
+  questionId: string,
+  yes: string,
+): OwnerConfirmation | null {
+  if (row.status === "pending") return { state: "asking", at: null };
+  const answer = row.answers?.[questionId];
+  if (answer === undefined) return null;
+  return { state: answer.trim() === yes ? "confirmed" : "declined", at: answeredAt(row) };
+}
+
+interface OpenRun {
+  readonly id: string;
+  row: HarnessAskedQuestions;
+  readonly firstStep: number;
+  total: number;
+  readonly steps: Map<number, TestingStep>;
+  signOff: TestingSignOff | null;
+  production: OwnerConfirmation | null;
+}
+
+function askStep(
+  run: OpenRun,
+  row: HarnessAskedQuestions,
+  n: number,
+  question: { id: string; question: string },
+) {
+  const title = stepTitle(question.question);
+  const answer = row.answers?.[question.id]?.trim();
+  if (row.status === "pending") {
+    run.steps.set(n, { n, title, state: "asking", at: null });
+  } else if (answer === undefined) {
+    // Closed without an answer: the owner's last answer to this step still stands.
+    if (!run.steps.has(n)) run.steps.set(n, { n, title, state: "pending", at: null });
+  } else if (answer === "") {
+    run.steps.set(n, { n, title, state: "pending", at: null });
+  } else {
+    run.steps.set(n, {
+      n,
+      title,
+      state: answer === "Pass" ? "pass" : "feedback",
+      ...(answer === "Pass" || answer === "Feedback" ? {} : { note: answer }),
+      at: answeredAt(row),
+    });
+  }
+}
+
+/** With older questions cut off, only a run asked in full or in order from its first step is whole. */
+const isWhole = (run: OpenRun) =>
+  run.steps.size === run.total ||
+  (run.firstStep === 1 && Math.max(...run.steps.keys()) === run.steps.size);
 
 /**
- * The thread's latest testing run, read from the owner's answers to `smoke-step <run> <n>/<N>`
- * questions; a rerun of a step replaces its earlier answer. Null when the thread asked none.
+ * Every testing run in `rows` (newest first, as the server lists them), newest run first. A run is
+ * one session's `smoke-step <run> <n>/<N>` questions; asking a step again replaces its answer.
+ * `truncated` says older questions exist, and leaves out the runs they belong to.
  */
-export function sessionTestingRun(
-  asked: ReadonlyArray<AskedQuestions>,
-  requests: ReadonlyArray<AnsweredRequest>,
-): TestingRun | null {
-  const byId = new Map(requests.map((request) => [request.id, request]));
-  const ordered = asked.toSorted((a, b) => a.askedAt - b.askedAt);
-  const answerOf = (item: AskedQuestions, questionId: string) => {
-    const request = byId.get(item.requestId);
-    if (request === undefined || request.status === "pending") {
-      return { state: "asking" as const, text: "", at: null };
-    }
-    if (request.status !== "resolved") return { state: "unanswered" as const, text: "", at: null };
-    return {
-      state: "answered" as const,
-      text: answerText(request.answers?.[questionId]),
-      at: request.resolvedAt,
-    };
-  };
-
-  let runId: string | null = null;
-  let total = 0;
-  for (const item of ordered) {
-    for (const question of item.questions) {
-      const token = parseStepToken(question.question);
-      if (token !== null) {
-        runId = token.run;
-        total = token.total;
-      }
-    }
-  }
-  if (runId === null) return null;
-
-  const latest = new Map<number, TestingStep>();
-  let runStart = Infinity;
-  let signOff: TestingSignOff | null = null;
-  for (const item of ordered) {
-    for (const question of item.questions) {
-      const token = parseStepToken(question.question);
-      if (token !== null && token.run === runId) {
-        runStart = Math.min(runStart, item.askedAt);
-        if (token.n > total) continue;
-        const answer = answerOf(item, question.id);
-        const title = stepTitle(question.question);
-        const pass = /^pass\b/i.test(answer.text);
-        latest.set(token.n, {
-          n: token.n,
-          title,
-          at: answer.at,
-          ...(answer.state === "asking"
-            ? { state: "asking" }
-            : answer.state === "unanswered" || answer.text === ""
-              ? { state: "pending" }
-              : pass
-                ? { state: "pass" }
-                : {
-                    state: "feedback",
-                    ...(/^feedback$/i.test(answer.text) ? {} : { note: answer.text }),
-                  }),
-        });
-        continue;
-      }
-      const pass = PASS_TOKEN.exec(question.question);
-      if (pass === null || item.askedAt < runStart) continue;
-      const answer = answerOf(item, question.id);
-      if (answer.state === "unanswered") continue;
-      signOff = {
-        tree: pass[1]!,
-        at: answer.at,
-        state:
-          answer.state === "asking"
-            ? "asking"
-            : /^yes, pass\b/i.test(answer.text)
-              ? "confirmed"
-              : "declined",
+export function testingRuns(
+  rows: ReadonlyArray<HarnessAskedQuestions>,
+  truncated = false,
+): ReadonlyArray<TestingRun> {
+  const runs = new Map<string, OpenRun>();
+  /** The run each session last asked a step of: its sign-off questions name no run. */
+  const lastRun = new Map<ThreadId, OpenRun>();
+  for (const row of rows.toReversed()) {
+    const step = soleStep(row);
+    if (step !== null) {
+      const key = `${row.threadId}\n${step.run}`;
+      const run = runs.get(key) ?? {
+        id: step.run,
+        row,
+        firstStep: step.n,
+        total: 0,
+        steps: new Map(),
+        signOff: null,
+        production: null,
       };
+      run.total = Math.max(run.total, step.total);
+      askStep(run, row, step.n, step.question);
+      // A step asked again means the work changed after the sign-off.
+      run.signOff = null;
+      run.production = null;
+      run.row = row;
+      runs.set(key, run);
+      lastRun.set(row.threadId, run);
+    }
+    const run = lastRun.get(row.threadId);
+    if (run === undefined) continue;
+    for (const { id, question } of row.questions) {
+      const tree = PASS_TOKEN.exec(question)?.[1];
+      if (tree !== undefined && run.production === null) {
+        const answer = confirmation(row, id, "Yes, PASS");
+        run.signOff =
+          answer !== null ? { tree, ...answer } : run.signOff?.tree === tree ? run.signOff : null;
+        run.row = row;
+      }
+      if (PRODUCTION_TOKEN.test(question) && run.signOff === null) {
+        run.production = confirmation(row, id, "Yes, prod PASS") ?? run.production;
+        run.row = row;
+      }
     }
   }
-
-  const steps = Array.from(
-    { length: total },
-    (_, index): TestingStep =>
-      latest.get(index + 1) ?? { n: index + 1, title: "", state: "pending", at: null },
-  );
-  return { id: runId, steps, signOff };
+  return [...runs.values()]
+    .filter((run) => !truncated || isWhole(run))
+    .map((run) => ({
+      id: run.id,
+      threadId: run.row.threadId,
+      threadTitle: run.row.threadTitle,
+      ticketCode: run.row.ticketCode,
+      askedAt: Date.parse(run.row.askedAt),
+      steps: Array.from(
+        { length: run.total },
+        (_, index): TestingStep =>
+          run.steps.get(index + 1) ?? { n: index + 1, title: "", state: "pending", at: null },
+      ),
+      signOff: run.signOff,
+      production: run.production,
+    }))
+    .toSorted((a, b) => b.askedAt - a.askedAt);
 }
+
+/** The latest testing run in one session's questions, or null when it has none. */
+export const sessionTestingRun = (
+  rows: ReadonlyArray<HarnessAskedQuestions>,
+  truncated = false,
+): TestingRun | null => testingRuns(rows, truncated)[0] ?? null;
