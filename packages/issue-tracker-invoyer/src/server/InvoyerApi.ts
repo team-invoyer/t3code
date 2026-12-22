@@ -7,7 +7,10 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaParser from "effect/SchemaParser";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   IssueTrackerError,
@@ -64,24 +67,42 @@ const Schedule = Schema.Struct({
 });
 
 const Comment = Schema.Struct({
-  id: Schema.Number,
-  body: Schema.String,
-  author: Schema.Struct({ id: Schema.Number, name: Schema.String }),
-  created_at: Schema.String,
-  is_internal: Schema.Boolean,
-  author_type: Schema.String,
+  body: Schema.optional(Text),
+  author: Schema.optional(Schema.NullOr(Schema.Struct({ name: Schema.optional(Text) }))),
+  is_internal: Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]),
 });
-export type InvoyerComment = typeof Comment.Type;
+const decodeComment = SchemaParser.decodeUnknownResult(Comment);
 
+export interface InvoyerComment {
+  /** Negative when Invoyer's row carries none. */
+  readonly id: number;
+  /** Empty when Invoyer's row carries none. */
+  readonly createdAt: string;
+  /** Null when the row is off the known shape: it exists, but cannot be shown. */
+  readonly content: {
+    readonly body: string;
+    readonly authorName: string | null;
+    readonly internal: boolean;
+  } | null;
+}
+
+/** A comment's id, sent as a number or as its digits; null for anything else. */
+export function commentId(raw: unknown): number | null {
+  const id = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : raw;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// Rows are decoded one by one: one odd comment must not hide the others.
 const CommentsPage = Schema.Struct({
-  data: Schema.Array(Comment),
+  data: Schema.Array(Schema.Unknown),
   meta: Schema.Struct({
     current_page: Schema.Number,
     last_page: Schema.Number,
-    per_page: Schema.Number,
     total: Schema.Number,
   }),
 });
+
+const fieldPaths = SchemaIssue.makeFormatterStandardSchemaV1();
 
 const fail = (
   operation: string,
@@ -246,6 +267,38 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** Id and date are read on their own: a row that cannot be shown still has its place and id. */
+  const readComment = Effect.fnUntraced(function* (
+    raw: unknown,
+    standIn: number,
+    task: string,
+  ): Effect.fn.Return<InvoyerComment> {
+    const row: { readonly id?: unknown; readonly created_at?: unknown } =
+      typeof raw === "object" && raw !== null ? raw : {};
+    const id = commentId(row.id) ?? standIn;
+    const createdAt = typeof row.created_at === "string" ? row.created_at : "";
+    const decoded = decodeComment(raw);
+    if (Result.isFailure(decoded)) {
+      // Paths only: an issue's message can quote the comment.
+      yield* Effect.logWarning("Invoyer comment not readable", {
+        task,
+        id,
+        fields: fieldPaths(decoded.failure).issues.map((issue) => issue.path?.join(".") ?? ""),
+      });
+      return { id, createdAt, content: null };
+    }
+    const { author, body, is_internal } = decoded.success;
+    return {
+      id,
+      createdAt,
+      content: {
+        body: body ?? "",
+        authorName: author?.name ?? null,
+        internal: Boolean(is_internal),
+      },
+    };
+  });
+
   return InvoyerApi.of({
     getTask: Effect.fn("InvoyerApi.getTask")(function* (code) {
       const task = yield* normalizeTaskCode(code);
@@ -258,7 +311,9 @@ export const make = Effect.gen(function* () {
       });
       const { current_page, last_page, total } = answer.meta;
       return {
-        comments: answer.data,
+        comments: yield* Effect.forEach(answer.data, (raw, index) =>
+          readComment(raw, -(page * 1_000 + index), task),
+        ),
         nextPage: current_page < last_page ? current_page + 1 : null,
         total,
       };

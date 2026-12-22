@@ -18,6 +18,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { HarnessDataState } from "../accounts/harnessAccountsClient";
 import { refreshProjects } from "../HarnessDataProviders";
+import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import { refreshWaitingItems } from "../waiting/harnessWaitingData";
 
 export interface InvoyerConnection {
@@ -67,8 +68,12 @@ export function useHarnessSettingsClient(): HarnessSettingsClient {
 
 const INVOYER_TRACKER = "invoyer";
 
-/** What a new Invoyer token changes: both lists were read with the old token, or with none. */
-export const INVOYER_REFRESHERS: ReadonlyArray<() => void> = [refreshProjects, refreshWaitingItems];
+/** What a new Invoyer token changes: each was read with the old token, or with none. */
+export const INVOYER_REFRESHERS: ReadonlyArray<() => void> = [
+  refreshProjects,
+  refreshWaitingItems,
+  refreshTicketsToday,
+];
 
 export async function connectThenRefresh<R extends { readonly _tag: string }>(
   connect: () => Promise<R>,

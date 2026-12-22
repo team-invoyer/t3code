@@ -2,11 +2,13 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import * as InvoyerApi from "./InvoyerApi.ts";
+import COMMENTS from "./fixtures/comments.json" with { type: "json" };
 import TASK from "./fixtures/task-INVR-595.json" with { type: "json" };
 
 interface Seen {
@@ -119,5 +121,99 @@ describe("InvoyerApi", () => {
       yield* TestClock.adjust("1 second");
       assert.strictEqual(yield* Fiber.join(fiber), "failed");
     }),
+  );
+
+  const [KNOWN] = COMMENTS.data;
+  const commentsOf = (data: ReadonlyArray<unknown>) =>
+    Effect.gen(function* () {
+      const { api } = fakeInvoyer(() => Response.json({ ...COMMENTS, data }));
+      return (yield* (yield* api).getComments("INVR-595", 1)).comments;
+    });
+
+  it.effect("reads comments with a null author, name or body, a 0/1 flag and no extra fields", () =>
+    Effect.gen(function* () {
+      const { author_type: _type, ...bare } = KNOWN!;
+      const comments = yield* commentsOf([
+        { ...bare, id: 1, author: null },
+        { ...bare, id: 2, author: { name: null } },
+        { ...bare, id: 3, body: null, is_internal: 1 },
+        { ...bare, id: 4, is_internal: 0 },
+      ]);
+      assert.deepStrictEqual(
+        comments.map(({ id, content }) => [
+          id,
+          content?.authorName,
+          content?.body === "",
+          content?.internal,
+        ]),
+        [
+          [1, null, false, false],
+          [2, null, false, false],
+          [3, "Demo Client", true, true],
+          [4, "Demo Client", false, false],
+        ],
+      );
+    }),
+  );
+
+  it.effect("a comment without a date keeps its text; a hidden one keeps its date", () =>
+    Effect.gen(function* () {
+      const comments = yield* commentsOf([
+        { ...KNOWN, created_at: null },
+        { ...KNOWN, body: 5 },
+      ]);
+      assert.deepStrictEqual(
+        comments.map(({ createdAt, content }) => [createdAt, content?.authorName]),
+        [
+          ["", "Demo Client"],
+          [KNOWN!.created_at, undefined],
+        ],
+      );
+    }),
+  );
+
+  it.effect("the page numbers alone are read from meta", () =>
+    Effect.gen(function* () {
+      const { api } = fakeInvoyer(() =>
+        Response.json({ data: [KNOWN], meta: { current_page: 1, last_page: 2, total: 60 } }),
+      );
+      const page = yield* (yield* api).getComments("INVR-595", 1);
+      assert.strictEqual(page.nextPage, 2);
+      assert.strictEqual(page.total, 60);
+    }),
+  );
+
+  it.effect(
+    "an unreadable comment keeps its place and id, and logs the field, never the text",
+    () =>
+      Effect.gen(function* () {
+        const logs: string[] = [];
+        const comments = yield* commentsOf([
+          KNOWN,
+          { ...KNOWN, id: 7, body: { secret: "client text" } },
+          { ...KNOWN, id: "8" },
+          { ...KNOWN, id: null },
+          "client text",
+        ]).pipe(
+          Effect.provide(
+            Logger.layer([Logger.make(({ message }) => logs.push(JSON.stringify(message)))]),
+          ),
+        );
+        assert.deepStrictEqual(
+          comments.map(({ id, content }) => [id, content !== null]),
+          [
+            [9101, true],
+            [7, false],
+            // Invoyer's id as text is still that id.
+            [8, true],
+            // No id of its own: a stand-in no real id can equal.
+            [-1_003, true],
+            [-1_004, false],
+          ],
+        );
+        assert.strictEqual(logs.length, 2);
+        assert.include(logs[0], '"body"');
+        assert.notInclude(logs.join(), "client text");
+      }),
   );
 });

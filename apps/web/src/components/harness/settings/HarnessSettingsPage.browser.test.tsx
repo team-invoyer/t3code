@@ -5,6 +5,7 @@ import "~/index.css";
 
 import { render } from "../../../../test/render";
 import { refreshProjects } from "../HarnessDataProviders";
+import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import { refreshWaitingItems } from "../waiting/harnessWaitingData";
 import {
   connectThenRefresh,
@@ -97,8 +98,8 @@ describe("Resolver settings", () => {
     }
   });
 
-  it("a connected Invoyer token rereads Projects and Waiting; a refused one does not", async () => {
-    expect(INVOYER_REFRESHERS).toEqual([refreshProjects, refreshWaitingItems]);
+  it("a connected Invoyer token rereads Projects, Waiting and the day's plan; a refused one does not", async () => {
+    expect(INVOYER_REFRESHERS).toEqual([refreshProjects, refreshWaitingItems, refreshTicketsToday]);
     const refreshed: string[] = [];
     const refreshers = [() => refreshed.push("projects"), () => refreshed.push("waiting")];
 

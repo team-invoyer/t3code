@@ -244,35 +244,84 @@ describe("TicketService", () => {
     }),
   );
 
-  it.effect("a posted comment counts once the thread shows it", () =>
+  const comment = (id: unknown, over: Record<string, unknown> = {}) => ({
+    id,
+    body: "<p>x</p>",
+    author: { id: 1, name: "Karolis" },
+    created_at: "2026-12-18T10:00:00Z",
+    is_internal: false,
+    author_type: "user",
+    ...over,
+  });
+  const commentsPage = (data: ReadonlyArray<unknown>, page = 1, last = 1) =>
+    Response.json({ data, meta: { current_page: page, last_page: last, total: data.length } });
+
+  it.effect("a posted comment is confirmed by the id Invoyer returned, and by nothing else", () =>
     Effect.gen(function* () {
-      const comment = (id: number) => ({
-        id,
-        body: "<p>x</p>",
-        author: { id: 1, name: "Karolis" },
-        created_at: "2026-12-18T10:00:00Z",
-        is_internal: false,
-        author_type: "user",
-      });
-      const page = (ids: number[]) =>
-        Response.json({
-          data: ids.map(comment),
-          meta: { current_page: 1, last_page: 1, per_page: 50, total: ids.length },
+      const post = (id: unknown, shown: ReadonlyArray<unknown>) =>
+        Effect.gen(function* () {
+          const { service } = fakeInvoyer((seen) =>
+            seen.method === "POST"
+              ? Response.json({ success: true, data: { id } })
+              : commentsPage(shown),
+          );
+          return yield* (yield* service).postComment(owner, "INVR-595", "<p>x</p>");
         });
-      const posted = (shown: number[]) =>
-        fakeInvoyer((seen) =>
-          seen.method === "POST" ? Response.json({ success: true, data: { id: 42 } }) : page(shown),
-        );
-      const kept = posted([41, 42]);
+      const outcome = (id: unknown, shown: ReadonlyArray<unknown>) =>
+        post(id, shown).pipe(Effect.map((result) => result.outcome));
+      assert.strictEqual(yield* outcome(42, [comment(41), comment(42)]), "confirmed");
+      // The same words under another id are an earlier comment, not this one.
+      assert.strictEqual(yield* outcome(42, [comment(41)]), "not_confirmed");
+      // Neither an unreadable neighbour nor an unreadable own comment hides its id.
       assert.strictEqual(
-        (yield* (yield* kept.service).postComment(owner, "INVR-595", "<p>x</p>")).outcome,
+        yield* outcome(42, [comment(41, { body: {} }), "?", null, comment(42)]),
         "confirmed",
       );
-      const lost = posted([41]);
-      assert.strictEqual(
-        (yield* (yield* lost.service).postComment(owner, "INVR-595", "<p>x</p>")).outcome,
-        "not_confirmed",
+      assert.strictEqual(yield* outcome(42, [comment(42, { body: {} })]), "confirmed");
+      assert.strictEqual(yield* outcome("42", [comment(42)]), "confirmed");
+      // Rows without an id get a stand-in one; an answer's odd id must never meet it.
+      assert.strictEqual(yield* outcome(-1, [comment(null)]), "not_confirmed");
+      assert.strictEqual(yield* outcome(null, [comment(null)]), "not_confirmed");
+    }),
+  );
+
+  it.effect("a read-back that fails says so instead of denying the comment", () =>
+    Effect.gen(function* () {
+      const { service, requests } = fakeInvoyer((seen) =>
+        seen.method === "POST"
+          ? Response.json({ success: true, data: { id: 42 } })
+          : new Response("down", { status: 500 }),
       );
+      const result = yield* (yield* service).postComment(owner, "INVR-595", "<p>x</p>");
+      assert.strictEqual(result.outcome, "not_confirmed");
+      assert.include(result.message, "could not be read back");
+      assert.strictEqual(requests.filter((seen) => seen.method === "POST").length, 1);
+    }),
+  );
+
+  it.effect("the thread marks a comment it cannot show and keeps the others", () =>
+    Effect.gen(function* () {
+      const { service } = fakeInvoyer(() =>
+        commentsPage([comment(41, { author: null }), comment(42, { body: 5 })]),
+      );
+      const { comments } = yield* (yield* service).comments("INVR-595");
+      assert.deepStrictEqual(comments, [
+        {
+          id: 41,
+          body: "<p>x</p>",
+          authorName: "",
+          createdAt: "2026-12-18T10:00:00Z",
+          internal: false,
+        },
+        {
+          id: 42,
+          body: "",
+          authorName: "",
+          createdAt: "2026-12-18T10:00:00Z",
+          internal: false,
+          unreadable: true,
+        },
+      ]);
     }),
   );
 

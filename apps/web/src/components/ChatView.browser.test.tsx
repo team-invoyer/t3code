@@ -8,6 +8,12 @@ import {
 } from "@t3tools/contracts";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  TICKET_WS_METHODS,
+  TicketError,
+  type TicketCommentsPage,
+  type TicketDetail,
+} from "@t3tools/contracts/tickets";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -17,6 +23,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import { refreshProjects } from "~/components/harness/HarnessDataProviders";
+import { refreshTicketsToday } from "~/components/harness/tickets/ticketsQuery";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -468,6 +475,95 @@ it("refreshProjects makes the mounted projects reader read the list again", asyn
 
   refreshProjects();
   await vi.waitFor(() => expect(lists).toBeGreaterThan(answered));
+});
+
+// The owner posts a comment again when it looks unposted, so a lost answer must not read as "Not posted".
+it("a ticket comment whose answer was lost reads as not confirmed", async () => {
+  using _environment = installFakeEnvironment([]);
+  using _get = answerRpc(TICKET_WS_METHODS.ticketsGet, () =>
+    Effect.succeed({
+      code: "KAS-042",
+      title: "Buyer journey",
+      stage: 6,
+      stageLabel: null,
+      blockedReason: null,
+      status: null,
+      project: null,
+      parentCode: null,
+      gameplan: null,
+      scope: null,
+      acceptanceCriteria: null,
+      testQaPlan: null,
+      flowchart: null,
+      estimatedHours: null,
+      loggedHours: null,
+      handoff: { blocks: [], parked: [], deviations: [], nextAction: null },
+    } satisfies TicketDetail),
+  );
+  using _comments = answerRpc(TICKET_WS_METHODS.ticketsComments, () =>
+    Effect.succeed({ comments: [], nextPage: null, total: 0 } satisfies TicketCommentsPage),
+  );
+  let end: Effect.Effect<never, TicketError> = Effect.interrupt;
+  using _post = answerRpc(TICKET_WS_METHODS.ticketsPostComment, () => end);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets/KAS-042"] }));
+  await router.load();
+  await using app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const box = page.getByRole("textbox", { name: "Comment to the client" });
+  const post = async () => {
+    await userEvent.fill(box, "Quick question");
+    await userEvent.click(page.getByRole("button", { name: "Post", exact: true }));
+  };
+  await post();
+  await expect.element(page.getByText(/^Not confirmed: /u)).toBeVisible();
+  // The draft goes, so a second click cannot post it twice.
+  await expect.element(box).toHaveValue("");
+  expect(app.container.textContent).not.toContain("Not posted");
+
+  end = Effect.fail(
+    new TicketError({ operation: "postComment", reason: "rejected", detail: "Invoyer said no" }),
+  );
+  await post();
+  await expect.element(page.getByText(/^Not posted: .*Invoyer said no/u)).toBeVisible();
+  await expect.element(box).toHaveValue("Quick question");
+});
+
+// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
+it("refreshTicketsToday makes the mounted plan reader read the plan again", async () => {
+  using _environment = installFakeEnvironment([]);
+  let reads = 0;
+  using _today = answerRpc(TICKET_WS_METHODS.ticketsToday, () => {
+    reads += 1;
+    return Effect.succeed([]);
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  // An earlier test may have left the shared query pending, which only a refresh replaces.
+  await vi.waitFor(
+    () => {
+      if (reads === 0) refreshTicketsToday();
+      expect(reads).toBeGreaterThan(0);
+    },
+    { timeout: 10_000 },
+  );
+  const answered = reads;
+
+  refreshTicketsToday();
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(answered));
 });
 
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu

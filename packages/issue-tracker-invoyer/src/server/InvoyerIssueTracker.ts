@@ -106,13 +106,13 @@ function toActor(name: string | null | undefined): IssueActor | null {
   return login ? { login, name: login, avatarUrl: null } : null;
 }
 
-const toComment = (comment: InvoyerApi.InvoyerComment): IssueComment => ({
-  id: String(comment.id),
-  author: toActor(comment.author.name),
-  body: comment.body,
-  createdAt: comment.created_at,
+const toComment = ({ id, createdAt, content }: InvoyerApi.InvoyerComment): IssueComment => ({
+  id: String(id),
+  author: toActor(content?.authorName),
+  body: content?.body ?? "This comment can't be shown. Open it in Invoyer.",
+  createdAt,
   url: null,
-  ...(comment.is_internal ? { internal: true } : {}),
+  ...(content?.internal ? { internal: true } : {}),
 });
 
 const offset = (cursor: string | undefined) =>

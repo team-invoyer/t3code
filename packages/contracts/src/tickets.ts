@@ -105,6 +105,8 @@ export const TicketComment = Schema.Struct({
   authorName: Schema.String,
   createdAt: Schema.String,
   internal: Schema.Boolean,
+  /** The comment exists in Invoyer but cannot be shown here: text and author are blank. */
+  unreadable: Schema.optional(Schema.Boolean),
 });
 export type TicketComment = typeof TicketComment.Type;
 
