@@ -1,3 +1,4 @@
+import { CODE, codeReaches } from "./inlineCode.ts";
 import {
   given,
   interpreted,
@@ -24,6 +25,8 @@ export interface GateHit {
   readonly host: string | null;
   /** It only fetches from the server, so a trusted one is not asked about. */
   readonly reads?: true;
+  /** Inline code sends something there, which the words of the command do not show. */
+  readonly sends?: true;
 }
 
 // `undefined`: local, no hit. `null`: a server that cannot be named. A string: that server.
@@ -524,7 +527,7 @@ function run(
           .join(" ")
           .replace(/^(--split-string=?|-\w*?S)/, ""),
       );
-    if (tool === "php" && place.strict) codeReach(tool, args, assigned, again, hits);
+    if (tool === "php" && place.strict) codeReach(tool, args, assigned, again, hits, inputs);
     const starts: Array<number> = [];
     for (let at = 0; at < args.length; at++) {
       if (
@@ -651,7 +654,7 @@ function run(
     byVariable.length = 0;
   } else if (place.strict && runsScript(tool, program)) {
     // a script or an interpreter: only what the line itself shows is judged
-    codeReach(tool, args, assigned, again, hits);
+    codeReach(tool, args, assigned, again, hits, inputs);
   }
 
   for (const host of hosts) addHit(hits, reads ? { tool, host, reads } : { tool, host });
@@ -763,8 +766,14 @@ function codeReach(
   assigned: ReadonlyArray<{ readonly value: string }>,
   again: (text: string) => void,
   hits: Array<GateHit>,
+  inputs: ReadonlyArray<string> = [],
 ): void {
   for (const { value } of assigned) again(value);
+  if (CODE.test(tool)) {
+    const { code, file } = interpreted(tool, args);
+    for (const text of code.length > 0 || file !== undefined ? code : inputs)
+      for (const reached of codeReaches(text)) addHit(hits, { tool, ...reached });
+  }
   const awk = tool === "awk" || tool === "gawk";
   for (const code of awk ? args : interpreted(tool, args).code) {
     const named = code
@@ -1518,8 +1527,8 @@ export const readsGitOnly = (hits: ReadonlyArray<GateHit>): boolean =>
 export function makesWorktree(command: string): boolean {
   const list = plainWords(command);
   return list.some((word, at) => {
+    if (lastSegment(word) !== "git") return false;
     const rest = list.slice(at + 1);
-    if (lastSegment(word) !== "git" || gitSubcommand(rest) !== "worktree") return false;
-    return rest[rest.indexOf("worktree") + 1] === "add";
+    return gitSubcommand(rest) === "worktree" && rest[rest.indexOf("worktree") + 1] === "add";
   });
 }

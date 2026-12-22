@@ -1,6 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
+import { CODE, strings, TAKEN } from "./inlineCode.ts";
 import { isLocal, options, SSH_VALUE_OPTIONS } from "./matcher.ts";
 import {
   deletable,
@@ -159,7 +160,6 @@ const WRITES_TO: Readonly<Record<string, ReadonlyArray<string>>> = {
   sort: ["-o", "--output"],
 };
 const EDITORS = ["sed", "perl"];
-const CODE = /^(python[0-9.]*|node|nodejs|bun|deno|ruby|php|perl)$/;
 const WRAPPERS = [
   "sudo",
   "doas",
@@ -189,8 +189,6 @@ const IN_PLACE = /^(-[nprslaeEu0-9]*i|--in-place)/;
 // Inline code: a call that writes or deletes, given a path that is written out.
 const LITERAL = String.raw`[rbfu]?(['"\x60])([^'"\x60\n]+)\1`;
 const FS = String.raw`(?:\b(?:os|shutil|fs|fsp|fsPromises|promises|File|FileUtils)|require\([^()]*\)(?:\.promises)?)\.`;
-/** A string of the code, by its number, once `strings` has taken it out. */
-const TAKEN = String.raw`\u0001(\d+)\u0001`;
 /** A delete, up to the path it is given: `unlink("x")`, `rm_rf "x"`, `rmtree(path="x")`. */
 const DELETE_CALL = String.raw`(?:${FS}(?:remove|unlink|rmdir|removedirs|rm|rm_rf|delete)(?:Sync)?|\b(?:rmtree|rmSync|unlinkSync|rmdirSync|unlink))(?:\(\s*|\s+|(?=\u0001))(?:\w+\s*=\s*)?`;
 const CODE_DELETES = [
@@ -209,16 +207,6 @@ const PATH_WRITES = new RegExp(
 
 const REMOVES = /unlink|rmdir|rmtree|remove|\brm|delete/;
 
-/** The home folder, as inline code says it. */
-const CODE_HOME = [
-  String.raw`(?:\bpathlib\.)?\bPath\.home\(\)`,
-  String.raw`(?:require\((?:'(?:node:)?os'|"(?:node:)?os")\)\.|\bos\.|\b)homedir\(\)`,
-  String.raw`\bDir\.home\b`,
-  String.raw`\bprocess\.env\.HOME\b`,
-  String.raw`(?:\bos\.environ(?:\.get)?|\b(?:os\.)?getenv|\bprocess\.env|\bENV(?:\.fetch)?|\$_(?:SERVER|ENV))[\[(]\s*(?:'HOME'|"HOME")\s*[\])]`,
-].join("|");
-/** Calls that give back the path they are given. */
-const SAME_PATH = String.raw`\b(?:(?:pathlib\.)?Path|str|(?:os\.)?fspath|(?:os\.path\.)?(?:expanduser|abspath|realpath)|path\.(?:resolve|normalize)|File\.expand_path)`;
 /** Calls that run a shell command or a program. */
 const CODE_RUNS = String.raw`\b(?:os\.(?:system|popen)|subprocess\.\w+|system|shell_exec|passthru|exec(?:File)?(?:Sync)?|spawn(?:Sync)?|check_call|check_output|Popen)\(\s*`;
 const RUNS_TEXT = new RegExp(String.raw`${CODE_RUNS}${TAKEN}\s*[,)]`, "g");
@@ -336,7 +324,7 @@ const first = <A, B>(items: ReadonlyArray<A>, find: (item: A) => B | undefined):
 };
 
 /** `{a,b}` is several words. */
-function braces(word: string): ReadonlyArray<string> {
+export function braces(word: string): ReadonlyArray<string> {
   let words = [word];
   for (let round = 0; round < 5 && word.length < 4096; round++) {
     const next = words.flatMap((one) => {
@@ -665,52 +653,6 @@ function gitChanges(
     (command === "stash" && !["list", "show"].includes(rest[0] ?? "")) ||
     (command === "branch" && rest.some((arg) => /^-[dDmMfcC]$/.test(arg)));
   return changes ? changed(folder) : undefined;
-}
-
-const joined = (left: string, right: string) =>
-  `${left.replace(/\/$/, "")}/${right.replace(/^\//, "")}`;
-
-/**
- * Inline code with its strings taken out, and the paths it builds from written parts put together:
- * `Path.home() / 'x'`, `process.env.HOME + '/x'` and `os.path.join('~', 'x')` are `~/x`. A `+` stays
- * behind a string that is followed by a part that is not written out.
- */
-function strings(raw: string): { readonly text: string; readonly values: ReadonlyArray<string> } {
-  const values: Array<string> = [];
-  const take = (value: string) => `\u0001${values.push(value) - 1}\u0001`;
-  const each = (pattern: string) => new RegExp(pattern, "g");
-  const value = (index: string) => values[Number(index)]!;
-  let text = raw
-    .replaceAll("\u0001", "")
-    .replace(each(String.raw`[$#]?\{\s*(?:${CODE_HOME})\s*\}`), "~")
-    .replaceAll("$ENV{HOME}", "~")
-    .replace(each(CODE_HOME), "'~'")
-    .replace(/(?:\b[rbfu])?(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g, (_, _quote, held: string) =>
-      take(held),
-    );
-  for (let round = 0; round < 20; round++) {
-    const next = text
-      .replace(each(String.raw`(?:${SAME_PATH}|(?<![\w.\])]))\(\s*${TAKEN}\s*\)`), (_, index) =>
-        take(value(index)),
-      )
-      .replace(each(String.raw`${TAKEN}\s*([+./])\s*${TAKEN}`), (_, left, by, right) =>
-        take(by === "/" ? joined(value(left), value(right)) : value(left) + value(right)),
-      )
-      .replace(each(String.raw`${TAKEN}\.joinpath\(\s*${TAKEN}\s*\)`), (_, left, right) =>
-        take(joined(value(left), value(right))),
-      )
-      .replace(
-        each(String.raw`(?<!\u0001\.)(?:\b\w+\.){0,3}\bjoin\(\s*${TAKEN}\s*(,\s*|\))`),
-        (_, index, end) => (end === ")" ? take(value(index)) : `${take(value(index))} / (`),
-      )
-      .replace(
-        each(String.raw`${TAKEN}\s*/\s*(?=[\w(])(?!\(\s*\u0001)`),
-        (_, index) => `${take(joined(value(index), ""))} + `,
-      );
-    if (next === text || values.length > 10_000) break;
-    text = next;
-  }
-  return { text, values };
 }
 
 /** What inline code deletes, writes or runs at a path that is written out. */
