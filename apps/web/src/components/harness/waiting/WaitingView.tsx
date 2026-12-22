@@ -4,8 +4,9 @@ import type {
   HarnessSettingsCard,
 } from "@t3tools/contracts/harnessWaiting";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -22,18 +23,22 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatRelativeTime } from "~/timestampFormat";
 
+import { ChatStepRows } from "../steps/ChatStepRows";
+import type { ChatAtStep } from "../steps/nextSteps";
 import { WaitingIconGlyph } from "./WaitingIcons";
 import {
-  visibleWaitingItems,
   WAITING_FILTERS,
-  waitingCounts,
   type WaitingFilter,
   type WaitingGroup,
   type WaitingItem,
 } from "./waitingModel";
 
 export interface WaitingViewProps {
+  /** The chats that stand still until the owner acts, longest wait first. */
+  readonly chats: ReadonlyArray<ChatAtStep>;
+  readonly aside: ReadonlyArray<ChatAtStep>;
   readonly items: ReadonlyArray<WaitingItem>;
+  readonly settings: ReadonlyArray<HarnessSettingsCard>;
   readonly now: number;
   /** The owner's click on a card: books, posts or creates (accept), or drops it (dismiss). */
   readonly onCardAction: (card: HarnessOwnerCard, action: HarnessCardAction) => Promise<void>;
@@ -42,20 +47,13 @@ export interface WaitingViewProps {
   readonly onDismissNotice: (id: string) => Promise<void>;
 }
 
-const GROUP_DOT: Record<WaitingGroup, string> = {
-  coding: "bg-primary",
-  shipping: "bg-success",
-  bookkeeping: "bg-warning",
+type Section = "chats" | WaitingGroup;
+
+const SECTION_DOT: Record<Section, string> = {
+  chats: "bg-warning",
+  bookkeeping: "bg-info",
   setup: "bg-label-tertiary",
 };
-
-function tileClass(item: WaitingItem) {
-  if (item.group === "setup") return "bg-muted text-label-tertiary";
-  if (item.icon === "pullRequest") return "bg-info-subtle text-info";
-  if (item.group === "shipping") return "bg-success-subtle text-success";
-  if (item.group === "bookkeeping") return "bg-warning-subtle text-warning";
-  return "bg-accent-subtle text-primary";
-}
 
 type OpenDialog =
   | { readonly type: "card"; readonly card: HarnessOwnerCard }
@@ -63,7 +61,10 @@ type OpenDialog =
   | null;
 
 export function WaitingView({
+  chats,
+  aside,
   items,
+  settings,
   now,
   onCardAction,
   onApproveSettings,
@@ -75,24 +76,38 @@ export function WaitingView({
   const [filter, setFilter] = useState<WaitingFilter>("all");
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const { counts, decisions, setup, oldest } = waitingCounts(items);
-  const visible = visibleWaitingItems(items, filter);
+  const [asideShown, setAsideShown] = useState(false);
   const age = (since: string | null) =>
     since === null ? "" : (formatRelativeTime(since, now, m)?.value ?? "");
+  const inGroup = (group: WaitingGroup) => items.filter((item) => item.group === group);
+  const counts: Record<WaitingFilter, number> = {
+    all: chats.length + items.length,
+    chats: chats.length,
+    bookkeeping: inGroup("bookkeeping").length,
+    setup: inGroup("setup").length,
+  };
+  const oldest = [
+    ...chats.map(({ chat }) => chat.since),
+    ...items.flatMap((item) => item.since ?? []),
+  ]
+    .toSorted()
+    .at(0);
 
   const filterLabel: Record<WaitingFilter, string> = {
     all: gt`All ${{ count: counts.all }}`,
-    gates: gt`Gates ${{ count: counts.gates }}`,
-    questions: gt`Questions ${{ count: counts.questions }}`,
-    hours: gt`Hours ${{ count: counts.hours }}`,
+    chats: gt`Chats ${{ count: counts.chats }}`,
+    bookkeeping: gt`Bookkeeping ${{ count: counts.bookkeeping }}`,
     setup: gt`Setup ${{ count: counts.setup }}`,
   };
-  const groupLabel: Record<WaitingGroup, { title: string; note: string }> = {
-    coding: { title: gt`Holds up coding`, note: gt`sessions sit idle` },
-    shipping: { title: gt`Holds up shipping`, note: gt`done, needs your sign-off` },
-    bookkeeping: { title: gt`Bookkeeping`, note: gt`nothing waits on it` },
-    setup: { title: gt`Setup needs a hand`, note: gt`not decisions · not in the badge` },
-  };
+  const smaller = items.length;
+  const summary = [
+    smaller === 0
+      ? null
+      : chats.length === 0
+        ? gt`${plural({ smaller }, { one: part`${{ smaller }} smaller thing can wait`, other: part`${{ smaller }} smaller things can wait` })}`
+        : gt`${plural({ smaller }, { one: part`and ${{ smaller }} smaller thing`, other: part`and ${{ smaller }} smaller things` })}`,
+    oldest === undefined ? null : gt`oldest ${{ age: age(oldest) }}`,
+  ];
 
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy !== null) return;
@@ -130,22 +145,28 @@ export function WaitingView({
     }
   };
 
-  const groups = new Map<WaitingGroup, Array<WaitingItem>>();
-  for (const item of visible) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-  const firstId = visible[0]?.id;
+  const rows = (group: WaitingGroup) =>
+    inGroup(group).map((item) => (
+      <ItemRow
+        key={item.id}
+        item={item}
+        age={age(item.since)}
+        disabled={busy !== null}
+        onAct={() => act(item)}
+        onDismiss={(id) => void run(item.id, () => onDismissNotice(id))}
+      />
+    ));
+  const show = (section: Section) =>
+    counts[section] > 0 && (filter === "all" || filter === section);
 
   return (
     <>
       <div className="flex h-7.5 shrink-0 items-center gap-2.5">
-        <p className="text-lg font-semibold text-label-primary">
-          <T>
-            <Var>{items.length}</Var> waiting
-          </T>
-        </p>
+        <h2 className="shrink-0 text-lg font-semibold text-label-primary">
+          <ChatsWaiting count={chats.length} />
+        </h2>
         <p className="min-w-0 grow truncate text-xs text-label-secondary">
-          {oldest === null
-            ? gt`${{ decisions }} decisions · ${{ setup }} setup`
-            : gt`${{ decisions }} decisions · ${{ setup }} setup · oldest ${{ age: age(oldest) }}`}
+          {summary.filter(Boolean).join(" · ")}
         </p>
         <ToggleGroup
           aria-label={gt`Filter`}
@@ -163,119 +184,69 @@ export function WaitingView({
           ))}
         </ToggleGroup>
       </div>
-      {visible.length === 0 ? (
-        <p className="mt-3.5 text-xs text-label-secondary">
-          <T>Nothing waits on you.</T>
-        </p>
-      ) : (
+      {show("chats") || show("bookkeeping") || show("setup") ? (
         <div
-          className="mt-3.5 flex flex-col overflow-clip rounded-harness-card border border-border"
+          className="mt-3.5 flex shrink-0 flex-col overflow-clip rounded-harness-card border border-border"
           data-harness-waiting-list=""
         >
-          {[...groups].map(([group, rows]) => (
-            <section key={group} aria-label={groupLabel[group].title}>
-              <div className="flex h-7 items-center gap-2 border-b border-border bg-muted px-3">
-                <span className={cn("size-2 shrink-0 rounded-sm", GROUP_DOT[group])} />
-                <p
-                  className={cn(
-                    "text-xs font-semibold",
-                    group === "setup" ? "text-label-secondary" : "text-label-primary",
-                  )}
-                >
-                  {groupLabel[group].title}
-                </p>
-                <p
-                  className={cn(
-                    "grow text-xs",
-                    group === "setup" ? "text-label-tertiary" : "text-label-secondary",
-                  )}
-                >
-                  {groupLabel[group].note}
-                </p>
-                <p className="font-mono text-2xs text-label-tertiary">{rows.length}</p>
-              </div>
-              {rows.map((item) => {
-                const setupRow = item.group === "setup";
-                return (
-                  <div
-                    key={item.id}
-                    className="flex h-9 shrink-0 items-center gap-2.5 border-b border-border px-3 last:border-b-0"
-                    data-harness-waiting-item={item.id}
-                  >
-                    <span
-                      className={cn(
-                        "flex size-6 shrink-0 items-center justify-center rounded-md",
-                        tileClass(item),
-                      )}
-                    >
-                      <WaitingIconGlyph icon={item.icon} />
-                    </span>
-                    <p
-                      className={cn(
-                        "w-23 shrink-0 font-mono text-xs",
-                        setupRow ? "text-label-secondary" : "font-medium text-accent-text",
-                      )}
-                    >
-                      {item.ticket ?? ""}
-                    </p>
-                    <p
-                      className={cn(
-                        "min-w-0 grow truncate text-harness-nav text-label-primary",
-                        !setupRow && "font-medium",
-                      )}
-                    >
-                      {item.title}
-                      {item.detail ? (
-                        <span
-                          className={cn(
-                            "text-xs font-normal",
-                            setupRow ? "text-label-tertiary" : "text-label-secondary",
-                          )}
-                        >
-                          {` · ${item.detail}`}
-                        </span>
-                      ) : null}
-                    </p>
-                    <p
-                      className={cn(
-                        "w-18 shrink-0 text-right text-xs",
-                        item.urgent
-                          ? "text-warning"
-                          : setupRow
-                            ? "text-label-tertiary"
-                            : "text-label-secondary",
-                      )}
-                    >
-                      {age(item.since)}
-                    </p>
-                    <div className="flex min-w-28 shrink-0 justify-end gap-1">
-                      {item.dismissNotice === undefined ? null : (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          disabled={busy !== null}
-                          onClick={() => {
-                            const id = item.dismissNotice;
-                            if (id !== undefined) void run(item.id, () => onDismissNotice(id));
-                          }}
-                        >
-                          {gt`Dismiss`}
-                        </Button>
-                      )}
-                      <Button
-                        size="xs"
-                        variant={setupRow ? "ghost" : item.id === firstId ? "default" : "outline"}
-                        disabled={busy !== null}
-                        onClick={() => act(item)}
-                      >
-                        {item.action.label}
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
-          ))}
+          {show("chats") ? (
+            <Band
+              section="chats"
+              title={gt`Your next step`}
+              note={gt`these chats stand still until you act`}
+              count={counts.chats}
+            >
+              <ChatStepRows
+                chats={chats}
+                onReviewSettings={(threadId) => {
+                  const card = settings.find((entry) => entry.threadIds.includes(threadId));
+                  if (card !== undefined) setDialog({ type: "settings", card });
+                }}
+              />
+            </Band>
+          ) : null}
+          {show("bookkeeping") ? (
+            <Band
+              section="bookkeeping"
+              title={gt`Bookkeeping`}
+              note={gt`can wait`}
+              count={counts.bookkeeping}
+            >
+              {rows("bookkeeping")}
+            </Band>
+          ) : null}
+          {show("setup") ? (
+            <Band
+              section="setup"
+              title={gt`Setup needs a hand`}
+              note={gt`can wait`}
+              count={counts.setup}
+            >
+              {rows("setup")}
+            </Band>
+          ) : null}
+        </div>
+      ) : filter === "all" ? null : (
+        <p className="mt-3.5 text-xs text-label-secondary">
+          <T>Nothing here.</T>
+        </p>
+      )}
+      {aside.length === 0 ? null : (
+        <div className="mt-3.5 flex shrink-0 flex-col gap-2" data-harness-aside="">
+          <button
+            type="button"
+            aria-expanded={asideShown}
+            className="flex cursor-pointer items-center gap-1.5 self-start rounded-md text-xs text-label-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={() => setAsideShown(!asideShown)}
+          >
+            <ChevronRightIcon aria-hidden className={cn("size-3", asideShown && "rotate-90")} />
+            {gt`${{ count: aside.length }} put aside`}
+          </button>
+          {asideShown ? (
+            <div className="flex flex-col overflow-clip rounded-harness-card border border-border">
+              <ChatStepRows chats={aside} />
+            </div>
+          ) : null}
         </div>
       )}
       <Dialog
@@ -299,6 +270,130 @@ export function WaitingView({
         ) : null}
       </Dialog>
     </>
+  );
+}
+
+/** "3 chats wait on you", the heading Waiting on you and Today share. */
+export function ChatsWaiting({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return count === 0
+    ? gt`Nothing waits on you`
+    : gt`${plural({ count }, { one: part`${{ count }} chat waits on you`, other: part`${{ count }} chats wait on you` })}`;
+}
+
+function Band({
+  section,
+  title,
+  note,
+  count,
+  children,
+}: {
+  readonly section: Section;
+  readonly title: string;
+  readonly note: string;
+  readonly count: number;
+  readonly children: ReactNode;
+}) {
+  const setup = section === "setup";
+  return (
+    <section aria-label={title}>
+      <div className="flex h-7 items-center gap-2 border-b border-border bg-muted px-3">
+        <span className={cn("size-2 shrink-0 rounded-sm", SECTION_DOT[section])} />
+        <p
+          className={cn(
+            "text-xs font-semibold",
+            setup ? "text-label-secondary" : "text-label-primary",
+          )}
+        >
+          {title}
+        </p>
+        <p className={cn("grow text-xs", setup ? "text-label-tertiary" : "text-label-secondary")}>
+          {note}
+        </p>
+        <p className="font-mono text-2xs text-label-tertiary">{count}</p>
+      </div>
+      <div className="flex flex-col border-b border-border [section:last-child>&]:border-b-0">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** One thing that can wait: a proposal, a notice or a piece of setup. */
+function ItemRow({
+  item,
+  age,
+  disabled,
+  onAct,
+  onDismiss,
+}: {
+  readonly item: WaitingItem;
+  readonly age: string;
+  readonly disabled: boolean;
+  readonly onAct: () => void;
+  readonly onDismiss: (noticeId: string) => void;
+}) {
+  const gt = useGT();
+  const setup = item.group === "setup";
+  const notice = item.dismissNotice;
+  return (
+    <div
+      className="flex h-9 shrink-0 items-center gap-2.5 border-b border-border px-3 last:border-b-0"
+      data-harness-waiting-item={item.id}
+    >
+      <span
+        className={cn(
+          "flex size-6 shrink-0 items-center justify-center rounded-md",
+          setup ? "bg-muted text-label-tertiary" : "bg-warning-subtle text-warning",
+        )}
+      >
+        <WaitingIconGlyph icon={item.icon} />
+      </span>
+      <p
+        className={cn(
+          "w-23 shrink-0 font-mono text-xs",
+          setup ? "text-label-tertiary" : "font-medium text-accent-text",
+        )}
+      >
+        {item.ticket ?? ""}
+      </p>
+      <p
+        className={cn(
+          "min-w-0 grow truncate text-harness-nav text-label-primary",
+          !setup && "font-medium",
+        )}
+      >
+        {item.title}
+        {item.detail ? (
+          <span
+            className={cn(
+              "text-xs font-normal",
+              setup ? "text-label-tertiary" : "text-label-secondary",
+            )}
+          >
+            {` · ${item.detail}`}
+          </span>
+        ) : null}
+      </p>
+      <p
+        className={cn(
+          "w-18 shrink-0 text-right text-xs max-lg:hidden",
+          setup ? "text-label-tertiary" : "text-label-secondary",
+        )}
+      >
+        {age}
+      </p>
+      <div className="flex shrink-0 justify-end gap-1.5 lg:min-w-52">
+        {notice === undefined ? null : (
+          <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onDismiss(notice)}>
+            {gt`Dismiss`}
+          </Button>
+        )}
+        <Button size="xs" variant={setup ? "ghost" : "outline"} disabled={disabled} onClick={onAct}>
+          {item.action.label}
+        </Button>
+      </div>
+    </div>
   );
 }
 

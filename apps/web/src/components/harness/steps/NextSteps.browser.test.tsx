@@ -1,0 +1,278 @@
+import { RegistryContext } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { EnvironmentId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
+import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import type { ReactNode } from "react";
+import { page } from "vite-plus/test/browser";
+import { describe, expect, it } from "vite-plus/test";
+
+import "~/index.css";
+import { environmentThreadShells } from "~/state/threads";
+import { makeThreadFixture } from "~/test-fixtures";
+
+import { chatStep, chatStepMap } from "../../../../test/chatSteps";
+import { render } from "../../../../test/render";
+import { HarnessSidebar } from "../shell/HarnessSidebar";
+import { sidebarSessions } from "../shell/sidebarSessions";
+import { ticketSteps } from "../today/todayModel";
+import { TodayView } from "../today/TodayView";
+import { WaitingView } from "../waiting/WaitingView";
+import { applySteps, chatStepsAtom, ownersChats } from "./nextSteps";
+import { NextStepBar } from "./NextStepBar";
+import { nextMorning } from "./stepActions";
+import { shortAsk } from "./stepCopy";
+
+const environmentId = EnvironmentId.make("environment-test");
+const refOf = (id: string) => scopeThreadRef(environmentId, ThreadId.make(id));
+
+const pullRequest = {
+  host: "github.com",
+  repository: "karolis/invoyer",
+  number: 1,
+  url: "https://github.com/karolis/invoyer/pull/1",
+  source: "agent",
+  linkedAt: "2026-12-22T12:56:40.000Z",
+  stack: null,
+  snapshot: {
+    state: "open",
+    title: "Greeting script",
+    headBranch: "chore/INVR-598-greet-check",
+    baseBranch: "main",
+    isDraft: false,
+    updatedAt: null,
+    syncedAt: "2026-12-22T12:56:40.000Z",
+    // The repository asks for no review, so nothing but the rule can tell it waits.
+    reviewDecision: null,
+  },
+};
+
+const chat = (id: string, code: string, title: string, extra: object = {}) =>
+  ({
+    ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: `${code} ${title}` }),
+    issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
+    ...extra,
+  }) as EnvironmentThreadShell;
+
+const ASK: HarnessNextStep = {
+  kind: "ask",
+  ask: "Start the test now?",
+  recap: "Coding is done. The review found nothing.",
+  actions: ["Start test", "Later today"],
+  canMerge: false,
+};
+// The owner's chats of 2026-12-22, when Today said "Nothing waits on you".
+const SHELLS = [
+  chat("merge", "INVR-598", "Greeting script with a check", { pullRequests: [pullRequest] }),
+  chat("ask", "INVR-598-1", "Greet a second name"),
+  chat("paused", "AKR-052", "Kuponų informacijos surinkimas"),
+  chat("busy", "KAS-005", "Pristatymo kaina pagal vietą ir galutinė kaina"),
+  chat("done", "KAS-004", "Sutapatinimas"),
+];
+const CHATS: ReadonlyArray<HarnessChatStep> = [
+  chatStep(
+    "merge",
+    { kind: "merge", pullRequest: 1, stage: 8, files: 2, lines: 15 },
+    { since: "2026-12-22T12:57:00.000Z" },
+  ),
+  chatStep("ask", ASK, { since: "2026-12-22T13:04:00.000Z" }),
+  chatStep(
+    "paused",
+    { kind: "stage", stage: 7, stageLabel: "Ready for testing" },
+    { since: "2026-12-22T12:45:00.000Z" },
+  ),
+  chatStep("busy", { kind: "working", plan: { step: 2, of: 4, name: "Write the price rules" } }),
+  chatStep("done", { kind: "done" }),
+];
+
+const withChats = (chats: ReadonlyArray<HarnessChatStep>, ui: ReactNode) => {
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, SHELLS),
+      Atom.initialValue(chatStepsAtom, chatStepMap(chats)),
+    ],
+  });
+  return <RegistryContext value={registry}>{ui}</RegistryContext>;
+};
+
+const texts = (container: Element, selector: string) =>
+  [...container.querySelectorAll(selector)].map((element) => element.textContent);
+
+function FourPlaces() {
+  const steps = chatStepMap(CHATS);
+  const { waiting } = ownersChats(SHELLS, steps);
+  const sessions = sidebarSessions(SHELLS, steps);
+  const ticket = (code: string, stage: number) => ({
+    code,
+    title: code,
+    stage,
+    stageLabel: null,
+    blockedReason: null,
+    project: null,
+    severityLabel: null,
+    dailyStatusLabel: null,
+    finished: false,
+    authorizationConfirmed: true,
+  });
+  return (
+    <>
+      <div data-place="sidebar" className="flex h-150 w-62.5">
+        <HarnessSidebar badges={{ waiting: waiting.length }} sessions={sessions} />
+      </div>
+      <div data-place="waiting">
+        <WaitingView
+          chats={waiting}
+          aside={[]}
+          items={[]}
+          settings={[]}
+          now={Date.parse("2026-12-22T13:10:00.000Z")}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+          onDismissNotice={async () => {}}
+        />
+      </div>
+      <div data-place="today">
+        <TodayView
+          dayLabel="Tuesday, December 22"
+          chats={waiting}
+          steps={ticketSteps(sessions)}
+          sessions={[]}
+          tickets={[
+            ticket("KAS-005", 6),
+            ticket("INVR-598", 8),
+            ticket("INVR-598-1", 7),
+            ticket("AKR-052", 7),
+            ticket("IRP-121", 2),
+          ]}
+          ticketsFailure={null}
+          onRetryTickets={() => {}}
+        />
+      </div>
+      <div data-place="chat">
+        {SHELLS.map((shell) => (
+          <NextStepBar key={shell.id} threadRef={refOf(shell.id)} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+describe("Next step", () => {
+  it("shows the owner's three waiting chats, the same step in all four places", async () => {
+    await using screen = await render(withChats(CHATS, <FourPlaces />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    await expect.element(page.getByText("Working on step 2 of 4")).toBeVisible();
+
+    const sidebar = place("sidebar");
+    expect(texts(sidebar, "[data-harness-sidebar-session]")).toEqual([
+      "AKR-052Start the test",
+      "INVR-598Merge",
+      "INVR-598-1Start the test",
+      expect.stringContaining("KAS-0"),
+      expect.stringContaining("KAS-0"),
+    ]);
+    expect(sidebar.textContent).toContain("3 wait on you");
+    expect(texts(sidebar, '[data-harness-nav="waiting"]')).toEqual(["Waiting on you3"]);
+    // Colour is never the only sign: the row's name says the step.
+    await expect
+      .element(
+        page.getByRole("link", {
+          name: "INVR-598 Greeting script with a check · Merge pull request 1 · waits on you",
+        }),
+      )
+      .toBeVisible();
+
+    const rows = [
+      expect.stringMatching(/^AKR-052Start the test · Taken from the ticket, which is at 7 Ready/u),
+      expect.stringMatching(/^INVR-598Merge pull request 1 · 2 files, 15 lines\. Merging also/u),
+      expect.stringMatching(/^INVR-598-1Start the test now\? · Coding is done\./u),
+    ];
+    expect(texts(place("waiting"), "[data-harness-chat-step]")).toEqual(rows);
+    expect(texts(place("today"), "[data-harness-chat-step]")).toEqual(rows);
+    for (const name of ["waiting", "today"]) {
+      expect(place(name).querySelector("h2")?.textContent).toBe("3 chats wait on you");
+    }
+    expect(texts(place("today"), "[data-harness-ticket-step]")).toEqual([
+      "No chat yet",
+      "Working · step 2 of 4",
+      "You: merge pull request 1",
+      "You: start the test",
+      "You: start the test",
+    ]);
+
+    const bars = [...place("chat").querySelectorAll<HTMLElement>("[data-harness-next-step]")];
+    expect(bars.map((bar) => bar.dataset.harnessNextStep)).toEqual([
+      "merge",
+      "ask",
+      "stage",
+      "working",
+      "done",
+    ]);
+    expect(bars.map((bar) => bar.textContent?.startsWith("Your next step"))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // One line of 34 px when there is nothing for the owner.
+    expect(bars[3]!.getBoundingClientRect().height).toBe(34);
+  });
+
+  it("draws an agent's words as text, keeps long ones inside, and leaves a question to its card", async () => {
+    const long = `<b>Ship</b> ${"a very long question that goes on ".repeat(12)}?`;
+    const bar = (step: HarnessNextStep, rest = {}) =>
+      withChats(
+        [chatStep("ask", step, rest)],
+        <div style={{ width: 340 }}>
+          <NextStepBar threadRef={refOf("ask")} />
+        </div>,
+      );
+    await using screen = await render(
+      bar({ ...ASK, ask: long, recap: long, actions: ["<i>Yes</i> ".repeat(12), "No"] }),
+    );
+    const region = page.getByRole("region", { name: "Next step" });
+    await expect.element(region).toBeVisible();
+    expect(region.element().querySelector("b, i")).toBeNull();
+    expect(region.element().textContent).toContain("<b>Ship</b>");
+    expect(region.element().scrollWidth).toBeLessThanOrEqual(region.element().clientWidth);
+
+    await screen.rerender(
+      bar({ kind: "request", request: "questions", questions: 2, signoff: null }),
+    );
+    await expect.element(region).not.toBeInTheDocument();
+    await screen.rerender(bar(ASK, { asideUntil: "2026-12-23T08:00:00.000Z" }));
+    await expect.element(region.getByText("Put aside")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Bring back" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Start test" }).query()).toBeNull();
+  });
+
+  it("follows the server's changes, and starts over when it says so", () => {
+    const [merge, ask, paused] = CHATS as [HarnessChatStep, HarnessChatStep, HarnessChatStep];
+    const first = applySteps(new Map([["left", paused]]), {
+      reset: true,
+      steps: [merge, ask],
+      gone: [],
+    });
+    expect([...first.keys()]).toEqual(["merge", "ask"]);
+    const next = applySteps(first, { reset: false, steps: [paused], gone: ["merge"] });
+    expect([...next.keys()]).toEqual(["ask", "paused"]);
+    expect(next.get("ask")).toBe(ask);
+  });
+
+  it("shortens a question to its first words", () => {
+    expect(
+      ["Connect Chrome, then start the test", "Start the test now?", "Use v1.2 or v2?", "Go?"].map(
+        shortAsk,
+      ),
+    ).toEqual(["Connect Chrome", "Start the test", "Use v1.2 or v2", "Go?"]);
+  });
+
+  it("Later lasts until the next morning, also after midnight", () => {
+    const local = (iso: string) => new Date(iso).toLocaleString("sv-SE");
+    expect(local(nextMorning(new Date(2026, 11, 22, 15, 0)))).toBe("2026-12-23 09:00:00");
+    expect(local(nextMorning(new Date(2026, 11, 23, 0, 30)))).toBe("2026-12-23 09:00:00");
+    expect(local(nextMorning(new Date(2026, 11, 23, 8, 50)))).toBe("2026-12-24 09:00:00");
+  });
+});

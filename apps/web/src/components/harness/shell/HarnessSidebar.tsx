@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -13,6 +13,7 @@ import {
   sessionStatusTone,
   useSessionStatusLabels,
 } from "../sessions/SessionsView";
+import { stepCopy } from "../steps/stepCopy";
 import { harnessNavIcons } from "./HarnessNavIcons";
 import {
   HARNESS_FOOTER_NAV,
@@ -183,10 +184,15 @@ function SessionRow({
 }) {
   const gt = useGT();
   const state = useSessionStatusLabels()[session.state];
-  const waiting = (session.waiting ? 1 : 0) + hiddenWaiting;
+  const { chat, waiting } = session;
+  const copy = chat === null || chat.asideUntil !== null ? null : stepCopy(chat.step, gt);
+  const working = chat !== null && ["working", "held", "units"].includes(chat.step.kind);
+  // A sub-session's name is all that tells it apart, so only its own wait replaces it.
+  const text = copy !== null && (waiting || (working && !nested)) ? copy.short : session.title;
   const name = [
     [ticketCode, session.title].filter(Boolean).join(" "),
-    state,
+    copy === null || chat?.step.kind === "none" ? state : copy.title,
+    ...(waiting ? [gt`waits on you`] : []),
     ...(hiddenWaiting > 0 ? [gt`${{ count: hiddenWaiting }} waiting on you in sub-sessions`] : []),
   ].join(" · ");
   return (
@@ -202,16 +208,26 @@ function SessionRow({
     >
       <span className="flex w-4 shrink-0 justify-center">
         <span
-          className={cn("size-2 rounded-sm", SESSION_TONE_DOT[sessionStatusTone(session.state)])}
+          className={cn(
+            "size-2 rounded-sm",
+            waiting ? "bg-warning" : SESSION_TONE_DOT[sessionStatusTone(session.state)],
+          )}
         />
       </span>
-      <span className="min-w-0 grow truncate">
-        {ticketCode ? (
-          <span className="font-mono text-2xs font-medium text-accent-text">{`${ticketCode} `}</span>
-        ) : null}
-        {session.title}
+      {ticketCode ? (
+        <span className="w-18 shrink-0 truncate font-mono text-2xs font-medium text-accent-text">
+          {ticketCode}
+        </span>
+      ) : null}
+      <span
+        className={cn(
+          "min-w-0 grow truncate text-xs",
+          waiting ? "font-medium text-label-primary" : "text-label-secondary",
+        )}
+      >
+        {text}
       </span>
-      {waiting > 0 ? <WaitingCount count={waiting} /> : null}
+      {hiddenWaiting > 0 ? <WaitingCount count={hiddenWaiting} /> : null}
     </Link>
   );
 }
@@ -255,9 +271,21 @@ function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCo
   const gt = useGT();
   if (sessions.length === 0) return null;
   const label = gt`Open sessions`;
+  const waiting = sessions.reduce(
+    (sum, { waiting: own, children }) =>
+      sum + Number(own) + children.filter((child) => child.waiting).length,
+    0,
+  );
   return (
     <div className="flex shrink-0 flex-col pt-2.5" role="group" aria-label={label}>
-      <p className="px-2 pb-1 text-2xs font-medium text-label-secondary">{label}</p>
+      <p className="flex gap-2 px-2 pb-1 text-2xs font-medium text-label-secondary">
+        <span className="grow">{label}</span>
+        {waiting === 0 ? null : (
+          <span className="text-warning">
+            {gt`${plural({ count: waiting }, { one: part`${{ count: waiting }} waits on you`, other: part`${{ count: waiting }} wait on you` })}`}
+          </span>
+        )}
+      </p>
       {/* Eight rows, so a long list scrolls here and Parts and Tools stay in reach. */}
       <ul className="flex max-h-52 flex-col overflow-y-auto" data-harness-sidebar-sessions="">
         {sessions.map((coordinator) => (

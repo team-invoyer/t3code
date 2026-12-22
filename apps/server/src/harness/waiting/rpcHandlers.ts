@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { type Card, HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
 import { mintOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
+import { NextSteps } from "../steps/NextSteps.ts";
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
 import type { HarnessStateError } from "../units/jsonState.ts";
 import { waitingItems } from "./items.ts";
@@ -67,6 +68,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
     const tickets = yield* TicketService;
     const gate = yield* HarnessGate;
     const notices = yield* OwnerNotices;
+    const nextSteps = yield* NextSteps;
     const owner = Effect.fn("HarnessWaitingRpcs.owner")(function* (operation: string) {
       const confirmation = mintOwnerConfirmation(currentSession);
       if (confirmation === null) {
@@ -145,6 +147,8 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       [HARNESS_WAITING_WS_METHODS.approveSettings]: ({ folder, seen }) =>
         owner("approveSettings").pipe(
           Effect.flatMap(() => gate.approveSettings(folder, seen)),
+          // The chats it held up can go on.
+          Effect.tap(nextSteps.refresh),
           Effect.mapError((error) =>
             error._tag === "HarnessWaitingError"
               ? error
@@ -155,7 +159,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
                 }),
           ),
         ),
-      [HARNESS_WAITING_WS_METHODS.items]: ({ threadIds }) => waitingItems(threadIds),
+      [HARNESS_WAITING_WS_METHODS.items]: () => waitingItems(),
       [HARNESS_WAITING_WS_METHODS.dismissNotice]: ({ id }) =>
         owner("dismissNotice").pipe(
           Effect.andThen(notices.withdraw(id).pipe(Effect.mapError(stateError("dismissNotice")))),

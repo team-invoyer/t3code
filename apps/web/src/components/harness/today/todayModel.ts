@@ -1,8 +1,10 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 
-import { ownerRequests, ownListStatus, type OwnerRequest } from "../shell/sidebarSessions";
+import { ownListStatus, type SidebarCoordinator } from "../shell/sidebarSessions";
+import { type ChatSteps, keyOf } from "../steps/nextSteps";
 import { ticketDayState } from "../tickets/ticketGroups";
 
 export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
@@ -36,57 +38,40 @@ export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] 
   })).filter((group) => group.tickets.length > 0);
 }
 
-export interface TodayWait {
-  readonly environmentId: EnvironmentThreadShell["environmentId"];
-  readonly threadId: EnvironmentThreadShell["id"];
-  readonly title: string;
-  readonly branch: string | null;
-  /** `settings`: it cannot start before the owner approves its folder's settings. */
-  readonly kind: OwnerRequest | "settings";
-  readonly since: string;
-}
-
 export interface TodaySession {
   readonly environmentId: EnvironmentThreadShell["environmentId"];
   readonly threadId: EnvironmentThreadShell["id"];
   readonly title: string;
   readonly branch: string | null;
   readonly activeAt: string;
+  readonly step: HarnessNextStep | null;
 }
 
-/**
- * Threads that wait on the owner (oldest first) and threads at work (latest first). `settingsHolds`
- * lists the sessions each folder's unapproved settings hold; a folder is one thing to decide.
- */
-export function todayThreads(
+/** The sessions at work, the one that started last first. */
+export const todaySessions = (
   shells: ReadonlyArray<EnvironmentThreadShell>,
-  settingsHolds: ReadonlyArray<ReadonlyArray<EnvironmentThreadShell>> = [],
-) {
-  const waits: TodayWait[] = [];
-  const sessions: TodaySession[] = [];
-  const requests = ownerRequests(shells);
-  const baseOf = (shell: EnvironmentThreadShell) => ({
-    environmentId: shell.environmentId,
-    threadId: shell.id,
-    title: shell.title,
-    branch: shell.branch,
-  });
-  for (const [shell] of settingsHolds) {
-    if (shell !== undefined) {
-      waits.push({ ...baseOf(shell), kind: "settings", since: shell.updatedAt });
-    }
+  steps: ChatSteps,
+): ReadonlyArray<TodaySession> =>
+  shells
+    .filter((shell) => ownListStatus(shell) === "working")
+    .map((shell) => ({
+      environmentId: shell.environmentId,
+      threadId: shell.id,
+      title: shell.title,
+      branch: shell.branch,
+      activeAt: shell.updatedAt,
+      step: steps.get(keyOf(shell))?.step ?? null,
+    }))
+    .toSorted((a, b) => b.activeAt.localeCompare(a.activeAt));
+
+/** Each ticket's chat: the one of its sessions that waits on the owner, else its coordinator. */
+export function ticketSteps(
+  groups: ReadonlyArray<SidebarCoordinator>,
+): ReadonlyMap<string, HarnessChatStep> {
+  const found = new Map<string, HarnessChatStep>();
+  for (const { ticketCode, children, ...head } of groups) {
+    const chat = [head, ...children].find((row) => row.waiting)?.chat ?? head.chat;
+    if (ticketCode !== null && chat !== null) found.set(ticketCode, chat);
   }
-  for (const shell of shells) {
-    const base = baseOf(shell);
-    const kind = requests.get(shell);
-    if (kind !== undefined) {
-      waits.push({ ...base, kind, since: shell.pendingUserInputAt ?? shell.updatedAt });
-    } else if (ownListStatus(shell) === "working") {
-      sessions.push({ ...base, activeAt: shell.updatedAt });
-    }
-  }
-  return {
-    waits: waits.toSorted((a, b) => a.since.localeCompare(b.since)),
-    sessions: sessions.toSorted((a, b) => b.activeAt.localeCompare(a.activeAt)),
-  };
+  return found;
 }
