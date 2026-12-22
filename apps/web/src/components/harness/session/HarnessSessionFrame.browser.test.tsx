@@ -437,6 +437,7 @@ describe("Session frame", () => {
             title: "INVR-596 Harness hello",
             branch: "chore/INVR-596-harness-hello",
             pullRequests: [],
+            lineage: { parentThreadId: null, relationshipToParent: null },
           } as never),
           Atom.initialValue(environmentThreadShells.threadWorkspaceAtom(threadRef), {
             projectId,

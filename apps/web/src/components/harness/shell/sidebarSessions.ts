@@ -81,7 +81,7 @@ export interface SidebarCoordinator extends SidebarSession {
 }
 
 /** The client's side of the server's `ticketCodeOf`. */
-function ticketCodeOf(shell: Shell): string | null {
+export function ticketCodeOf(shell: Shell): string | null {
   for (const link of shell.issues ?? []) {
     const code = link.tracker === "invoyer" ? harnessTaskCode(link.key) : null;
     if (code !== null) return code;
@@ -92,7 +92,7 @@ function ticketCodeOf(shell: Shell): string | null {
 const isRoot = (shell: Shell) => isListedThreadLineage(shell.lineage);
 
 /** Delegated by `delegate_task`: Claude's own subagents, side chats and workflow steps are not. */
-const isSubSession = (shell: Shell) =>
+export const isSubSession = (shell: Shell) =>
   shell.lineage.relationshipToParent === "subagent" &&
   shell.lineage.sideChat !== true &&
   shell.lineage.workflowStep !== true &&
