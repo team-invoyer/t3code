@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
+import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,11 +11,13 @@ import { hasMcpFailuresAtom } from "~/state/presentation";
 import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
+import { chatStep, chatStepMap } from "../../../../test/chatSteps";
 import { act, render } from "../../../../test/render";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
 import { installCommandPaletteCommands } from "../../../shortcuts/commandPaletteCommands";
 
 import { CommandPalette } from "../../CommandPalette";
+import { chatStepsAtom } from "../steps/nextSteps";
 import { HarnessAppSidebar } from "./HarnessAppSidebar";
 import { HarnessSidebar } from "./HarnessSidebar";
 import { HarnessTopBar } from "./HarnessTopBar";
@@ -78,9 +81,15 @@ function session(
   };
 }
 
-const registryWith = (shells: ReadonlyArray<EnvironmentThreadShell>) =>
+const COMMAND = { kind: "request", request: "command", questions: 1, signoff: null } as const;
+
+const registryWith = (
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  chats: ReadonlyArray<HarnessChatStep> = [],
+) =>
   AtomRegistry.make({
     initialValues: [
+      Atom.initialValue(chatStepsAtom, chatStepMap(chats)),
       Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, shells),
       Atom.initialValue(hasMcpFailuresAtom, false),
     ],
@@ -148,16 +157,14 @@ describe("Resolver shell", () => {
   });
 
   it("nests sub-sessions under their coordinator and opens the one clicked", async () => {
-    const registry = registryWith([
-      session("coordinator", { code: "INVR-595", title: "INVR-595 Resolver gaps" }),
-      session("child", {
-        parent: "coordinator",
-        at: 1,
-        title: "Sidebar",
-        hasPendingApprovals: true,
-      }),
-      session("other", { at: 2, title: "Untitled work" }),
-    ]);
+    const registry = registryWith(
+      [
+        session("coordinator", { code: "INVR-595", title: "INVR-595 Resolver gaps" }),
+        session("child", { parent: "coordinator", at: 1, title: "Sidebar" }),
+        session("other", { at: 2, title: "Untitled work" }),
+      ],
+      [chatStep("child", COMMAND)],
+    );
     await using screen = await render(
       <RegistryContext value={registry}>
         <HarnessAppSidebar />
@@ -165,12 +172,12 @@ describe("Resolver shell", () => {
     );
     const group = page.getByRole("group", { name: "Open sessions" });
     await expect.element(group).toBeVisible();
-    expect(sessionRows(screen.container)).toEqual(["other", "coordinator", "child"]);
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "other"]);
     // The coordinator repeats nothing: only the asking session says it waits.
     await expect
       .element(group.getByRole("link", { name: "INVR-595 Resolver gaps · Idle", exact: true }))
       .toBeVisible();
-    const child = group.getByRole("link", { name: "Sidebar · Waits for your approval" });
+    const child = group.getByRole("link", { name: "Sidebar · Allow a command · waits on you" });
 
     await userEvent.click(child);
     await vi.waitFor(() =>
@@ -183,10 +190,10 @@ describe("Resolver shell", () => {
     const fold = group.getByRole("button", { name: "Sub-sessions of INVR-595" });
     await userEvent.click(fold);
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
-    expect(sessionRows(screen.container)).toEqual(["other", "coordinator"]);
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "other"]);
     expect(
       screen.container.querySelector('[data-harness-sidebar-session="coordinator"]')?.textContent,
-    ).toBe("INVR-595 Resolver gaps1");
+    ).toBe("INVR-595Resolver gaps1");
     await expect
       .element(
         group.getByRole("link", {
@@ -195,31 +202,7 @@ describe("Resolver shell", () => {
       )
       .toBeVisible();
     await userEvent.click(fold);
-    expect(sessionRows(screen.container)).toEqual(["other", "coordinator", "child"]);
-  });
-
-  it("counts an approval once, beside the sub-session that asks", async () => {
-    const title = "A sub-session whose title is far longer than the sidebar is wide";
-    const registry = registryWith([
-      session("coordinator", { pendingSubagentRequest: "approval" }),
-      session("child", { parent: "coordinator", at: 1, title, hasPendingApprovals: true }),
-    ]);
-    await using screen = await render(
-      <div className="flex w-62.5">
-        <RegistryContext value={registry}>
-          <HarnessAppSidebar />
-        </RegistryContext>
-      </div>,
-    );
-    const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
-    const count = list.querySelector('[data-harness-sidebar-session="child"]')!.lastElementChild!;
-    expect(count.textContent).toBe("1");
-    expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(
-      list.getBoundingClientRect().right,
-    );
-    expect(screen.container.querySelector('[data-harness-nav="waiting"]')?.textContent).toBe(
-      "Waiting on you1",
-    );
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "other"]);
   });
 
   it("scrolls 60 sessions inside their section and lists them once per change", async () => {

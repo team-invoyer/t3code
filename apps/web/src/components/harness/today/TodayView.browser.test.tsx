@@ -1,33 +1,31 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
+import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
 
+import { makeThreadFixture } from "~/test-fixtures";
+
+import { chatStep } from "../../../../test/chatSteps";
 import { render } from "../../../../test/render";
-import type { TodaySession, TodayWait } from "./todayModel";
+import type { ChatAtStep } from "../steps/nextSteps";
+import type { TodaySession } from "./todayModel";
 import { TodayView, type TodayViewProps } from "./TodayView";
 
 const environmentId = "env-1" as EnvironmentId;
 
-const WAITS: ReadonlyArray<TodayWait> = [
-  {
-    environmentId,
-    threadId: "t-1" as ThreadId,
-    title: "KAS-042 coordinator",
-    branch: "feature/KAS-042",
-    kind: "input",
-    since: "2026-12-14T09:00:00.000Z",
+const chat = (id: string, code: string, step: HarnessNextStep): ChatAtStep => ({
+  shell: {
+    ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: `${code} coordinator` }),
+    issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
   },
-  {
-    environmentId,
-    threadId: "t-2" as ThreadId,
-    title: "NORD-121 coordinator",
-    branch: null,
-    kind: "approval",
-    since: "2026-12-14T09:37:00.000Z",
-  },
+  chat: chatStep(id, step),
+});
+const CHATS = [
+  chat("t-1", "KAS-042", { kind: "request", request: "questions", questions: 2, signoff: null }),
+  chat("t-2", "NORD-121", { kind: "stage", stage: 4, stageLabel: null, note: null }),
 ];
 
 const SESSIONS: ReadonlyArray<TodaySession> = [
@@ -37,6 +35,7 @@ const SESSIONS: ReadonlyArray<TodaySession> = [
     title: "AKM-001 U3 · Rows",
     branch: "akm-001-1-u3-rows",
     activeAt: "2026-12-14T09:41:00.000Z",
+    step: { kind: "working", plan: { step: 2, of: 4, name: "Rows" } },
   },
 ];
 
@@ -66,7 +65,11 @@ const TICKETS = [
 function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
   return {
     dayLabel: "Monday, December 14",
-    waits: WAITS,
+    chats: CHATS,
+    steps: new Map([
+      ...CHATS.map(({ chat: at, shell }) => [shell.issues![0]!.key, at] as const),
+      ["AKM-001", chatStep("t-3", SESSIONS[0]!.step!)] as const,
+    ]),
     sessions: SESSIONS,
     tickets: TICKETS,
     ticketsFailure: null,
@@ -81,8 +84,18 @@ const state = (container: HTMLElement) =>
 describe("Today", () => {
   it("switches between waiting, all clear and broke", async () => {
     await using screen = await render(<TodayView {...props()} />);
-    await expect.element(page.getByText("2 things wait on you")).toBeVisible();
+    await expect.element(page.getByText("2 chats wait on you")).toBeVisible();
     expect(state(screen.container)).toBe("waiting");
+    expect(
+      [...screen.container.querySelectorAll("[data-harness-ticket-step]")].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual([
+      "You: continue the brainstorm",
+      "Working · step 2 of 4",
+      "No chat yet",
+      "You: answer 2 questions",
+    ]);
     expect(screen.container.querySelectorAll("[data-harness-waits] a")).toHaveLength(2);
     expect(
       [...screen.container.querySelectorAll<HTMLElement>("[data-harness-part]")].map(
@@ -101,7 +114,7 @@ describe("Today", () => {
       "/tickets/KAS-042",
     ]);
 
-    await screen.rerender(<TodayView {...props({ waits: [] })} />);
+    await screen.rerender(<TodayView {...props({ chats: [] })} />);
     await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
     expect(state(screen.container)).toBe("clear");
     expect(screen.container.querySelector("[data-harness-all-clear]")).not.toBeNull();

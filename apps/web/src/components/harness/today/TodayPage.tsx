@@ -2,17 +2,19 @@ import { useLocale } from "gt-react";
 
 import { useQuietThreadShells } from "~/state/entities";
 
+import { sidebarSessions } from "../shell/sidebarSessions";
+import { ownersChats, useChatSteps } from "../steps/nextSteps";
 import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
-import { useSettingsHolds } from "../waiting/harnessWaitingData";
-import { todayThreads } from "./todayModel";
+import { todaySessions, ticketSteps } from "./todayModel";
 import { TodayView } from "./TodayView";
 
 export function TodayPage() {
   const locale = useLocale();
   const now = useNowMs();
   const { tickets, failure, refresh } = useTicketsToday(localIsoDate(now), { withOpen: true });
-  const { waits, sessions } = todayThreads(useQuietThreadShells(), useSettingsHolds());
+  const shells = useQuietThreadShells();
+  const steps = useChatSteps();
   const dayLabel = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     month: "long",
@@ -21,8 +23,9 @@ export function TodayPage() {
   return (
     <TodayView
       dayLabel={dayLabel}
-      waits={waits}
-      sessions={sessions}
+      chats={ownersChats(shells, steps).waiting}
+      steps={ticketSteps(sidebarSessions(shells, steps))}
+      sessions={todaySessions(shells, steps)}
       tickets={tickets}
       ticketsFailure={failure}
       onRetryTickets={refresh}

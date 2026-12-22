@@ -4,9 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 
-import { todayThreads } from "../today/todayModel";
-import { threadsWithRequests } from "../waiting/waitingSources";
-import { ownerRequests, sidebarSessions } from "./sidebarSessions";
+import { chatStep, chatStepMap } from "../../../../test/chatSteps";
+import { sidebarSessions } from "./sidebarSessions";
+
+const NO_STEPS = chatStepMap([]);
+const STAGE = { kind: "stage", stage: 8, stageLabel: null, note: null } as const;
+const WORKING = { kind: "working", plan: null } as const;
 
 const ticketLink = (code: string) =>
   ({ tracker: "invoyer", key: code, displayKey: code }) as ThreadIssueLink;
@@ -54,7 +57,7 @@ const running = {
 } as unknown as Partial<EnvironmentThreadShell>;
 
 const tree = (shells: ReadonlyArray<EnvironmentThreadShell>) =>
-  sidebarSessions(shells).map((group) => [
+  sidebarSessions(shells, NO_STEPS).map((group) => [
     group.ticketCode,
     group.threadRef.threadId,
     group.children.map((child) => child.threadRef.threadId),
@@ -131,32 +134,41 @@ describe("sidebarSessions", () => {
     ).toEqual([["INVR-2", "busy", []]]);
   });
 
-  it("marks the sub-session that asks, not the coordinator that repeats it", () => {
-    const [group] = sidebarSessions([
-      shell("coord", { code: "INVR-1", pendingSubagentRequest: "approval", ...running }),
-      shell("unit", { parent: "coord", hasPendingApprovals: true }),
+  it("puts what waits on the owner first, longest wait at the top, then the newest", () => {
+    const at = (minute: number) => ({ since: `2026-12-22T09:0${minute}:00.000Z` });
+    const shells = [
+      shell("quiet", { at: 1 }),
+      shell("waits", { code: "INVR-1", at: 2 }),
+      shell("waits-longer", { code: "INVR-2", at: 3 }),
+      shell("coord", { code: "INVR-3", at: 4, ...running }),
+      shell("unit", { parent: "coord", at: 5 }),
+      shell("aside", { code: "INVR-4", at: 6 }),
+      shell("newest", { at: 7 }),
+    ];
+    const groups = sidebarSessions(
+      shells,
+      chatStepMap([
+        chatStep("waits", STAGE, at(5)),
+        chatStep("waits-longer", STAGE, at(1)),
+        chatStep("coord", WORKING, at(0)),
+        // The sub-session's own approval moves its group up, and marks only itself.
+        chatStep(
+          "unit",
+          { kind: "request", request: "command", questions: 1, signoff: null },
+          at(3),
+        ),
+        chatStep("aside", STAGE, { ...at(0), asideUntil: "2026-12-23T08:00:00.000Z" }),
+      ]),
+    );
+    expect(groups.map((group) => [group.threadRef.threadId, group.waiting])).toEqual([
+      ["waits-longer", true],
+      ["coord", false],
+      ["waits", true],
+      ["newest", false],
+      ["aside", false],
+      ["quiet", false],
     ]);
-    expect(group).toMatchObject({
-      waiting: false,
-      state: "working",
-      children: [{ waiting: true, state: "approval" }],
-    });
-  });
-
-  it("marks the nearest listed session when the asking one is left out", () => {
-    const [group] = sidebarSessions([
-      shell("coord", { code: "INVR-1" }),
-      shell("unit", { parent: "coord", pendingSubagentRequest: "user_input" }),
-      shell("side", {
-        parent: "unit",
-        lineage: { relationshipToParent: "fork", sideChat: true },
-        hasPendingUserInput: true,
-      }),
-    ]);
-    expect(group).toMatchObject({
-      waiting: false,
-      children: [{ threadRef: { threadId: "unit" }, waiting: true, state: "input" }],
-    });
+    expect(groups[1]?.children).toMatchObject([{ waiting: true }]);
   });
 
   it.each([
@@ -168,52 +180,18 @@ describe("sidebarSessions", () => {
     ["INVR-1-3 Close the gaps", "INVR-1-3 Close the gaps"],
     ["Close INVR-1", "Close INVR-1"],
   ])("shows %j beside INVR-1 as %j", (title, shown) => {
-    const [group] = sidebarSessions([shell("coord", { code: "INVR-1", title })]);
+    const [group] = sidebarSessions([shell("coord", { code: "INVR-1", title })], NO_STEPS);
     expect(group?.title).toBe(shown);
   });
 
   it("keeps a sub-session named by the ticket code alone, as its row shows no code", () => {
-    const [group] = sidebarSessions([
-      shell("coord", { code: "INVR-1" }),
-      shell("unit", { parent: "coord", title: "INVR-1", ...running }),
-    ]);
-    expect(group?.children.map((child) => child.title)).toEqual(["INVR-1"]);
-  });
-});
-
-describe("ownerRequests", () => {
-  const requests = (shells: ReadonlyArray<EnvironmentThreadShell>) =>
-    Object.fromEntries(
-      [...ownerRequests(shells)].map(([thread, request]) => [thread.id as string, request]),
+    const [group] = sidebarSessions(
+      [
+        shell("coord", { code: "INVR-1" }),
+        shell("unit", { parent: "coord", title: "INVR-1", ...running }),
+      ],
+      NO_STEPS,
     );
-
-  it("counts a request once, at the session that asks", () => {
-    const shells = [
-      shell("coord", { pendingSubagentRequest: "approval" }),
-      shell("unit", { parent: "coord", pendingSubagentRequest: "approval" }),
-      shell("helper", { parent: "unit", hasPendingApprovals: true }),
-    ];
-    expect(requests(shells)).toEqual({ helper: "approval" });
-    expect(threadsWithRequests(shells, shells[0]!.environmentId)).toEqual(["helper"]);
-    expect(todayThreads(shells).waits.map((wait) => wait.threadId)).toEqual(["helper"]);
-    // Two sessions asking are two requests, and the coordinator keeps its own question.
-    expect(
-      requests([
-        shell("coord", { pendingSubagentRequest: "approval", hasPendingUserInput: true }),
-        ...shells.slice(1),
-        shell("other", { parent: "coord", hasPendingApprovals: true }),
-      ]),
-    ).toEqual({ coord: "input", helper: "approval", other: "approval" });
-  });
-
-  it("counts the parent when the asking child is not listed", () => {
-    const coord = shell("coord", { pendingSubagentRequest: "approval" });
-    expect(requests([coord])).toEqual({ coord: "approval" });
-    const archivedAt = "2026-12-22T10:00:00.000Z";
-    const child = shell("unit", { parent: "coord", hasPendingApprovals: true, archivedAt });
-    expect(requests([coord, child])).toEqual({ coord: "approval" });
-    // Another child's question does not stand in for the hidden approval.
-    const asking = shell("asks", { parent: "coord", hasPendingUserInput: true });
-    expect(requests([coord, asking])).toEqual({ coord: "approval", asks: "input" });
+    expect(group?.children.map((child) => child.title)).toEqual(["INVR-1"]);
   });
 });

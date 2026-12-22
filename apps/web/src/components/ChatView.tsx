@@ -6,8 +6,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
-import { CcdTurnShelf } from "./chat/CcdTurnShelf";
-import { deriveCcdTurnState, wrapUpReplyMessageId } from "../ccdTurn";
+import { CcdPlanCard } from "./chat/CcdPlanCard";
+import { NextStepBar } from "./harness/steps/NextStepBar";
+import { useChatStep } from "./harness/steps/nextSteps";
+import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
+import { pinnedPlan } from "../ccdTurn";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -2339,33 +2342,7 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
-  const ccdTurnState = deriveCcdTurnState(serverVisibleTurnItems.filter(isCompleteTurnItemRow));
-  // The server alone decides whether a click counts as typed (an approval-shaped label never does).
-  const sendWrapUpReply = async (label: string) => {
-    if (!isServerThread || activeThreadId === null) {
-      throw new Error(gt`Replies need a started thread.`);
-    }
-    const result = await startThreadTurn({
-      environmentId,
-      input: {
-        threadId: activeThreadId,
-        message: {
-          messageId: wrapUpReplyMessageId(newMessageId()),
-          role: "user",
-          text: label,
-          attachments: [],
-        },
-        runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
-        dispatchMode: "queue",
-      },
-    });
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      throw error instanceof Error ? error : new Error(gt`Could not send the reply.`);
-    }
-  };
-  const sendWrapUpReplyStable = useStableCallback(sendWrapUpReply);
+  const plan = pinnedPlan(serverVisibleTurnItems.filter(isCompleteTurnItemRow));
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
@@ -3156,12 +3133,16 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const nextStep = useChatStep(isServerThread ? activeThreadRef : null)?.step;
+  // A session that gave up waiting keeps its failure code, and its notice must not promise more.
+  const nextStepIsOwners = nextStep !== undefined && isOwnersStep(nextStep);
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          stopRequested: activeThreadShell.source.latestRunStopRequested === true,
+          stopRequested:
+            activeThreadShell.source.latestRunStopRequested === true || nextStepIsOwners,
           resetAt: serverRuntime?.usageLimitResetAt ?? null,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
@@ -4441,10 +4422,10 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     {embedded ? null : (
-                      <CcdTurnShelf
-                        state={ccdTurnState}
-                        onReply={canOperateThread ? sendWrapUpReplyStable : null}
-                      />
+                      <>
+                        {plan === null ? null : <CcdPlanCard plan={plan} />}
+                        <NextStepBar threadRef={isServerThread ? activeThreadRef : null} />
+                      </>
                     )}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

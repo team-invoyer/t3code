@@ -7,6 +7,7 @@ import { use, useState, type ReactNode } from "react";
 import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
 import { cn } from "~/lib/utils";
 
+import { useChatStep } from "../steps/nextSteps";
 import { TicketRail } from "../ticket/TicketRail";
 import "./harnessSession.css";
 import { SessionHeader, type SessionTab } from "./SessionHeader";
@@ -16,11 +17,11 @@ import {
   deliveryStage,
   useAnswerBox,
   useHarnessSession,
-  useSessionMerge,
+  useThreadMerge,
   useSessionTicket,
   type HarnessSessionInfo,
-  type MergeOutcome,
   type SessionTicket,
+  type ThreadMerge,
 } from "./sessionData";
 
 /**
@@ -39,7 +40,8 @@ export function HarnessSessionFrame({
   const hidden = use(HiddenThreadContext);
   const ticket = useSessionTicket(threadRef, session, !background && !hidden);
   const answerBox = useAnswerBox(threadRef, session);
-  const merge = useSessionMerge(threadRef, session);
+  const step = useChatStep(session === null ? null : threadRef)?.step;
+  const merge = useThreadMerge(session === null ? null : threadRef);
   const startTab = useSearch({ strict: false, select: (search) => search.sessionTab });
   return (
     <HarnessSessionView
@@ -51,7 +53,7 @@ export function HarnessSessionFrame({
       renderQuestions={(tab) =>
         threadRef === null ? null : <SessionQuestionsTab threadRef={threadRef} tab={tab} />
       }
-      merge={merge}
+      merge={step?.kind === "ask" && step.canMerge ? merge : null}
     >
       {children}
     </HarnessSessionView>
@@ -76,7 +78,7 @@ export function HarnessSessionView({
   /** The tab a link opened the session on; it applies once. */
   readonly startTab: SessionTab | undefined;
   readonly renderQuestions: (tab: SessionQuestionsTabId) => ReactNode;
-  readonly merge: (() => Promise<MergeOutcome>) | null;
+  readonly merge: ThreadMerge | null;
   readonly children: ReactNode;
 }) {
   const detail = ticket.ticket;

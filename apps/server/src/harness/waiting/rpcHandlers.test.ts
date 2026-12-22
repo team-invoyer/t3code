@@ -14,10 +14,12 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
 import * as HarnessCards from "../mcp/HarnessCards.ts";
+import { NextSteps } from "../steps/NextSteps.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import * as OwnerNotices from "./OwnerNotices.ts";
 import { baseLayer } from "../units/testEngine.testkit.ts";
@@ -88,6 +90,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
         Layer.provide(InvoyerApi.layer.pipe(Layer.provideMerge(Layer.merge(http, host)))),
       ),
       gate,
+      Layer.succeed(NextSteps, { changes: Stream.empty, refresh: Effect.void }),
       Layer.merge(HarnessCards.layer, OwnerNotices.layer).pipe(
         Layer.provideMerge(Layer.merge(baseLayer("t3-harness-waiting-"), NodeCrypto.layer)),
       ),

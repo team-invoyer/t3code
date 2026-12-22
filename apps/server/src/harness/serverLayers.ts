@@ -30,6 +30,7 @@ import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
 import { LEDGER_ITEM as SEAL_LEDGER_ITEM, SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
+import * as NextSteps from "./steps/NextSteps.ts";
 import * as ClaudeReach from "./units/ClaudeReach.ts";
 import { layerUnitEnds } from "./units/delegation.ts";
 import * as EngineLive from "./units/engineLive.ts";
@@ -291,8 +292,8 @@ export const layerSupervision = Supervisor.layer.pipe(
 
 /**
  * Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue, and
- * links Invoyer projects to folders (T3 projects rooted there), and owns Run & preview's
- * processes. Its services serve the RPCs too.
+ * links Invoyer projects to folders (T3 projects rooted there), owns Run & preview's processes,
+ * and keeps every chat's next step. Its services serve the RPCs too.
  */
 export const layerRuntime = Layer.mergeAll(
   Layer.effectDiscard(
@@ -307,4 +308,5 @@ export const layerRuntime = Layer.mergeAll(
   HarnessRuns.layer,
   UnitMerges.layer,
   PushEvents.layer,
+  NextSteps.layer,
 ).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));

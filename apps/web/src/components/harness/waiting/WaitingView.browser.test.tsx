@@ -14,14 +14,11 @@ import "~/index.css";
 import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
+import { chatStep } from "../../../../test/chatSteps";
 import { render } from "../../../../test/render";
-import { visibleWaitingItems, waitingCounts, type WaitingItem } from "./waitingModel";
-import {
-  cardWaitingItems,
-  pullRequestWaitingItems,
-  serverWaitingItems,
-  useWaitingItems,
-} from "./waitingSources";
+import type { ChatAtStep } from "../steps/nextSteps";
+import type { WaitingItem } from "./waitingModel";
+import { cardWaitingItems, serverWaitingItems, useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
@@ -60,21 +57,30 @@ const settingsCard: HarnessSettingsCard = {
 
 const item = (overrides: Partial<WaitingItem> & Pick<WaitingItem, "id" | "action">) =>
   ({
-    group: "coding",
-    filter: null,
+    group: "bookkeeping",
     icon: "question",
     ticket: "KAS-042",
     title: "Title",
     detail: null,
     since: "2026-12-19T11:18:00.000Z",
-    urgent: false,
     ...overrides,
   }) satisfies WaitingItem;
+
+const waiting = (id: string, ticket: string): ChatAtStep => ({
+  shell: {
+    ...makeThreadFixture({
+      id: ThreadId.make(id),
+      environmentId: EnvironmentId.make("env-1"),
+      title: id,
+    }),
+    issues: [{ tracker: "invoyer", key: ticket, displayKey: ticket } as ThreadIssueLink],
+  },
+  chat: chatStep(id, { kind: "stage", stage: 8, stageLabel: "In testing", note: null }),
+});
 
 const ITEMS: ReadonlyArray<WaitingItem> = [
   item({
     id: "thread",
-    filter: "questions",
     title: "Answer a question",
     action: {
       type: "thread",
@@ -85,7 +91,6 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
   item({
     id: "book",
     group: "bookkeeping",
-    filter: "hours",
     icon: "clock",
     title: "Time entry proposed",
     action: { type: "book", label: "Book 1.5h", card: timeCard },
@@ -100,7 +105,6 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
   item({
     id: "settings",
     group: "setup",
-    filter: "setup",
     icon: "folder",
     ticket: null,
     title: "Approve the folder's hooks and permissions",
@@ -109,8 +113,6 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
   }),
   item({
     id: "packet",
-    group: "shipping",
-    filter: "gates",
     icon: "shield",
     title: "Smoke passed",
     action: { type: "route", label: "Open packet", to: "/smoke-runs" },
@@ -123,6 +125,9 @@ function setup() {
   const onDismissNotice = vi.fn(async () => {});
   const ui = (
     <WaitingView
+      chats={[waiting("coord", "KAS-042")]}
+      aside={[]}
+      settings={[]}
       items={ITEMS}
       now={NOW}
       onCardAction={onCardAction}
@@ -134,23 +139,28 @@ function setup() {
 }
 
 describe("Waiting on you", () => {
-  it("lists items by what they hold up and filters them", async () => {
+  it("lists the chats first and filters by what waits", async () => {
     const { ui } = setup();
     await using screen = await render(ui, { router: "/waiting" });
-    await expect.element(screen.getByText("5 waiting")).toBeVisible();
+    await expect.element(screen.getByText("1 chat waits on you")).toBeVisible();
+    expect(screen.container.textContent).toContain("and 5 smaller things · oldest");
     const order = () =>
-      [...screen.container.querySelectorAll("[data-harness-waiting-item]")].map((row) =>
-        row.getAttribute("data-harness-waiting-item"),
-      );
-    expect(order()).toEqual(["thread", "packet", "book", "draft", "settings"]);
-    await userEvent.click(screen.getByRole("button", { name: "Hours 1" }));
-    await vi.waitFor(() => expect(order()).toEqual(["book"]));
+      [
+        ...screen.container.querySelectorAll<HTMLElement>(
+          "[data-harness-chat-step], [data-harness-waiting-item]",
+        ),
+      ].map((row) => row.dataset.harnessChatStep ?? row.dataset.harnessWaitingItem);
+    expect(order()).toEqual(["coord", "thread", "book", "draft", "packet", "settings"]);
+    await userEvent.click(screen.getByRole("button", { name: "Chats 1" }));
+    await vi.waitFor(() => expect(order()).toEqual(["coord"]));
+    await userEvent.click(screen.getByRole("button", { name: "Setup 1" }));
+    await vi.waitFor(() => expect(order()).toEqual(["settings"]));
   });
 
   it("acts only on the owner's click, and each action opens the right thing", async () => {
     const { ui, onCardAction, onApproveSettings } = setup();
     await using screen = await render(ui, { router: "/waiting" });
-    await expect.element(screen.getByText("5 waiting")).toBeVisible();
+    await expect.element(screen.getByText("1 chat waits on you")).toBeVisible();
     expect(onCardAction).not.toHaveBeenCalled();
     expect(onApproveSettings).not.toHaveBeenCalled();
 
@@ -198,167 +208,72 @@ describe("Waiting on you", () => {
     expect(body?.querySelector("b, img")).toBeNull();
   });
 
-  it("shows the server's board, sign-off and setup items and pull requests waiting on review", async () => {
+  it("lists a chat once: what its own step covers is left out", async () => {
     const environmentId = EnvironmentId.make("env-1");
-    const pullRequest = (number: number, isDraft: boolean) => ({
-      host: "github.com",
-      repository: "karolis/shop",
-      number,
-      url: `https://github.com/karolis/shop/pull/${number}`,
-      source: "agent" as const,
-      linkedAt: "2026-12-19T09:00:00.000Z",
-      stack: null,
-      snapshot: {
-        state: "open" as const,
-        title: isDraft ? "Draft work" : "Checkout fix",
-        headBranch: "fix/checkout",
-        baseBranch: "main",
-        isDraft,
-        updatedAt: "2026-12-19T10:00:00.000Z",
-        syncedAt: "2026-12-19T10:00:00.000Z",
-        reviewDecision: "review-required" as const,
-      },
-    });
-    const shells = [
-      {
-        environmentId,
-        id: ThreadId.make("thread-ism"),
-        archivedAt: null,
-        issues: [{ tracker: "invoyer", key: "ISM-130", displayKey: "ISM-130" }],
-        pullRequests: [pullRequest(48, false), pullRequest(49, true)],
-      },
-    ] as const;
-    const server: ReadonlyArray<HarnessWaitingServerItem> = [
-      { kind: "parked", ticket: "KAS-042", questions: 2, units: ["U3", "U5"], threadId: "coord" },
-      {
-        kind: "signoff",
-        signoff: "smoke-pass",
-        token: "3f9a1c0e",
-        threadId: "thread-ism",
-        since: "2026-12-19T11:48:00.000Z",
-      },
-      { kind: "invoyerDisconnected" },
-      { kind: "mergedBranch", ticket: "KAS-042", branch: "unit/u3", threadId: "coord" },
-      {
-        kind: "notice",
-        id: "accounts_dry:x",
-        title: "Every account is out of room",
-        body: "A session waits.",
-        threadId: null,
-        since: "2026-12-19T11:00:00.000Z",
-      },
-    ];
-    const onDismissNotice = vi.fn(async () => {});
-    function Probe() {
-      const gt = useGT();
-      const items = [
-        ...serverWaitingItems(server, shells as never, environmentId, gt),
-        ...pullRequestWaitingItems(shells as never, gt),
-      ];
-      return (
-        <WaitingView
-          items={items}
-          now={NOW}
-          onCardAction={async () => {}}
-          onApproveSettings={async () => {}}
-          onDismissNotice={onDismissNotice}
-        />
-      );
-    }
-    await using screen = await render(<Probe />);
-    await expect.element(page.getByText(/2 parked questions/)).toBeVisible();
-    await expect.element(page.getByText(/Testing passed · confirm to unlock push/)).toBeVisible();
-    await expect.element(page.getByText(/Invoyer is not connected/)).toBeVisible();
-    await expect.element(page.getByText(/Merged branch can be deleted/)).toBeVisible();
-    await expect.element(page.getByText(/#48 · Checkout fix/)).toBeVisible();
-    expect(screen.container.textContent).not.toContain("Draft work");
-    // An owner notice shows its own words and leaves only on the owner's click.
-    await expect.element(page.getByText(/Every account is out of room/)).toBeVisible();
-    expect(onDismissNotice).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    await vi.waitFor(() => expect(onDismissNotice).toHaveBeenCalledWith("accounts_dry:x"));
-  });
-
-  it("names a session's Invoyer ticket on everything it waits with, never another tracker's issue", async () => {
-    const environmentId = EnvironmentId.make("env-a");
-    const github = { tracker: "github", key: "14", displayKey: "#14" } as ThreadIssueLink;
-    const invoyer = {
-      tracker: "invoyer",
-      key: "ISM-131",
-      displayKey: "ISM-131",
-    } as ThreadIssueLink;
-    const shell = (id: string, issues: ReadonlyArray<ThreadIssueLink>) => ({
-      ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: id }),
-      issues,
-      hasPendingApprovals: true,
-      pullRequests: [
-        {
-          repository: "karolis/shop",
-          number: 48,
-          linkedAt: "2026-12-19T09:00:00.000Z",
-          snapshot: {
-            state: "open",
-            title: "Checkout fix",
-            isDraft: false,
-            updatedAt: null,
-            reviewDecision: "review-required",
-          },
-        },
-      ] as never,
-    });
-    const signoff = (threadId: string): HarnessWaitingServerItem => ({
-      kind: "signoff",
-      signoff: "smoke-pass",
-      token: "3f9a1c0e",
+    const notice = (id: string, threadId: string | null = null): HarnessWaitingServerItem => ({
+      kind: "notice",
+      id,
+      title: id,
+      body: "Its own words.",
       threadId,
-      since: "2026-12-19T11:48:00.000Z",
+      since: "2026-12-19T11:00:00.000Z",
     });
-    const registry = AtomRegistry.make({
-      initialValues: [
-        Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, [
-          shell("asks", [github, invoyer]),
-          shell("signs", [github, invoyer]),
-          shell("other", [github]),
-        ]),
-      ],
+    const merged = (branch: string): HarnessWaitingServerItem => ({
+      kind: "mergedBranch",
+      ticket: "KAS-042",
+      branch,
+      threadId: "coord",
     });
-    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    const server: ReadonlyArray<HarnessWaitingServerItem> = [
+      { kind: "parked", ticket: "KAS-042", questions: 2, units: ["U3"], threadId: "old-coord" },
+      { kind: "parked", ticket: "KAS-043", questions: 1, units: ["U1"], threadId: "gone" },
+      notice("push:coord", "coord"),
+      notice("push:busy", "busy"),
+      // These go on by themselves.
+      notice("claude_unreachable"),
+      notice("accounts_dry:busy", "busy"),
+      { kind: "invoyerDisconnected" },
+      merged("unit/u3"),
+      merged("unit/u5"),
+    ];
     let items: ReadonlyArray<WaitingItem> = [];
     function Probe() {
-      items = useWaitingItems(
-        { cards: [], settings: [], items: [signoff("signs")] } as never,
-        environmentId,
-      );
+      const chat = waiting("coord", "KAS-042");
+      items = serverWaitingItems(server, [chat], [chat.shell], environmentId, useGT());
       return null;
     }
-    await using _screen = await render(
-      <RegistryContext value={registry}>
-        <Probe />
-      </RegistryContext>,
-    );
-    expect(items.map((item) => [item.id.split(":")[0], item.ticket])).toEqual([
-      ["thread", "ISM-131"],
-      ["thread", null],
-      ["signoff", "ISM-131"],
-      ["pr", "ISM-131"],
-      ["pr", "ISM-131"],
-      ["pr", null],
+    await using _screen = await render(<Probe />);
+    expect(items.map((entry) => [entry.id, entry.group])).toEqual([
+      ["parked:KAS-043", "bookkeeping"],
+      ["notice:push:busy", "bookkeeping"],
+      ["notice:claude_unreachable", "setup"],
+      ["notice:accounts_dry:busy", "setup"],
+      ["setup:invoyer", "setup"],
+      ["branches:KAS-042", "setup"],
     ]);
+    expect(items.at(-1)).toMatchObject({
+      title: "2 merged branches can be deleted",
+      detail: "deleting asks you first · unit/u3, unit/u5",
+    });
+    // Each notice leaves on the owner's click.
+    expect(
+      items.flatMap((entry) =>
+        entry.action.type === "notice" ? entry.action.id : (entry.dismissNotice ?? []),
+      ),
+    ).toEqual(["push:busy", "claude_unreachable", "accounts_dry:busy"]);
   });
 
-  it("lists settings a session waits on with what holds up coding, under its ticket", async () => {
+  it("lists a folder's settings only when no open chat waits for them", async () => {
     const environmentId = EnvironmentId.make("env-a");
-    const shell = (id: string, code: string, archivedAt: string | null = null) => ({
+    const shell = (id: string, archivedAt: string | null = null) => ({
       ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: id }),
-      issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
       archivedAt,
     });
     const registry = AtomRegistry.make({
       initialValues: [
         Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, [
-          shell("held", "AKR-052"),
-          shell("held-too", "AKR-053"),
-          shell("closed", "AKR-054", "2026-12-19T11:00:00.000Z"),
+          shell("held"),
+          shell("closed", "2026-12-19T11:00:00.000Z"),
         ]),
       ],
     });
@@ -368,23 +283,15 @@ describe("Waiting on you", () => {
       folder,
       threadIds,
     });
-    const merged: HarnessWaitingServerItem = {
-      kind: "mergedBranch",
-      ticket: "AKR-050",
-      branch: "feature/AKR-050-1",
-      threadId: "held",
-    };
     let items: ReadonlyArray<WaitingItem> = [];
     function Probe() {
       items = useWaitingItems(
         {
-          cards: [],
-          settings: [
-            card("~/Code/akr", ["closed", "held", "held-too"]),
-            card("~/Code/old", ["closed"]),
-          ],
-          items: [{ kind: "chromeDisconnected" }, merged],
+          cards: [timeCard],
+          settings: [card("~/Code/akr", ["closed", "held"]), card("~/Code/old", ["closed"])],
+          items: [{ kind: "chromeDisconnected" }],
         } as never,
+        [],
         environmentId,
       );
       return null;
@@ -394,54 +301,11 @@ describe("Waiting on you", () => {
         <Probe />
       </RegistryContext>,
     );
-    const settings = items.filter((entry) => entry.action.type === "settings");
-    expect(
-      settings.map((entry) => [entry.group, entry.filter, entry.ticket, entry.detail]),
-    ).toEqual([
-      ["coding", "gates", "AKR-052", "~/Code/akr · AKR-053"],
-      ["setup", "setup", null, "~/Code/old"],
+    expect(items.map((entry) => [entry.id, entry.group, entry.detail])).toEqual([
+      ["card:card-time", "bookkeeping", "1.5h"],
+      ["setup:chrome", "setup", expect.any(String)],
+      ["settings:~/Code/old", "setup", "~/Code/old"],
     ]);
-    const { counts, decisions, setup } = waitingCounts(items);
-    expect([decisions, counts.gates]).toEqual([1, 1]);
-    // The filter's number is the number of rows it lists.
-    expect(counts.setup).toBe(setup);
-    expect(visibleWaitingItems(items, "setup")).toHaveLength(3);
-  });
-
-  it("counts no decision for sessions that wait and go on by themselves", async () => {
-    const notice = (id: string, threadId: string | null = null): HarnessWaitingServerItem => ({
-      kind: "notice",
-      id,
-      title: id,
-      body: "Its own words.",
-      threadId,
-      since: "2026-12-19T11:00:00.000Z",
-    });
-    const server = [
-      notice("claude_unreachable"),
-      notice("accounts_dry:held", "held"),
-      // The session gave up, or an agent asks: only the owner moves these on.
-      notice("push:held", "held"),
-      notice("thread held: smoke-pass click", "held"),
-    ];
-    let items: ReadonlyArray<WaitingItem> = [];
-    function Probe() {
-      items = serverWaitingItems(server, [], EnvironmentId.make("env-a"), useGT());
-      return null;
-    }
-    await using _screen = await render(<Probe />);
-    expect(items.map((item) => [item.group, item.filter])).toEqual([
-      ["setup", "setup"],
-      ["setup", "setup"],
-      ["coding", "questions"],
-      ["coding", "questions"],
-    ]);
-    const { counts, decisions, setup } = waitingCounts(items);
-    expect([decisions, setup, counts.questions, counts.setup]).toEqual([2, 2, 2, 2]);
-    // Each still leaves on the owner's click.
-    expect(
-      items.map((item) => (item.action.type === "notice" ? item.action.id : item.dismissNotice)),
-    ).toEqual(server.map((item) => item.kind === "notice" && item.id));
   });
 
   it("an unconfirmed card says to check Invoyer and never books on one click", async () => {
@@ -450,6 +314,9 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
+          chats={[]}
+          aside={[]}
+          settings={[]}
           items={cardWaitingItems([{ ...timeCard, unconfirmedAt: "2026-12-19T11:30:00.000Z" }], gt)}
           now={NOW}
           onCardAction={onCardAction}
@@ -479,7 +346,10 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
-          items={serverWaitingItems([notice], [], EnvironmentId.make("env-1"), gt)}
+          chats={[]}
+          aside={[]}
+          settings={[]}
+          items={serverWaitingItems([notice], [], [], EnvironmentId.make("env-1"), gt)}
           now={NOW}
           onCardAction={async () => {}}
           onApproveSettings={async () => {}}
@@ -488,7 +358,7 @@ describe("Waiting on you", () => {
       );
     }
     await using _screen = await render(<Probe />, { router: "/waiting" });
-    await userEvent.click(page.getByRole("button", { name: "Open in chat" }));
+    await userEvent.click(page.getByRole("button", { name: "Open chat" }));
     expect(onDismissNotice).not.toHaveBeenCalled();
   });
 
@@ -506,7 +376,10 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
-          items={serverWaitingItems([notice], [], EnvironmentId.make("env-1"), gt)}
+          chats={[]}
+          aside={[]}
+          settings={[]}
+          items={serverWaitingItems([notice], [], [], EnvironmentId.make("env-1"), gt)}
           now={NOW}
           onCardAction={async () => {}}
           onApproveSettings={async () => {}}

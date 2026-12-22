@@ -1,11 +1,7 @@
 import { ThreadId } from "@t3tools/contracts";
-import {
-  TICKET_STAGE_ACCEPTED,
-  TICKET_STAGE_READY_FOR_SHIPPING,
-  TicketError,
-  type TicketMergeResult,
-} from "@t3tools/contracts/tickets";
+import { mergeStage, TicketError, type TicketMergeResult } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -19,10 +15,14 @@ import { TicketService } from "./TicketService.ts";
 const refuse = (detail: string, reason: TicketError["reason"] = "rejected") =>
   new TicketError({ operation: "mergePullRequest", reason, detail });
 
+/** One merge at a time: a second click, from another window too, finds the pull request merged. */
+const merges = Semaphore.makeUnsafe(1);
+
 /**
- * The owner's Merge click: a plain merge of the session's open PR, only at stage 9 or 10. On
- * success the coordinator gets a server note, never stamped as the owner's turn, so it runs its
- * production checks next. No agent tool reaches this; only the owner RPC mints a confirmation.
+ * The owner's Merge click: a plain merge of the session's open PR, from stage 8 to 10, and the
+ * owner's approval of it (owner, 2026-12-22). On success the coordinator gets a server note, never
+ * stamped as the owner's turn, so it walks the stages and goes on with shipping. No agent tool
+ * reaches this; only the owner RPC mints a confirmation.
  */
 export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest")(function* (
   confirmation: OwnerConfirmation,
@@ -42,8 +42,10 @@ export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest
     return yield* refuse(`This session is not on ${input.code}.`, "not-found");
   }
   const ticket = yield* (yield* TicketService).get(input.code);
-  if (ticket.stage !== TICKET_STAGE_ACCEPTED && ticket.stage !== TICKET_STAGE_READY_FOR_SHIPPING) {
-    return yield* refuse(`${input.code} is at stage ${ticket.stage}; merge waits for 9 or 10.`);
+  if (!mergeStage(ticket.stage)) {
+    return yield* refuse(
+      `${input.code} is at stage ${ticket.stage}. A pull request is merged from 8 In testing to 10 Ready for shipping.`,
+    );
   }
   const link = visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
   if (link === undefined) return yield* refuse("This session has no pull request.", "not-found");
@@ -87,7 +89,7 @@ export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest
   yield* engine
     .sendMessage({
       threadId: coordinator?.threadId ?? input.threadId,
-      text: `Owner merged PR #${link.number}${sha === null ? "" : ` (${sha})`}.`,
+      text: `The owner merged PR #${link.number}${sha === null ? "" : ` (${sha})`} with the Merge button. That is the owner's approval of this pull request, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping.`,
       kind: "ownerMerged",
     })
     .pipe(
@@ -99,4 +101,4 @@ export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest
       ),
     );
   return { number: link.number, sha } satisfies TicketMergeResult;
-});
+}, merges.withPermits(1));

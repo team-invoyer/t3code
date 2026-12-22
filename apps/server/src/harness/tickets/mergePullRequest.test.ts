@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 
@@ -44,6 +45,7 @@ const setup = (input: {
   const recorded = recordingEngine();
   const actions: Array<PullRequestActionInput> = [];
   const synced: Array<unknown> = [];
+  let state = input.state ?? "open";
   const handlers = ticketRpcHandlers({
     sessionId: "client",
     scopes: input.owner === false ? [AuthOrchestrationReadScope] : [AuthAccessWriteScope],
@@ -65,11 +67,12 @@ const setup = (input: {
           getThreadShell: () => Effect.succeed(shell(input.links ?? [link])),
         } as never),
         Layer.succeed(PullRequestService, {
-          summary: () => Effect.succeed({ state: input.state ?? "open", headSha: "abc123" }),
+          summary: () =>
+            Effect.sync(() => ({ state, headSha: "abc123" })).pipe(Effect.tap(Effect.yieldNow)),
           runAction: (action: PullRequestActionInput) =>
             Effect.sync(() => {
               actions.push(action);
-              return undefined;
+              state = "merged";
             }),
           detail: () => Effect.succeed({ mergeCommitSha: "def456" }),
         } as never),
@@ -87,10 +90,15 @@ const setup = (input: {
 };
 
 describe("tickets.mergePullRequest", () => {
-  it.effect("merges the open PR at stage 9 and posts the server note to the coordinator", () => {
-    const { recorded, actions, synced, merge } = setup({ stage: 9 });
+  it.effect("merges the open PR once from stage 8 and tells the coordinator it is approved", () => {
+    const { recorded, actions, synced, merge } = setup({ stage: 8 });
     return Effect.gen(function* () {
-      assert.deepStrictEqual(yield* merge, { number: 42, sha: "def456" });
+      // Two windows, or a double click.
+      const [first, second] = yield* Effect.all([Effect.exit(merge), Effect.exit(merge)], {
+        concurrency: 2,
+      });
+      assert.deepStrictEqual(first, Exit.succeed({ number: 42, sha: "def456" }));
+      assert.isTrue(Exit.isFailure(second));
       assert.deepStrictEqual(actions, [
         {
           projectId: ProjectId.make("project-1"),
@@ -103,7 +111,11 @@ describe("tickets.mergePullRequest", () => {
         },
       ]);
       assert.deepStrictEqual(recorded.sent, [
-        { threadId: "thread-coord", text: "Owner merged PR #42 (def456).", kind: "ownerMerged" },
+        {
+          threadId: "thread-coord",
+          text: "The owner merged PR #42 (def456) with the Merge button. That is the owner's approval of this pull request, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping.",
+          kind: "ownerMerged",
+        },
       ]);
       // The session badge reads the merge now, not at the next sweep.
       assert.deepStrictEqual(synced, [{ host: "github.com", repository: "team/app", number: 42 }]);
@@ -116,7 +128,8 @@ describe("tickets.mergePullRequest", () => {
       options: { stage: 9, owner: false },
       reason: "owner-confirmation-required",
     },
-    { name: "stage 8", options: { stage: 8 }, reason: "rejected" },
+    { name: "stage 7", options: { stage: 7 }, reason: "rejected" },
+    { name: "stage 11", options: { stage: 11 }, reason: "rejected" },
     { name: "no PR", options: { stage: 10, links: [] }, reason: "not-found" },
     { name: "a merged PR", options: { stage: 10, state: "merged" as const }, reason: "rejected" },
   ])("refuses $name and merges nothing", ({ options, reason }) => {

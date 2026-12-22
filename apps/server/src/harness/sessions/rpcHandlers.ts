@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import { NextSteps } from "../steps/NextSteps.ts";
 import type { UnitBoard } from "../units/UnitBoard.ts";
 import type { UnitMerges } from "../units/UnitMerges.ts";
 import { readyToArchive } from "./readyToArchive.ts";
@@ -15,10 +16,12 @@ import { readyToArchive } from "./readyToArchive.ts";
 export const harnessSessionsRpcHandlers = HarnessSessionsRpcs.toLayer(
   Effect.gen(function* () {
     const router = yield* AccountRouter;
+    const nextSteps = yield* NextSteps;
     const archiveContext = yield* Effect.context<
       UnitBoard | UnitMerges | ThreadManagementService
     >();
     return HarnessSessionsRpcs.of({
+      [HARNESS_SESSIONS_WS_METHODS.nextSteps]: () => nextSteps.changes,
       [HARNESS_SESSIONS_WS_METHODS.accounts]: () =>
         Effect.all([router.list(), router.placements()]).pipe(
           Effect.map(([accounts, placements]) => ({

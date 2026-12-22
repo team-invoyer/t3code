@@ -6,7 +6,6 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  TurnItemId,
   WS_METHODS,
   type McpGatewayServers,
   type OrchestrationV2ThreadLaunchInput,
@@ -29,6 +28,7 @@ import {
   HARNESS_WAITING_WS_METHODS,
   type HarnessSettingsCard,
 } from "@t3tools/contracts/harnessWaiting";
+import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -39,6 +39,7 @@ import {
   type TicketMergeResult,
   type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -67,15 +68,18 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  updateSteps,
   rejectPendingCommand,
   threadWithHistory,
   updateServerSettings,
   updateThread,
+  withFailure,
   withOpenQuestion,
   withToolResult,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
+import { chatStep } from "../../test/chatSteps";
 import { act, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
@@ -697,15 +701,24 @@ it("counts and lists settings that hold a session as soon as it is held, and no 
     },
   ];
   updateThread({ ...session, lastError: "The owner has not approved the Claude settings." });
-  await expect.element(page.getByText("1 thing waits on you")).toBeVisible();
+  updateSteps([
+    chatStep(session.id, { kind: "request", request: "settings", questions: 0, signoff: null }),
+  ]);
+  await expect.element(page.getByText("1 chat waits on you")).toBeVisible();
   expect(badge()).toBe("Waiting on you1");
-  await userEvent.click(page.getByRole("main").getByRole("link", { name: "Open", exact: true }));
+  const review = page.getByRole("main").getByRole("button", { name: "Review settings" });
+  await userEvent.click(review);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/waiting"));
-  const row = () => screen.container.querySelector("[data-harness-waiting-item^=settings]");
+  const row = () => screen.container.querySelector("[data-harness-chat-step]");
   await vi.waitFor(() => expect(row()?.textContent).toContain("KAS-142"));
+  // The folder is not listed a second time, and its settings open from the chat's row.
+  expect(screen.container.querySelector("[data-harness-waiting-item^=settings]")).toBeNull();
+  await userEvent.click(review);
+  await expect.element(page.getByRole("dialog").getByText("{}")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
 
   cards = [];
-  updateThread(session);
+  updateSteps([]);
   await vi.waitFor(() => expect(row()).toBeNull());
   expect(badge()).toBe("Waiting on you");
 });
@@ -1690,6 +1703,14 @@ const OPEN_PULL_REQUEST: FakeThread["pullRequests"] = [
   },
 ];
 
+const MERGE = {
+  kind: "merge",
+  pullRequest: 14,
+  stage: 9,
+  files: null,
+  lines: null,
+} as const;
+
 /** The link the server gives a session for its ticket, and checks before it merges. */
 const invoyerLink = (code: string): ThreadIssueLink => ({
   tracker: IssueTrackerKind.make("invoyer"),
@@ -1709,7 +1730,7 @@ const currentStage = (screen: { readonly container: Element }) =>
   screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
   null;
 
-it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
+it("Resolver session: the stage follows Invoyer when a turn ends, and stays when it is down", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-harness-stage", "KAS-101"),
     issues: [invoyerLink("KAS-101")],
@@ -1723,10 +1744,8 @@ it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and s
   };
   await page.viewport(1440, 900);
   await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const merge = page.getByRole("button", { name: "Merge", exact: true });
   await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
   await expect.element(page.getByText(/Testing confirmed/)).toBeVisible();
-  await expect.element(merge).not.toBeInTheDocument();
   const chat = screen.container.querySelector("[data-harness-session-chat] > *");
 
   // Work, a new title and an open turn are no reason to ask.
@@ -1739,7 +1758,6 @@ it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and s
   const done = withTurn(thread, "completed");
   updateThread(done);
   await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
-  await expect.element(merge).toBeVisible();
   expect(invoyer.requests).toBe(2);
   expect(screen.container.querySelector("[data-harness-session-chat] > *")).toBe(chat);
 
@@ -1756,7 +1774,6 @@ it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and s
   });
   await act(() => {});
   expect(currentStage(screen)).toBe("Testing");
-  await expect.element(merge).toBeVisible();
 
   held.resolve();
   Object.assign(invoyer, { gate: Promise.resolve(), down: false, stage: 12 });
@@ -1764,7 +1781,6 @@ it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and s
     focusWindow();
     expect(currentStage(screen)).toBe("Verified live");
   });
-  await expect.element(merge).not.toBeInTheDocument();
   expect(invoyer.mostOpen).toBe(1);
 });
 
@@ -1866,6 +1882,7 @@ it.each([
       pullRequests: OPEN_PULL_REQUEST,
     };
     using _environment = installFakeEnvironment([thread]);
+    updateSteps([chatStep(thread.id, MERGE)]);
     using invoyer = fakeInvoyer(9);
     const comments = new Set<string>();
     using _comments = answerRpc(
@@ -2010,6 +2027,7 @@ it("a merge, its dialog and a starting session stay with their own ticket", asyn
     pullRequests: OPEN_PULL_REQUEST,
   })) as [FakeThread, FakeThread];
   using _environment = installFakeEnvironment([first, second]);
+  updateSteps([chatStep(first.id, MERGE), chatStep(second.id, MERGE)]);
   using _invoyer = fakeInvoyer(9);
   using _comments = fakeComments();
   const merged: unknown[] = [];
@@ -2086,6 +2104,7 @@ it("Resolver session without a link of its own: offers no Merge, even when its t
     ...unlinked,
   };
   using _environment = installFakeEnvironment([parent, titled, unit]);
+  updateSteps([chatStep(titled.id, MERGE), chatStep(unit.id, MERGE)]);
   using _invoyer = fakeInvoyer(9);
   const location = `/${ENVIRONMENT_ID}/${titled.id}`;
   const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
@@ -2135,46 +2154,64 @@ it("Resolver sub-session without a link: runs under its parent's ticket, unlike 
   await vi.waitFor(() => expect(sessionHeader(screen)).toBeNull());
 });
 
-it("Resolver session: shows its plan, chapter and next-step card, sends a click, and lets the card go", async () => {
-  let thread = threadWithHistory("thread-wrap-up", 1);
+it("Resolver session: its next step answers with a click, and only the owner's own Merge merges", async () => {
+  let thread: FakeThread = {
+    ...threadWithHistory("thread-next-step", 1),
+    issues: [invoyerLink("KAS-160")],
+    pullRequests: OPEN_PULL_REQUEST,
+  };
   const answers: ReadonlyArray<readonly [string, CcdTurnEvent]> = [
     [CCD_TOOL_NAMES.markChapter, { type: "turn.chapter", title: "Smoke fixes" }],
     [
       CCD_TOOL_NAMES.updatePlan,
-      { type: "turn.plan", items: [{ content: "Merge the branch", status: "pending" }] },
+      { type: "turn.plan", items: [{ content: "Open the pull request", status: "pending" }] },
     ],
-    [
-      CCD_TOOL_NAMES.wrapUp,
-      {
-        type: "turn.wrapUp",
-        recap: "The card is built. Nothing is pushed.",
-        ask: "Merge it?",
-        actions: [{ label: "Merge" }, { label: "Not now" }],
-      },
-    ],
+    [CCD_TOOL_NAMES.wrapUp, { type: "turn.wrapUp", recap: "Built.", actions: [] }],
   ];
   for (const [toolName, event] of answers) {
     thread = withToolResult(thread, toolName, { ok: true, event });
   }
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
-  const card = page.getByRole("region", { name: "Next step" });
-  {
-    await using _first = await openApp(location);
-    await expect.element(card.getByText("Merge it?")).toBeVisible();
-  }
-  // Opened again, it is still there.
-  await using _screen = await openApp(location);
-  await expect.element(card.getByText("Merge it?")).toBeVisible();
-  await expect.element(card.getByText("The card is built. Nothing is pushed.")).toBeVisible();
-  await expect.element(card.getByRole("button", { name: "Not now" })).toBeVisible();
+  using _invoyer = fakeInvoyer(8);
+  const merged: unknown[] = [];
+  using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
+    merged.push(input);
+    return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+  });
+  const step = (next: HarnessNextStep, minute: number) =>
+    updateSteps([chatStep(thread.id, next, { since: `2026-12-22T09:0${minute}:00.000Z` })]);
+  step(
+    {
+      kind: "ask",
+      ask: "Merge it?",
+      recap: "Built.",
+      actions: ["Merge", "Not now"],
+      canMerge: true,
+    },
+    1,
+  );
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  using _styles = await appStyles();
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const bar = page.getByRole("region", { name: "Next step" });
+  await expect.element(bar.getByText("Merge it?")).toBeVisible();
   const plan = page.getByRole("region", { name: "Task list" });
-  await expect.element(plan.getByText("Merge the branch")).toBeVisible();
   // The wrap-up finished it.
   await expect.element(plan.getByText("1/1")).toBeVisible();
   await expect.element(page.getByText("Smoke fixes")).toBeVisible();
+  // The question holds the bar, so the real Merge is at the top.
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[data-harness-shipping-bar] button")?.textContent).toBe(
+      "Merge",
+    ),
+  );
 
-  await userEvent.click(card.getByRole("button", { name: "Merge" }));
+  // The agent's word "Merge" is sent as a click and merges nothing.
+  await userEvent.dblClick(bar.getByRole("button", { name: "Merge" }));
   const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
   await vi.waitFor(() => expect(sent()).toHaveLength(1));
   expect(sent()[0]).toMatchObject({
@@ -2182,16 +2219,78 @@ it("Resolver session: shows its plan, chapter and next-step card, sends a click,
     text: "Merge",
     messageId: expect.stringContaining(CCD_WRAP_UP_MESSAGE_ID_PREFIX),
   });
+  await expect.element(bar.getByRole("button", { name: "Not now" })).toBeDisabled();
+  await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 
-  const prompt = thread.items.find((item) => item.type === "user_message")!;
-  const reply = {
-    ...prompt,
-    id: TurnItemId.make("thread-wrap-up-reply"),
-    ordinal: thread.items.length,
-    text: "Merge",
+  // Now it is the pull request's turn: one merge, after asking, however often it is clicked.
+  step({ ...MERGE, stage: 8 }, 2);
+  await expect.element(bar.getByText("Merge pull request 14")).toBeVisible();
+  expect(screen.container.querySelector("[data-harness-shipping-bar] button")).toBeNull();
+  await userEvent.click(bar.getByRole("button", { name: "Merge" }));
+  expect(merged).toEqual([]);
+  await userEvent.dblClick(
+    page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }),
+  );
+  await expect.element(bar.getByRole("button", { name: "Merged" })).toBeDisabled();
+  expect(merged).toEqual([{ code: "KAS-160", threadId: thread.id }]);
+
+  // Without words of its own the chat goes on from its ticket, or waits until the morning.
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 3);
+  await userEvent.click(bar.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(sent().map((command) => command.text)).toEqual(["Merge", "Continue"]),
+  );
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 4);
+  await userEvent.click(bar.getByRole("button", { name: "Later" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain("thread.snooze"),
+  );
+  expect(merged).toHaveLength(1);
+
+  updateSteps([]);
+  await expect.element(bar).not.toBeInTheDocument();
+});
+
+it("a chat waiting for an account says so once, and asks for the owner once it no longer waits", async () => {
+  const waits = "This session waits and continues by itself once an account has room.";
+  const thread = withFailure(
+    { ...harnessThread("thread-limit-hold", "KAS-161"), issues: [invoyerLink("KAS-161")] },
+    {
+      class: "usage_limit",
+      message: `Claude usage limit reached. ${waits}`,
+      code: WAITS_FOR_PROVIDER_CODE,
+      retryable: null,
+    },
+  );
+  using _environment = installFakeEnvironment([thread]);
+  using _invoyer = fakeInvoyer(6);
+  updateSteps([chatStep(thread.id, { kind: "held", reason: "limit" })]);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
   };
-  updateThread({ ...thread, items: [...thread.items, reply] });
-  await expect.element(card).not.toBeInTheDocument();
+  await page.viewport(1440, 900);
+  using _styles = await appStyles();
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const bar = page.getByRole("region", { name: "Next step" });
+  await expect.element(bar.getByText("Waiting for an account with room")).toBeVisible();
+  // The notice explains it; the bar adds only its one gray line.
+  const notice = page.getByText(waits, { exact: true });
+  await expect.element(notice).toBeVisible();
+  expect(bar.element().textContent).toBe("Nothing for youWaiting for an account with room");
+  expect(bar.element().getBoundingClientRect().height).toBe(34);
+  expect(bar.element().querySelector("button, a")).toBeNull();
+  const dot = () =>
+    screen.container.querySelector(`[data-harness-sidebar-session="${thread.id}"] .rounded-sm`);
+  expect(dot()?.classList).toContain("bg-label-tertiary");
+
+  // The supervisor let it go: nothing may promise any more that it goes on by itself.
+  const note = "It stopped · No account may run it now.";
+  updateSteps([chatStep(thread.id, { kind: "stage", stage: 6, stageLabel: null, note })]);
+  await expect.element(bar.getByText("Continue coding")).toBeVisible();
+  await expect.element(bar.getByText(note)).toBeVisible();
+  await expect.element(page.getByText("Usage limit reached")).toBeVisible();
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
 it.each(["closed", "beside the chat"])(

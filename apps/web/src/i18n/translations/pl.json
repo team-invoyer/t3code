@@ -7348,8 +7348,12 @@
   "730483f0d07d3c11": "Kompozytor jest zajęty; spróbuj ponownie, gdy będzie gotowy.",
   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
-  "37e021b5def3d6d9": "Replies need a started thread.",
   "a0a2ac3bcd886b66": "Could not send the reply.",
+  "95025ac8f65eb35f": "Could not put the chat aside",
+  "d35a3969b95eac9a": "Could not bring the chat back",
+  "805922f84025a949": "Bring back",
+  "0c74d1bfbb308dbd": "Answer",
+  "ffcfc3d5389fdadb": "Open chat",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą uruchamiać czatów bocznych.",
   "809d0e3585ae77f9": "Wątki subagentów nie mogą uruchamiać czatów bocznych.",
   "2bf8fbd744403f7e": "Czaty boczne nie są jeszcze gotowe. Spróbuj ponownie za chwilę.",
@@ -11431,6 +11435,10 @@
   "f7a70ef48552c98f": "Otwórz pytanie",
   "b20f71e18cde1269": "Task list",
   "aeb981d8559be27f": "Next step",
+  "a8123cea81cc37dd": "Done",
+  "cbcfd72bdce7a462": "Nothing for you",
+  "d4c6366b6eee76bc": "Put aside",
+  "dc8ef2ee2adfe4b2": "Your next step",
   "9ac6bebc42b426de": "Wznów",
   "426354e32729bb5a": "Wyczyść",
   "0e3886b02fb92ae3": "Agent nie odpowiada na Zatrzymaj",
@@ -24590,6 +24598,70 @@
   "acb77832fd1e64ab": "Testing confirmed",
   "2fb651f723c4aabd": "Open",
   "7babc2cceaf32bd5": "Parts",
+  "55790c84fe8dd36f": "Waiting for an account with room",
+  "fb8c7c267fcd5255": "Waiting for the connection to Claude",
+  "ddc20e0c5fb66f9f": "Waiting",
+  "3684c7670048dbbf": ["Working on step ", ["step"], " of ", ["of"]],
+  "97f9a8911bc571a8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Waiting for ", ["count"], " coding session"],
+        "other": ["Waiting for ", ["count"], " coding sessions"]
+      }
+    ]
+  ],
+  "e6dee595eb02869b": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " file"],
+        "other": [["files"], " files"]
+      }
+    ],
+    ", ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ],
+    "."
+  ],
+  "f3b71e3b426a3d96": ["Merge pull request ", ["number"]],
+  "2299ce21ad205423": "Tested and confirmed.",
+  "a03cda2e99db5b8f": "Merging also approves it.",
+  "af39c5981a89e45c": ["Pull request ", ["number"], " can’t be merged yet"],
+  "c3c0adc26eef8464": "Fix the pull request",
+  "9b9e883f42ba96e4": "It has conflicts with the branch it goes into.",
+  "0d29ece38c8883de": "Its checks failed.",
+  "6bebd7f0c028fae7": "Unblock this ticket",
+  "b3fef69da25d3d36": "Unblock",
+  "b99d77bd4831a34c": ["Taken from the ticket, which is at ", ["stage"], "."],
+  "5a86a7bfcbd9d028": "Nothing is left to do here.",
+  "aaf5ad5c92bef2b1": [["ticket"], " could not be read"],
+  "72d339d91822556e": "Ticket not read",
+  "b1d66a1b99511438": "Its next step shows once Invoyer answers.",
+  "7b45899d54c7e588": "Nothing to do here",
+  "9e022a92a4681abf": ["Reports to ", ["coordinator"]],
+  "02c826f1ce7cdd6b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Answer ", ["count"], " question"],
+        "other": ["Answer ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "846551ffa4d49487": "Answer",
+  "7eecc4d87ed32ada": "The chat can’t go on without you.",
+  "6d362449eeddde1e": "Allow a command",
+  "0cddf1b0cb1fa519": "Enter a secret",
   "ebe797dbcd5c90ad": {
     "t": "span",
     "i": 1,
@@ -24778,6 +24850,16 @@
   "aee46d287cd4fd66": [["count"], " waiting on you in sub-sessions"],
   "c39baaebdbed8fc4": ["Sub-sessions of ", ["name"]],
   "61a446f3ad06be3b": "Open sessions",
+  "4a94331f5bd26dc4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " waits on you"],
+        "other": [["count"], " wait on you"]
+      }
+    ]
+  ],
   "be2737f38221fad0": "Council",
   "2f2f11a5799a2f0e": "Read-only · you answer rejected findings in the ticket's session",
   "b8a476b047eed214": "High",
@@ -25106,28 +25188,7 @@
   "40ef9a46a8791389": "The production check is waiting for your confirmation in Chat.",
   "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
   "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
-  "708fc486a8cae8c3": "Open in chat",
-  "4e87e902dffe3485": "Run",
-  "c6ec044485c9d091": "Steps passed",
-  "8a4135435259f85f": {
-    "t": "p",
-    "i": 1,
-    "c": "Connecting…"
-  },
-  "f3f4a279c92b932c": {
-    "t": "p",
-    "i": 1,
-    "c": "Loading the ticket…"
-  },
-  "a5b002d6d0b2185f": "Coding",
-  "88e57540fa5032df": ["Subtask of ", ["parent"]],
-  "8ff24541a0c1c3aa": "13 Blocked",
-  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
-  "f644984768bc72fc": ["Next: ", ["next"]],
-  "a20913e5862301dd": "Parked questions",
-  "669650bc2aa7bfc9": "Shipping gates",
-  "6b76aed521a09798": "Merge",
-  "21e96e2dbf166c84": [
+  "01b6862dda9e3628": [
     {
       "t": "span",
       "i": 1,
@@ -25147,9 +25208,27 @@
         "v": "v"
       }
     },
-    ". Merging may deploy production on some projects."
+    ". Merging also approves the pull request, and may deploy production on some projects."
   ],
-  "a76a071c564dd82b": "Merged",
+  "4e87e902dffe3485": "Run",
+  "c6ec044485c9d091": "Steps passed",
+  "8a4135435259f85f": {
+    "t": "p",
+    "i": 1,
+    "c": "Connecting…"
+  },
+  "f3f4a279c92b932c": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading the ticket…"
+  },
+  "a5b002d6d0b2185f": "Coding",
+  "88e57540fa5032df": ["Subtask of ", ["parent"]],
+  "8ff24541a0c1c3aa": "13 Blocked",
+  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
+  "f644984768bc72fc": ["Next: ", ["next"]],
+  "a20913e5862301dd": "Parked questions",
+  "669650bc2aa7bfc9": "Shipping gates",
   "51d18c7c64700295": [
     ["position"],
     " of ",
@@ -25413,22 +25492,27 @@
   "99ec64e6f176e9c3": "unconfirmed?",
   "8b74c51d69e378c7": "Not planned today",
   "2c2b24a14425fd39": "Nothing waits on you",
-  "ac4841a5b75928fb": [
+  "c339798b548e1c46": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " thing waits on you"],
-        "other": [["count"], " things wait on you"]
+        "one": [["count"], " chat waits on you"],
+        "other": [["count"], " chats wait on you"]
       }
     ]
   ],
   "5430530a26ce1a0d": "Invoyer can't be reached",
   "2d6bbcedecd67ac9": "showing last values · retrying every minute",
-  "1e87bda69b6f79d8": "Question waiting",
   "23f23c55a721fd00": "Action needed",
-  "82ac10d9f24b6361": "Guest message waiting",
-  "31e0a8e400993631": [["kind"], " · ", ["branch"]],
+  "be059e7699c06236": "The chat waits for something only you can do.",
+  "122d0a847c63b668": "Send it on or dismiss it in the chat.",
+  "f32d71eb31812ab9": "Continue the brainstorm",
+  "63259a833ae1d1b0": "Continue coding",
+  "50fe55e3e093f34f": "Start the test",
+  "8cef33041b2e341b": "Continue the test",
+  "054aa8630ad1ef5a": "Continue shipping",
+  "23e40043bfef9eba": "Test the live version",
   "f8509a157e78fd4f": "you present",
   "ced5a9e4b722c052": "runs without you",
   "8fb49a3349de6d96": "waits on you",
@@ -25444,8 +25528,12 @@
       }
     ]
   ],
+  "099b14876c4581fb": "No chat yet",
+  "dd0965676ab2e147": ["You: ", ["step"]],
+  "193718599a7bfe7e": ["Working · step ", ["step"], " of ", ["of"]],
   "99d66bb16d62a1e1": "Live sessions",
   "a46e8c8722669f88": "All clear",
+  "74761f6fd5ef6749": "Doing now",
   "8951fc74cc2eb122": "Session",
   "2543655df54b5176": "Active",
   "688a485eee0c4d91": "No sessions are running.",
@@ -25492,7 +25580,9 @@
   "ae0c51d5246138f4": "30 days",
   "a786c6189a41619f": "Reading usage…",
   "876287577a7f10a6": "This server does not report usage by ticket and session yet.",
-  "e970908c2dd95ed7": "sorted by what each one holds up",
+  "723de7a38d8147b4": "every chat with its next step",
+  "c4e8a88982e29031": ["Chats ", ["count"]],
+  "c9b92048cab4ade4": ["Bookkeeping ", ["count"]],
   "d0ce484f794ecea0": ["All ", ["count"]],
   "ed51a237ef0973cf": "No units are running.",
   "6001bf18284e077e": ["Working · ", ["count"]],
@@ -25503,20 +25593,34 @@
   "0446614fefccb013": "Nothing to merge",
   "3c103fe63c14cd25": "Nothing merged yet",
   "607ebc3bd4e7b31c": "Answer in Waiting on you",
-  "68a2a6aa3c1472b9": ["Gates ", ["count"]],
-  "9e42f39599b3323e": ["Questions ", ["count"]],
-  "e44abe3a803d97ed": ["Hours ", ["count"]],
   "0de0777384776205": ["Setup ", ["count"]],
-  "b442f72973694d2f": "Holds up coding",
-  "391d55fd810b74b9": "sessions sit idle",
-  "a09c76e81edb8a71": "Holds up shipping",
-  "be5aaac6ae7fc28a": "done, needs your sign-off",
+  "6b5e05e3b2061860": [
+    [
+      "smaller",
+      "plural",
+      {
+        "one": [["smaller"], " smaller thing can wait"],
+        "other": [["smaller"], " smaller things can wait"]
+      }
+    ]
+  ],
+  "763281f0e14ac70c": [
+    [
+      "smaller",
+      "plural",
+      {
+        "one": ["and ", ["smaller"], " smaller thing"],
+        "other": ["and ", ["smaller"], " smaller things"]
+      }
+    ]
+  ],
+  "1e71a49cde6dd565": ["oldest ", ["age"]],
+  "ecec45222810eeec": "Your next step",
+  "5ea22ae73585eea8": "these chats stand still until you act",
   "be0c6f1bfbaf838b": "Bookkeeping",
-  "9a31686290d784ca": "nothing waits on it",
+  "327f8e5f1cfed224": "can wait",
   "f8e9b67072062868": "Setup needs a hand",
-  "5f9a28c662242255": "not decisions · not in the badge",
-  "1705afe34eca17a7": [["decisions"], " decisions · ", ["setup"], " setup"],
-  "3484f2d2fbbb88a5": [["decisions"], " decisions · ", ["setup"], " setup · oldest ", ["age"]],
+  "df6d9b06a5d36d49": [["count"], " put aside"],
   "ce8ef3cc53633d19": ["Reply to the client on ", ["code"]],
   "f907ddc252eca980": ["New task from ", ["code"]],
   "c8c97c2d3caf791c": ["Time entry on ", ["code"]],
@@ -25605,14 +25709,7 @@
   "d37a6664c9fdf5fc": "Which tickets",
   "15c09c2beda4ce5c": ["Active ", ["count"]],
   "e3043822ccf7462f": ["Book ", ["hours"], "h"],
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "9e0409cdf1478ca6": "Nothing waits on you.",
+  "623b864c6d3073ee": "Nothing here.",
   "2731d8f2378e7ac7": "Claude settings in this folder",
   "cbec244c53b0cd99": [
     "Sessions in ",
@@ -25623,28 +25720,37 @@
     " wait until you approve these hooks and permissions as they are now."
   ],
   "0136f00271789dd2": "Approve settings",
-  "903c7ce626fac0c7": "Review PR",
-  "8b8640b43b840db8": "Approve a command",
-  "f3e83d6ae3b9c2a4": "Answer a question",
   "9a199db0085aec8a": [["count"], " parked questions"],
   "624d9c2b83b25f74": "Push waits for your click",
   "1589c02f35652312": "Production testing passed · confirm it",
   "7a9a043fe7c9e2b8": "Testing passed · confirm to unlock push",
-  "c6b0c532ad93a84b": "Open to confirm",
   "bbd9404bf6df210e": "Invoyer is not connected",
   "874ddbd699c6c635": "Chrome not connected",
   "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
   "f6d5479f10859612": "Testing runs and 1Password fills wait for the Resolver extension",
-  "acb88a0c04310e74": "Merged branch can be deleted",
+  "5c893340b52ec0b5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " merged branch can be deleted"],
+        "other": [["count"], " merged branches can be deleted"]
+      }
+    ]
+  ],
+  "8611a04b2f485185": "deleting asks you first",
   "c4c50756a5b9deda": "Ask in chat",
-  "e597cb4cef5b6f48": "Pull request waits for your review",
   "d762b086f3afefd2": "Time entry proposed",
   "2089cdf912027098": "Client reply drafted",
   "bf58cf57ddb2d650": "Review draft",
-  "fc770d82c8d75dac": "Task proposed",
+  "0b94b161ac1e1f07": "New task proposed",
   "454f0bcff9a60feb": "Review task",
   "d6cb0bdffa8840f8": "Approve the folder's hooks and permissions",
+  "1b96dcc8a9286258": "Approve the folder",
+  "8c54abe390857250": "The chat can’t start before that.",
   "27dff6e058f1ea46": "Review settings",
+  "39c5b4f5c9cc02b5": "See the changes",
+  "8779e6f16d0c806d": "See them",
   "54be3592ceac7c09": [
     [
       "total",

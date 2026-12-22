@@ -1,0 +1,53 @@
+import { useGT } from "gt-react";
+import { CheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
+
+import { cn } from "~/lib/utils";
+
+import type { pinnedPlan } from "../../ccdTurn";
+
+/** The pinned plan a Harness session keeps with `update_plan`, shown above the composer. */
+export function CcdPlanCard({
+  plan,
+}: {
+  readonly plan: NonNullable<ReturnType<typeof pinnedPlan>>;
+}) {
+  const gt = useGT();
+  const done = plan.items.filter((item) => item.status === "completed").length;
+  return (
+    <section
+      aria-label={gt`Task list`}
+      className="mb-2 max-h-80 overflow-auto rounded-lg border border-border bg-background px-3 py-2 text-xs"
+      data-ccd-plan=""
+    >
+      <p className="mb-1 flex items-center gap-2 font-medium text-muted-foreground">
+        <span className="grow">{plan.intro ?? gt`Tasks`}</span>
+        <span className="tabular-nums">{`${done}/${plan.items.length}`}</span>
+      </p>
+      <ol className="flex flex-col gap-0.5">
+        {plan.items.map((item, index) => (
+          <li
+            // oxlint-disable-next-line react/no-array-index-key -- plan steps have no id; the list is replaced whole
+            key={index}
+            className={cn(
+              "flex items-start gap-2",
+              item.status === "completed" && "text-muted-foreground line-through",
+              item.status === "in_progress" && "font-medium",
+            )}
+            data-ccd-plan-status={item.status}
+          >
+            <span className="flex h-4 shrink-0 items-center">
+              {item.status === "completed" ? (
+                <CheckIcon aria-hidden className="size-3.5 text-success" />
+              ) : item.status === "in_progress" ? (
+                <LoaderCircleIcon aria-hidden className="size-3.5 text-primary" />
+              ) : (
+                <CircleIcon aria-hidden className="size-3.5 text-muted-foreground" />
+              )}
+            </span>
+            <span className="min-w-0">{item.content}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
