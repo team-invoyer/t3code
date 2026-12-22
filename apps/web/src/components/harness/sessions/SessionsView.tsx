@@ -109,7 +109,7 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
             <T>Sessions</T>
           </p>
           <p className="text-xs text-label-secondary">
-            <T>by account · one unit per ticket at a time</T>
+            <T>by account · units in their own worktree run in parallel</T>
           </p>
         </div>
         <ToggleGroup

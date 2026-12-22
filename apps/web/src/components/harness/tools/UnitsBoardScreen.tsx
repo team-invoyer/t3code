@@ -41,7 +41,7 @@ export function UnitsBoardScreen() {
     >
       <PageHeading
         title={gt`Units board`}
-        description={gt`Units move by themselves: working, parked, done, merged. One unit works at a time per ticket.`}
+        description={gt`Units move by themselves: working, parked, done, merged. Units in their own worktree run in parallel.`}
         actions={
           <div
             role="radiogroup"
