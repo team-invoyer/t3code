@@ -257,6 +257,7 @@ import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
+import { AccountWait, LIMIT_WAIT_MESSAGE } from "../../harness/accounts/AccountRouter.ts";
 import { contextFill } from "../../harness/accounts/rollover.ts";
 import {
   harnessGateOrRefuse,
@@ -11545,11 +11546,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               environment: adapterOptions.environment,
             }));
           const failure =
-            input.failure !== undefined && unreachable && waits
+            input.failure !== undefined && waits
               ? {
                   ...input.failure,
                   code: WAITS_FOR_PROVIDER_CODE,
-                  message: `${input.failure.class === "transport_error" ? "The connection to Claude was lost." : "Claude's API is failing."} This session waits and continues by itself once Claude answers again.`,
+                  message: unreachable
+                    ? `${input.failure.class === "transport_error" ? "The connection to Claude was lost." : "Claude's API is failing."} This session waits and continues by itself once Claude answers again.`
+                    : LIMIT_WAIT_MESSAGE,
                 }
               : input.failure;
 
@@ -15911,17 +15914,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             hostEnvironment,
           ).pipe(
             // Refused before it started: like a turn refused midway, it may wait for an account.
-            Effect.tapErrorTag("AccountWait", () =>
-              HarnessHooks.onTurnFailed({
-                threadId: turnInput.threadId,
-                runId: turnInput.runId,
-                needs: threadNeeds(turnInput.appThread),
-                unreachable: false,
-                limitRefused: true,
-                workedMs: 0,
-                environment: adapterOptions.environment,
-              }),
-            ),
+            Effect.catchTags({
+              AccountWait: ({ until }) =>
+                HarnessHooks.onTurnFailed({
+                  threadId: turnInput.threadId,
+                  runId: turnInput.runId,
+                  needs: threadNeeds(turnInput.appThread),
+                  unreachable: false,
+                  limitRefused: true,
+                  workedMs: 0,
+                  environment: adapterOptions.environment,
+                }).pipe(Effect.flatMap((onHold) => new AccountWait({ until, onHold }))),
+            }),
             Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")),
           );
           const harnessGate = yield* harnessGateOrRefuse().pipe(

@@ -4,6 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -69,6 +70,7 @@ export function UsageLimitRecoveryCard({
     return null;
   const resumes = canSchedule && scheduled;
   const resumesUpcoming = resumes && !displayPassed;
+  const waits = code === WAITS_FOR_PROVIDER_CODE && thread.source.latestRunStopRequested !== true;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt
     ? new Date(shownAt).toLocaleString(undefined, {
@@ -176,13 +178,15 @@ export function UsageLimitRecoveryCard({
               : gt`You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.`
             : chatGptLimit
               ? (resetText ?? gt`Review your usage settings in ChatGPT.`)
-              : resetDate !== null
-                ? resumesUpcoming
-                  ? gt`Usage limit reached. Resumes ${{ date: resetDate }}.`
-                  : resetPassed
-                    ? gt`Usage limit reached. Reset ${{ date: resetDate }}.`
-                    : gt`Usage limit reached. Resets ${{ date: resetDate }}.`
-                : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`}
+              : waits
+                ? gt`Usage limit reached. This session waits and continues by itself once an account has room.`
+                : resetDate !== null
+                  ? resumesUpcoming
+                    ? gt`Usage limit reached. Resumes ${{ date: resetDate }}.`
+                    : resetPassed
+                      ? gt`Usage limit reached. Reset ${{ date: resetDate }}.`
+                      : gt`Usage limit reached. Resets ${{ date: resetDate }}.`
+                  : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`}
         </Text>
         {chatGptLimit || canSchedule ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.

@@ -3,6 +3,7 @@ import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import { mSource, msg } from "gt-react";
 
@@ -44,12 +45,16 @@ export function resolveBackgroundThreadRequest(
   return { request: null, requestId: null };
 }
 
-/** Suppresses Done announcements for stopped or quiet runs, awaited background work, and monitor wakes. */
+/**
+ * Suppresses Done announcements for stopped or quiet runs, awaited background work, and monitor
+ * wakes, and Failed ones for a session that waits and goes on by itself.
+ */
 export function resolveBackgroundThreadRunStatus(thread: {
   readonly latestRun: { readonly status: OrchestrationV2RunStatus } | null;
   readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
   readonly source: Pick<
     SidebarThreadSummary["source"],
+    | "lastErrorCode"
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
     | "latestRunStopRequested"
@@ -57,6 +62,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
+  if (status === "failed" && thread.source.lastErrorCode === WAITS_FOR_PROVIDER_CODE) return null;
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||

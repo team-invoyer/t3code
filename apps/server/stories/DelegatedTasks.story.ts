@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { ThreadId } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -662,7 +663,10 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
             }),
           ),
         ),
-        Story.fail(Provider.startTurn, Provider.startError(new AccountWait({ until: 300 }))),
+        Story.fail(
+          Provider.startTurn,
+          Provider.startError(new AccountWait({ until: 300, onHold: true })),
+        ),
       ];
       return { router, starts, cutOff, refusedStart, untilReleased, back };
     });
@@ -804,7 +808,10 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
         Story.when(Thread.send(child, "Skip the docs")),
         ...refusedStart(child, "Skip the docs"),
         Story.runs(child, ["failed", "failed"]),
-        Story.shell(child, (shell) => assert.equal(shell.lastErrorClass, "usage_limit")),
+        Story.shell(child, (shell) => {
+          assert.equal(shell.lastErrorClass, "usage_limit");
+          assert.equal(shell.lastErrorCode, WAITS_FOR_PROVIDER_CODE);
+        }),
         Story.projection(parent, (p) => assert.equal(p.subagents[0]?.status, "running")),
 
         untilReleased("goes on", child, back("limit")),

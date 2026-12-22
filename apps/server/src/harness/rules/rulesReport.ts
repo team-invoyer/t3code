@@ -1,4 +1,5 @@
 import { HarnessRule, type HarnessRulesReport } from "@t3tools/contracts/harnessGate";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { CountedRow } from "../gate/gateLog.ts";
@@ -34,6 +35,35 @@ export const ownerHookRefusal = (
   const hook = OWNER_HOOKS.find(({ says }) => said.startsWith(says));
   return hook && { rule: hook.rule, reason: shortReason(said.slice(hook.says.length)) };
 };
+
+const decodeHooks = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      disableAllHooks: Schema.optional(Schema.Unknown),
+      hooks: Schema.Struct({
+        PreToolUse: Schema.Array(
+          Schema.Struct({
+            matcher: Schema.optional(Schema.String),
+            hooks: Schema.Array(Schema.Struct({ command: Schema.optional(Schema.String) })),
+          }),
+        ),
+      }),
+    }),
+  ),
+);
+
+/** Whether the owner's sign-off hook judges every call of `tool`, by the text of their settings. */
+export const signsOffPushes = (settings: string, tool: string): boolean =>
+  Option.match(decodeHooks(settings), {
+    onNone: () => false,
+    onSome: ({ disableAllHooks, hooks }) =>
+      disableAllHooks === undefined &&
+      hooks.PreToolUse.some(
+        ({ matcher = "*", hooks: run }) =>
+          ["", "*", tool].some((name) => matcher.split("|").includes(name)) &&
+          run.some(({ command }) => /\bsmoke(?:-gate\.sh|_gate\.py)\b/.test(command ?? "")),
+      ),
+  });
 
 const isRule = Schema.is(HarnessRule);
 

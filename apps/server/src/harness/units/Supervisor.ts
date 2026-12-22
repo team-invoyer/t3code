@@ -222,6 +222,14 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const tellStopped = (threadId: string, body: string) =>
+    engine.notifyOwner({
+      topic: pushNoticeTopic(threadId),
+      title: "A session no longer continues by itself",
+      body,
+      threadId,
+    });
+
   /**
    * The wait is over; `cut` may have been replaced by a newer one while the caller looked. Each
    * step runs whatever became of the one before, so a coordinator always hears the outcome.
@@ -241,6 +249,19 @@ const make = Effect.gen(function* () {
   const letGo = Effect.fn("HarnessSupervisor.letGo")(function* (state: Thread, cut: Cut) {
     if (state.cut === cut) state.cuts = 0;
     yield* endCut(state, cut);
+  });
+
+  /** Let go without the owner's doing: the chat still says that it waits, so they are told. */
+  const giveUp = Effect.fn("HarnessSupervisor.giveUp")(function* (state: Thread, cut: Cut) {
+    if (state.cut !== cut) return;
+    yield* letGo(state, cut);
+    yield* quietly(
+      "telling that a session no longer waits",
+      tellStopped(
+        cut.threadId,
+        "No account may run it now. Check the accounts, then write in it to go on.",
+      ),
+    );
   });
 
   const goOn = Effect.fn("HarnessSupervisor.goOn")(function* (state: Thread, cut: Cut) {
@@ -299,7 +320,7 @@ const make = Effect.gen(function* () {
         if (standing === "over") yield* letGo(state, cut);
         if (standing !== "ready" || cut.notBefore > now) continue;
         const room = yield* roomFor(cut);
-        if (room?._tag === "NoEligibleAccount") yield* letGo(state, cut);
+        if (room?._tag === "NoEligibleAccount") yield* giveUp(state, cut);
         else if (room?._tag === "Wait") yield* tellDry(cut);
         else if (room !== null) ready.push({ state, cut });
       }
@@ -390,7 +411,7 @@ const make = Effect.gen(function* () {
       limitHit: true,
       fill,
     });
-    if (relocation === null) return yield* letGo(state, cut);
+    if (relocation === null) return yield* giveUp(state, cut);
     if (relocation._tag === "Wait") return yield* tellDry(cut);
     yield* background(
       "continuing after a limit",
@@ -655,12 +676,10 @@ const make = Effect.gen(function* () {
         // A run cut while another still waited is not one this wait started.
         const tries = state.cut !== null || input.workedMs >= PROGRESS_MS ? 1 : state.cuts + 1;
         if (tries > CUT_HOLD_MINUTES.length) {
-          yield* engine.notifyOwner({
-            topic: pushNoticeTopic(input.threadId),
-            title: "A session no longer continues by itself",
-            body: `It lost Claude ${tries} times in a row right after it continued. Write in it to go on.`,
-            threadId: input.threadId,
-          });
+          yield* tellStopped(
+            input.threadId,
+            `It lost Claude ${tries} times in a row right after it continued. Write in it to go on.`,
+          );
           return false;
         }
         return yield* wait("unreachable", tries);

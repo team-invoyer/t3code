@@ -300,11 +300,16 @@ const startsWithDash = (word: string) => word.startsWith("-");
 const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--");
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
 
-export function gateHits(command: string): Array<GateHit> {
+/** `known`: which of the text's own commands are judged elsewhere, and are no hit. */
+export function gateHits(
+  command: string,
+  known: (simple: Simple) => boolean = () => false,
+): Array<GateHit> {
   const reading: Reading = {
     values: new Map(),
     hits: [],
     reads: 0,
+    known,
   };
   scan(command, 0, reading);
   return reading.hits;
@@ -317,6 +322,7 @@ interface Reading {
   readonly values: Values;
   readonly hits: Array<GateHit>;
   reads: number;
+  readonly known: (simple: Simple) => boolean;
 }
 
 /** `ran`: what the text prints is run. */
@@ -355,6 +361,7 @@ function scan(text: string, depth: number, reading: Reading, ran = false): void 
         if (connection !== null)
           addHit(hits, { tool: connection[1]!, host: plainHost(connection[2]!) });
       }
+      if (depth === 0 && !isRun && reading.known(simple)) continue;
       for (const filled of fill(words(simple.words), values))
         run(
           filled,
@@ -607,7 +614,7 @@ function run(
   } else if (["forge", "envoy", "dep", "vapor"].includes(tool)) {
     hosts.push(null);
   } else if (tool === "git" && place.strict) {
-    gitReach(args, hosts);
+    reads = gitReach(args, hosts);
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
@@ -799,8 +806,11 @@ function inlineCode(tool: string, args: ReadonlyArray<string>): Array<string> {
   return code;
 }
 
-/** The servers `git` reaches by itself: push, fetch, pull, clone, ls-remote, and settings that change how it connects. */
-function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): void {
+/**
+ * The servers `git` reaches by itself: push, fetch, pull, clone, ls-remote, and settings that change
+ * how it connects. The result says whether it only reads from them.
+ */
+function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boolean {
   const connects = (setting: string) => {
     const lower = asciiLower(setting);
     return lower.includes("core.sshcommand") || lower.includes("core.gitproxy");
@@ -834,11 +844,12 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): voi
       break;
     }
   }
-  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand)) return;
+  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand)) return false;
+  const reads = ["fetch", "pull", "ls-remote"].includes(subcommand);
   const rest = args.slice(at);
   if (rest.some((arg) => ["--all", "--multiple", "--mirror"].includes(arg))) {
     hosts.push(null);
-    return;
+    return reads;
   }
   let repository: string | undefined;
   for (let i = 0; i < rest.length; i++) {
@@ -862,6 +873,7 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): voi
   } else {
     hosts.push(plainHost(repository));
   }
+  return reads;
 }
 
 /** `docker -H ssh://…`, `--host`, `--context` and `docker context use` name another server. */
@@ -1491,18 +1503,8 @@ function interactive(rest: ReadonlyArray<string>): boolean {
 const plainWords = (command: string) => words(command.replace(/[;|&()\n'"]/g, " "));
 
 /** The command reaches nothing but the checkout's own git remote, and only to read from it. */
-export function readsGitOnly(command: string, hits: ReadonlyArray<GateHit>): boolean {
-  const list = plainWords(command);
-  const remote = list
-    .flatMap((word, at) => (lastSegment(word) === "git" ? [gitSubcommand(list.slice(at + 1))] : []))
-    .filter((sub) => GIT_REMOTE_COMMANDS.includes(sub));
-  return (
-    hits.length > 0 &&
-    hits.every((hit) => hit.tool === "git" && hit.host !== null) &&
-    remote.length > 0 &&
-    remote.every((sub) => ["fetch", "pull", "ls-remote"].includes(sub))
-  );
-}
+export const readsGitOnly = (hits: ReadonlyArray<GateHit>): boolean =>
+  hits.length > 0 && hits.every((hit) => hit.tool === "git" && hit.host !== null && hit.reads);
 
 /** The command adds a git worktree: a second working folder, which the app does not allow. */
 export function makesWorktree(command: string): boolean {

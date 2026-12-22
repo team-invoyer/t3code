@@ -10,6 +10,7 @@ import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
+import { WAITS_FOR_PROVIDER_CODE } from "./orchestrationV2ThreadError.ts";
 
 const NOW = "2026-05-22T12:00:00.000Z";
 
@@ -24,6 +25,7 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "lastErrorCode"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
@@ -69,6 +71,17 @@ describe("projectThreadAwarenessV2", () => {
         }),
       })?.phase,
     ).toBe(phase);
+  });
+
+  it("publishes a failed run, unless its session waits and goes on by itself", () => {
+    const failed = (lastErrorCode: string) =>
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status: "failed", lastErrorCode }),
+      });
+    expect(failed("api_error")?.phase).toBe("failed");
+    expect(failed(WAITS_FOR_PROVIDER_CODE)).toBeNull();
   });
 
   it.each([

@@ -13,6 +13,7 @@ import {
   backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
+import { WAITS_FOR_PROVIDER_CODE } from "./orchestrationV2ThreadError.ts";
 
 export type AgentAwarenessPhase =
   | "starting"
@@ -115,6 +116,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "activityRunStatus"
     | "delegatedFrom"
     | "id"
+    | "lastErrorCode"
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
@@ -221,7 +223,7 @@ function resolveThreadAwarenessPhaseV2(
         ? "running"
         : "completed";
     case "failed":
-      return "failed";
+      return thread.lastErrorCode === WAITS_FOR_PROVIDER_CODE ? null : "failed";
     case "idle":
     case "queued":
     case "interrupted":

@@ -16,8 +16,17 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ServerConfig } from "../../config.ts";
 
 import * as Keychain from "../accounts/keychain.ts";
-import { ownerHookRefusal, rulesReport } from "../rules/rulesReport.ts";
+import { ownerHookRefusal, rulesReport, signsOffPushes } from "../rules/rulesReport.ts";
 import { openGateLog, type GateLogEntry, type GateLogRow } from "./gateLog.ts";
+import {
+  hookReads,
+  pushesOrigin,
+  repositoryAt,
+  repositoryOf,
+  serverOf,
+  UNDERMINES,
+  type Repository,
+} from "./gitPush.ts";
 import { changesOutside, fileOutside, type OutsideChange } from "./outside.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 import {
@@ -26,7 +35,7 @@ import {
   secretFilePath,
   unsandboxedSecretRefusal,
 } from "./ownerSecrets.ts";
-import { scan, settingsDigest, type SettingsSource } from "./projectSettings.ts";
+import { scan, settingsDigest, userSettings, type SettingsSource } from "./projectSettings.ts";
 import type { WorkRoots } from "./shellText.ts";
 import * as SshConfig from "./sshConfig.ts";
 
@@ -68,7 +77,7 @@ export interface GateQuestion {
   readonly command: string;
   readonly hits: ReadonlyArray<GateHit>;
   readonly hosts: ReadonlyArray<string>;
-  /** The hits the owner has not trusted; none when a trusted host is asked about. */
+  /** The hits the owner has not trusted, a git remote with its server; none when a trusted host is asked about. */
   readonly strangers: ReadonlyArray<GateHit>;
   /** Why the command is asked even on a trusted host. */
   readonly destructive: string | undefined;
@@ -192,7 +201,10 @@ export class HarnessGate extends Context.Service<
     }) => Effect.Effect<GateVerdict | undefined>;
     /** A new process of the session starts with no allowances. */
     readonly resetSession: (threadId: string) => Effect.Effect<void>;
-    /** Fails while `cwd` holds Claude settings the owner has not approved as they are now. */
+    /**
+     * Fails while `cwd` holds Claude settings the owner has not approved as they are now. The first
+     * call for a session also notes where its repository's remotes lead.
+     */
     readonly holdSettings: (
       threadId: string,
       cwd: string,
@@ -273,6 +285,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   // An owner's "allow for this session" lives in this process only: nothing stored can stand for a click.
   const allows = new Map<string, Map<string, string>>();
   const waitingSettings = new Map<string, Set<string>>();
+  /** Each session's repository as it was when the session started. */
+  const started = new Map<string, Repository | undefined>();
   const log = yield* openGateLog(input.logFile);
   const stamp = () => SshConfig.stamp(input.sshUser, input.sshSystem);
 
@@ -336,6 +350,27 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     });
   });
 
+  /**
+   * A session may push to `origin` without a card while it leads where it led when the session
+   * started, and only while the owner's own hook judges every push.
+   */
+  const originIsFree = (
+    threadId: string,
+    toolName: string,
+    folder: string,
+    { folder: own, remotes }: Repository,
+  ): boolean => {
+    const start = started.get(threadId);
+    const address = remotes.get("origin");
+    return (
+      address !== undefined &&
+      start?.folder === own &&
+      start.remotes.get("origin") === address &&
+      signsOffPushes(userSettings(input.home) ?? "", toolName) &&
+      !scan(folder, input.home).some(({ text }) => UNDERMINES.test(text))
+    );
+  };
+
   const workRoots = (cwd: string, shellCwd = cwd): WorkRoots => {
     const holds = (folder: string, inner: string) => {
       const relative = path.relative(folder, inner);
@@ -360,6 +395,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     threadId: string,
     toolName: string,
     command: string,
+    folder: string | undefined,
     roots: WorkRoots | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
@@ -376,36 +412,48 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       });
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
     }
-    const hits = gateHits(command);
+    const reached = gateHits(command);
+    const repository =
+      roots !== undefined && reached.some(({ tool }) => tool === "git")
+        ? repositoryOf(command, roots)
+        : undefined;
+    const free =
+      folder !== undefined &&
+      repository !== undefined &&
+      hookReads(command) &&
+      originIsFree(threadId, toolName, folder, repository);
+    const hits = free ? gateHits(command, pushesOrigin) : reached;
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
-    if (outside !== undefined) return yield* askOwner(threadId, command, hits, outside, ask);
-    if (hits.length === 0) return undefined;
+    if (outside !== undefined)
+      return yield* askOwner(threadId, command, hits, repository, outside, ask);
+    if (reached.length === 0) return undefined;
     const pairs = pairsOf(hits);
     // a trusted host passes only commands that read; what a fetch writes here is judged above
     const reads = hits.every((hit) => hit.reads) || destructive(command) === undefined;
     const allowed =
-      readsGitOnly(command, hits) ||
+      hits.length === 0 ||
+      readsGitOnly(hits) ||
       (hostKnown(hits) &&
         (covered(threadId, pairs) || (reads && (yield* strangersIn(hits)).length === 0)));
-    const hosts = hostsOf(hits);
     if (allowed) {
       yield* record({
         threadId,
         command,
-        hosts,
+        hosts: hostsOf(reached),
         status: "auto_allowed",
         reason: null,
         rule: "servers",
       });
       return { behavior: "allow" } satisfies GateVerdict;
     }
-    return yield* askOwner(threadId, command, hits, undefined, ask);
+    return yield* askOwner(threadId, command, hits, repository, undefined, ask);
   });
 
   const askOwner = Effect.fn("HarnessGate.askOwner")(function* (
     threadId: string,
     command: string,
     hits: ReadonlyArray<GateHit>,
+    repository: Repository | undefined,
     outside: OutsideChange | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
@@ -416,7 +464,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       command,
       hits,
       hosts,
-      strangers: yield* strangersIn(hits),
+      strangers: (yield* strangersIn(hits)).map((hit) => {
+        const address = hit.tool === "git" ? repository?.remotes.get(hit.host ?? "") : undefined;
+        return address === undefined ? hit : { ...hit, host: `${serverOf(address)} (${hit.host})` };
+      }),
       destructive: destructive(command),
       outside,
       // an allowance names servers, so it cannot cover a change on this Mac
@@ -523,6 +574,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             threadId,
             `${toolName} ${outside}`,
             [],
+            undefined,
             { path: outside, deletes: false },
             ask,
           );
@@ -545,6 +597,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         threadId,
         toolName,
         command,
+        folder,
         folder === undefined ? undefined : workRoots(folder, shellCwd),
         ask,
       );
@@ -573,6 +626,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     ),
     holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (threadId, cwd) {
       const folder = path.resolve(cwd);
+      if (!started.has(threadId)) started.set(threadId, repositoryAt(folder, input.home));
       const sources = scan(folder, input.home);
       if (sources.length === 0) return;
       const approved = yield* ledger.read(SETTINGS);
