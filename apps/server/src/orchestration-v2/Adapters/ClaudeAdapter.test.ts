@@ -66,6 +66,7 @@ import { Tool } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -10938,7 +10939,7 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
 });
 
 describe("ClaudeAdapter Resolver supervisor hooks", () => {
-  const recordingSupervisor = () => {
+  const recordingSupervisor = (waits = false) => {
     const calls: Array<{ readonly hook: string; readonly input: unknown }> = [];
     const record = (hook: string) => (input: unknown) =>
       Effect.sync(() => {
@@ -10952,6 +10953,7 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         onAuthFailure: record("onAuthFailure"),
         onPrompt: record("onPrompt"),
         onPromptClosed: record("onPromptClosed"),
+        onClaudeUnreachable: (input) => record("onClaudeUnreachable")(input).pipe(Effect.as(waits)),
         onTurnSettled: record("onTurnSettled"),
         onUnitEnded: record("onUnitEnded"),
         idle: Effect.void,
@@ -10989,6 +10991,168 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       });
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
+
+  // The frames Claude Code 2.1.353 ends a turn with once its own retries run out offline.
+  const offline = [
+    F.apiRetry({ attempt: 10, errorStatus: null, error: "unknown" }),
+    F.result({
+      result: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+      isError: true,
+      apiError: "connection_failed",
+      terminalReason: "api_error",
+    }),
+  ];
+
+  it.effect.each([
+    { name: "no connection", frames: offline, class: "transport_error" },
+    {
+      name: "a reply cut off midway",
+      frames: [
+        F.assistantText("Hello there"),
+        F.result({
+          result: "API Error: Connection to the API was lost (ECONNRESET).",
+          isError: true,
+          apiError: "connection_failed",
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "transport_error",
+    },
+    {
+      name: "requests that time out",
+      frames: [
+        F.result({
+          result: "Request timed out.",
+          isError: true,
+          apiError: "request_timeout",
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "transport_error",
+    },
+    {
+      name: "an overloaded API",
+      frames: [
+        F.result({
+          result: "API Error: 529 Overloaded",
+          isError: true,
+          apiErrorStatus: 529,
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "provider_error",
+    },
+  ])("a turn that ends on $name waits for Claude when the supervisor takes it", (row) => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ environment: { HTTPS_PROXY: "http://proxy.test" } });
+      yield* h.startTurn("Continue.");
+      yield* TestClock.adjust("90 seconds");
+      yield* h.claude.emitAll(row.frames);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, row.class);
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.include(terminal.failure.message, "continues by itself");
+      yield* h.harness.awaitMatchingEvent(() =>
+        supervisor.calls.some((call) => call.hook === "onTurnSettled"),
+      );
+      assert.deepEqual(
+        supervisor.calls.map((call) => call.hook),
+        ["onClaudeUnreachable", "onTurnSettled"],
+      );
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        threadId: h.threadId,
+        workedMs: 90_000,
+        environment: { HTTPS_PROXY: "http://proxy.test" },
+      });
+      assert.deepInclude(supervisor.calls[1]!.input as object, { waitsForClaude: true });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("ends as a plain failure when the supervisor lets it go", () => {
+    const supervisor = recordingSupervisor(false);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll(offline);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, "transport_error");
+      assert.equal(terminal.failure.code, "api_error");
+      assert.include(terminal.failure.message, "Can't reach the API server");
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("counts neither the CLI's retries nor a silent API as work", () => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Summarize the repo.");
+      yield* TestClock.adjust("1 minute");
+      yield* h.claude.emit(F.apiRetry({ attempt: 1, errorStatus: null, error: "unknown" }));
+      yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "error" && e.turnItem.status === "running",
+      );
+      // Nothing more comes: the adapter's own budget ends the turn.
+      yield* TestClock.adjust("10 minutes");
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.deepInclude(supervisor.calls[0]!.input as object, { workedMs: 60_000 });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect.each([
+    {
+      name: "a refused request",
+      result: { result: "API Error: 400 Bad request", apiErrorStatus: 400 },
+    },
+    { name: "a usage limit", result: { result: "API Error: 429 Slow down", apiErrorStatus: 429 } },
+    { name: "a reply too long", result: { result: "API Error: too long", apiError: "max_output" } },
+  ])("$name keeps its own path", ({ result }) => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emit(F.result({ ...result, isError: true, terminalReason: "api_error" }));
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.notInclude(
+        supervisor.calls.map((call) => call.hook),
+        "onClaudeUnreachable",
+      );
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect.each(["exits", "is stopped"] as const)(
+    "a CLI that %s while it retries does not wait for Claude",
+    (how) => {
+      const supervisor = recordingSupervisor(true);
+      return Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const turn = yield* h.startTurn("Continue.");
+        yield* h.claude.emitAndWait(
+          F.apiRetry({ attempt: 1, errorStatus: null, error: "unknown" }),
+        );
+        if (how === "exits") yield* h.claude.endStream;
+        else {
+          yield* h.runtime.interruptTurn({
+            providerThread: turn.providerThread,
+            providerTurnId: h.harness.eventsOf("provider_turn.updated")[0]!.providerTurn.id,
+          });
+        }
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, how === "exits" ? "failed" : "interrupted");
+        assert.notInclude(
+          supervisor.calls.map((call) => call.hook),
+          "onClaudeUnreachable",
+        );
+      }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+    },
+  );
 });
 
 describe("ClaudeAdapter Resolver gate", () => {

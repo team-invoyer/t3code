@@ -217,6 +217,8 @@ export const ClaudeSdkFrames = {
       readonly origin?: { readonly kind: "task-notification" };
       readonly errors?: ReadonlyArray<string>;
       readonly apiErrorStatus?: number;
+      /** The CLI's own name for the API error; the SDK's types leave it out. */
+      readonly apiError?: string;
       readonly terminalReason?: SDKResultMessage["terminal_reason"] | null;
       readonly usage?: Record<string, unknown>;
       readonly modelUsage?: SDKResultMessage["modelUsage"];
@@ -243,6 +245,7 @@ export const ClaudeSdkFrames = {
       origin: o.origin,
       errors: o.errors,
       api_error_status: o.apiErrorStatus,
+      api_error: o.apiError,
       terminal_reason: o.terminalReason === null ? undefined : (o.terminalReason ?? "completed"),
       user_message_uuid: o.userMessageUuid,
       local_command: o.localCommand,

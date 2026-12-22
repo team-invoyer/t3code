@@ -3,6 +3,8 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import type { CutRun } from "./CutRuns.ts";
+
 // The T3 side of the Harness supervisor: what it asks the engine to do. The coordinator
 // implements it with T3's thread, orchestrator and notification services when wiring.
 
@@ -42,6 +44,12 @@ export interface WaitingItem {
   readonly body: string;
   readonly threadId: string | null;
 }
+
+/**
+ * Whether a cut run may go on: not yet while its thread waits on the owner (`held`), and never
+ * once the thread was stopped, closed or moved on without it (`over`).
+ */
+export type CutStanding = "ready" | "held" | "over";
 
 type Run<A = void> = Effect.Effect<A, HarnessEngineError>;
 
@@ -92,6 +100,11 @@ export class HarnessEngine extends Context.Service<
     readonly notifyOwner: (item: WaitingItem) => Run;
     /** The item's wait is over: it leaves Waiting on you. */
     readonly withdrawOwnerNotice: (topic: string) => Run;
+    readonly cutStanding: (cut: CutRun) => Run<CutStanding>;
+    /** Continues the cut run with one message; asked again for the same run, it sends no second. */
+    readonly continueCut: (cut: CutRun) => Run;
+    /** The run waits no longer: unless it goes on, its coordinator hears how it ended. */
+    readonly releaseCut: (cut: CutRun) => Run;
     /** The local folder linked to an Invoyer project, if any. */
     readonly projectFolder: (invoyerProjectId: number) => Run<string | null>;
   }

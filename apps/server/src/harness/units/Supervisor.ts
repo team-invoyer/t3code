@@ -22,13 +22,15 @@ import {
 import { refusedBy } from "../accounts/meter.ts";
 import { canRelocate, type SessionNeeds } from "../accounts/router.ts";
 import type { UnitEnd } from "./board.ts";
-import { HarnessEngine } from "./HarnessEngine.ts";
+import { ClaudeReach } from "./ClaudeReach.ts";
+import { type CutRun, CutRuns } from "./CutRuns.ts";
+import { HarnessEngine, pushNoticeTopic } from "./HarnessEngine.ts";
 import { UnitBoard } from "./UnitBoard.ts";
 
 // Ported from the turn-end half of Harness `supervisor.rs` (U4 P2): rate-limit events feed the
 // meters, auth failures mark the account, and each settled turn may move the thread to another
-// account (continuing a cut turn) or roll it over to a fresh session. Only waits for an account
-// survive a restart; the router keeps them.
+// account (continuing a cut turn) or roll it over to a fresh session. Only waits, for an account
+// or for Claude to be reachable, survive a restart; the router keeps them.
 
 const HANDOFF_TIMEOUT = Duration.minutes(10);
 const LONGEST_NAP_SECONDS = 60;
@@ -38,6 +40,21 @@ const RETRY_AFTER_GROWTH = 0.05;
 const FRESH_GROWTH = 0.1;
 const CHAIN_CAP = 3;
 const CHAIN_WINDOW_MS = 30 * 60 * 1000;
+
+const UNREACHABLE_TOPIC = "claude_unreachable";
+/** How long a thread cut off once, twice, ... in a row holds off; past the last it gives up. */
+const CUT_HOLD_MINUTES = [0, 2, 5, 15, 30];
+/**
+ * A turn that ran this long before it lost Claude made progress: its cut counts as a first one.
+ * Longer than the 5 minutes the CLI gives a reply that went silent, which is no work.
+ */
+const PROGRESS_MS = 10 * 60 * 1000;
+const CHECK_EVERY = Duration.seconds(30);
+/** After this many checks without an answer they slow down. */
+const QUICK_CHECKS = 20;
+const SLOW_CHECK_EVERY = Duration.minutes(2);
+/** Threads that go on together would reach Claude, and the disk, all at once. */
+const CONTINUE_GAP = Duration.seconds(3);
 
 interface Thread {
   accountId: string | null;
@@ -53,6 +70,10 @@ interface Thread {
   baseline: number | null;
   failedAt: number | null;
   heldNoted: boolean;
+  /** The run that waits for Claude to be reachable, and when it may go on. */
+  cut: (CutRun & { readonly notBefore: number }) | null;
+  /** Times in a row Claude was lost without progress in between. */
+  cuts: number;
 }
 
 export interface TurnSettled {
@@ -69,8 +90,19 @@ export interface TurnSettled {
   readonly authFailed: boolean;
   /** The SDK refused the turn for a limit: a rejected rate-limit event or a `rate_limit` error. */
   readonly limitRefused: boolean;
+  /** `onClaudeUnreachable` took the turn: the thread waits for Claude and goes on from there. */
+  readonly waitsForClaude: boolean;
   /** The ticket's main session (attended or not); only it rolls over. */
   readonly mainSession: boolean;
+}
+
+/** A turn that ended because Claude could not be reached. */
+export interface ClaudeUnreachable extends CutRun {
+  readonly needs: SessionNeeds;
+  /** How long the turn ran before it lost Claude. */
+  readonly workedMs: number;
+  /** The session's environment: it may name another API host or a proxy. */
+  readonly environment: NodeJS.ProcessEnv;
 }
 
 export class HarnessSupervisor extends Context.Service<
@@ -96,6 +128,11 @@ export class HarnessSupervisor extends Context.Service<
       readonly threadId: string;
       readonly requestId: string;
     }) => Effect.Effect<void>;
+    /**
+     * Whether the thread now waits and goes on by itself once Claude can be reached. Asked before
+     * the turn's failure is told to anyone.
+     */
+    readonly onClaudeUnreachable: (input: ClaudeUnreachable) => Effect.Effect<boolean>;
     readonly onTurnSettled: (input: TurnSettled) => Effect.Effect<void>;
     readonly onUnitEnded: (input: {
       readonly unitId: string;
@@ -112,6 +149,7 @@ const make = Effect.gen(function* () {
   const router = yield* AccountRouter;
   const engine = yield* HarnessEngine;
   const board = yield* UnitBoard;
+  const reach = yield* ClaudeReach;
   const home = yield* HostProcess.HomeDirectory;
   const work = yield* FiberSet.make<void, never>();
   const threads = new Map<string, Thread>();
@@ -133,6 +171,8 @@ const make = Effect.gen(function* () {
         baseline: null,
         failedAt: null,
         heldNoted: false,
+        cut: null,
+        cuts: 0,
       };
       threads.set(id, found);
     }
@@ -161,11 +201,14 @@ const make = Effect.gen(function* () {
     threadId: string,
     needs: SessionNeeds,
   ) {
+    // One wait per thread: a run refused for a limit came after any that lost Claude.
+    thread(threadId).cut = null;
     yield* router.setWaiting(threadId, needs);
     let told = false;
     while (true) {
-      // An archived or deleted thread gave up its wait: nothing goes on.
-      if ((yield* router.waits())[threadId] === undefined) {
+      // An archived or deleted thread gave up its wait, and a cut run waits its own way.
+      const wait = (yield* router.waits())[threadId];
+      if (wait === undefined || wait.cut !== undefined) {
         yield* engine.withdrawOwnerNotice(dryTopic(threadId));
         return;
       }
@@ -193,6 +236,114 @@ const make = Effect.gen(function* () {
           : Math.min(Math.max(choice.until - now + 1, 1), LONGEST_NAP_SECONDS);
       yield* Effect.sleep(Duration.seconds(nap));
     }
+  });
+
+  let reachEnvironment: NodeJS.ProcessEnv = yield* HostProcess.Environment;
+  let watchingReach = false;
+
+  const waitsForClaude = () =>
+    [...threads.values()].flatMap((state) =>
+      state.cut === null ? [] : [{ state, cut: state.cut }],
+    );
+
+  /** The wait is over; `cut` may have been replaced by a newer one while the caller looked. */
+  const endCut = Effect.fn("HarnessSupervisor.endCut")(function* (
+    state: Thread,
+    cut: NonNullable<Thread["cut"]>,
+  ) {
+    if (state.cut !== cut) return;
+    state.cut = null;
+    yield* router.setWaiting(cut.threadId, null);
+    yield* engine.releaseCut(cut);
+  });
+
+  const standingOf = (cut: CutRun) =>
+    engine
+      .cutStanding(cut)
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Resolver supervisor: cut run unreadable", cause).pipe(
+            Effect.as("held" as const),
+          ),
+        ),
+      );
+
+  /** One watch for every cut thread: it ends with the last of them. */
+  const watchReach = Effect.fn("HarnessSupervisor.watchReach")(function* () {
+    let unanswered = 0;
+    // A notice from before a restart may still be up.
+    let noticed = true;
+    const withdrawNotice = Effect.suspend(() => {
+      if (!noticed) return Effect.void;
+      noticed = false;
+      return quietly(
+        "withdrawing the outage notice",
+        engine.withdrawOwnerNotice(UNREACHABLE_TOPIC),
+      );
+    });
+    while (true) {
+      yield* Effect.sleep(unanswered < QUICK_CHECKS ? CHECK_EVERY : SLOW_CHECK_EVERY);
+      const now = yield* Clock.currentTimeMillis;
+      const ready: Array<ReturnType<typeof waitsForClaude>[number]> = [];
+      for (const { state, cut } of waitsForClaude()) {
+        const standing = yield* standingOf(cut);
+        if (standing === "over") {
+          state.cuts = 0;
+          yield* quietly("letting a cut run go", endCut(state, cut));
+        } else if (standing === "ready" && cut.notBefore <= now) ready.push({ state, cut });
+      }
+      if (ready.length > 0) {
+        const answers = yield* reach
+          .answers(reachEnvironment)
+          .pipe(Effect.catchCause(() => Effect.succeed(false)));
+        if (answers) {
+          unanswered = 0;
+          yield* withdrawNotice;
+          for (const { state, cut } of ready) {
+            // Looked at again: the ones before it took their time, and the owner may have acted.
+            if ((yield* standingOf(cut)) !== "ready") continue;
+            // Continue first: if that fails, the wait stays and the next check tries again.
+            yield* quietly(
+              "continuing a cut run",
+              engine.continueCut(cut).pipe(Effect.andThen(endCut(state, cut))),
+            );
+            yield* Effect.sleep(CONTINUE_GAP);
+          }
+        } else if (unanswered++ === 0) {
+          noticed = true;
+          yield* quietly(
+            "telling that Claude is out of reach",
+            engine.notifyOwner({
+              topic: UNREACHABLE_TOPIC,
+              title: "No connection to Claude",
+              body: "The sessions it cut off wait and continue by themselves once Claude can be reached again. Nothing is lost and there is nothing to do.",
+              threadId: null,
+            }),
+          );
+        }
+      }
+      if (waitsForClaude().length > 0) continue;
+      yield* withdrawNotice;
+      if (waitsForClaude().length > 0) continue;
+      watchingReach = false;
+      return;
+    }
+  });
+
+  const waitForClaude = Effect.fn("HarnessSupervisor.waitForClaude")(function* (
+    run: CutRun,
+    tries: number,
+  ) {
+    const state = thread(run.threadId);
+    state.cuts = tries;
+    state.cut = {
+      threadId: run.threadId,
+      runId: run.runId,
+      notBefore: (yield* Clock.currentTimeMillis) + (CUT_HOLD_MINUTES[tries - 1] ?? 0) * 60 * 1000,
+    };
+    if (watchingReach) return;
+    watchingReach = true;
+    yield* background("waiting for Claude", watchReach());
   });
 
   const chainLength = (id: string, now: number) => {
@@ -309,6 +460,9 @@ const make = Effect.gen(function* () {
         : Deferred.succeed(state.handoff, text);
       return;
     }
+    // It goes on under the same account and context; neither moves while it waits.
+    if (input.waitsForClaude) return;
+    state.cuts = 0;
     if (state.accountId !== null) {
       if (input.authFailed) yield* router.markNeedsSignIn(state.accountId);
       else if (!input.isError) yield* router.markSignedIn(state.accountId);
@@ -382,6 +536,10 @@ const make = Effect.gen(function* () {
         ),
       ),
   )) {
+    if (needs.cut !== undefined) {
+      yield* waitForClaude({ threadId, runId: needs.cut.runId }, needs.cut.tries);
+      continue;
+    }
     const state = thread(threadId);
     state.busy = true;
     yield* background(
@@ -392,7 +550,10 @@ const make = Effect.gen(function* () {
     );
   }
 
-  return HarnessSupervisor.of({
+  const cutRuns = CutRuns.of({
+    waits: (run) => threads.get(run.threadId)?.cut?.runId === run.runId,
+  });
+  const supervisor = HarnessSupervisor.of({
     onQueryPlaced: Effect.fn("HarnessSupervisor.onQueryPlaced")(function* (input) {
       yield* Effect.sync(() => {
         thread(input.threadId).accountId = input.accountId;
@@ -436,6 +597,32 @@ const make = Effect.gen(function* () {
       yield* Effect.sync(() => thread(input.threadId).prompts.delete(input.requestId));
     }),
 
+    onClaudeUnreachable: Effect.fn("HarnessSupervisor.onClaudeUnreachable")(
+      function* (input) {
+        const state = thread(input.threadId);
+        // The turn before the handoff was done, so nothing waits to go on; a rollover is tried again.
+        if (state.handoff !== null) return false;
+        reachEnvironment = input.environment;
+        // A run cut while another still waited is not one this wait started.
+        const tries = state.cut !== null || input.workedMs >= PROGRESS_MS ? 1 : state.cuts + 1;
+        if (tries > CUT_HOLD_MINUTES.length) {
+          yield* engine.notifyOwner({
+            topic: pushNoticeTopic(input.threadId),
+            title: "A session no longer continues by itself",
+            body: `It lost Claude ${tries} times in a row right after it continued. Write in it to go on.`,
+            threadId: input.threadId,
+          });
+          return false;
+        }
+        yield* router.setWaiting(input.threadId, input.needs, { runId: input.runId, tries });
+        yield* waitForClaude(input, tries);
+        return true;
+      },
+      Effect.catchCause((cause) =>
+        Effect.logError("Resolver supervisor: waiting for Claude", cause).pipe(Effect.as(false)),
+      ),
+    ),
+
     onTurnSettled: Effect.fn("HarnessSupervisor.onTurnSettled")(function* (input) {
       yield* quietly("settling a turn", settle(input)).pipe(
         Effect.ensuring(Effect.sync(() => void thread(input.threadId).turn++)),
@@ -456,9 +643,21 @@ const make = Effect.gen(function* () {
 
     idle: FiberSet.awaitEmpty(work),
   });
+  return Context.make(HarnessSupervisor, supervisor).pipe(Context.add(CutRuns, cutRuns));
 });
 
-export const layer = Layer.effect(HarnessSupervisor, make);
+export const layer = Layer.effectContext(make);
+
+/** False without a supervisor: the turn ends as any other failed one. */
+export const onClaudeUnreachable = (input: ClaudeUnreachable) =>
+  Effect.serviceOption(HarnessSupervisor).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(false),
+        onSome: (supervisor) => supervisor.onClaudeUnreachable(input),
+      }),
+    ),
+  );
 
 // The hooks the Claude adapter and the orchestrator call. Without a supervisor they do nothing,
 // and they never fail the caller.

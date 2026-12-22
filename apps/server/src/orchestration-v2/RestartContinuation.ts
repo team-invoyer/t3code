@@ -36,7 +36,7 @@ import {
   restartContinuationNote,
 } from "./RestartBackgroundNote.ts";
 
-const CONTINUE_PROMPT =
+export const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
 const MAX_CONTINUATION_CHAIN = 3;
@@ -142,6 +142,64 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     );
   },
 );
+
+/** Work that ran, or runs, after `source`: the thread moved on without it. */
+const movedOn = (runs: ReadonlyArray<OrchestrationV2Run>, source: OrchestrationV2Run) =>
+  runs.some(
+    (run) =>
+      run.id !== source.id &&
+      run.status !== "queued" &&
+      !cancelledBeforeStart(run) &&
+      runRanAfter(run, source),
+  );
+
+/**
+ * Whether a run that lost its provider's API may be continued, by the rules a restart follows.
+ * Unlike a restart it can wait: `held` while the user is asked something or snoozes the thread,
+ * `over` once nothing may continue it.
+ */
+export const cutRunStanding = Effect.fn("RestartContinuation.cutRunStanding")(function* <E>(
+  getThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    fields: ReadonlyArray<K>,
+    filter: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, E>,
+  threadId: ThreadId,
+  runId: RunId,
+) {
+  const records = yield* getThreadRecords(
+    threadId,
+    ["runs", "providerTurns", "runtimeRequests", "turnItems"],
+    { turnItemTypes: ["secret_request"] },
+  );
+  const source = records.runs.find((run) => run.id === runId);
+  if (source === undefined || movedOn(records.runs, source)) return "over";
+  const reason = restartContinuationBlockReason(records, source, yield* DateTime.now, true);
+  if (reason === "archived" || reason === "deleted" || reason === "settled") return "over";
+  // The adapter reports the lost API before the run's failure is written.
+  if (ThreadManagementService.isActiveRun(source)) return "held";
+  if (
+    source.status !== "failed" ||
+    records.thread.providerInstanceId !== source.providerInstanceId ||
+    (yield* restartStopRequested(getThreadRecords, records.thread, source))
+  )
+    return "over";
+  const asking =
+    records.runtimeRequests.some(
+      (request) =>
+        request.status === "pending" &&
+        request.kind !== "dynamic_tool_call" &&
+        request.kind !== "auth_refresh",
+    ) ||
+    records.turnItems.some(
+      (item) =>
+        item.type === "secret_request" &&
+        item.runId === source.id &&
+        item.secretStatus === "pending",
+    );
+  if (asking || reason === "snoozed") return "held";
+  return reason === undefined ? "ready" : "over";
+});
 
 /** App-owned delegations continue in their own threads and report back. */
 function hasOpenAwaitedWork(
@@ -286,16 +344,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       isRestartNoteSource(source, projection.providerTurns),
     );
     if (reason) return yield* skip(reason);
-    if (
-      projection.runs.some(
-        (run) =>
-          run.id !== source.id &&
-          run.status !== "queued" &&
-          !cancelledBeforeStart(run) &&
-          runRanAfter(run, source),
-      )
-    )
-      return yield* skip("newer-run");
+    if (movedOn(projection.runs, source)) return yield* skip("newer-run");
     if (projection.thread.providerInstanceId !== source.providerInstanceId)
       return yield* skip("provider-changed");
     // A turn that keeps crashing the server would otherwise restart it forever.

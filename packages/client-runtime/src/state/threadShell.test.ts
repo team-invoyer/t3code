@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -549,6 +550,24 @@ describe("v2 thread shell lists", () => {
     const done = child(null);
     expect(done.runtime).toBeNull();
     expect(resolveThreadListStatus(done)).toBe("ready");
+  });
+
+  it("shows a thread cut off from its provider as reconnecting, not as failed", () => {
+    const cutOff = (patch: { readonly latestRunStopRequested?: true } = {}) =>
+      resolveThreadListStatus(
+        presentThreadShell(environmentId, {
+          ...v2ThreadShell,
+          status: "failed",
+          latestRunId: RunId.make("cut-run"),
+          lastError: "Claude could not be reached.",
+          lastErrorClass: "transport_error",
+          lastErrorCode: WAITS_FOR_PROVIDER_CODE,
+          ...patch,
+        }),
+      );
+    expect(cutOff()).toBe("reconnecting");
+    // Stopped, it no longer goes on by itself.
+    expect(cutOff({ latestRunStopRequested: true })).toBe("failed");
   });
 
   it("asks for input while the agent waits on work only the user can finish", () => {

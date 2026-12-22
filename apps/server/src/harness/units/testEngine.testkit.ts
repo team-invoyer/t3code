@@ -1,15 +1,61 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
 import { ServerConfig } from "../../config.ts";
+import type { CutRun } from "./CutRuns.ts";
 import {
+  type CutStanding,
   HarnessEngine,
   HarnessEngineError,
   type InjectedKind,
   type QueuedUnit,
   type WaitingItem,
 } from "./HarnessEngine.ts";
+
+/** The cut-run half of the engine: where each run stands is the test's to say. */
+const recordingCuts = () => {
+  const standing = new Map<string, CutStanding>();
+  const asked: Array<string> = [];
+  const continued: Array<string> = [];
+  const continuedAt: Array<number> = [];
+  const released: Array<string> = [];
+  let changed = Deferred.makeUnsafe<void>();
+  const touch = () => {
+    Deferred.doneUnsafe(changed, Exit.void);
+    changed = Deferred.makeUnsafe<void>();
+  };
+  const record = (into: Array<string>, run: CutRun) =>
+    Effect.sync(() => {
+      into.push(run.runId);
+      touch();
+    });
+  return {
+    standing,
+    asked,
+    continued,
+    continuedAt,
+    released,
+    touch,
+    /** Waits until what was recorded, an owner notice included, satisfies `done`. */
+    until: Effect.fn("recordingCuts.until")(function* (done: () => boolean) {
+      while (!done()) yield* Deferred.await(changed);
+    }),
+    engine: {
+      cutStanding: (run: CutRun) =>
+        record(asked, run).pipe(Effect.as(standing.get(run.runId) ?? ("ready" as const))),
+      continueCut: (run: CutRun) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.tap((now) => Effect.sync(() => continuedAt.push(now))),
+          Effect.andThen(record(continued, run)),
+        ),
+      releaseCut: (run: CutRun) => record(released, run),
+    },
+  };
+};
 
 /** A HarnessEngine that records what the supervisor asked of it. Test-only. */
 export const recordingEngine = (
@@ -29,6 +75,7 @@ export const recordingEngine = (
   const stopped: Array<string> = [];
   const reopened: Array<string> = [];
   const sessions: Array<{ code: string; title: string; folder: string; unattended: boolean }> = [];
+  const cuts = recordingCuts();
   const engine = HarnessEngine.of({
     sendMessage: (input) =>
       Effect.sync(() => {
@@ -72,6 +119,7 @@ export const recordingEngine = (
       }
       notified.push(item);
       notifiedOnce();
+      cuts.touch();
     }),
     withdrawOwnerNotice: (topic) =>
       Effect.sync(() => {
@@ -82,6 +130,7 @@ export const recordingEngine = (
       Effect.sync(() => {
         return id === 10 ? "/work/brc" : null;
       }),
+    ...cuts.engine,
   });
   return {
     sent,
@@ -94,6 +143,7 @@ export const recordingEngine = (
     stopped,
     reopened,
     sessions,
+    cuts,
     engine,
   };
 };

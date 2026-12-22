@@ -66,17 +66,20 @@ const PlacementSchema = Schema.Struct({
   /** The ticket the thread runs under, its own or inherited from a parent; units and forks read it. */
   ticketCode: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
-const NeedsSchema = Schema.Struct({
+const WaitSchema = Schema.Struct({
   ticketCode: Schema.NullOr(Schema.String),
   chrome: Schema.Boolean,
+  /** Set when the thread waits for Claude to be reachable: its cut run, and cuts in a row. */
+  cut: Schema.optionalKey(Schema.Struct({ runId: Schema.String, tries: Schema.Number })),
 });
+export type Wait = typeof WaitSchema.Type;
 const StateSchema = Schema.Struct({
   accounts: Schema.Array(AccountSchema),
   placements: Schema.Record(Schema.String, PlacementSchema),
   /** Threads that run unattended (night queue): no Chrome, whatever their lineage says. */
   unattended: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-  /** Threads waiting for an account to have room, so a restart picks the wait up again. */
-  waits: Schema.Record(Schema.String, NeedsSchema).pipe(
+  /** Threads waiting for an account or for Claude, so a restart picks the wait up again. */
+  waits: Schema.Record(Schema.String, WaitSchema).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
 });
@@ -208,12 +211,16 @@ export class AccountRouter extends Context.Service<
     readonly markUnattended: (threadId: string) => Effect.Effect<void, AccountStoreError>;
     /** The owner wrote in the thread: it is attended again and gets Chrome. */
     readonly markAttended: (threadId: string) => Effect.Effect<void, AccountStoreError>;
-    /** Records (or clears, with null) that a thread waits for an account to have room. */
+    /**
+     * Records (or clears, with null) that a thread waits for an account to have room, or, with
+     * `cut`, for Claude to be reachable.
+     */
     readonly setWaiting: (
       threadId: string,
       needs: SessionNeeds | null,
+      cut?: Wait["cut"],
     ) => Effect.Effect<void, AccountStoreError>;
-    readonly waits: () => Effect.Effect<Readonly<Record<string, SessionNeeds>>, AccountStoreError>;
+    readonly waits: () => Effect.Effect<Readonly<Record<string, Wait>>, AccountStoreError>;
     /** The thread was archived or deleted: its placement, pin, marks and wait go. */
     readonly dropThread: (threadId: string) => Effect.Effect<void, AccountStoreError>;
     /** Pins a thread to an account while it has room, or unpins it with null. */
@@ -527,7 +534,7 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    setWaiting: Effect.fn("AccountRouter.setWaiting")(function* (threadId, needs) {
+    setWaiting: Effect.fn("AccountRouter.setWaiting")(function* (threadId, needs, cut) {
       yield* update((state) => {
         if (needs === null && state.waits[threadId] === undefined) {
           return Effect.succeed([undefined, state] as const);
@@ -535,7 +542,13 @@ const make = Effect.gen(function* () {
         const { [threadId]: _dropped, ...rest } = state.waits;
         return Effect.succeed([
           undefined,
-          { ...state, waits: needs === null ? rest : { ...rest, [threadId]: needs } },
+          {
+            ...state,
+            waits:
+              needs === null
+                ? rest
+                : { ...rest, [threadId]: cut === undefined ? needs : { ...needs, cut } },
+          },
         ] as const);
       });
     }),

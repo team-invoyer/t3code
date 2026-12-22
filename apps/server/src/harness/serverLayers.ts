@@ -30,6 +30,7 @@ import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
 import { LEDGER_ITEM as SEAL_LEDGER_ITEM, SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
+import * as ClaudeReach from "./units/ClaudeReach.ts";
 import { layerUnitEnds } from "./units/delegation.ts";
 import * as EngineLive from "./units/engineLive.ts";
 import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
@@ -247,6 +248,15 @@ const layerEnginePort = Layer.effectContext(
       withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
         return yield* (yield* engine).withdrawOwnerNotice(topic);
       }),
+      cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
+        return yield* (yield* engine).cutStanding(cut);
+      }),
+      continueCut: Effect.fn("HarnessEngine.continueCut")(function* (cut) {
+        return yield* (yield* engine).continueCut(cut);
+      }),
+      releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
+        return yield* (yield* engine).releaseCut(cut);
+      }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);
       }),
@@ -261,6 +271,7 @@ const layerEnginePort = Layer.effectContext(
  */
 export const layerSupervision = Supervisor.layer.pipe(
   Layer.provideMerge(UnitBoard.layer),
+  Layer.provide(ClaudeReach.layer),
   Layer.provideMerge(layerEnginePort),
   Layer.merge(HarnessGate.layer),
   Layer.merge(SealCheck.layer),

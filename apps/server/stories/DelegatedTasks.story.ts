@@ -1,7 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
+import { RunId, type ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { CutRuns } from "../src/harness/units/CutRuns.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import { cutRunStanding } from "../src/orchestration-v2/RestartContinuation.ts";
+import { StepFailed } from "../testkit/story/Report.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
 
 describe("Spec: Delegated Completion Delivery", () => {
   const story = Story.make({ name: "delegated-completion" });
@@ -430,5 +436,159 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
         );
       }),
     );
+  });
+});
+
+describe("Regressions: sub-sessions cut off from Claude", () => {
+  const story = Story.make({ name: "delegated-cut-off", continueThreadsAfterServerUpdate: true });
+
+  /** The runs the harness holds until Claude can be reached, as its supervisor would. */
+  const holding = () => {
+    const held = new Set<string>();
+    const cutRuns = CutRuns.of({ waits: ({ runId }) => held.has(runId) });
+    const cutOff = (threadId: ThreadId) => [
+      Story.projection(threadId, (p) => void held.add(p.runs.at(-1)!.id)),
+      Story.emit(
+        Provider.turnFailed(threadId, { message: "No connection", class: "transport_error" }),
+      ),
+    ];
+    const heldRun = Effect.fnUntraced(function* (
+      ctx: Parameters<CommandBuilder["build"]>[0],
+      threadId: ThreadId,
+      expected: "ready" | "over",
+    ) {
+      const { runs } = yield* ctx.orchestrator
+        .getThreadProjection(threadId)
+        .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
+      const runId = RunId.make(runs.find((run) => held.has(run.id))!.id);
+      const standing = yield* cutRunStanding(
+        ctx.orchestrator.getThreadRecords,
+        threadId,
+        runId,
+      ).pipe(Effect.mapError((cause) => new StepFailed({ message: String(cause) })));
+      assert.equal(standing, expected);
+      return runId;
+    });
+    const goOn = (threadId: ThreadId): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: "the cut run goes on",
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        return {
+          type: "message.dispatch",
+          commandId: ctx.nextCommandId("cut"),
+          messageId: ctx.nextMessageId("cut"),
+          threadId: tid,
+          text: "The connection is back.",
+          notification: {
+            source: { kind: "system" },
+            outcome: "updated",
+            summary: "The connection is back",
+          },
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+          restartContinuationOfRunId: yield* heldRun(ctx, tid, "ready"),
+        };
+      }),
+    });
+    /** The supervisor's next look at a run that may no longer go on. */
+    const letGo = (threadId: ThreadId, resultPending: boolean): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: "the cut run is let go",
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        const runId = yield* heldRun(ctx, tid, "over");
+        // Whoever asks before that look already gets the right answer.
+        const pending = yield* ctx.orchestrator
+          .delegatedTaskResultPending(tid)
+          .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
+        assert.equal(pending, resultPending);
+        held.delete(runId);
+        yield* ctx.orchestrator
+          .recoverDelegatedTask(tid, { sourceRunId: runId })
+          .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
+        const visitedAt = DateTime.formatIso(yield* DateTime.now);
+        return {
+          type: "thread.visit",
+          commandId: ctx.nextCommandId("visit"),
+          threadId: tid,
+          visitedAt,
+        };
+      }),
+    });
+    return { cutRuns, cutOff, goOn, letGo };
+  };
+
+  it.effect("a coordinator hears of neither until one finishes and the other is stopped", () => {
+    const parent = Thread.ref("cut-parent");
+    const first = Thread.ref("cut-first");
+    const second = Thread.ref("cut-second");
+    const { cutRuns, cutOff, goOn, letGo } = holding();
+    const parentStillWaits = Story.projection(parent, (p) => {
+      assert.deepEqual(
+        p.subagents.map((task) => task.status),
+        ["running", "running"],
+      );
+      assert.equal(p.runs.length, 1);
+    });
+    return story(
+      Story.runningTurn(parent, "delegate two units"),
+      Story.when(Thread.delegate(parent, "unit one", { as: first, completionWake: "always" })),
+      Story.turnStarts(first, /unit one/),
+      Story.when(Thread.delegate(parent, "unit two", { as: second, completionWake: "always" })),
+      Story.turnStarts(second, /unit two/),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      ...cutOff(first),
+      ...cutOff(second),
+      parentStillWaits,
+      // A restart during the outage neither reports them nor continues them by itself.
+      Story.reconcile("startup"),
+      Story.runs(first, ["failed"]),
+      parentStillWaits,
+
+      Story.when(goOn(first)),
+      Story.turnStarts(first, /The connection is back/),
+      parentStillWaits,
+      Story.emit(Provider.assistantMessage(first, "UNIT_ONE_DONE")),
+      Story.emit(Provider.turnCompleted(first)),
+      Story.turnStarts(parent, /UNIT_ONE_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      Story.when(Thread.stop(second)),
+      Story.when(letGo(second, false)),
+      Story.turnStarts(parent),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.projection(parent, (p) => {
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          ["completed", "failed"],
+        );
+      }),
+    ).pipe(Effect.provideService(CutRuns, cutRuns));
+  });
+
+  it.effect("a unit the owner wrote to while it waited goes on with that message alone", () => {
+    const parent = Thread.ref("cut-owner-parent");
+    const child = Thread.ref("cut-owner-child");
+    const { cutRuns, cutOff, letGo } = holding();
+    return story(
+      Story.runningTurn(parent, "delegate a unit"),
+      Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+      Story.turnStarts(child, /the unit/),
+      Story.emit(Provider.turnCompleted(parent)),
+      ...cutOff(child),
+      Story.when(Thread.send(child, "Skip the docs")),
+      Story.turnStarts(child, "Skip the docs"),
+      Story.when(letGo(child, true)),
+      Story.runs(child, ["failed", "running"]),
+      Story.runs(parent, ["completed"]),
+      Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /UNIT_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+    ).pipe(Effect.provideService(CutRuns, cutRuns));
   });
 });

@@ -7,6 +7,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   MessageId,
+  RunId,
   ThreadId,
   isListedThreadLineage,
   ProviderDriverKind,
@@ -19,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import { CONTINUE_PROMPT, cutRunStanding } from "../../orchestration-v2/RestartContinuation.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -292,6 +294,46 @@ export const make = Effect.gen(function* () {
 
     withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
       yield* notices.withdraw(topic).pipe(Effect.mapError(failWith("withdrawOwnerNotice")));
+    }),
+
+    cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
+      return yield* cutRunStanding(
+        threads.getThreadRecords,
+        ThreadId.make(cut.threadId),
+        RunId.make(cut.runId),
+      ).pipe(Effect.mapError(failWith("cutStanding")));
+    }),
+
+    // Its ids come from the run, so asking again after a restart sends no second message. The
+    // orchestrator refuses it once the thread was stopped, closed or moved on.
+    continueCut: Effect.fn("HarnessEngine.continueCut")(function* ({ threadId, runId }) {
+      const text = `The connection to Claude was lost and is back. ${CONTINUE_PROMPT}`;
+      yield* orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`harness:cut:${runId}`),
+          threadId: ThreadId.make(threadId),
+          messageId: MessageId.make(`message:harness:cut:${runId}`),
+          text,
+          notification: {
+            source: { kind: "system" },
+            outcome: "updated",
+            summary: "The connection to Claude is back and this turn goes on",
+            detail: text,
+          },
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+          restartContinuationOfRunId: RunId.make(runId),
+        })
+        .pipe(Effect.asVoid, Effect.mapError(failWith("continueCut")));
+    }),
+
+    releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* ({ threadId, runId }) {
+      yield* orchestrator
+        .recoverDelegatedTask(ThreadId.make(threadId), { sourceRunId: RunId.make(runId) })
+        .pipe(Effect.mapError(failWith("releaseCut")));
     }),
 
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
