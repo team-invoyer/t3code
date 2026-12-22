@@ -228,7 +228,6 @@ describe("Resolver shell", () => {
     expect(sessionRows(screen.container)).toHaveLength(60);
     expect(runs).toBe(1);
     const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
-    expect(list.clientHeight).toBe(8 * 26);
     expect(list.scrollHeight).toBe(60 * 26);
 
     await act(() => screen.router!.navigate({ to: "/sessions" }));
@@ -244,6 +243,58 @@ describe("Resolver shell", () => {
     );
     expect(sessionRows(screen.container)).toHaveLength(59);
     expect(runs).toBe(2);
+  });
+
+  it("gives the open sessions the free height before they scroll", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const sidebarOf = (count: number) => {
+      const shells = Array.from({ length: count }, (_, index) =>
+        // The first has a sub-session, which can be folded.
+        session(`session-${index}`, { at: index, ...(index === 1 && { parent: "session-0" }) }),
+      );
+      return (
+        <RegistryContext key={count} value={registryWith(shells)}>
+          <div className="flex h-dvh w-62.5 flex-col">
+            <HarnessAppSidebar />
+          </div>
+        </RegistryContext>
+      );
+    };
+    await using screen = await render(sidebarOf(12));
+    const box = (selector: string) =>
+      screen.container.querySelector(selector)!.getBoundingClientRect();
+    const list = () => screen.container.querySelector("[data-harness-sidebar-sessions]")!;
+    const nav = () => screen.container.querySelector("[data-harness-sidebar]")!;
+    const inView = (id: string) => box(`[data-harness-nav="${id}"]`).bottom <= window.innerHeight;
+    const parts = '[role="group"][aria-label="Parts"]';
+
+    // The owner's window: every session shows, and nothing has to scroll.
+    await page.viewport(1200, 1265);
+    expect(list().clientHeight).toBe(12 * 26);
+    expect(nav().scrollHeight).toBe(nav().clientHeight);
+    // More than fit: the list takes what is free, and the rest of the menu stays on screen.
+    await screen.rerender(sidebarOf(60));
+    expect(list().clientHeight).toBeGreaterThan(12 * 26);
+    expect(list().scrollHeight).toBe(60 * 26);
+    expect(nav().scrollHeight).toBe(nav().clientHeight);
+    expect(inView("settings")).toBe(true);
+    expect(box(parts).top).toBeGreaterThanOrEqual(list().getBoundingClientRect().bottom);
+
+    // A low window keeps eight rows, and the menu scrolls to the rest.
+    await page.viewport(1200, 500);
+    expect(list().clientHeight).toBe(8 * 26);
+    expect(box(parts).top).toBeGreaterThanOrEqual(list().getBoundingClientRect().bottom);
+    expect(inView("settings")).toBe(false);
+    screen.container.querySelector('[data-harness-nav="settings"]')!.scrollIntoView();
+    expect(inView("settings")).toBe(true);
+    // Few sessions, or folded ones, leave no gap.
+    await screen.rerender(sidebarOf(3));
+    expect(list().clientHeight).toBe(3 * 26);
+    await userEvent.click(page.getByRole("button", { name: /^Sub-sessions of/u }));
+    expect(list().clientHeight).toBe(2 * 26);
   });
 
   it("has no session section without open sessions", async () => {

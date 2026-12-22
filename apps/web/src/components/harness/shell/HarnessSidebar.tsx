@@ -237,9 +237,16 @@ function SessionRow({
   );
 }
 
-function CoordinatorRows({ coordinator }: { readonly coordinator: SidebarCoordinator }) {
+function CoordinatorRows({
+  coordinator,
+  open,
+  onToggle,
+}: {
+  readonly coordinator: SidebarCoordinator;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
   const gt = useGT();
-  const [open, setOpen] = useState(true);
   const { children, ticketCode } = coordinator;
   const hiddenWaiting = open ? 0 : children.filter((child) => child.waiting).length;
   const name = ticketCode ?? coordinator.title;
@@ -253,7 +260,7 @@ function CoordinatorRows({ coordinator }: { readonly coordinator: SidebarCoordin
             variant="ghost"
             aria-expanded={open}
             aria-label={gt`Sub-sessions of ${{ name }}`}
-            onClick={() => setOpen(!open)}
+            onClick={onToggle}
           >
             <ChevronRightIcon className={cn(open && "rotate-90")} />
           </Button>
@@ -272,9 +279,22 @@ function CoordinatorRows({ coordinator }: { readonly coordinator: SidebarCoordin
   );
 }
 
+/** As many rows of the session list stay in a low window before the whole menu scrolls. */
+const SESSION_ROWS_KEPT = 8;
+const ROW_REM = 1.625;
+
+const keyOfCoordinator = ({ ticketCode, threadRef }: SidebarCoordinator) =>
+  ticketCode ?? threadRef.threadId;
+
 function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCoordinator> }) {
   const gt = useGT();
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   if (sessions.length === 0) return null;
+  const rows = sessions.reduce(
+    (sum, coordinator) =>
+      sum + 1 + (folded.has(keyOfCoordinator(coordinator)) ? 0 : coordinator.children.length),
+    0,
+  );
   const label = gt`Open sessions`;
   const waiting = sessions.reduce(
     (sum, { waiting: own, children }) =>
@@ -282,8 +302,9 @@ function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCo
     0,
   );
   return (
-    <div className="flex shrink-0 flex-col pt-2.5" role="group" aria-label={label}>
-      <p className="flex gap-2 px-2 pb-1 text-2xs font-medium text-label-secondary">
+    // Its parts are the menu's own flex items, so the list alone gives way when height is short.
+    <div className="contents" role="group" aria-label={label}>
+      <p className="flex shrink-0 gap-2 px-2 pt-2.5 text-2xs font-medium text-label-secondary">
         <span className="grow">{label}</span>
         {waiting === 0 ? null : (
           <span className="text-warning">
@@ -291,14 +312,28 @@ function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCo
           </span>
         )}
       </p>
-      {/* Eight rows, so a long list scrolls here and Parts and Tools stay in reach. */}
-      <ul className="flex max-h-52 flex-col overflow-y-auto" data-harness-sidebar-sessions="">
-        {sessions.map((coordinator) => (
-          <CoordinatorRows
-            key={coordinator.ticketCode ?? coordinator.threadRef.threadId}
-            coordinator={coordinator}
-          />
-        ))}
+      <ul
+        className="flex flex-col overflow-y-auto"
+        style={{ minHeight: `${Math.min(rows, SESSION_ROWS_KEPT) * ROW_REM}rem` }}
+        data-harness-sidebar-sessions=""
+      >
+        {sessions.map((coordinator) => {
+          const key = keyOfCoordinator(coordinator);
+          return (
+            <CoordinatorRows
+              key={key}
+              coordinator={coordinator}
+              open={!folded.has(key)}
+              onToggle={() =>
+                setFolded((current) => {
+                  const next = new Set(current);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+            />
+          );
+        })}
       </ul>
     </div>
   );
