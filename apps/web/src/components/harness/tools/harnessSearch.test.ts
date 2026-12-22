@@ -78,7 +78,7 @@ describe("Resolver search and archive", () => {
     expect(found("nothing", ["KAS-050-2"])).toEqual([["both", "KAS-050-2"]]);
   });
 
-  it("lists an archived session without a ticket, but no side chat or subagent of one", () => {
+  it("lists an archived session without a ticket, but none of its helpers", () => {
     const at = "2026-12-12T10:00:00.000Z";
     const child = (
       id: string,
@@ -94,13 +94,16 @@ describe("Resolver search and archive", () => {
     };
     const shells = [
       shell("root", "Notes", at, null),
+      shell("github-only", "Cart", at, null, link("github", "14", "Cart loses items")),
       child("sub-session", { relationshipToParent: "subagent" }, "mcp"),
       child("claude-subagent", { relationshipToParent: "subagent" }, "provider"),
       child("side-chat", { relationshipToParent: "fork", sideChat: true }, "web"),
+      child("workflow-step", { relationshipToParent: "subagent", workflowStep: true }, "mcp"),
     ];
-    expect(archivedThreads(shells).map((thread) => thread.threadId)).toEqual([
-      "root",
-      "sub-session",
+    expect(archivedThreads(shells).map((thread) => [thread.threadId, thread.ticketCode])).toEqual([
+      ["root", null],
+      ["github-only", null],
+      ["sub-session", null],
     ]);
   });
 

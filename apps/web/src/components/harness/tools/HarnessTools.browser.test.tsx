@@ -219,6 +219,14 @@ describe("Resolver tool screens", () => {
     expect(unarchive).toHaveBeenCalledExactlyOnceWith(["a4"]);
   });
 
+  it("has no group for sessions without a ticket when every archived one has a ticket", async () => {
+    const archived = async () =>
+      (await mockHarnessSource.archived()).filter((thread) => thread.ticketCode !== null);
+    await using screen = await render(withSource({ archived }, <ArchivedScreen />));
+    await expect.element(page.getByText("2 tasks · 3 sessions")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No ticket");
+  });
+
   it("shows archived sessions without a ticket newest first, fifty at a time", async () => {
     const day = (n: number) => new Date(Date.UTC(2026, 8, n)).toISOString();
     const archived = async () =>
