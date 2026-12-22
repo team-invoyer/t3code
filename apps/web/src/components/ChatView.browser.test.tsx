@@ -891,7 +891,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
   };
   const thread = {
     ...threadWithHistory("thread-harness-session", 1),
-    title: "KAS-042 Marketplace buyer journey",
+    title: "KAS-042 — Marketplace buyer journey",
   };
   using _environment = installFakeEnvironment([thread], {
     settings: { promptSuggestionsEnabled: true },
@@ -920,6 +920,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const header = page.getByRole("heading", { name: "KAS-042" });
   await expect.element(header).toBeVisible();
+  expect(header.element().nextElementSibling?.textContent).toBe("Marketplace buyer journey");
   const rail = page.getByText("Loading the ticket…");
   await expect.element(rail).toBeVisible();
 

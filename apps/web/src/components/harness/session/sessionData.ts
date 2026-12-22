@@ -25,6 +25,7 @@ import {
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
+import { LEADING_SEPARATOR } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -42,15 +43,18 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
+const TICKET_CODE = /^[A-Z][A-Z0-9]*-\d+\b/;
 const NO_PULL_REQUESTS: never[] = [];
 
 /** Reads the ticket code a Harness session puts first in its thread title. */
 function ticketFromThreadTitle(
   title: string | null | undefined,
 ): { readonly code: string; readonly title: string } | null {
-  const match = title ? TICKET_TITLE.exec(title.trim()) : null;
-  return match ? { code: match[1]!, title: match[2] ?? "" } : null;
+  const text = title?.trim() ?? "";
+  const code = TICKET_CODE.exec(text)?.[0];
+  return code === undefined
+    ? null
+    : { code, title: text.slice(code.length).replace(LEADING_SEPARATOR, "") };
 }
 
 /**
