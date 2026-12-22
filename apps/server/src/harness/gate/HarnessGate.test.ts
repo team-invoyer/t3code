@@ -697,6 +697,80 @@ rm -rf "$d"`;
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
+    const readers = "od hexdump tac nl rev fold column paste seq md5 sha256sum jq which".split(" ");
+    const unread = `d=$(mktemp -d); cp run.sh "$d"; "$d/run.sh"`;
+
+    it.effect("runs programs that only read without a card", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const greet = `cat > greet.sh <<'EOF'
+#!/bin/sh
+printf 'Hello, %s!\\n' "\${1:-World}"
+EOF
+chmod +x greet.sh
+sh "$TMPDIR/greet-runner.sh" ./greet.sh
+./greet.sh World | od -c; git status --short`;
+        const commands = [
+          greet,
+          ...readers.map((reader) => `${unread} | ${reader} | head -3`),
+          `${unread}; jq -r '.name // empty' package.json`,
+          `${unread}; command -v node >/dev/null 2>&1 || echo missing`,
+          `${unread}; for tool in node jq; do command -v $tool; done`,
+          `${unread}; cp run.sh "$d/jq"; "$d/jq" -f x`,
+        ];
+        for (const command of commands) {
+          const verdict = yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.deepStrictEqual(verdict, { behavior: "allow" }, command);
+        }
+        assert.strictEqual(nobody.asked.length, 0);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("asks when a program that reads could also write, run or print a command", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const commands = [
+          ...readers.map((reader) => `${unread}; ${reader} a > /etc/x`),
+          ...readers.map((reader) => `${unread}; ${reader} ~/Documents/x`),
+          `${unread}; cat a | xxd - /etc/x`,
+          `${unread}; cat a | xxd - x`,
+          `${unread}; command rm -rf /etc/x`,
+          `${unread}; command ls`,
+          `${unread}; command -p ls`,
+          `${unread}; command`,
+          `${unread}; env rm x`,
+          `${unread}; ls | xargs rm`,
+          `${unread}; awk 1 a`,
+          // a Perl script: PERL5OPT makes it run code
+          `${unread}; shasum a`,
+          `${unread}; jq -rf filter.jq a.json`,
+          `${unread}; jq --from-file filter.jq a.json`,
+          `${unread}; jq -L lib 'include "a"; .' a.json`,
+          `${unread}; hexdump -vf format a`,
+          `${unread}; jq -nr '"rm -rf ~/Documents"' > "$d/a.sh"; sh "$d/a.sh"`,
+          `${unread}; jq -nr '"rm -rf // "' > "$d/a.sh"; sh "$d/a.sh"`,
+          `${unread}; seq -f 'rm -rf ~/Documents' 1 > "$d/a.sh"; sh "$d/a.sh"`,
+        ];
+        for (const command of commands) {
+          const verdict = yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.strictEqual(verdict?.behavior, "deny", command);
+        }
+        assert.strictEqual(nobody.asked.length, commands.length);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
     it.effect("still asks for work outside the roots, unknown targets and the network", () =>
       Effect.gen(function* () {
         const gate = yield* HarnessGate;
