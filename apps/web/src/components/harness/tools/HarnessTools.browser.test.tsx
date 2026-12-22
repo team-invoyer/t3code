@@ -7,6 +7,7 @@ import "~/index.css";
 import { render } from "../../../../test/render";
 import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { NewSessionScreen } from "../new-session/NewSessionScreen";
+import { NewTaskScreen } from "../new-session/NewTaskScreen";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
 import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
 import { ClientDraftsScreen } from "./ClientDraftsScreen";
@@ -196,6 +197,34 @@ describe("Resolver tool screens", () => {
         seen: "9c41e0a2",
       }),
     );
+  });
+
+  it("never makes a subtask under a parent the field no longer names", async () => {
+    const createSubtask = vi.fn(mockHarnessSource.createSubtask);
+    const ticket = async (code: string) => ({
+      ...(await mockHarnessSource.ticket("KAS-042")),
+      code,
+      title: `Parent ${code}`,
+    });
+    await using _screen = await render(withSource({ createSubtask, ticket }, <NewTaskScreen />));
+    await userEvent.fill(page.getByLabelText("Title"), "Cart totals");
+    const parent = page.getByLabelText("Parent task code (optional)");
+    await userEvent.fill(parent, "KAS-1");
+    await userEvent.tab();
+    await expect.element(page.getByText(/^Parent KAS-1 ·/)).toBeVisible();
+
+    // Enter sends the form before the field loses focus and the new code is looked up.
+    await userEvent.fill(parent, "KAS-2");
+    await expect.element(page.getByText(/^Parent KAS-1 ·/)).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Check the parent task code first.")).toBeVisible();
+    expect(createSubtask).not.toHaveBeenCalled();
+
+    await userEvent.tab();
+    await expect.element(page.getByText(/^Parent KAS-2 ·/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Create in Invoyer" }));
+    await vi.waitFor(() => expect(createSubtask).toHaveBeenCalledOnce());
+    expect(createSubtask.mock.calls[0]![0]).toMatchObject({ parentCode: "KAS-2" });
   });
 
   it("groups archived sessions by task, and lists those without one after them", async () => {

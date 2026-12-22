@@ -6,6 +6,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WS_METHODS,
   type McpGatewayServers,
   type OrchestrationV2ThreadLaunchInput,
@@ -18,6 +19,11 @@ import {
   type HarnessAskedQuestions,
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
+import {
+  CCD_TOOL_NAMES,
+  CCD_WRAP_UP_MESSAGE_ID_PREFIX,
+  type CcdTurnEvent,
+} from "@t3tools/contracts/harnessCcd";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -61,6 +67,7 @@ import {
   updateServerSettings,
   updateThread,
   withOpenQuestion,
+  withToolResult,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
@@ -1809,6 +1816,142 @@ it.each([
   },
 );
 
+/** Answers comments and posts; a post waits for `gate` and records the ticket it went to. */
+function fakeComments() {
+  const posts = { sent: [] as unknown[], gate: Promise.resolve() };
+  const list = answerRpc(TICKET_WS_METHODS.ticketsComments, () =>
+    Effect.succeed({ comments: [], nextPage: null, total: 0 } satisfies TicketCommentsPage),
+  );
+  const post = answerRpc(
+    TICKET_WS_METHODS.ticketsPostComment,
+    (input: { readonly code: string }) => {
+      posts.sent.push(input);
+      return Effect.promise(() => posts.gate).pipe(
+        Effect.as({
+          outcome: "confirmed",
+          message: "",
+          code: input.code,
+        } satisfies TicketWriteResult),
+      );
+    },
+  );
+  return Object.assign(posts, {
+    [Symbol.dispose]: () => {
+      list[Symbol.dispose]();
+      post[Symbol.dispose]();
+    },
+  });
+}
+
+it.each(["sessions", "ticket pages"])(
+  "a comment draft stays with its ticket when the owner switches between two %s, also while it posts",
+  async (kind) => {
+    const codes = kind === "sessions" ? ["KAS-130", "KAS-131"] : ["KAS-132", "KAS-133"];
+    const threads = codes.map((code) => ({
+      ...threadWithHistory(`thread-draft-${code}`, 1),
+      title: `${code} Cart`,
+      issues: [invoyerLink(code)],
+    }));
+    using _environment = installFakeEnvironment(threads);
+    using _invoyer = fakeInvoyer(6);
+    using posts = fakeComments();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    const [a, b] = codes.map((code, index) =>
+      kind === "sessions" ? `/${ENVIRONMENT_ID}/${threads[index]!.id}` : `/tickets/${code}`,
+    ) as [string, string];
+    const router = getRouter(createMemoryHistory({ initialEntries: [b] }));
+    await using _screen = await openApp(b, router);
+    const box = page.getByRole("textbox", { name: "Comment to the client" });
+    const post = page.getByRole("button", { name: "Post", exact: true });
+    const go = async (href: string) => {
+      await act(() => router.navigate({ href }));
+      await vi.waitFor(() => expect(router.state.location.href).toBe(href));
+    };
+    // Both tickets are loaded, so a switch shows the other one at once.
+    await expect.element(box).toBeVisible();
+    await go(a);
+    await expect.element(box).toBeVisible();
+
+    await userEvent.fill(box, "For the first client");
+    await go(b);
+    await expect.element(box).toHaveValue("");
+    await expect.element(post).toBeDisabled();
+    await userEvent.fill(box, "For the second client");
+    await go(a);
+    await expect.element(box).toHaveValue("For the first client");
+
+    const held = Promise.withResolvers<void>();
+    posts.gate = held.promise;
+    await userEvent.click(post);
+    await expect.element(page.getByRole("button", { name: "Posting…" })).toBeVisible();
+    await go(b);
+    await expect.element(post).toBeEnabled();
+    held.resolve();
+    await act(() => held.promise);
+    await expect.element(box).toHaveValue("For the second client");
+    expect(document.body.textContent).not.toContain("Read back");
+    await go(a);
+    await expect.element(page.getByText(/Read back/)).toBeVisible();
+    await expect.element(box).toHaveValue("");
+    expect(posts.sent).toEqual([{ code: codes[0], text: "For the first client" }]);
+  },
+);
+
+it("a merge, its dialog and a starting session stay with their own ticket", async () => {
+  const [first, second] = (["KAS-134", "KAS-135"] as const).map((code): FakeThread => ({
+    ...threadWithHistory(`thread-merge-${code}`, 1),
+    title: `${code} Cart`,
+    issues: [invoyerLink(code)],
+    pullRequests: OPEN_PULL_REQUEST,
+  })) as [FakeThread, FakeThread];
+  using _environment = installFakeEnvironment([first, second]);
+  using _invoyer = fakeInvoyer(9);
+  using _comments = fakeComments();
+  const merged: unknown[] = [];
+  using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
+    merged.push(input);
+    return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+  });
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  using _styles = await appStyles();
+  const href = (thread: FakeThread) => `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [href(second)] }));
+  await using screen = await openApp(href(second), router);
+  const go = (to: string) => act(() => router.navigate({ href: to }));
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(merge).toBeVisible();
+  await go(href(first));
+  await vi.waitFor(() => expect(sessionHeader(screen)?.[0]).toBe("KAS-134"));
+
+  await userEvent.click(merge);
+  await expect.element(dialog).toBeVisible();
+  // A notification can move the owner to another session while the dialog is open.
+  await go(href(second));
+  await expect.element(dialog).not.toBeInTheDocument();
+  await go(href(first));
+  await userEvent.click(merge);
+  await userEvent.click(dialog.getByRole("button", { name: "Merge", exact: true }));
+  await vi.waitFor(() => expect(merged).toHaveLength(1));
+  await expect.element(merge).not.toBeInTheDocument();
+  await go(href(second));
+  await expect.element(merge).toBeVisible();
+
+  await go("/tickets/KAS-134");
+  await userEvent.click(page.getByRole("button", { name: /KAS-134$/ }).first());
+  await expect.element(page.getByRole("button", { name: /KAS-134$/ }).first()).toBeDisabled();
+  await go("/tickets/KAS-135");
+  await expect.element(page.getByRole("button", { name: /KAS-135$/ }).first()).toBeEnabled();
+});
+
 it("Resolver session without a link: takes the ticket its title starts with, subtask number included", async () => {
   const thread = { ...threadWithHistory("thread-unlinked", 1), title: "KAS-108-2 — Cart" };
   using _environment = installFakeEnvironment([thread]);
@@ -1889,6 +2032,64 @@ it("Resolver sub-session without a link: runs under its parent's ticket, unlike 
 
   await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${subagent.id}` }));
   await vi.waitFor(() => expect(sessionHeader(screen)).toBeNull());
+});
+
+it("Resolver session: shows its plan, chapter and next-step card, sends a click, and lets the card go", async () => {
+  let thread = threadWithHistory("thread-wrap-up", 1);
+  const answers: ReadonlyArray<readonly [string, CcdTurnEvent]> = [
+    [CCD_TOOL_NAMES.markChapter, { type: "turn.chapter", title: "Smoke fixes" }],
+    [
+      CCD_TOOL_NAMES.updatePlan,
+      { type: "turn.plan", items: [{ content: "Merge the branch", status: "pending" }] },
+    ],
+    [
+      CCD_TOOL_NAMES.wrapUp,
+      {
+        type: "turn.wrapUp",
+        recap: "The card is built. Nothing is pushed.",
+        ask: "Merge it?",
+        actions: [{ label: "Merge" }, { label: "Not now" }],
+      },
+    ],
+  ];
+  for (const [toolName, event] of answers) {
+    thread = withToolResult(thread, toolName, { ok: true, event });
+  }
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const card = page.getByRole("region", { name: "Next step" });
+  {
+    await using _first = await openApp(location);
+    await expect.element(card.getByText("Merge it?")).toBeVisible();
+  }
+  // Opened again, it is still there.
+  await using _screen = await openApp(location);
+  await expect.element(card.getByText("Merge it?")).toBeVisible();
+  await expect.element(card.getByText("The card is built. Nothing is pushed.")).toBeVisible();
+  await expect.element(card.getByRole("button", { name: "Not now" })).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Task list" }).getByText("Merge the branch"))
+    .toBeVisible();
+  await expect.element(page.getByText("Smoke fixes")).toBeVisible();
+
+  await userEvent.click(card.getByRole("button", { name: "Merge" }));
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({
+    threadId: thread.id,
+    text: "Merge",
+    messageId: expect.stringContaining(CCD_WRAP_UP_MESSAGE_ID_PREFIX),
+  });
+
+  const prompt = thread.items.find((item) => item.type === "user_message")!;
+  const reply = {
+    ...prompt,
+    id: TurnItemId.make("thread-wrap-up-reply"),
+    ordinal: thread.items.length,
+    text: "Merge",
+  };
+  updateThread({ ...thread, items: [...thread.items, reply] });
+  await expect.element(card).not.toBeInTheDocument();
 });
 
 it.each(["closed", "beside the chat"])(

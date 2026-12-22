@@ -2848,6 +2848,13 @@ const INLINE_WORK_OUTPUT = new RegExp(
 const TOOL_NAME_PREFIX = /"toolName":"/i;
 const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set)"/is;
 
+/** Clients draw these from the item itself, and a wrap-up ends its run: folded, it would be lost. */
+const DRAWN_CCD_TOOLS: ReadonlySet<string> = new Set([
+  CCD_TOOL_NAMES.updatePlan,
+  CCD_TOOL_NAMES.wrapUp,
+  CCD_TOOL_NAMES.markChapter,
+]);
+
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
   const toolName = TOOL_NAME_PREFIX.exec(payloadJson);
@@ -3888,6 +3895,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   event.payload.type === "dynamic_tool" &&
                   // Code Mode widgets are `execute` items, which only the output names.
                   (isInlineWorkOutput(payloadJson) ||
+                    DRAWN_CCD_TOOLS.has(event.payload.toolName ?? "") ||
                     homeWidgetIdFromToolItem(event.payload) !== undefined)
                     ? 1
                     : 0

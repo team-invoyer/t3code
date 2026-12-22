@@ -162,6 +162,47 @@ describe("Ticket detail", () => {
     expect(stageParts(1, null).map((part) => part.state)).toEqual(["current", "future", "future"]);
   });
 
+  it("carries nothing over to the next ticket: no typed answer, open description or rail tab", async () => {
+    const scope = `<p>${"A long description. ".repeat(20)}</p>`;
+    // Coordinators ask the same question on many tickets.
+    const view = (code: string) => (
+      <TicketDetailView
+        {...props({
+          ticket: ticket({ code, scope }),
+          units: {
+            ticket: code,
+            coordinatorThreadId: `coordinator-${code}`,
+            units: [
+              {
+                id: "u1",
+                title: "U1",
+                branch: null,
+                column: "parked",
+                note: "",
+                parked: ["Deploy today?"],
+              },
+            ],
+          },
+          onAnswerParked: () => Promise.resolve({ ok: true }),
+        })}
+      />
+    );
+    await using screen = await render(view("KAS-1"), { router: false });
+    const answer = page.getByRole("textbox", { name: "Your answer" });
+    await userEvent.fill(answer, "Yes, today");
+    await userEvent.click(page.getByRole("button", { name: "Show all" }));
+    await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
+
+    await screen.rerender(view("KAS-2"));
+    await expect.element(answer).toHaveValue("");
+    await expect.element(page.getByRole("button", { name: "Show all" })).toBeVisible();
+    await userEvent.click(page.getByRole("tab", { name: "Status" }));
+    await screen.rerender(view("KAS-3"));
+    await expect
+      .element(page.getByRole("tab", { name: "Ticket" }))
+      .toHaveAttribute("aria-selected", "true");
+  });
+
   it("collects each parked answer and sends them to the coordinator once, after the last", async () => {
     const units: HarnessTicketUnits = {
       ticket: "KAS-042",

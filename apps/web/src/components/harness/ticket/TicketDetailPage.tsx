@@ -143,6 +143,7 @@ function TicketDetailLoaded(props: {
         }
         action={
           <TicketSessionButton
+            key={props.code}
             code={props.code}
             coordinator={coordinators.coordinatorOf(props.code)}
             onDone={coordinators.refresh}

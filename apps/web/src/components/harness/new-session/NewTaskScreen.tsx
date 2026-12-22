@@ -24,7 +24,7 @@ const FIELD =
 type Parent =
   | { readonly status: "none" }
   | { readonly status: "loading"; readonly code: string }
-  | { readonly status: "found"; readonly ticket: TicketDetail }
+  | { readonly status: "found"; readonly code: string; readonly ticket: TicketDetail }
   | { readonly status: "missing"; readonly code: string };
 
 /** G2: creates a task in Invoyer; a parent code makes it a subtask in the parent's project. */
@@ -37,7 +37,7 @@ export function NewTaskScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [parentCode, setParentCode] = useState("");
-  const [parent, setParent] = useState<Parent>({ status: "none" });
+  const [lookup, setParent] = useState<Parent>({ status: "none" });
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<TicketWriteResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,11 +50,16 @@ export function NewTaskScreen() {
     }
     setParent({ status: "loading", code });
     source.ticket(code).then(
-      (ticket) => setParent({ status: "found", ticket }),
+      (ticket) => setParent({ status: "found", code, ticket }),
       () => setParent({ status: "missing", code }),
     );
   };
 
+  // A lookup counts only while the field still names its task.
+  const parent: Parent =
+    lookup.status !== "none" && lookup.code === harnessTaskCode(parentCode)
+      ? lookup
+      : { status: "none" };
   const lockedProject = parent.status === "found" ? parent.ticket.project : null;
 
   const submit = (event: FormEvent) => {
