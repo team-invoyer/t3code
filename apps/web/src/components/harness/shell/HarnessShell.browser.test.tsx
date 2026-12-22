@@ -118,4 +118,17 @@ describe("Resolver shell", () => {
     await userEvent.keyboard("{Control>}k{/Control}");
     await vi.waitFor(() => expect(useCommandPaletteStore.getState().open).toBe(true));
   });
+
+  it("leaves the title bars undraggable in a browser", async () => {
+    await using screen = await render(
+      <>
+        <HarnessSidebar />
+        <HarnessTopBar title="Sessions" />
+      </>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Search" })).toBeVisible();
+    expect(screen.container.querySelector("[data-harness-topbar]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-harness-sidebar-title]")).not.toBeNull();
+    expect(screen.container.querySelector(".drag-region")).toBeNull();
+  });
 });

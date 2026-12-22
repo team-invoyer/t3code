@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
+import { HarnessTitleBar } from "../shell/HarnessTitleBar";
 import type { DeliveryStage, HarnessSessionInfo } from "./sessionData";
 
 export type SessionTab = "chat" | "interview" | "smoke";
@@ -55,10 +56,7 @@ export function SessionHeader({
   const railToggleDisabled = tab === "smoke";
   const railShown = railOpen && !railToggleDisabled;
   return (
-    <header
-      className="flex h-11 shrink-0 items-center gap-3 rounded-harness-panel border border-card bg-muted ps-4 pe-2.25 text-xs antialiased"
-      data-harness-session-header=""
-    >
+    <HarnessTitleBar className="gap-3" data-harness-session-header="">
       <div className="flex shrink-0 items-baseline gap-2">
         <h1 className="text-harness-title font-semibold text-label-primary">
           {session.ticketCode}
@@ -120,6 +118,6 @@ export function SessionHeader({
       >
         {gt`Ticket`}
       </button>
-    </header>
+    </HarnessTitleBar>
   );
 }

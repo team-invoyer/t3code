@@ -1,12 +1,23 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
+import { environmentProjects } from "~/state/projects";
+import { environmentThreadShells } from "~/state/threads";
+import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
 import { render } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
-import type { HarnessSessionInfo, MergeOutcome, SessionTicket } from "./sessionData";
+import {
+  useHarnessSession,
+  type HarnessSessionInfo,
+  type MergeOutcome,
+  type SessionTicket,
+} from "./sessionData";
 import { sessionTestingRun, type TestingRun } from "./testingRun";
 
 const ticket: TicketDetail = {
@@ -160,5 +171,58 @@ describe("Session frame", () => {
     await screen.getByRole("alertdialog").getByRole("button", { name: "Merge" }).click();
     await expect.element(screen.getByText("Merged", { exact: true }).last()).toBeVisible();
     expect(calls).toBe(1);
+  });
+
+  it.each([
+    ["the folder's current branch", null, "chore/INVR-597-version-check"],
+    ["its own worktree's recorded branch", "/wt/invr-596", "chore/INVR-596-harness-hello"],
+  ])("shows %s", async (_name, worktreePath, expected) => {
+    const environmentId = EnvironmentId.make("env-1");
+    const projectId = ProjectId.make("project-1");
+    const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
+    const liveStatus = chatGitStatusAtom(
+      vcsEnvironment.status({ environmentId, input: { cwd: "/code/invoyer" } }),
+    );
+    using registry = Object.assign(
+      AtomRegistry.make({
+        initialValues: [
+          Atom.initialValue(environmentThreadShells.quietThreadShellAtom(threadRef), {
+            title: "INVR-596 Harness hello",
+            branch: "chore/INVR-596-harness-hello",
+            pullRequests: [],
+          } as never),
+          Atom.initialValue(environmentThreadShells.threadWorkspaceAtom(threadRef), {
+            projectId,
+            worktreePath,
+          }),
+          Atom.initialValue(
+            environmentProjects.projectAtom(scopeProjectRef(environmentId, projectId)),
+            { workspaceRoot: "/code/invoyer" } as never,
+          ),
+          Atom.initialValue(liveStatus, {
+            isRepo: true,
+            refName: "chore/INVR-597-version-check",
+            headSha: undefined,
+            hasWorkingTreeChanges: false,
+            pr: null,
+          }),
+        ],
+      }),
+      {
+        [Symbol.dispose]() {
+          registry.dispose();
+        },
+      },
+    );
+    function Branch() {
+      return <p data-branch="">{useHarnessSession(threadRef)?.branch}</p>;
+    }
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <Branch />
+      </RegistryContext>,
+      { router: false },
+    );
+    expect(screen.container.querySelector("[data-branch]")?.textContent).toBe(expected);
   });
 });

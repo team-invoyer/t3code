@@ -180,7 +180,7 @@ export function NightQueueScreen() {
           </ListBox>
         ) : null}
         <Muted>
-          {gt`Started tickets run units one at a time, each on its own branch. Nothing is written to Invoyer until you click.`}
+          {gt`Units in their own worktree run in parallel. Nothing is written to Invoyer until you click.`}
         </Muted>
       </div>
       <div className="flex flex-col gap-2">
