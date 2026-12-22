@@ -360,6 +360,23 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
 });
 
+it("offers more agents only when there is one to add", async () => {
+  const ready = agent("claudeAgent", "Claude Code");
+  const cursor = agent("codex", "Cursor", {
+    instanceId: ProviderInstanceId.make("cursor"),
+    driver: ProviderDriverKind.make("cursor"),
+    ...notInstalled,
+  });
+  setup([ready]);
+  await using _screen = await mountWelcome();
+  expect(pageText()).toContain("Claude Code");
+  expect(pageText()).not.toContain("Add more agents");
+
+  await act(async () => setProviders([ready, cursor]));
+  await click("Add more agents");
+  expect(pageText()).toContain("Cursor");
+});
+
 it("signs in to Claude Code with a pasted code, opening claude.ai only when asked", async () => {
   setup([
     agent("claudeAgent", "Claude Code", signedOut),

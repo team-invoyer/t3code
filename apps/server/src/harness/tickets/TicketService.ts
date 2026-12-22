@@ -419,12 +419,13 @@ export const make = Effect.gen(function* () {
       const code = yield* validCode("comments", raw);
       const answer = yield* api.getComments(code, page).pipe(Effect.mapError(fromTracker));
       return {
-        comments: answer.comments.map((comment) => ({
-          id: comment.id,
-          body: comment.body,
-          authorName: comment.author.name,
-          createdAt: comment.created_at,
-          internal: comment.is_internal,
+        comments: answer.comments.map(({ id, createdAt, content }) => ({
+          id,
+          createdAt,
+          body: content?.body ?? "",
+          authorName: content?.authorName ?? "",
+          internal: content?.internal ?? false,
+          ...(content === null ? { unreadable: true } : {}),
         })),
         nextPage: answer.nextPage,
         total: answer.total,
@@ -442,14 +443,16 @@ export const make = Effect.gen(function* () {
         body: html,
       });
       if (isResult(written)) return { ...written, code };
-      const id = written.data?.id;
-      if (typeof id !== "number") return notConfirmed("Invoyer's answer names no comment.", code);
+      const id = InvoyerApi.commentId(written.data?.id);
+      if (id === null) return notConfirmed("Invoyer's answer names no comment.", code);
       let page: number | null = 1;
       for (let read = 0; page !== null && read < MAX_COMMENT_PAGES; read++) {
         const answer: Option.Option<InvoyerCommentsPage> = yield* api
           .getComments(code, page)
           .pipe(Effect.option);
-        if (Option.isNone(answer)) break;
+        if (Option.isNone(answer)) {
+          return notConfirmed("The ticket's comments could not be read back.", code);
+        }
         if (answer.value.comments.some((comment) => comment.id === id)) {
           return confirmed("Invoyer kept the comment.", code);
         }

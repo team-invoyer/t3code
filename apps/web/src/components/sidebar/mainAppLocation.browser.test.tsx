@@ -128,7 +128,7 @@ describe("main app return location", () => {
       router: false,
     });
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-    await settled(router, router.navigate({ href: "/settings/about" }));
+    await settled(router, router.navigate({ href: "/settings/access" }));
     await settled(router, router.navigate({ href: `/welcome#agents:${ENVIRONMENT_ID}` }));
 
     await userEvent.click(page.getByRole("button", { name: "Start without an agent" }));

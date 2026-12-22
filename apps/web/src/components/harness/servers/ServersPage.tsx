@@ -1,9 +1,12 @@
 import type { HarnessGateLogRow, HarnessGateSnapshot } from "@t3tools/contracts/harnessGate";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import { useNowSeconds } from "../accounts/AccountsPage";
 import {
@@ -40,10 +43,15 @@ function useStatusText() {
     })[status];
 }
 
-function timeLabel(atMs: number, nowSeconds: number, locale: string) {
+function timeLabel(
+  atMs: number,
+  nowSeconds: number,
+  timestampFormat: TimestampFormat,
+  locale: string,
+) {
   const date = new Date(atMs);
   return nowSeconds * 1000 - atMs < 20 * 3600 * 1000
-    ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date)
+    ? formatShortTimestamp(date.toISOString(), timestampFormat)
     : new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
 }
 
@@ -100,6 +108,7 @@ function HostGroup(props: {
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const client = useHarnessGateClient();
   const statusText = useStatusText();
   const trusted = props.snapshot.trusted.some((entry) => entry.host === props.host);
@@ -143,8 +152,8 @@ function HostGroup(props: {
       <HarnessBorderedList>
         {props.rows.map((row) => (
           <HarnessListRow key={`${row.at}-${row.threadId}-${row.command}`}>
-            <span className="w-10 shrink-0 font-mono text-2xs/4 text-label-tertiary">
-              {timeLabel(row.at, props.nowSeconds, locale)}
+            <span className="w-14 shrink-0 font-mono text-2xs/4 text-label-tertiary">
+              {timeLabel(row.at, props.nowSeconds, timestampFormat, locale)}
             </span>
             <span className="min-w-0 grow truncate font-mono text-label-secondary">
               {row.command}

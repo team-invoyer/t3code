@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { TicketsView, type TicketsViewProps } from "./TicketsView";
 
 function ticket(code: string, overrides: Partial<TicketSummary> = {}): TicketSummary {
@@ -113,6 +114,15 @@ describe("Tickets", () => {
     expect(onRefresh).toHaveBeenCalledOnce();
     expect(onDateChange).toHaveBeenCalledOnce();
   });
+
+  it("says when the offline list was synced in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      const failure = { unreachable: true, message: "timed out" };
+      await using screen = await render(<TicketsView {...props({ failure })} />);
+      return /showing list from .*?M?(?=[^\d:\sAPM]|$)/.exec(
+        screen.container.textContent ?? "",
+      )?.[0];
+    }));
 
   it("shows the empty day without totals or table", async () => {
     await using screen = await render(<TicketsView {...props({ tickets: [] })} />);

@@ -113,6 +113,25 @@ describe("Ticket detail", () => {
     expect(internal.className).toContain("border-warning");
   });
 
+  it("names a comment it cannot show, and a comment without an author", async () => {
+    await using screen = await render(
+      <TicketDetailView
+        {...props({
+          comments: [
+            comment({ id: 1, authorName: "" }),
+            comment({ id: 2, authorName: "", body: "", createdAt: "", unreadable: true }),
+          ],
+        })}
+      />,
+      { router: false },
+    );
+    const row = (id: number) => screen.container.querySelector(`[data-comment-id="${id}"]`)!;
+    expect(row(1).textContent).toContain("Unknown author");
+    expect(row(1).textContent).toContain("Pricing looks right on staging, thanks.");
+    expect(row(2).textContent).toBe("This comment can't be shown. Open it in Invoyer.");
+    await expect.element(page.getByText("Comments · 2")).toBeVisible();
+  });
+
   it("draws the stage bar from the stage number", async () => {
     const states = (container: HTMLElement) =>
       [...container.querySelectorAll("[data-part-state]")].map((part) =>

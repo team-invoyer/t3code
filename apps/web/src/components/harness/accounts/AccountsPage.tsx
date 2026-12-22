@@ -13,6 +13,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 
 import {
@@ -71,11 +72,12 @@ function WindowMeter(props: {
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const share = windowShare(props.window, props.nowSeconds);
   const tone = share >= 1 ? "destructive" : share >= props.warnAt ? "warning" : "success";
   const resets =
     props.window && props.window.resetsAt > props.nowSeconds
-      ? gt` · resets ${{ time: resetLabel(props.window.resetsAt, props.nowSeconds, locale) }}`
+      ? gt` · resets ${{ time: resetLabel(props.window.resetsAt, props.nowSeconds, timestampFormat, locale) }}`
       : "";
   return (
     <div className="flex flex-col gap-1">
@@ -266,6 +268,7 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
 function Headline({ list, nowSeconds }: { list: HarnessAccountList; nowSeconds: number }) {
   const gt = useGT();
   const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const trouble = accountInTrouble(list.accounts, nowSeconds);
   const next = roomiest(
     list.accounts.filter((account) => account.id !== trouble?.account.id),
@@ -282,7 +285,7 @@ function Headline({ list, nowSeconds }: { list: HarnessAccountList; nowSeconds: 
           : gt`${{ account: trouble.account.label }} needs a new token`;
   const notes = [
     reset && reset.resetsAt > nowSeconds
-      ? gt`resets ${{ time: resetLabel(reset.resetsAt, nowSeconds, locale) }}`
+      ? gt`resets ${{ time: resetLabel(reset.resetsAt, nowSeconds, timestampFormat, locale) }}`
       : null,
     next ? gt`moves to ${{ account: next.label }} at ${{ share: percent(list.switchAt) }}%` : null,
     ...list.accounts

@@ -846,36 +846,38 @@ function AgentsSection({
               {note}
             </p>
           ))}
-          <Collapsible open={showMore} onOpenChange={setMoreOpen}>
-            <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-              <RowIcon>
-                <PlusIcon className="size-4" />
-              </RowIcon>
-              <span
-                className={cn(
-                  "text-sm group-hover:text-foreground",
-                  listsAgents ? "text-muted-foreground" : "text-foreground",
-                )}
-              >
-                {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
-              </span>
-              {showMore ? null : <AgentLogoStack providers={available} />}
-              <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-                {available.map((provider) => (
-                  <AgentRow
-                    key={provider.instanceId}
-                    provider={provider}
-                    state={stateOf(provider)}
-                    compact
-                    action={actionFor(provider)}
-                  />
-                ))}
-              </div>
-            </CollapsiblePanel>
-          </Collapsible>
+          {available.length > 0 ? (
+            <Collapsible open={showMore} onOpenChange={setMoreOpen}>
+              <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+                <RowIcon>
+                  <PlusIcon className="size-4" />
+                </RowIcon>
+                <span
+                  className={cn(
+                    "text-sm group-hover:text-foreground",
+                    listsAgents ? "text-muted-foreground" : "text-foreground",
+                  )}
+                >
+                  {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
+                </span>
+                {showMore ? null : <AgentLogoStack providers={available} />}
+                <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+                  {available.map((provider) => (
+                    <AgentRow
+                      key={provider.instanceId}
+                      provider={provider}
+                      state={stateOf(provider)}
+                      compact
+                      action={actionFor(provider)}
+                    />
+                  ))}
+                </div>
+              </CollapsiblePanel>
+            </Collapsible>
+          ) : null}
           {isPrimary ? <CliPathSetup /> : null}
           {terminalSession !== null ? (
             <AgentInstallTerminal

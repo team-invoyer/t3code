@@ -1,7 +1,8 @@
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import type { HarnessPushSettings } from "@t3tools/contracts/settings";
-import { T, useGT, useLocale } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -15,12 +16,15 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import {
+  getClientSettings,
   updateClientSettings,
   usePrimarySettings,
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
 import { HarnessPage } from "../accounts/HarnessParts";
@@ -63,11 +67,18 @@ function Section(props: {
 function Row(props: {
   readonly label: string;
   readonly note?: ReactNode;
+  /** Moves the controls to a second line where they do not fit beside the label. */
+  readonly wraps?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-10 shrink-0 items-center gap-3 border-b border-border py-1.5">
-      <div className="flex min-w-0 grow items-center gap-2">
+    <div
+      className={cn(
+        "flex min-h-10 shrink-0 items-center gap-3 border-b border-border py-1.5",
+        props.wraps && "flex-wrap justify-end",
+      )}
+    >
+      <div className={cn("flex min-w-0 grow items-center gap-2", props.wraps && "basis-64")}>
         <p className="shrink-0 text-harness-nav font-medium text-label-primary">{props.label}</p>
         {props.note ? <p className="min-w-0 truncate text-label-secondary">{props.note}</p> : null}
       </div>
@@ -316,7 +327,7 @@ function ProjectsSection() {
     <Section
       id="projects"
       title={gt`Projects`}
-      note={gt`Every Invoyer project gets one folder in the root folder. You never pick a project folder by hand.`}
+      note={gt`Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.`}
     >
       <Row
         label={gt`Projects root folder`}
@@ -426,7 +437,8 @@ function TextSettingRow(props: {
 
 function OnePasswordSection() {
   const gt = useGT();
-  const locale = useLocale();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const client = useHarnessSettingsClient();
   const [error, setError] = useState<string | null>(null);
   const opPath = usePrimarySettings((settings) => settings.harnessOpPath);
@@ -452,11 +464,13 @@ function OnePasswordSection() {
               <>
                 <StatusDot tone="success">
                   {gt`Unlocked until ${{
-                    time: new Intl.DateTimeFormat(locale, {
-                      weekday: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }).format(new Date(status.unlockedUntil)),
+                    time: formatUpcomingTimestamp(
+                      status.unlockedUntil,
+                      timestampFormat,
+                      undefined,
+                      undefined,
+                      m,
+                    ),
                   }}`}
                 </StatusDot>
                 <Button
@@ -499,21 +513,54 @@ function OnePasswordSection() {
   );
 }
 
+/** Plain HTTP counts as unsupported: browsers refuse there without asking. */
+const notificationPermission = () =>
+  typeof Notification === "undefined" || !window.isSecureContext
+    ? "unsupported"
+    : Notification.permission;
+
+/** The answer can also change in the browser's own settings, which the page is not told about. */
+function onWindowFocus(listener: () => void) {
+  window.addEventListener("focus", listener);
+  return () => window.removeEventListener("focus", listener);
+}
+
 function NotificationsSection() {
   const gt = useGT();
   const mode = usePrimarySettings((settings) => settings.notificationMode);
-  const notify = mode === "notifications" || mode === "notifications-and-sound";
-  const sound = mode === "sound" || mode === "notifications-and-sound";
-  const set = (next: { notify: boolean; sound: boolean }) =>
+  const notify = hasDesktopNotifications(mode);
+  const permission = useSyncExternalStore(onWindowFocus, notificationPermission);
+  const [asking, setAsking] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const canAllow = notify && permission === "default";
+  const save = (change: { notify?: boolean; sound?: boolean }) => {
+    // Read now, not at render: Sound can change while the browser's question is open.
+    const current = getClientSettings().notificationMode;
+    const notify = change.notify ?? hasDesktopNotifications(current);
+    const sound = change.sound ?? hasNotificationSound(current);
     void updateClientSettings({
-      notificationMode: next.notify
-        ? next.sound
+      notificationMode: notify
+        ? sound
           ? "notifications-and-sound"
           : "notifications"
-        : next.sound
+        : sound
           ? "sound"
           : "off",
     });
+  };
+  // Browsers let a page ask only from a click. Some refuse by throwing.
+  const ask = async () => {
+    setAsking(true);
+    await settlePromise(() => Notification.requestPermission());
+    // Rendering again also reads the new permission.
+    setAsking(false);
+    return notificationPermission() === "granted";
+  };
+  const switchPush = async (on: boolean) => {
+    setRefused(false);
+    if (on && !(await ask())) setRefused(true);
+    else save({ notify: on });
+  };
   return (
     <Section
       id="notifications"
@@ -523,20 +570,40 @@ function NotificationsSection() {
       <Row
         label={gt`Push when something waits on you`}
         note={gt`Parked question batches, testing steps, PR review, merge and deploy OKs.`}
+        wraps={canAllow}
       >
-        <Switch
-          aria-label={gt`Push when something waits on you`}
-          checked={notify}
-          onCheckedChange={(checked) => set({ notify: checked, sound })}
-        />
+        {canAllow ? (
+          <Button size="xs-pill" variant="secondary" disabled={asking} onClick={() => void ask()}>
+            <T>Allow notifications</T>
+          </Button>
+        ) : null}
+        {permission === "unsupported" ? null : (
+          <Switch
+            aria-label={gt`Push when something waits on you`}
+            checked={notify}
+            onCheckedChange={(checked) => void switchPush(checked)}
+          />
+        )}
       </Row>
       <Row label={gt`Sound`} note={gt`Play a sound with each push on this Mac.`}>
         <Switch
           aria-label={gt`Sound`}
-          checked={sound}
-          onCheckedChange={(checked) => set({ notify, sound: checked })}
+          checked={hasNotificationSound(mode)}
+          onCheckedChange={(checked) => save({ sound: checked })}
         />
       </Row>
+      {permission === "denied" && (notify || refused) ? (
+        <p role="alert" className="py-2 text-destructive">
+          <T>
+            Notifications are blocked in this browser. Allow them in its settings for this site.
+          </T>
+        </p>
+      ) : null}
+      {permission === "unsupported" ? (
+        <p className="py-2 text-label-secondary">
+          {gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`}
+        </p>
+      ) : null}
     </Section>
   );
 }
@@ -557,6 +624,14 @@ function PhoneAlertsSection() {
       title={gt`Phone alerts`}
       note={gt`This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.`}
     >
+      <Row
+        label={gt`Phones and computers`}
+        note={gt`Pair a phone or another computer with this Mac, and see what is connected.`}
+      >
+        <Link to="/settings/connections" className="shrink-0 text-accent-text hover:underline">
+          <T>Environments →</T>
+        </Link>
+      </Row>
       <TextSettingRow
         label={gt`APNs key id`}
         note={gt`The 10-character id of the APNs key.`}

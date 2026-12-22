@@ -1506,23 +1506,6 @@ function OpenCommandPaletteDialog(props: {
     defaultAddProjectEnvironmentId,
   );
 
-  const openAddProjectFlow = () => {
-    switch (addProjectEntry.kind) {
-      case "connect-environment":
-        openConnectionSettings();
-        return;
-      case "choose-environment":
-        pushPaletteView({
-          addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
-          groups: addProjectEnvironmentGroups,
-        });
-        return;
-      case "choose-source":
-        startAddProjectSourceSelection(addProjectEntry.environmentId);
-        return;
-    }
-  };
-
   // The view an "Add project" intent opens to follows the environments as they
   // connect, so it resolves here instead of being fixed when the palette opened.
   const addProjectEntryGroups = (): ReadonlyArray<CommandPaletteGroup> => {
@@ -1923,30 +1906,11 @@ function OpenCommandPaletteDialog(props: {
   const addProjectAction: CommandPaletteActionItem = {
     kind: "action",
     value: "action:add-project",
-    searchTerms: [
-      "add project",
-      "folder",
-      "directory",
-      "browse",
-      "clone",
-      "remote",
-      "repository",
-      "repo",
-      "git",
-      ...sourceControlClients.definitions.flatMap((definition) =>
-        definition.pickerLabel
-          .toLowerCase()
-          .split(/[^a-z0-9]+/u)
-          .filter(Boolean),
-      ),
-      "url",
-      "environment",
-    ],
+    searchTerms: ["add project", "link project", "folder", "directory", "invoyer"],
     title: gt`Add project`,
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
     run: async () => {
-      openAddProjectFlow();
+      await navigate({ to: "/projects/new" });
     },
   };
   actionItems.push(addProjectAction);
@@ -2101,7 +2065,6 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  // Every group, so an archived project's thread still opens its own settings.
   const currentProjectGroup =
     (contextualProjectRef
       ? projectGroups.find((group) =>
@@ -2125,35 +2088,6 @@ function OpenCommandPaletteDialog(props: {
         <PinIcon className={ITEM_ICON_CLASS} />
       ),
       run: async () => toggleProjectGroupPin(currentProjectGroup),
-    });
-  }
-  const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
-  if (contextualProjectGroup) {
-    actionItems.push({
-      kind: "action",
-      value: "action:project-settings",
-      searchTerms: [
-        "project",
-        "settings",
-        "name",
-        "icon",
-        "scripts",
-        "model",
-        "workspace",
-        "grouping",
-        "checkout",
-        "remove",
-        "t3.json",
-      ],
-      title: gt`Project settings`,
-      description: contextualProjectGroup.displayName,
-      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({
-          to: "/projects/$projectKey",
-          params: { projectKey: contextualProjectGroup.projectKey },
-        });
-      },
     });
   }
 

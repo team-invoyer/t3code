@@ -1,8 +1,11 @@
 import type { HarnessRunCommand } from "@t3tools/contracts/harnessTools";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import {
   Dot,
@@ -20,15 +23,16 @@ import { useHarnessRead, useHarnessSource } from "./harnessSource";
 
 type GT = ReturnType<typeof useGT>;
 
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-
-function runStatusText(command: HarnessRunCommand, gt: GT): string {
+function runStatusText(
+  command: HarnessRunCommand,
+  timestampFormat: TimestampFormat,
+  gt: GT,
+): string {
   switch (command.status) {
     case "running":
       return command.startedAt === null
         ? gt`running`
-        : gt`running since ${{ time: clock(command.startedAt) }}`;
+        : gt`running since ${{ time: formatShortTimestamp(command.startedAt, timestampFormat) }}`;
     case "failed":
       return command.exitCode !== null
         ? gt`ended with code ${{ code: command.exitCode }}`
@@ -42,6 +46,7 @@ function runStatusText(command: HarnessRunCommand, gt: GT): string {
 export function RunPreviewScreen() {
   const gt = useGT();
   const source = useHarnessSource();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [runs, reload] = useHarnessRead("runCommands", (read) => read.runCommands());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +155,7 @@ export function RunPreviewScreen() {
                       command.status === "failed" ? "text-destructive" : "text-label-secondary",
                     )}
                   >
-                    {runStatusText(command, gt)}
+                    {runStatusText(command, timestampFormat, gt)}
                   </span>
                   <span className="flex w-26 shrink-0 justify-end gap-1.5">
                     {command.status === "running" ? (

@@ -236,6 +236,8 @@ export interface CommandPaletteItem {
   readonly threadRef?: ScopedThreadRef;
   /** Shown in place of the description when the match is not in the title. */
   readonly matchHint?: SearchMatchHint;
+  /** The branch it is searched by may be stale, so a match on it is not shown as its branch. */
+  readonly searchBranchMayBeStale?: boolean;
   readonly icon: ReactNode;
   readonly disabled?: boolean;
   readonly titleLeadingContent?: ReactNode;
@@ -548,6 +550,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
       },
       leadingContent ? { titleLeadingContent: leadingContent } : {},
       trailingContent ? { titleTrailingContent: trailingContent } : {},
+      thread.worktreePath === null ? { searchBranchMayBeStale: true } : {},
       // Last in its group: picking the thread already open does nothing.
       isCurrent ? { secondary: true } : {},
       {
@@ -727,7 +730,9 @@ export function filterCommandPaletteGroups(
       const wholeName = !item.secondary && phraseValues.size > 0 && isWholeNameMatch(match.quality);
       if (!wholeName && phraseValues.has(item.value)) continue;
       const matchHint = match.ranges.length === 0 ? match.explain?.() : undefined;
-      const result = matchHint ? { ...item, matchHint } : item;
+      const showHint =
+        matchHint !== undefined && !(matchHint.field === "branch" && item.searchBranchMayBeStale);
+      const result = showHint ? { ...item, matchHint } : item;
       (wholeName ? exactItems : items).push(result);
     }
     if (exactItems.length > 0) {

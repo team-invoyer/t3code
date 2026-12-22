@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { HarnessGateClientContext, type HarnessGateClient } from "./harnessGateClient";
 import { ServersPage } from "./ServersPage";
 
@@ -51,4 +52,38 @@ describe("Servers", () => {
     await expect.element(page.getByText("allowed for session")).toBeVisible();
     expect(page.getByText("KAS-042 production smoke").all()).toHaveLength(2);
   });
+
+  it("shows when a command ran in the chosen time format, inside its column", () =>
+    expectTimeFormatFollowed(async () => {
+      using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+      vi.setSystemTime(new Date("2026-12-22T14:00:00"));
+      const row = {
+        threadId: "t1",
+        command: "ssh forge@kasdar.lt uptime",
+        hosts: ["forge@kasdar.lt"],
+        status: "denied",
+        reason: null,
+        at: Date.parse("2026-12-22T12:48:00"),
+      } as const;
+      const client: HarnessGateClient = {
+        snapshot: { kind: "ready", value: { log: [row], trusted: [], allows: [] } },
+        distrust: async () => undefined,
+        revokeSession: async () => undefined,
+        sessionTitle: () => null,
+      };
+      await using screen = await render(
+        <HarnessGateClientContext.Provider value={client}>
+          <ServersPage />
+        </HarnessGateClientContext.Provider>,
+      );
+      const time = [...screen.container.querySelectorAll("span")].find((span) =>
+        /^\d+:\d\d/.test(span.textContent ?? ""),
+      );
+      if (time === undefined) throw new Error("No time on the row");
+      const text = document.createRange();
+      text.selectNodeContents(time);
+      expect(text.getClientRects()).toHaveLength(1);
+      expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(time.clientWidth);
+      return time.textContent;
+    }));
 });

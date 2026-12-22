@@ -23,10 +23,10 @@ export function HarnessTopBar({ title, subtitle, action }: HarnessTopBarProps) {
   return (
     <HarnessTitleBar className="gap-2.5" data-harness-topbar="">
       <h1 className="shrink-0 text-harness-title font-semibold text-label-primary">{title}</h1>
-      <p className="min-w-0 grow truncate text-label-secondary">{subtitle}</p>
+      <p className="min-w-0 flex-1 truncate text-label-secondary">{subtitle}</p>
       <button
         type="button"
-        className="flex h-6.5 w-69 shrink-0 cursor-pointer items-center gap-2 rounded-harness-row bg-secondary ps-2.5 pe-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex h-6.5 w-69 min-w-8 cursor-pointer items-center gap-2 rounded-harness-row bg-secondary ps-2.5 pe-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         aria-label={gt`Search`}
         onClick={() => openCommandPalette()}
       >

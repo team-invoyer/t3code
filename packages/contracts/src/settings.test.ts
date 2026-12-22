@@ -172,6 +172,15 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings notifications", () => {
+  it("notifies without sound by default and keeps a saved choice", () => {
+    expect(decodeClientSettings({}).notificationMode).toBe("notifications");
+    for (const saved of ["off", "sound", "notifications-and-sound"] as const) {
+      expect(decodeClientSettings({ notificationMode: saved }).notificationMode).toBe(saved);
+    }
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

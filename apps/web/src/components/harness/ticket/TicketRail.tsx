@@ -203,37 +203,45 @@ function Comments(props: TicketRailProps) {
         </T>
       ) : null}
       <ol className="flex flex-col gap-2.5">
-        {comments.map((comment) => (
-          <li
-            key={comment.id}
-            className={cn(
-              "flex flex-col gap-1",
-              comment.internal && "border-l-2 border-warning/45 pl-2.5",
-            )}
-            data-comment-id={comment.id}
-          >
-            <div className="flex items-center gap-1.5">
-              <p className="font-semibold text-label-primary">{comment.authorName}</p>
-              {comment.internal ? (
-                <span className="flex h-4 items-center rounded-lg bg-warning-subtle px-1.5 text-3xs font-medium text-warning">
-                  {gt({ context: "comment not visible to the client" })`Internal`}
-                </span>
-              ) : null}
-              <p className="grow text-right font-mono text-2xs text-label-tertiary">
-                <RelativeTime timestamp={comment.createdAt} />
-              </p>
-            </div>
-            <p
+        {comments.map((comment) =>
+          comment.unreadable === true ? (
+            <li key={comment.id} className="text-label-tertiary" data-comment-id={comment.id}>
+              {gt`This comment can't be shown. Open it in Invoyer.`}
+            </li>
+          ) : (
+            <li
+              key={comment.id}
               className={cn(
-                "leading-4.25 whitespace-pre-line",
-                comment.internal ? "text-label-secondary" : "text-label-primary",
+                "flex flex-col gap-1",
+                comment.internal && "border-l-2 border-warning/45 pl-2.5",
               )}
-              data-comment-body=""
+              data-comment-id={comment.id}
             >
-              {commentText(comment.body)}
-            </p>
-          </li>
-        ))}
+              <div className="flex items-center gap-1.5">
+                <p className="font-semibold text-label-primary">
+                  {comment.authorName === "" ? gt`Unknown author` : comment.authorName}
+                </p>
+                {comment.internal ? (
+                  <span className="flex h-4 items-center rounded-lg bg-warning-subtle px-1.5 text-3xs font-medium text-warning">
+                    {gt({ context: "comment not visible to the client" })`Internal`}
+                  </span>
+                ) : null}
+                <p className="grow text-right font-mono text-2xs text-label-tertiary">
+                  <RelativeTime timestamp={comment.createdAt} />
+                </p>
+              </div>
+              <p
+                className={cn(
+                  "leading-4.25 whitespace-pre-line",
+                  comment.internal ? "text-label-secondary" : "text-label-primary",
+                )}
+                data-comment-body=""
+              >
+                {commentText(comment.body)}
+              </p>
+            </li>
+          ),
+        )}
       </ol>
       <div className="flex flex-col gap-1.5 pt-0.5">
         <textarea

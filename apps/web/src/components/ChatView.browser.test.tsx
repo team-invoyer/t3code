@@ -7,6 +7,7 @@ import {
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
+  type VcsStatusStreamEvent,
 } from "@t3tools/contracts";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import {
@@ -15,7 +16,12 @@ import {
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { TICKET_WS_METHODS, TicketError, type TicketDetail } from "@t3tools/contracts/tickets";
+import {
+  TICKET_WS_METHODS,
+  TicketError,
+  type TicketCommentsPage,
+  type TicketDetail,
+} from "@t3tools/contracts/tickets";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -24,7 +30,9 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { refreshProjects } from "~/components/harness/HarnessDataProviders";
+import { refreshTicketsToday } from "~/components/harness/tickets/ticketsQuery";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -479,6 +487,214 @@ it("refreshProjects makes the mounted projects reader read the list again", asyn
 
   refreshProjects();
   await vi.waitFor(() => expect(lists).toBeGreaterThan(answered));
+});
+
+// The owner posts a comment again when it looks unposted, so a lost answer must not read as "Not posted".
+it("a ticket comment whose answer was lost reads as not confirmed", async () => {
+  using _environment = installFakeEnvironment([]);
+  using _get = answerRpc(TICKET_WS_METHODS.ticketsGet, () =>
+    Effect.succeed({
+      code: "KAS-042",
+      title: "Buyer journey",
+      stage: 6,
+      stageLabel: null,
+      blockedReason: null,
+      status: null,
+      project: null,
+      parentCode: null,
+      gameplan: null,
+      scope: null,
+      acceptanceCriteria: null,
+      testQaPlan: null,
+      flowchart: null,
+      estimatedHours: null,
+      loggedHours: null,
+      handoff: { blocks: [], parked: [], deviations: [], nextAction: null },
+    } satisfies TicketDetail),
+  );
+  using _comments = answerRpc(TICKET_WS_METHODS.ticketsComments, () =>
+    Effect.succeed({ comments: [], nextPage: null, total: 0 } satisfies TicketCommentsPage),
+  );
+  let end: Effect.Effect<never, TicketError> = Effect.interrupt;
+  using _post = answerRpc(TICKET_WS_METHODS.ticketsPostComment, () => end);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets/KAS-042"] }));
+  await router.load();
+  await using app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const box = page.getByRole("textbox", { name: "Comment to the client" });
+  const post = async () => {
+    await userEvent.fill(box, "Quick question");
+    await userEvent.click(page.getByRole("button", { name: "Post", exact: true }));
+  };
+  await post();
+  await expect.element(page.getByText(/^Not confirmed: /u)).toBeVisible();
+  // The draft goes, so a second click cannot post it twice.
+  await expect.element(box).toHaveValue("");
+  expect(app.container.textContent).not.toContain("Not posted");
+
+  end = Effect.fail(
+    new TicketError({ operation: "postComment", reason: "rejected", detail: "Invoyer said no" }),
+  );
+  await post();
+  await expect.element(page.getByText(/^Not posted: .*Invoyer said no/u)).toBeVisible();
+  await expect.element(box).toHaveValue("Quick question");
+});
+
+// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
+it("refreshTicketsToday makes the mounted plan reader read the plan again", async () => {
+  using _environment = installFakeEnvironment([]);
+  let reads = 0;
+  using _today = answerRpc(TICKET_WS_METHODS.ticketsToday, () => {
+    reads += 1;
+    return Effect.succeed([]);
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  // An earlier test may have left the shared query pending, which only a refresh replaces.
+  await vi.waitFor(
+    () => {
+      if (reads === 0) refreshTicketsToday();
+      expect(reads).toBeGreaterThan(0);
+    },
+    { timeout: 10_000 },
+  );
+  const answered = reads;
+
+  refreshTicketsToday();
+  await vi.waitFor(() => expect(reads).toBeGreaterThan(answered));
+});
+
+it.each([
+  // Pairing a phone or another computer exists on no other page.
+  ["/settings/connections", "/settings/connections"],
+  ["/settings/access?machine=m1", "/settings/access?machine=m1"],
+  ["/settings/devices", "/settings/devices"],
+  ["/settings/scheduled-tasks", "/settings/scheduled-tasks"],
+  ["/settings/voice#voice-raw-audio", "/settings/voice#voice-raw-audio"],
+  // The root route sends an interrupted SnapShot setup here.
+  ["/settings/snap-shot", "/settings/snap-shot"],
+  ["/settings/connections#authorized-clients", "/settings/access#authorized-clients"],
+  ["/settings", "/harness/settings"],
+  ["/settings/", "/harness/settings"],
+  ["/settings#theme", "/harness/settings"],
+  ["/settings/general#voice-raw-audio", "/harness/settings"],
+  ["/settings/providers?machine=m1", "/harness/settings"],
+  ["/settings/integrations/", "/harness/settings"],
+  // An anchor that moved to a page Resolver does not keep.
+  ["/settings/connections#theme", "/harness/settings"],
+  ["/projects/some-project", "/harness/settings"],
+])("the old settings link %s opens %s", async (link, href) => {
+  using _environment = installFakeEnvironment([]);
+  const router = getRouter(createMemoryHistory({ initialEntries: [link] }));
+  await router.load();
+  // The router follows a redirect in a second load.
+  await vi.waitFor(() => {
+    expect(router.state.location.href).toBe(href);
+    expect(router.state.matches.at(-1)).toMatchObject({
+      pathname: router.state.location.pathname,
+      status: "success",
+    });
+  });
+});
+
+it("search lists a session with the branch its folder is on now, not the one it was recorded with", async () => {
+  const recorded = "chore/INVR-596-harness-hello";
+  const inFolder = {
+    ...threadWithHistory("thread-in-folder", 1),
+    title: "INVR-597 Version check",
+    branch: recorded,
+  };
+  const alsoInFolder = {
+    ...threadWithHistory("thread-also-in-folder", 1),
+    title: "INVR-597 Second look",
+    branch: recorded,
+  };
+  const inWorktree = {
+    ...threadWithHistory("thread-in-worktree", 1),
+    title: "INVR-597 Own worktree",
+    branch: "chore/INVR-598-own-tree",
+    worktreePath: "/wt/invr-598",
+  };
+  using _environment = installFakeEnvironment([inFolder, alsoInFolder, inWorktree]);
+  const statusLoads = Promise.withResolvers<void>();
+  const folders: string[] = [];
+  using _status = answerRpc(WS_METHODS.subscribeVcsStatus, ({ cwd }: { cwd: string }) => {
+    folders.push(cwd);
+    return Stream.fromEffect(
+      Effect.promise(async () => {
+        await statusLoads.promise;
+        return {
+          _tag: "snapshot",
+          local: {
+            isRepo: true,
+            hasPrimaryRemote: false,
+            isDefaultRef: false,
+            refName: "chore/INVR-597-version-check",
+            hasWorkingTreeChanges: false,
+            workingTree: { files: [], insertions: 0, deletions: 0 },
+          },
+          remote: null,
+        } satisfies VcsStatusStreamEvent;
+      }),
+    ).pipe(Stream.concat(Stream.never));
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/projects"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  await act(() => openCommandPalette({}));
+  const search = page.getByRole("combobox");
+  const rowText = (title: string) =>
+    page.getByRole("option", { name: new RegExp(title) }).element().textContent;
+  await userEvent.fill(search, "INVR-597");
+  await expect.element(page.getByRole("option", { name: /Own worktree/ })).toBeVisible();
+  // Until the folder's status loads, no branch is better than a wrong one.
+  await vi.waitFor(() => {
+    expect(rowText("Own worktree")).toContain("chore/INVR-598-own-tree");
+    expect(rowText("Version check")).not.toContain("chore/");
+  });
+
+  statusLoads.resolve();
+  await vi.waitFor(() => {
+    expect(rowText("Version check")).toContain("chore/INVR-597-version-check");
+    expect(rowText("Second look")).toContain("chore/INVR-597-version-check");
+    expect(rowText("Own worktree")).toContain("chore/INVR-598-own-tree");
+  });
+  // The sessions in one folder share one status subscription.
+  expect(folders.filter((folder) => folder === "/workspace/render")).toHaveLength(1);
+
+  // The recorded branch still finds the session, but the row does not claim it.
+  await userEvent.fill(search, "INVR-596");
+  await vi.waitFor(() => {
+    expect(rowText("Version check")).toContain("chore/INVR-597-version-check");
+    expect(rowText("Version check")).not.toContain("INVR-596");
+  });
+  // A worktree keeps its recorded branch, so a match on it is still explained.
+  await userEvent.fill(search, "INVR-598");
+  await vi.waitFor(() =>
+    expect(rowText("Own worktree")).toContain("Branch: chore/INVR-598-own-tree"),
+  );
 });
 
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu

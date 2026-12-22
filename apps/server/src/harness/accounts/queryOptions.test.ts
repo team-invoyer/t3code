@@ -151,6 +151,24 @@ it.effect("adds the session rules when T3 set no system prompt", () =>
   }),
 );
 
+it.effect("only a main session is told to end its turns with the wrap-up card", () =>
+  Effect.gen(function* () {
+    for (const mainSession of [true, false]) {
+      const { systemPrompt } = yield* harnessQueryOptions(t3Options, {
+        token: "tok-a",
+        mainSession,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+      });
+      const append =
+        typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
+      assert.include(append, "mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite");
+      assert.strictEqual(append?.includes("mcp__ccd_turn__wrap_up"), mainSession);
+    }
+  }),
+);
+
 it.effect("a blank token never reaches query()", () =>
   Effect.gen(function* () {
     const error = yield* harnessQueryOptions(t3Options, {
@@ -338,6 +356,7 @@ it.effect("adds the ccd_* servers after the user's, on T3's address and sign-in"
       assert.deepStrictEqual(servers[name], {
         ...t3,
         url: `http://127.0.0.1:3773/mcp/ccd/${name}`,
+        ...(name === "ccd_turn" ? { alwaysLoad: true } : {}),
       });
       assert.include(options.allowedTools ?? [], `mcp__${name}__*`);
     }
