@@ -1,5 +1,8 @@
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
-import { T, useGT, useLocale, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import { StepRow } from "./StepRow";
 import { sessionTestingRun } from "./testingRun";
@@ -7,7 +10,7 @@ import { sessionTestingRun } from "./testingRun";
 /** The session's Testing tab, read-only: the owner answers each step in Chat or Interview. */
 export function SessionTestingRun({ list }: { readonly list: HarnessQuestionsList }) {
   const gt = useGT();
-  const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const run = sessionTestingRun(list.rows, list.truncated);
   if (run === null) {
     return (
@@ -20,7 +23,6 @@ export function SessionTestingRun({ list }: { readonly list: HarnessQuestionsLis
       </p>
     );
   }
-  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
   const passed = run.steps.filter((step) => step.state === "pass").length;
   const total = run.steps.length;
   const { signOff, production } = run;
@@ -47,7 +49,9 @@ export function SessionTestingRun({ list }: { readonly list: HarnessQuestionsLis
             <li key={step.n} className="contents">
               <StepRow
                 step={{ ...step, title: step.title === "" ? gt`Not asked yet` : step.title }}
-                {...(step.at === null ? {} : { at: time.format(step.at) })}
+                {...(step.at === null
+                  ? {}
+                  : { at: formatShortTimestamp(new Date(step.at).toISOString(), timestampFormat) })}
               />
             </li>
           ))}

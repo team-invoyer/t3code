@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { use, useRef, type ReactNode } from "react";
@@ -13,6 +14,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
 import { environmentProjects } from "~/state/projects";
 import { environmentThreadShells } from "~/state/threads";
@@ -141,6 +143,38 @@ describe("Session frame", () => {
     expect(strip.querySelector("[data-current]")?.textContent).toBe("Scoping");
     expect(strip.textContent).not.toContain("Testing");
     expect(screen.container.querySelector("aside")?.textContent).not.toContain("In testing");
+  });
+
+  it.each([
+    [1, "Scoping·Verified live"],
+    [7, "Scoping·Coding·Verified live"],
+    [9, "Scoping·Testing·Verified live"],
+    [12, "Scoping·Verified live"],
+    [13, "Scoping·Verified live"],
+  ])("puts one dot between the delivery stages it names at stage %i", async (stage, expected) => {
+    await using screen = await render(frame({ ticket: atStage(stage) }), { router: false });
+    const strip = screen.container.querySelector("[data-harness-delivery-strip]");
+    expect(strip?.textContent).toBe(expected);
+  });
+
+  it.each([
+    ["smoke", "[data-smoke-step]"],
+    ["interview", "[data-harness-question] time"],
+  ] as const)("shows times on %s in the chosen time format", async (startTab, selector) => {
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    const questions = questionsOf([asked(1, "smoke-step 3f9a2c1e 1/1 Step 1", "Pass")]);
+    const shown = async (timestampFormat: "12-hour" | "24-hour") => {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat });
+      await using screen = await render(frame({ startTab, questions }), { router: false });
+      return [...screen.container.querySelectorAll(selector)].map((row) => row.textContent);
+    };
+    const times = [...(await shown("24-hour")), ...(await shown("12-hour"))];
+    const half = times.length / 2;
+    expect(half).toBeGreaterThan(0);
+    for (const time of times.slice(0, half)) expect(time).toMatch(/1[01]:01(?!\s[AP]M)/);
+    for (const time of times.slice(half)) expect(time).toMatch(/1[01]:01\sAM/);
   });
 
   it("lists the session's testing run with each step's answer", async () => {

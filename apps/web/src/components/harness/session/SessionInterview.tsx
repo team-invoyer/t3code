@@ -2,9 +2,11 @@ import type {
   HarnessAskedQuestions,
   HarnessQuestionsList,
 } from "@t3tools/contracts/harnessQuestions";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 type Question = HarnessAskedQuestions["questions"][number];
 
@@ -17,16 +19,10 @@ const answerState = (row: HarnessAskedQuestions, question: Question) => {
 /** The session's Interview tab: everything it asked, oldest first. An open question is answered below. */
 export function SessionInterview({ list }: { readonly list: HarnessQuestionsList }) {
   const gt = useGT();
-  const locale = useLocale();
-  const time = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const at = (iso: string) => (
     <time dateTime={iso} className="shrink-0 text-2xs leading-4.5 text-label-tertiary">
-      {time.format(new Date(iso))}
+      {formatDateTimeTimestamp(iso, timestampFormat)}
     </time>
   );
   if (list.rows.length === 0) {

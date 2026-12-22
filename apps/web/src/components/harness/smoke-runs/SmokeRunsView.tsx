@@ -2,11 +2,13 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import { Button } from "~/components/ui/button";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { testingRuns, type TestingRun } from "../session/testingRun";
 import { runRows, type RunState } from "./smokeRunsModel";
@@ -62,14 +64,8 @@ function SmokeRunsTable({
   readonly list: HarnessQuestionsList;
 }) {
   const gt = useGT();
-  const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const navigate = useNavigate();
-  const time = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
   const rows = runRows(testingRuns(list.rows, list.truncated));
   const older = list.truncated ? (
     <p className="mt-3 text-xs text-label-secondary">
@@ -130,7 +126,7 @@ function SmokeRunsTable({
           <p role="columnheader" className="w-27.5 shrink-0">
             <T>Tree</T>
           </p>
-          <p role="columnheader" className="w-27.5 shrink-0">
+          <p role="columnheader" className="w-35 shrink-0">
             <T>Last asked</T>
           </p>
           <p role="columnheader" className="w-27.5 shrink-0" aria-label={gt`Session`} />
@@ -190,8 +186,12 @@ function SmokeRunsTable({
               >
                 {run.signOff?.tree.slice(0, 12)}
               </p>
-              <p role="cell" className="w-27.5 shrink-0 text-2xs text-label-secondary">
-                {time.format(run.askedAt)}
+              <p
+                role="cell"
+                className="w-35 shrink-0 text-2xs text-label-secondary"
+                data-run-time=""
+              >
+                {formatDateTimeTimestamp(new Date(run.askedAt).toISOString(), timestampFormat)}
               </p>
               <div role="cell" className="flex w-27.5 shrink-0 justify-end">
                 <Button

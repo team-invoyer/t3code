@@ -1,8 +1,10 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 
 import { render } from "../../../../test/render";
 import { SmokeRunsView } from "./SmokeRunsView";
@@ -71,6 +73,20 @@ describe("Testing runs", () => {
       ["bbbbbbbb", "KAS-042signed", "1 of 1", "You confirmed"],
     ]);
     expect(screen.container.textContent).not.toContain("Older runs aren't listed.");
+  });
+
+  it("shows when a run last asked in the chosen time format", async () => {
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    const rows = [ask("one", "smoke-step aaaaaaaa 1/1 One", "Pass")];
+    const shown = async (timestampFormat: "12-hour" | "24-hour") => {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat });
+      await using screen = await render(view(rows));
+      return screen.container.querySelector("[data-run-time]")?.textContent;
+    };
+    expect(await shown("24-hour")).toMatch(/10:\d\d$/);
+    expect(await shown("12-hour")).toMatch(/10:\d\d\sAM$/);
   });
 
   it("opens the run's session on its Testing tab", async () => {
