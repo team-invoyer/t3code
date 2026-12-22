@@ -280,7 +280,14 @@ export const make = Effect.gen(function* () {
       );
     }),
 
-    notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
+    notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (input) {
+      const chat =
+        input.nameChat === true && input.threadId !== null
+          ? yield* threads
+              .getThreadShell(ThreadId.make(input.threadId))
+              .pipe(Effect.orElseSucceed(() => null))
+          : null;
+      const item = chat === null ? input : { ...input, title: `${input.title}: ${chat.title}` };
       yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
       // Sessions an outage cut off go on by themselves, and offline no alert leaves this Mac.
       if (Option.isSome(push) && item.topic !== CLAUDE_UNREACHABLE_TOPIC) {

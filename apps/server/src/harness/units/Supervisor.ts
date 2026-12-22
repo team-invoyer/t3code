@@ -56,6 +56,15 @@ const SLOW_CHECK_EVERY = Duration.minutes(2);
 const CONTINUE_GAP = Duration.seconds(3);
 /** How soon to look again at a run whose failure is still being written. */
 const ENDING_EVERY = Duration.seconds(1);
+/** How long a wait nothing on screen explains stays quiet before the owner is told. */
+const STUCK_MS = 10 * 60 * 1000;
+/** Why a wait is stuck and what the owner can do; Resolver goes on trying meanwhile. */
+const STUCK = {
+  ending: "Its last turn was cut off but has not ended. Press Stop in it, then write in it.",
+  chat: "Resolver cannot read its last turn. Write in it to go on, or restart Resolver.",
+  accounts: "Resolver cannot read the accounts. Check them in Settings, or restart Resolver.",
+  start: "Resolver cannot start its next turn. Write in it to go on, or restart Resolver.",
+} as const;
 
 /** A cut run on hold, and what its thread needs to go on. */
 interface Cut extends CutRun {
@@ -64,6 +73,11 @@ interface Cut extends CutRun {
   readonly notBefore: number;
   /** The owner was told that no account has room for it. */
   dryTold: boolean;
+  /** Its next turn is being started right now, or the last try to start it failed. */
+  start: "idle" | "going" | "failed";
+  /** Since when it is stuck, and whether the owner was told; once per wait. */
+  stuckSince: number | null;
+  stuckTold: boolean;
 }
 
 interface Thread {
@@ -84,6 +98,9 @@ interface Thread {
   cut: Cut | null;
   /** Times in a row Claude was lost without progress in between. */
   cuts: number;
+  /** Times in a row an account that had refused it refused again, and the accounts that did. */
+  refusals: number;
+  readonly refusedOn: Set<string>;
 }
 
 export interface TurnSettled {
@@ -184,6 +201,8 @@ const make = Effect.gen(function* () {
         heldNoted: false,
         cut: null,
         cuts: 0,
+        refusals: 0,
+        refusedOn: new Set(),
       };
       threads.set(id, found);
     }
@@ -199,6 +218,14 @@ const make = Effect.gen(function* () {
     FiberSet.run(work)(quietly(what, effect)).pipe(Effect.asVoid);
 
   const dryTopic = (threadId: string) => `${ACCOUNTS_DRY_TOPIC}${threadId}`;
+  const stuckTopic = (threadId: string) => `cut_stuck:${threadId}`;
+
+  /** The thread made progress or is the owner's again: its next cut is a first one. */
+  const startCounts = (state: Thread) => {
+    state.cuts = 0;
+    state.refusals = 0;
+    state.refusedOn.clear();
+  };
 
   let reachEnvironment: NodeJS.ProcessEnv = yield* HostProcess.Environment;
   let watching = false;
@@ -230,6 +257,33 @@ const make = Effect.gen(function* () {
       threadId,
     });
 
+  const tellStuck = (threadId: string, why: string) =>
+    engine.notifyOwner({
+      topic: stuckTopic(threadId),
+      title: "A session is stuck waiting",
+      body: why,
+      threadId,
+      nameChat: true,
+    });
+
+  /** `why` is null while the wait is one the owner can see the reason for. */
+  const noteStuck = Effect.fn("HarnessSupervisor.noteStuck")(function* (
+    cut: Cut,
+    now: number,
+    why: string | null,
+  ) {
+    if (why === null) {
+      const told = cut.stuckSince !== null && cut.stuckTold;
+      cut.stuckSince = null;
+      if (told) yield* engine.withdrawOwnerNotice(stuckTopic(cut.threadId));
+      return;
+    }
+    cut.stuckSince ??= now;
+    if (cut.stuckTold || now - cut.stuckSince < STUCK_MS) return;
+    yield* tellStuck(cut.threadId, why);
+    cut.stuckTold = true;
+  });
+
   /**
    * The wait is over; `cut` may have been replaced by a newer one while the caller looked. Each
    * step runs whatever became of the one before, so a coordinator always hears the outcome.
@@ -243,11 +297,15 @@ const make = Effect.gen(function* () {
       "withdrawing an account notice",
       engine.withdrawOwnerNotice(dryTopic(cut.threadId)),
     );
+    yield* quietly(
+      "withdrawing a stuck notice",
+      engine.withdrawOwnerNotice(stuckTopic(cut.threadId)),
+    );
     yield* quietly("reporting a cut run", engine.releaseCut(cut));
   });
 
   const letGo = Effect.fn("HarnessSupervisor.letGo")(function* (state: Thread, cut: Cut) {
-    if (state.cut === cut) state.cuts = 0;
+    if (state.cut === cut) startCounts(state);
     yield* endCut(state, cut);
   });
 
@@ -265,21 +323,25 @@ const make = Effect.gen(function* () {
   });
 
   const goOn = Effect.fn("HarnessSupervisor.goOn")(function* (state: Thread, cut: Cut) {
-    // The next turn opens under the account that has room now.
-    if (cut.reason === "limit" || cut.dryTold) yield* engine.reopenSession(cut.threadId);
-    // Continue first: if that fails, the wait stays and the next look tries again.
-    yield* engine.continueCut(cut, cut.reason);
+    // Reopening the session again would close the turn that is just starting in it.
+    if (cut.start === "going") return;
+    cut.start = "going";
+    yield* Effect.gen(function* () {
+      // The next turn opens under the account that has room now.
+      if (cut.reason === "limit" || cut.dryTold) yield* engine.reopenSession(cut.threadId);
+      // Continue first: if that fails, the wait stays and the next look tries again.
+      yield* engine.continueCut(cut, cut.reason);
+    }).pipe(Effect.onError(() => Effect.sync(() => void (cut.start = "failed"))));
     yield* endCut(state, cut);
   });
 
+  /** Where the run stands; null when unreadable. */
   const standingOf = (cut: CutRun) =>
     engine
       .cutStanding(cut)
       .pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Resolver supervisor: cut run unreadable", cause).pipe(
-            Effect.as("held" as const),
-          ),
+          Effect.logWarning("Resolver supervisor: cut run unreadable", cause).pipe(Effect.as(null)),
         ),
       );
 
@@ -316,13 +378,30 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const ready: Array<ReturnType<typeof heldCuts>[number]> = [];
       for (const { state, cut } of heldCuts()) {
-        const standing = yield* standingOf(cut);
-        if (standing === "over") yield* letGo(state, cut);
-        if (standing !== "ready" || cut.notBefore > now) continue;
-        const room = yield* roomFor(cut);
+        const standing = cut.start === "going" ? "going" : yield* standingOf(cut);
+        if (standing === "over") {
+          yield* letGo(state, cut);
+          continue;
+        }
+        const room = standing === "ready" && cut.notBefore <= now ? yield* roomFor(cut) : undefined;
+        // It may have gone on or been replaced while this looked.
+        if (state.cut !== cut) continue;
+        const cannotStart =
+          cut.start === "going" || (cut.start === "failed" && room?._tag === "Account");
+        const why =
+          standing === "ending"
+            ? STUCK.ending
+            : standing === null
+              ? STUCK.chat
+              : room === null
+                ? STUCK.accounts
+                : cannotStart
+                  ? STUCK.start
+                  : null;
+        yield* quietly("telling of a stuck wait", noteStuck(cut, now, why));
         if (room?._tag === "NoEligibleAccount") yield* giveUp(state, cut);
         else if (room?._tag === "Wait") yield* tellDry(cut);
-        else if (room !== null) ready.push({ state, cut });
+        else if (room?._tag === "Account") ready.push({ state, cut });
       }
       if (ready.length > 0) {
         const answers = yield* reach
@@ -363,11 +442,12 @@ const make = Effect.gen(function* () {
     run: CutRun,
     needs: SessionNeeds,
     reason: CutReason,
-    /** Times in a row Claude was lost; a limit is an answer from Claude. */
+    /** Times in a row, counted apart for each reason; a limit is an answer from Claude. */
     tries: number,
   ) {
     const state = thread(run.threadId);
-    state.cuts = tries;
+    state.cuts = reason === "limit" ? 0 : tries;
+    if (reason === "limit") state.refusals = tries;
     state.cut = {
       threadId: run.threadId,
       runId: run.runId,
@@ -375,6 +455,9 @@ const make = Effect.gen(function* () {
       needs,
       notBefore: (yield* Clock.currentTimeMillis) + (CUT_HOLD_MINUTES[tries - 1] ?? 0) * 60 * 1000,
       dryTold: state.cut?.dryTold ?? false,
+      start: "idle",
+      stuckSince: null,
+      stuckTold: false,
     };
     if (watching) return;
     watching = true;
@@ -386,17 +469,27 @@ const make = Effect.gen(function* () {
     threadId: string,
     needs: SessionNeeds,
   ) {
-    const runId = yield* engine
-      .lastFailedRun(threadId)
-      .pipe(Effect.retry({ schedule: Schedule.spaced(CHECK_EVERY), times: QUICK_CHECKS }));
+    const find = engine.lastFailedRun(threadId);
+    const runId = yield* find.pipe(
+      Effect.retry({ schedule: Schedule.spaced(CHECK_EVERY), times: QUICK_CHECKS }),
+      Effect.catch(() =>
+        quietly("telling of a stuck wait", tellStuck(threadId, STUCK.chat)).pipe(
+          // oxlint-disable-next-line t3code/no-unbounded-retry -- a stored wait must not be dropped; forked in the service scope, so only shutdown ends it
+          Effect.andThen(find.pipe(Effect.retry(Schedule.spaced(SLOW_CHECK_EVERY)))),
+          Effect.tap(() =>
+            quietly("withdrawing a stuck notice", engine.withdrawOwnerNotice(stuckTopic(threadId))),
+          ),
+        ),
+      ),
+    );
     // A newer run was cut off meanwhile and waits in its place.
     if (thread(threadId).cut !== null) return;
     if (runId === null) {
       yield* router.setWaiting(threadId, null);
       return yield* engine.withdrawOwnerNotice(dryTopic(threadId));
     }
-    yield* hold({ threadId, runId }, needs, "limit", 0);
-    yield* router.setWaiting(threadId, needs, { runId, reason: "limit", tries: 0 });
+    yield* hold({ threadId, runId }, needs, "limit", 1);
+    yield* router.setWaiting(threadId, needs, { runId, reason: "limit", tries: 1 });
   });
 
   /** After a turn refused for a limit: on another account at once, or on hold until one has room. */
@@ -413,11 +506,13 @@ const make = Effect.gen(function* () {
     });
     if (relocation === null) return yield* giveUp(state, cut);
     if (relocation._tag === "Wait") return yield* tellDry(cut);
+    // An account that keeps refusing: the watch sends it on when its time has come.
+    if (cut.notBefore > (yield* Clock.currentTimeMillis)) return;
     yield* background(
       "continuing after a limit",
       Effect.gen(function* () {
         let standing = yield* standingOf(cut);
-        while (standing === "ending" && state.cut === cut) {
+        while (standing === "ending" && state.cut === cut && !cut.stuckTold) {
           yield* Effect.sleep(ENDING_EVERY);
           standing = yield* standingOf(cut);
         }
@@ -550,7 +645,7 @@ const make = Effect.gen(function* () {
       if (state.cut?.reason === "limit") yield* settleLimit(state, state.cut, input.fill);
       return;
     }
-    state.cuts = 0;
+    startCounts(state);
     if (state.accountId !== null) {
       if (input.authFailed) yield* router.markNeedsSignIn(state.accountId);
       else if (!input.isError) yield* router.markSignedIn(state.accountId);
@@ -672,17 +767,25 @@ const make = Effect.gen(function* () {
           return true;
         });
         reachEnvironment = input.environment;
-        if (limit) return yield* wait("limit", 0);
         // A run cut while another still waited is not one this wait started.
-        const tries = state.cut !== null || input.workedMs >= PROGRESS_MS ? 1 : state.cuts + 1;
+        const replaces = state.cut !== null && state.cut.start !== "going";
+        if (replaces || input.workedMs >= PROGRESS_MS) startCounts(state);
+        const account = state.accountId ?? "";
+        // Going through the accounts is no loop; coming back to one that refused is.
+        const again = state.refusals === 0 || state.refusedOn.has(account) ? 1 : 0;
+        const tries = limit ? state.refusals + again : state.cuts + 1;
+        if (limit) state.refusedOn.add(account);
         if (tries > CUT_HOLD_MINUTES.length) {
+          startCounts(state);
           yield* tellStopped(
             input.threadId,
-            `It lost Claude ${tries} times in a row right after it continued. Write in it to go on.`,
+            limit
+              ? "Claude refused it for a usage limit again and again, though its account showed room. Write in it to go on."
+              : `It lost Claude ${tries} times in a row right after it continued. Write in it to go on.`,
           );
           return false;
         }
-        return yield* wait("unreachable", tries);
+        return yield* wait(limit ? "limit" : "unreachable", tries);
       },
       Effect.catchCause((cause) =>
         Effect.logError("Resolver supervisor: putting a cut run on hold", cause).pipe(
