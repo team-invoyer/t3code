@@ -18,7 +18,12 @@ import { chatStep } from "../../../../test/chatSteps";
 import { render } from "../../../../test/render";
 import type { ChatAtStep } from "../steps/nextSteps";
 import type { WaitingItem } from "./waitingModel";
-import { cardWaitingItems, serverWaitingItems, useWaitingItems } from "./waitingSources";
+import {
+  cardWaitingItems,
+  parkedNotes,
+  serverWaitingItems,
+  useWaitingItems,
+} from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
@@ -125,6 +130,7 @@ function setup() {
   const onDismissNotice = vi.fn(async () => {});
   const ui = (
     <WaitingView
+      answer="told"
       chats={[waiting("coord", "KAS-042")]}
       aside={[]}
       settings={[]}
@@ -263,6 +269,57 @@ describe("Waiting on you", () => {
     ).toEqual(["push:busy", "claude_unreachable", "accounts_dry:busy"]);
   });
 
+  it("a listed chat's row says that questions are parked there too, once", async () => {
+    const parked = (ticket: string, questions: number, threadId: string) =>
+      ({ kind: "parked", ticket, questions, units: ["U3"], threadId }) as const;
+    const blocked: ChatAtStep = {
+      ...waiting("blocked", "KAS-044"),
+      chat: chatStep("blocked", { kind: "unblock", reason: "2 parked questions" }),
+    };
+    const chats = [
+      // Two chats on one ticket: the batch belongs to the one its sub-sessions report to.
+      waiting("side", "KAS-042"),
+      waiting("coord", "KAS-042"),
+      waiting("moved", "KAS-043"),
+      blocked,
+    ];
+    const server: ReadonlyArray<HarnessWaitingServerItem> = [
+      parked("KAS-042", 3, "coord"),
+      parked("KAS-043", 1, "gone"),
+      parked("KAS-044", 2, "blocked"),
+    ];
+    function Probe() {
+      const gt = useGT();
+      const environmentId = EnvironmentId.make("env-1");
+      const shells = chats.map(({ shell }) => shell);
+      return (
+        <WaitingView
+          answer="told"
+          chats={chats}
+          notes={parkedNotes(server, chats, environmentId, gt)}
+          aside={[]}
+          settings={[]}
+          items={serverWaitingItems(server, chats, shells, environmentId, gt)}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+          onDismissNotice={async () => {}}
+        />
+      );
+    }
+    await using screen = await render(<Probe />);
+    const rows = [...screen.container.querySelectorAll("[data-harness-chat-step]")].map(
+      (row) => row.textContent?.match(/\d+ parked questions?/gu) ?? [],
+    );
+    expect(rows).toEqual([
+      [],
+      ["3 parked questions"],
+      ["1 parked question"],
+      ["2 parked questions"],
+    ]);
+    expect(screen.container.querySelector("[data-harness-waiting-item]")).toBeNull();
+  });
+
   it("lists a folder's settings only when no open chat waits for them", async () => {
     const environmentId = EnvironmentId.make("env-a");
     const shell = (id: string, archivedAt: string | null = null) => ({
@@ -314,6 +371,7 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
+          answer="told"
           chats={[]}
           aside={[]}
           settings={[]}
@@ -346,6 +404,7 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
+          answer="told"
           chats={[]}
           aside={[]}
           settings={[]}
@@ -376,6 +435,7 @@ describe("Waiting on you", () => {
       const gt = useGT();
       return (
         <WaitingView
+          answer="told"
           chats={[]}
           aside={[]}
           settings={[]}

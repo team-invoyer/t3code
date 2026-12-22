@@ -12,7 +12,7 @@ import { part, plural, useGT } from "gt-react";
 import { useQuietThreadShells } from "~/state/entities";
 
 import { ticketCodeOf } from "../shell/sidebarSessions";
-import type { ChatAtStep } from "../steps/nextSteps";
+import { type ChatAtStep, keyOf } from "../steps/nextSteps";
 import { type HarnessWaitingServerData, WAITING_GROUPS, type WaitingItem } from "./waitingModel";
 
 type GT = ReturnType<typeof useGT>;
@@ -95,6 +95,45 @@ function settingsWaitingItems(
     }));
 }
 
+type Parked = Extract<HarnessWaitingServerItem, { readonly kind: "parked" }>;
+
+const parkedText = (count: number, gt: GT) =>
+  gt`${plural({ count }, { one: part`${{ count }} parked question`, other: part`${{ count }} parked questions` })}`;
+
+/** The listed chat that a batch of parked questions belongs to: its coordinator, else its ticket's. */
+function parkedIn(
+  item: Parked,
+  waiting: ReadonlyArray<ChatAtStep>,
+  environmentId: EnvironmentId,
+): ChatAtStep | null {
+  const chats = waiting.filter(
+    ({ shell }) =>
+      shell.environmentId === environmentId &&
+      (shell.id === item.threadId || ticketCodeOf(shell) === item.ticket),
+  );
+  return chats.find(({ shell }) => shell.id === item.threadId) ?? chats[0] ?? null;
+}
+
+/** Parked questions of chats that are listed for something else, by chat. */
+export function parkedNotes(
+  items: ReadonlyArray<HarnessWaitingServerItem>,
+  waiting: ReadonlyArray<ChatAtStep>,
+  environmentId: EnvironmentId | null,
+  gt: GT,
+): ReadonlyMap<string, string> {
+  return new Map(
+    items.flatMap((item) => {
+      const chat =
+        item.kind === "parked" && environmentId !== null
+          ? parkedIn(item, waiting, environmentId)
+          : null;
+      return item.kind !== "parked" || chat === null
+        ? []
+        : [[keyOf(chat.shell), parkedText(item.questions, gt)] as const];
+    }),
+  );
+}
+
 /** The server's board, notices and connection items, opened in their chats. */
 export function serverWaitingItems(
   items: ReadonlyArray<HarnessWaitingServerItem>,
@@ -112,10 +151,8 @@ export function serverWaitingItems(
     );
     return session === undefined ? null : ticketCodeOf(session);
   };
-  const listed = new Set(
-    waiting.flatMap(({ shell }) =>
-      shell.environmentId === environmentId ? [shell.id, ticketCodeOf(shell)] : [],
-    ),
+  const listed = new Set<string>(
+    waiting.flatMap(({ shell }) => (shell.environmentId === environmentId ? [shell.id] : [])),
   );
   const branches = new Map<string, Array<string>>();
   for (const item of items) {
@@ -125,14 +162,15 @@ export function serverWaitingItems(
   return items.flatMap((item): ReadonlyArray<WaitingItem> => {
     switch (item.kind) {
       case "parked":
-        if (listed.has(item.ticket)) return [];
+        // Its row says so then.
+        if (parkedIn(item, waiting, environmentId) !== null) return [];
         return [
           {
             id: `parked:${item.ticket}`,
             group: "bookkeeping",
             icon: "question",
             ticket: item.ticket,
-            title: gt`${{ count: item.questions }} parked questions`,
+            title: parkedText(item.questions, gt),
             detail: item.units.join(", "),
             since: null,
             action: { type: "thread", label: gt`Open chat`, thread: thread(item.threadId) },
@@ -165,9 +203,7 @@ export function serverWaitingItems(
           },
         ];
       case "notice":
-        if (item.threadId !== null && listed.has(item.threadId as EnvironmentThreadShell["id"])) {
-          return [];
-        }
+        if (item.threadId !== null && listed.has(item.threadId)) return [];
         return [
           {
             id: `notice:${item.id}`,

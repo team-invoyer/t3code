@@ -23020,6 +23020,8 @@
   "5ae7fd1fc9c3f5a9": "System",
   "2d72e348cd7dadaf": "24-hour",
   "b75edcf79be6e81d": "12-hour",
+  "ffc2957424ad927e": "Connection lost",
+  "466ab36cd6943b28": "No answer about your chats",
   "aee46d287cd4fd66": [["count"], " waiting on you in sub-sessions"],
   "c39baaebdbed8fc4": ["Sub-sessions of ", ["name"]],
   "61a446f3ad06be3b": "Open sessions",
@@ -23360,7 +23362,11 @@
   "50c6e5a23e25b3f7": "You did not confirm the production check.",
   "40ef9a46a8791389": "The production check is waiting for your confirmation in Chat.",
   "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
+  "b2828507d8136865": ["PR #", ["number"], " is merged, but its chat does not know"],
+  "27442ebe5e02cc77": "Write to the chat, so that it goes on with shipping.",
   "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
+  "e1e9944044368316": "Reading the latest commit…",
+  "5a9cbb5723917d8c": ["Latest commit ", ["commit"]],
   "01b6862dda9e3628": [
     {
       "t": "span",
@@ -23665,6 +23671,7 @@
   "99ec64e6f176e9c3": "unconfirmed?",
   "8b74c51d69e378c7": "Not planned today",
   "2c2b24a14425fd39": "Nothing waits on you",
+  "2226694c3dd84ed7": "Not every ticket could be read",
   "c339798b548e1c46": [
     [
       "count",
@@ -23705,6 +23712,12 @@
   "dd0965676ab2e147": ["You: ", ["step"]],
   "193718599a7bfe7e": ["Working · step ", ["step"], " of ", ["of"]],
   "99d66bb16d62a1e1": "Live sessions",
+  "c5b27cd8c5ffa7e8": "Reading the chats…",
+  "7e05c245f67baff1": "Invoyer did not give some chats' tickets, so more may wait.",
+  "5732674eed5f2e36": "Resolver did not say what waits on you.",
+  "b0638a1ee16d225f": "Resolver did not say it for every chat, so more may wait.",
+  "63ab5966d23ca2e8": "What waits on you shows again once it is back.",
+  "be3df42ba8779ea8": "The connection is lost; this is what waited before.",
   "a46e8c8722669f88": "All clear",
   "74761f6fd5ef6749": "Doing now",
   "8951fc74cc2eb122": "Session",
@@ -23754,6 +23767,16 @@
   "a786c6189a41619f": "Reading usage…",
   "876287577a7f10a6": "This server does not report usage by ticket and session yet.",
   "723de7a38d8147b4": "every chat with its next step",
+  "ca2432740689807d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " parked question"],
+        "other": [["count"], " parked questions"]
+      }
+    ]
+  ],
   "c4e8a88982e29031": ["Chats ", ["count"]],
   "c9b92048cab4ade4": ["Bookkeeping ", ["count"]],
   "d0ce484f794ecea0": ["All ", ["count"]],
@@ -23893,7 +23916,6 @@
     " wait until you approve these hooks and permissions as they are now."
   ],
   "0136f00271789dd2": "Approve settings",
-  "9a199db0085aec8a": [["count"], " parked questions"],
   "624d9c2b83b25f74": "Push waits for your click",
   "1589c02f35652312": "Production testing passed · confirm it",
   "7a9a043fe7c9e2b8": "Testing passed · confirm to unlock push",

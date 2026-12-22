@@ -19,6 +19,7 @@ const QUIET: ChatFacts = {
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
   code: "INVR-598",
+  carried: true,
   failed: false,
   stage,
   stageLabel: "In testing",
@@ -211,10 +212,28 @@ const TABLE: ReadonlyArray<
     { ...stage(5), note: "No account may run it now." } as HarnessNextStep,
     true,
   ],
+  [
+    "8 another chat carries the ticket",
+    { ticket: { ...ticket(8), carried: false } },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "8 but its own pull request is still its own",
+    { ticket: { ...ticket(8), carried: false }, pullRequest },
+    MERGE,
+    true,
+  ],
+  [
+    "8 and it can't tell before the ticket is read",
+    { ticket: { code: "INVR-598", carried: false, failed: false }, pullRequest },
+    { kind: "unread", ticket: "INVR-598", failed: false },
+    false,
+  ],
   ["9 verified live", { ticket: ticket(12) }, { kind: "done" }, false],
   [
     "- a ticket Invoyer did not give",
-    { ticket: { code: "INVR-598", failed: true } },
+    { ticket: { code: "INVR-598", carried: true, failed: true } },
     { kind: "unread", ticket: "INVR-598", failed: true },
     false,
   ],

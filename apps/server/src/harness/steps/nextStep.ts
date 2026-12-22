@@ -36,10 +36,18 @@ export interface ChatFacts {
   } | null;
   /** When the owner last wrote here, or settled its question elsewhere. */
   readonly ownerActedAt: number | null;
-  /** Without a stage until Invoyer gave it; `failed` once it did not. */
+  /**
+   * Without a stage until Invoyer gave it; `failed` once it did not. Of several chats on a ticket
+   * only the one that carries it takes a step from the stage.
+   */
   readonly ticket:
-    | ({ readonly code: string; readonly failed: boolean } & Partial<TicketStanding>)
+    | ({
+        readonly code: string;
+        readonly carried: boolean;
+        readonly failed: boolean;
+      } & Partial<TicketStanding>)
     | null;
+  /** Its own; null in all but one of the chats that have the same one. */
   readonly pullRequest:
     | ({ readonly number: number } & Pick<
         ThreadPullRequestSnapshot,
@@ -119,9 +127,11 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
   }
   if (ticket === null) return resting;
   if (merge !== null) return merge;
-  if (ticket.stage === undefined) {
+  // Whether an open pull request can be merged depends on the stage too.
+  if (ticket.stage === undefined && (ticket.carried || facts.pullRequest?.state === "open")) {
     return { kind: "unread", ticket: ticket.code, failed: ticket.failed };
   }
+  if (!ticket.carried || ticket.stage === undefined) return resting;
   if (ticket.stage === TICKET_STAGE_BLOCKED) {
     return { kind: "unblock", reason: ticket.blockedReason ?? null };
   }

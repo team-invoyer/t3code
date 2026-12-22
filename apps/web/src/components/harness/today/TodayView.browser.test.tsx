@@ -65,6 +65,7 @@ const TICKETS = [
 function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
   return {
     dayLabel: "Monday, December 14",
+    answer: "told",
     chats: CHATS,
     steps: new Map([
       ...CHATS.map(({ chat: at, shell }) => [shell.issues![0]!.key, at] as const),

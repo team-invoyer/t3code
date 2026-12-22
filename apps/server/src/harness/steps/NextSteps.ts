@@ -99,30 +99,50 @@ const nearest = (shell: Shell, shells: Known["shells"], is: (candidate: Shell) =
 const rootOf = (shell: Shell, shells: Known["shells"]) =>
   nearest(shell, shells, ({ lineage }) => isListedThreadLineage(lineage));
 
-/**
- * The one chat that carries each open ticket: its newest coordinator, else its newest fork. A
- * coordinator that moved to another account leaves the older one open, which must not ask twice.
- */
-function ticketChats(shells: Known["shells"]): ReadonlyMap<string, Shell> {
+const activeAt = (shell: Shell) =>
+  Math.max(
+    ...[
+      shell.createdAt,
+      shell.latestUserAuthoredMessageAt,
+      shell.latestRunRequestedAt,
+      shell.latestRunCompletedAt,
+    ].map(ms),
+  );
+
+/** For each key, the one of its chats that was active last. */
+function lastActive(shells: Iterable<Shell>, keyOf: (shell: Shell) => string | null) {
   const found = new Map<string, Shell>();
-  const newer = (a: Shell, b: Shell) => {
-    const roots =
-      Number(a.lineage.parentThreadId === null) - Number(b.lineage.parentThreadId === null);
-    return roots === 0 ? ms(a.createdAt) > ms(b.createdAt) : roots > 0;
-  };
-  for (const shell of shells.values()) {
-    const code = isListedThreadLineage(shell.lineage) ? ticketCodeOf(shell) : null;
-    if (code === null) continue;
-    const seen = found.get(code);
-    if (seen === undefined || newer(shell, seen)) found.set(code, shell);
+  for (const shell of shells) {
+    const key = isListedThreadLineage(shell.lineage) ? keyOf(shell) : null;
+    if (key === null) continue;
+    const seen = found.get(key);
+    if (seen === undefined || activeAt(shell) > activeAt(seen)) found.set(key, shell);
   }
   return found;
 }
+
+/**
+ * The one chat that carries what each open ticket's stage says. Whatever a chat asks itself and
+ * the pull request it has stay with it, whichever chat carries the ticket.
+ */
+const ticketChats = (shells: Known["shells"]): ReadonlyMap<string, Shell> =>
+  lastActive(shells.values(), ticketCodeOf);
+
+const pullRequestOf = (shell: Shell) => visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
+/** Only chats on the same ticket can take a pull request's step from each other. */
+const pullRequestKey = (shell: Shell) => {
+  const link = pullRequestOf(shell);
+  const code = ticketCodeOf(shell);
+  return link === undefined || code === null
+    ? null
+    : `${code} ${link.host}/${link.repository}#${link.number}`.toLowerCase();
+};
 
 export function chatSteps(known: Known, now: number): ReadonlyMap<string, HarnessChatStep> {
   const { shells } = known;
   const chats = [...shells.values()].filter(isChat);
   const carriers = ticketChats(shells);
+  const pullRequests = lastActive(shells.values(), pullRequestKey);
   const running = (shell: Shell) =>
     shell.activeRunId !== null || (shell.activityRunStatus ?? null) !== null;
 
@@ -139,8 +159,10 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     if (!isSubSession(shell) || !(running(shell) || known.holds(shell))) continue;
     const root = rootOf(shell, shells);
     const code = ticketCodeOf(root ?? shell);
-    const home = (code === null ? undefined : carriers.get(code)) ?? root;
-    if (home !== undefined) units.set(home.id, [...(units.get(home.id) ?? []), shell.title]);
+    // A coordinator that moved to another account left them under the old chat.
+    for (const home of new Set([root, code === null ? undefined : carriers.get(code)])) {
+      if (home !== undefined) units.set(home.id, [...(units.get(home.id) ?? []), shell.title]);
+    }
   }
 
   const requestOf = (shell: Shell): ChatFacts["request"] => {
@@ -182,18 +204,13 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       const unit = isSubSession(shell);
       const root = unit ? rootOf(shell, shells) : undefined;
       const code = unit ? null : ticketCodeOf(shell);
-      const carrier = code === null ? undefined : carriers.get(code);
-      const link = visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
+      const link = pullRequestOf(shell);
       const mergedAt = link?.snapshot?.mergedAt;
       const wroteAt = ms(shell.latestUserAuthoredMessageAt);
       const ownerActedAt = Math.max(
         wroteAt,
         // Merging answers whatever the chat asked before it.
         mergedAt == null ? 0 : Date.parse(mergedAt),
-        // The chat the ticket moved to took its question along.
-        carrier !== undefined && carrier !== shell && shell.lineage.parentThreadId === null
-          ? ms(carrier.createdAt)
-          : 0,
       );
       const isRunning = running(shell);
       const request = requestOf(shell);
@@ -209,10 +226,18 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         units: units.get(shell.id) ?? [],
         ownerActedAt,
         ticket:
-          code !== null && carrier === shell
-            ? { code, failed: known.unreadable.has(code), ...known.tickets.get(code) }
-            : null,
-        pullRequest: link?.snapshot == null ? null : { number: link.number, ...link.snapshot },
+          code === null
+            ? null
+            : {
+                code,
+                carried: carriers.get(code) === shell,
+                failed: known.unreadable.has(code),
+                ...known.tickets.get(code),
+              },
+        pullRequest:
+          link?.snapshot == null || pullRequests.get(pullRequestKey(shell) ?? "") !== shell
+            ? null
+            : { number: link.number, ...link.snapshot },
         note: noteOf(shell),
         unit: unit
           ? { reportsTo: root === undefined ? null : (ticketCodeOf(root) ?? root.title) }
@@ -227,8 +252,17 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
             : isRunning
               ? ms(shell.activityRunStartedAt ?? shell.latestRunRequestedAt) || endedAt
               : endedAt;
-      // T3 keeps a snooze through finished turns; here anything new in the chat ends it.
-      const newest = Math.max(ms(shell.latestRunCompletedAt), wroteAt, turn.wrapUp?.at ?? 0);
+      // T3 keeps a snooze through finished turns; here anything new in the chat ends it, also a
+      // question from one of Claude's own subagents or one that waits outside the app.
+      const newest = Math.max(
+        ms(shell.latestRunCompletedAt),
+        wroteAt,
+        turn.wrapUp?.at ?? 0,
+        ms(pendingOf(asking.get(shell.id))?.createdAt),
+        ...(shell.pendingBackgroundTasks ?? []).flatMap(({ needsUserActionAt }) =>
+          needsUserActionAt === undefined ? [] : [Date.parse(needsUserActionAt)],
+        ),
+      );
       const aside = isSnoozed(shell, now) && newest <= ms(shell.snoozedAt);
       return [
         shell.id as string,
@@ -267,38 +301,36 @@ function withTool(
 }
 
 const TURN_TOOLS: ReadonlyArray<string> = [CCD_TOOL_NAMES.updatePlan, CCD_TOOL_NAMES.wrapUp];
-const TurnRow = Schema.Struct({
-  thread_id: Schema.String,
-  at: Schema.String,
-  tool: Schema.String,
-  output: Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
-});
-const decodeTurnRows = Schema.decodeUnknownEffect(Schema.Array(TurnRow));
 
 /** Each chat's last plan and last wrap-up, from before this server started too. */
 const readTurns = Effect.fn("NextSteps.readTurns")(function* (threadIds: ReadonlyArray<string>) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* decodeTurnRows(
-    yield* sql`
-      SELECT
-        item.thread_id AS thread_id,
-        item.updated_at AS at,
-        json_extract(item.payload_json, '$.toolName') AS tool,
-        json_extract(item.payload_json, '$.output') AS output,
-        -- SQLite takes the other columns from the row that holds the maximum.
-        MAX(item.ordinal) AS ordinal
-      FROM orchestration_v2_projection_turn_items AS item
-        INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
-      LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
-      WHERE ${sql.in("item.thread_id", threadIds)}
-        AND item.type = 'dynamic_tool' AND item.status = 'completed'
-        -- Tool results can be large: a text search passes most by without parsing them.
-        AND instr(item.payload_json, 'mcp__ccd_turn__') > 0
-        AND json_extract(item.payload_json, '$.toolName') IN (${CCD_TOOL_NAMES.updatePlan}, ${CCD_TOOL_NAMES.wrapUp})
-        AND run.status IS NOT 'rolled_back'
-      GROUP BY item.thread_id, json_extract(item.payload_json, '$.toolName')
-    `,
-  );
+  const rows = yield* sql<{
+    readonly thread_id: string;
+    readonly at: string;
+    readonly tool: string;
+    readonly output: unknown;
+  }>`
+    SELECT
+      item.thread_id AS thread_id,
+      item.updated_at AS at,
+      json_extract(item.payload_json, '$.toolName') AS tool,
+      json_extract(item.payload_json, '$.output') AS output,
+      -- SQLite takes the other columns from the row that holds the maximum.
+      MAX(item.ordinal) AS ordinal
+    FROM orchestration_v2_projection_turn_items AS item
+      INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+    LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+    WHERE ${sql.in("item.thread_id", threadIds)}
+      AND item.type = 'dynamic_tool' AND item.status = 'completed'
+      -- Tool results can be large: a text search passes most by without parsing them. One row
+      -- with broken JSON must not fail the read for every chat.
+      AND CASE WHEN instr(item.payload_json, 'mcp__ccd_turn__') > 0 AND json_valid(item.payload_json)
+        THEN json_extract(item.payload_json, '$.toolName') IN (${CCD_TOOL_NAMES.updatePlan}, ${CCD_TOOL_NAMES.wrapUp})
+        ELSE 0 END
+      AND run.status IS NOT 'rolled_back'
+    GROUP BY item.thread_id, json_extract(item.payload_json, '$.toolName')
+  `;
   const turns = new Map<string, Turn>(threadIds.map((id) => [id, { plan: null, wrapUp: null }]));
   for (const row of rows) {
     const item = { type: "dynamic_tool", toolName: row.tool, output: row.output } as const;
@@ -309,6 +341,8 @@ const readTurns = Effect.fn("NextSteps.readTurns")(function* (threadIds: Readonl
 
 /** What a domain event says about a step, if anything. */
 interface Change {
+  /** Every open thread, as the event watch starts: what came before may have been missed. */
+  readonly all?: ReadonlyArray<Shell>;
   readonly threadId?: string;
   readonly item?: ToolItem;
   /** Its history changed: read its plan and wrap-up again. */
@@ -339,6 +373,9 @@ function changeOf(event: OrchestrationV2DomainEvent): Change | null {
 
 /** A burst of events is one change: the end of a turn alone writes several. */
 const COALESCE = Duration.millis(50);
+/** A source that could not be read is left alone for this long, then read again. */
+const REREAD_MS = 10_000;
+const WATCH_AGAIN = Duration.seconds(10);
 const RETRY_FIRST_MS = 60_000;
 const RETRY_LAST_MS = 5 * 60_000;
 /** Invoyer may answer later; any other refusal stands until something in the chat changes. */
@@ -399,8 +436,33 @@ const make = Effect.gen(function* () {
   /** Tickets to read: never read yet, or a turn that may have moved them ended. */
   const stale = new Set<string>();
   let noticesRead = false;
+  /** Chats whose plan and wrap-up were read; the events tell the rest. */
+  const turnsRead = new Set<string>();
+  /** Changes in chats that could not be read then. */
+  let missed: ReadonlyArray<Change> = [];
+  /** Sources that could not be read, and when to try again. */
+  const paused = new Map<string, number>();
+  /** Before the open chats were read once there is no answer, not even an empty one. */
+  let started = false;
   let reading = false;
   let retry = { at: 0, after: RETRY_FIRST_MS };
+
+  /** Reads one source; when that fails, what is known of it stands, and the others go on. */
+  const source = Effect.fnUntraced(function* <A, E>(name: string, read: Effect.Effect<A, E>) {
+    const now = yield* Clock.currentTimeMillis;
+    if ((paused.get(name) ?? 0) > now) return Option.none<A>();
+    paused.delete(name);
+    return yield* read.pipe(
+      Effect.asSome,
+      Effect.catchCause((cause) => {
+        paused.set(name, now + REREAD_MS);
+        return Effect.logError("Resolver next steps: could not read a source", {
+          source: name,
+          cause,
+        }).pipe(Effect.as(Option.none<A>()));
+      }),
+    );
+  });
 
   const readTickets = Effect.fn("NextSteps.readTickets")(function* (codes: ReadonlyArray<string>) {
     const outcome = yield* Effect.forEach(
@@ -471,6 +533,16 @@ const make = Effect.gen(function* () {
   });
 
   const learn = Effect.fnUntraced(function* (changes: ReadonlyArray<Change>) {
+    const all = changes.findLast((change) => change.all !== undefined)?.all;
+    if (all !== undefined) {
+      started = true;
+      known.shells.clear();
+      for (const shell of all) known.shells.set(shell.id, shell);
+      for (const id of known.turns.keys()) if (!known.shells.has(id)) known.turns.delete(id);
+      turnsRead.clear();
+      for (const code of ticketChats(known.shells).keys()) stale.add(code);
+      noticesRead = false;
+    }
     const threadIds = [...new Set(changes.flatMap(({ threadId }) => threadId ?? []))];
     if (threadIds.length > 0) {
       const { threads } = yield* engine.getShellSnapshot({
@@ -484,6 +556,7 @@ const make = Effect.gen(function* () {
         if (shell === undefined) {
           known.shells.delete(id);
           known.turns.delete(id);
+          turnsRead.delete(id);
           continue;
         }
         known.shells.set(id, shell);
@@ -500,8 +573,8 @@ const make = Effect.gen(function* () {
         known.unreadable.delete(code);
       }
       if (threadId === undefined) continue;
-      if (reread) known.turns.delete(threadId);
-      const turn = known.turns.get(threadId);
+      if (reread) turnsRead.delete(threadId);
+      const turn = turnsRead.has(threadId) ? known.turns.get(threadId) : undefined;
       // Not read yet: the read below sees this item too.
       if (item !== undefined && turn !== undefined) {
         known.turns.set(threadId, withTool(turn, item, ms(item.updatedAt)));
@@ -511,33 +584,41 @@ const make = Effect.gen(function* () {
 
   const complete = Effect.fnUntraced(function* () {
     const shells = [...known.shells.values()];
-    const unknown = shells.filter((shell) => isChat(shell) && !known.turns.has(shell.id));
+    const unknown = shells.filter((shell) => isChat(shell) && !turnsRead.has(shell.id));
     if (unknown.length > 0) {
-      const turns = yield* readTurns(unknown.map((shell) => shell.id)).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
+      const turns = yield* source(
+        "turns",
+        readTurns(unknown.map((shell) => shell.id)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       );
-      for (const [id, turn] of turns) known.turns.set(id, turn);
+      for (const [id, turn] of Option.getOrElse(turns, () => [])) {
+        known.turns.set(id, turn);
+        turnsRead.add(id);
+      }
     }
     const open = new Set<string>();
     for (const shell of shells) {
       const pending = pendingOf(shell);
       if (pending === null) continue;
       open.add(pending.id);
-      if (!known.asked.has(pending.id)) {
-        known.asked.set(pending.id, yield* readAsked(shell, pending.id));
-      }
+      if (known.asked.has(pending.id)) continue;
+      const asked = yield* source(`question ${pending.id}`, readAsked(shell, pending.id));
+      if (Option.isSome(asked)) known.asked.set(pending.id, asked.value);
     }
     for (const id of known.asked.keys()) if (!open.has(id)) known.asked.delete(id);
     if (!noticesRead) {
-      known.notices = yield* notices.list();
-      noticesRead = true;
+      const list = yield* source("notices", notices.list());
+      noticesRead = Option.isSome(list);
+      known.notices = Option.getOrElse(list, () => known.notices);
     }
     const unsettled = shells.some(
       (shell) => shell.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE,
     );
-    known.settings = new Set(
-      unsettled ? (yield* gate.settingsCards()).flatMap((card) => card.threadIds) : [],
-    );
+    const cards = unsettled ? yield* source("settings", gate.settingsCards()) : Option.some([]);
+    if (Option.isSome(cards)) {
+      known.settings = new Set(cards.value.flatMap((card) => card.threadIds));
+    }
   });
 
   // Only this fiber writes the steps. A chat that stands as before keeps its entry, so what a
@@ -556,10 +637,11 @@ const make = Effect.gen(function* () {
   });
 
   const apply = Effect.fn("NextSteps.apply")(function* (changes: ReadonlyArray<Change>) {
-    yield* learn(changes);
+    const news = [...missed, ...changes];
+    missed = Option.isSome(yield* source("chats", learn(news))) ? [] : news;
     yield* complete();
     const now = yield* Clock.currentTimeMillis;
-    yield* publish(now);
+    if (started) yield* publish(now);
     yield* askTickets(now);
   });
 
@@ -568,21 +650,28 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const wakes = [...known.shells.values()].map((shell) => ms(shell.snoozedUntil));
     if (!reading) wakes.push(retry.at);
+    wakes.push(...paused.values());
     const due = wakes.filter((at) => at > now);
     return due.length === 0 ? null : Math.min(...due) - now;
   });
 
-  const run = Effect.gen(function* () {
+  /** The chats as they are, then every event since. */
+  const watch = Effect.gen(function* () {
     const snapshot = yield* engine.getShellSnapshot({ location: "active" });
-    for (const shell of snapshot.threads) known.shells.set(shell.id, shell);
-    yield* Effect.forkScoped(
-      Stream.runForEach(engine.streamDomainEventsFrom(snapshot.snapshotSequence), (event) => {
-        const change = changeOf(event);
-        return change === null ? Effect.void : Queue.offer(queue, change);
-      }).pipe(
-        Effect.catchCause((cause) => Effect.logError("Resolver next steps: watch stopped", cause)),
-      ),
-    );
+    yield* Queue.offer(queue, { all: snapshot.threads });
+    yield* Stream.runForEach(engine.streamDomainEventsFrom(snapshot.snapshotSequence), (event) => {
+      const change = changeOf(event);
+      return change === null ? Effect.void : Queue.offer(queue, change);
+    });
+    yield* Effect.logWarning("Resolver next steps: the watch ended, starting it again");
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logError("Resolver next steps: watch stopped", cause)),
+    Effect.andThen(Effect.sleep(WATCH_AGAIN)),
+    Effect.forever,
+  );
+
+  const run = Effect.gen(function* () {
+    yield* Effect.forkScoped(watch);
     yield* Effect.forkScoped(
       Stream.runForEach(tickets.readings, (ticket) => Queue.offer(queue, { reading: ticket })),
     );
@@ -595,13 +684,12 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    yield* apply([]);
     while (true) {
       const wake = yield* nextWake();
       const first = yield* wake === null
         ? Effect.asSome(Queue.take(queue))
         : Queue.take(queue).pipe(Effect.timeoutOption(Math.min(wake, 2 ** 31 - 1)));
-      if (Option.isSome(first)) yield* Effect.sleep(COALESCE);
+      if (Option.isSome(first) && first.value.all === undefined) yield* Effect.sleep(COALESCE);
       yield* apply([...Option.toArray(first), ...(yield* Queue.clear(queue))]).pipe(
         Effect.catchCause((cause) => Effect.logError("Resolver next steps: not updated", cause)),
       );
