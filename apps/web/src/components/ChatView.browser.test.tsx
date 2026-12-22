@@ -17,12 +17,13 @@ import {
   type HarnessAskedQuestions,
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
   TicketError,
   type TicketCommentsPage,
   type TicketDetail,
+  type TicketSummary,
   type TicketMergeResult,
   type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
@@ -48,6 +49,7 @@ import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRe
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
+  CLAUDE_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -55,6 +57,7 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateServerSettings,
   updateThread,
   withOpenQuestion,
   type FakeDriver,
@@ -550,36 +553,86 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
   await expect.element(box).toHaveValue("Quick question");
 });
 
-// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
-it("refreshTicketsToday makes the mounted plan reader read the plan again", async () => {
-  using _environment = installFakeEnvironment([]);
-  let reads = 0;
-  using _today = answerRpc(TICKET_WS_METHODS.ticketsToday, () => {
-    reads += 1;
-    return Effect.succeed([]);
-  });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  // An earlier test may have left the shared query pending, which only a refresh replaces.
-  await vi.waitFor(
-    () => {
-      if (reads === 0) refreshTicketsToday();
-      expect(reads).toBeGreaterThan(0);
-    },
-    { timeout: 10_000 },
-  );
-  const answered = reads;
+it.each([
+  ["Tickets", "/tickets", "KAS-120"],
+  // Listed for its open session only, not on the day's plan.
+  ["Today", "/today", "KAS-121"],
+])(
+  "%s shows the stage its ticket's page just read, without waiting for the next minute",
+  async (_page, path, code) => {
+    using _environment = installFakeEnvironment([]);
+    using invoyer = fakeInvoyer(6);
+    using _today = answerRpc(
+      TICKET_WS_METHODS.ticketsToday,
+      (input: { readonly withOpen?: boolean }) =>
+        Effect.succeed(
+          input.withOpen === true || path === "/tickets"
+            ? ([
+                {
+                  code,
+                  title: "Buyer journey",
+                  stage: invoyer.stage,
+                  stageLabel: null,
+                  blockedReason: null,
+                  project: null,
+                  severityLabel: null,
+                  dailyStatusLabel: null,
+                  finished: false,
+                },
+              ] satisfies TicketSummary[])
+            : [],
+        ),
+    );
+    const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+    await using screen = await openApp(path, router);
+    const link = () => screen.container.querySelector(`a[href="/tickets/${code}"]`);
+    // An earlier test may have left the shared list cached, which only a refresh replaces.
+    refreshTicketsToday();
+    await vi.waitFor(() => expect(link()?.textContent).toMatch(/6$/));
 
-  refreshTicketsToday();
-  await vi.waitFor(() => expect(reads).toBeGreaterThan(answered));
+    invoyer.stage = 7;
+    await userEvent.click(link()!);
+    await expect
+      .element(page.getByRole("textbox", { name: "Comment to the client" }))
+      .toBeVisible();
+    expect(invoyer.requests).toBe(1);
+    await act(() => router.history.back());
+    await vi.waitFor(() => expect(link()?.textContent).toMatch(/7$/));
+  },
+);
+
+// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
+// Tickets reads the plan alone, Today with the open sessions' tickets.
+it("refreshTicketsToday makes the mounted plan readers read the plan again", async () => {
+  using _environment = installFakeEnvironment([]);
+  const reads = { plan: 0, withOpen: 0 };
+  using _today = answerRpc(
+    TICKET_WS_METHODS.ticketsToday,
+    (input: { readonly withOpen?: boolean }) => {
+      reads[input.withOpen === true ? "withOpen" : "plan"] += 1;
+      return Effect.succeed([]);
+    },
+  );
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
+  await using _app = await openApp("/tickets", router);
+  for (const [path, reader] of [
+    ["/tickets", "plan"],
+    ["/today", "withOpen"],
+  ] as const) {
+    await act(() => router.navigate({ to: path }));
+    // An earlier test may have left the shared query pending, which only a refresh replaces.
+    await vi.waitFor(
+      () => {
+        if (reads[reader] === 0) refreshTicketsToday();
+        expect(reads[reader], path).toBeGreaterThan(0);
+      },
+      { timeout: 10_000 },
+    );
+    const answered = reads[reader];
+
+    refreshTicketsToday();
+    await vi.waitFor(() => expect(reads[reader], path).toBeGreaterThan(answered));
+  }
 });
 
 it.each([
@@ -588,6 +641,9 @@ it.each([
   ["/settings/access?machine=m1", "/settings/access?machine=m1"],
   ["/settings/devices", "/settings/devices"],
   ["/settings/scheduled-tasks", "/settings/scheduled-tasks"],
+  // Only here can the owner see which MCP server failed.
+  ["/settings/tools", "/settings/tools"],
+  ["/settings/tools?machine=m1", "/settings/tools?machine=m1"],
   ["/settings/voice#voice-raw-audio", "/settings/voice#voice-raw-audio"],
   // The root route sends an interrupted SnapShot setup here.
   ["/settings/snap-shot", "/settings/snap-shot"],
@@ -613,6 +669,53 @@ it.each([
       status: "success",
     });
   });
+});
+
+it("the MCP warning leads from Settings to the failed server, and goes once that is removed", async () => {
+  using _environment = installFakeEnvironment([], {
+    providers: [
+      {
+        ...CLAUDE_PROVIDER,
+        mcpStartupFailures: [
+          { name: "paper", canDisable: true, definedBy: "agent", projectId: null },
+        ],
+      },
+    ],
+  });
+  using _update = answerRpc(
+    WS_METHODS.serverUpdateSettings,
+    ({ patch }: { readonly patch: ServerSettingsPatch }) =>
+      Effect.sync(() => updateServerSettings(patch)),
+  );
+  using _styles = await appStyles();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/harness/settings"] }));
+  await using screen = await openApp("/harness/settings", router);
+  const warned = (selector: string) =>
+    screen.container.querySelector(`${selector} .bg-warning`) !== null;
+  const sidebar = '[data-harness-nav="settings"]';
+  const row = "[data-harness-mcp-servers]";
+  const link = page.getByRole("link", { name: "MCP servers →" });
+  await expect.element(link).toBeVisible();
+  await vi.waitFor(() => expect([warned(sidebar), warned(row)]).toEqual([true, true]));
+
+  await userEvent.click(link);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/tools"));
+  await expect.element(page.getByText("Failed to start in", { exact: false })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Remove paper from Resolver" }));
+  await userEvent.click(
+    page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }),
+  );
+  await expect
+    .element(page.getByText("Failed to start in", { exact: false }))
+    .not.toBeInTheDocument();
+  await act(() => router.navigate({ to: "/harness/settings" }));
+  await expect.element(link).toBeVisible();
+  expect([warned(sidebar), warned(row)]).toEqual([false, false]);
 });
 
 it("search lists a session with the branch its folder is on now, not the one it was recorded with", async () => {
@@ -1457,6 +1560,20 @@ const OPEN_PULL_REQUEST: FakeThread["pullRequests"] = [
   },
 ];
 
+/** The link the server gives a session for its ticket, and checks before it merges. */
+const invoyerLink = (code: string): ThreadIssueLink => ({
+  tracker: IssueTrackerKind.make("invoyer"),
+  host: "invoyer.cloud",
+  scope: "today",
+  key: code,
+  projectId: PROJECT_ID,
+  url: "https://invoyer.cloud/",
+  source: "manual",
+  linkedAt: "2026-03-17T19:12:28.000Z",
+  displayKey: code,
+  title: code,
+});
+
 const focusWindow = () => window.dispatchEvent(new Event("focus"));
 const currentStage = (screen: { readonly container: Element }) =>
   screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
@@ -1465,6 +1582,7 @@ const currentStage = (screen: { readonly container: Element }) =>
 it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-harness-stage", "KAS-101"),
+    issues: [invoyerLink("KAS-101")],
     pullRequests: OPEN_PULL_REQUEST,
   };
   using _environment = installFakeEnvironment([thread]);
@@ -1599,19 +1717,6 @@ it.each([
   },
 );
 
-/** The link the server gives a session for its ticket, and checks before it merges. */
-const invoyerLink = (code: string): ThreadIssueLink => ({
-  tracker: IssueTrackerKind.make("invoyer"),
-  host: "invoyer.cloud",
-  scope: "today",
-  key: code,
-  projectId: PROJECT_ID,
-  url: "https://invoyer.cloud/",
-  source: "manual",
-  linkedAt: "2026-03-17T19:12:28.000Z",
-  displayKey: code,
-  title: code,
-});
 const sessionHeader = (screen: { readonly container: Element }) => {
   const code = screen.container.querySelector("[data-harness-session-header] h1");
   return code === null ? null : [code.textContent, code.nextElementSibling?.textContent];
@@ -1697,6 +1802,43 @@ it("Resolver session without a link: takes the ticket its title starts with, sub
     updateThread({ ...thread, title });
     await vi.waitFor(() => expect(sessionHeader(screen), title).toEqual(header));
   }
+});
+
+// The server merges only for the session's own link, so the button would always be refused.
+it("Resolver session without a link of its own: offers no Merge, even when its ticket is accepted", async () => {
+  const parent: FakeThread = {
+    ...threadWithHistory("thread-merge-parent", 1),
+    title: "Coordinator",
+    issues: [invoyerLink("KAS-111")],
+  };
+  const unlinked = { pullRequests: OPEN_PULL_REQUEST };
+  const titled = { ...harnessThread("thread-merge-titled", "KAS-112"), ...unlinked };
+  const unit = {
+    ...threadWithHistory("thread-merge-unit", 1),
+    title: "Cart API",
+    subSessionOf: parent.id,
+    ...unlinked,
+  };
+  using _environment = installFakeEnvironment([parent, titled, unit]);
+  using _invoyer = fakeInvoyer(9);
+  const location = `/${ENVIRONMENT_ID}/${titled.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await using screen = await openApp(location, router);
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  for (const [thread, code] of [
+    [titled, "KAS-112"],
+    [unit, "KAS-111"],
+  ] as const) {
+    await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${thread.id}` }));
+    await vi.waitFor(() => expect(sessionHeader(screen)?.[0]).toBe(code));
+    await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+    await expect.element(page.getByRole("list", { name: "Shipping gates" })).toBeInTheDocument();
+    await expect.element(merge, { message: code }).not.toBeInTheDocument();
+  }
+
+  updateThread({ ...titled, issues: [invoyerLink("KAS-112")] });
+  await act(() => router.navigate({ href: location }));
+  await expect.element(merge).toBeInTheDocument();
 });
 
 it("Resolver sub-session without a link: runs under its parent's ticket, unlike Claude's own subagent", async () => {

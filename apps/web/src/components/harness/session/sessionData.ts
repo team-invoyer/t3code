@@ -26,7 +26,7 @@ import {
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
-import { titleWithoutCode } from "./testingRun";
+import { codeInTitle, titleWithoutCode } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -44,8 +44,6 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-/** `harnessTaskCode`'s pattern, at the start of a title. */
-const TITLE_CODE = /^[A-Z]+-\d+(?:-\d+)?\b/;
 const NO_PULL_REQUESTS: never[] = [];
 
 /**
@@ -64,7 +62,7 @@ function useSessionTicketCode(threadRef: ScopedThreadRef | null, title: string):
       : scopeThreadRef(threadRef.environmentId, parentId),
     (shell) => shell && ticketCodeOf(shell),
   );
-  return own ?? parents ?? TITLE_CODE.exec(title)?.[0] ?? null;
+  return own ?? parents ?? codeInTitle(title);
 }
 
 /**
@@ -212,7 +210,10 @@ export type MergeOutcome =
   | { readonly ok: true; readonly sha: string | null }
   | { readonly ok: false; readonly message: string };
 
-/** The owner's Merge click; null where this connection may not merge or the thread has no ticket. */
+/**
+ * The owner's Merge click; null where this connection may not merge or the session has no Invoyer
+ * link of its own, without which the server always refuses.
+ */
 export function useSessionMerge(
   threadRef: ScopedThreadRef | null,
   session: HarnessSessionInfo | null,
@@ -221,7 +222,11 @@ export function useSessionMerge(
     ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
   );
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
-  if (!allowed || session === null || threadRef === null) return null;
+  const linked = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell !== null && ticketCodeOf(shell) !== null,
+  );
+  if (!allowed || !linked || session === null || threadRef === null) return null;
   return async () => {
     const result = await merge({
       environmentId: session.environmentId,

@@ -10,31 +10,36 @@ import { render } from "../../../../test/render";
 import { SmokeRunsView } from "./SmokeRunsView";
 
 const TREE = "8c41e02d5b7f";
-let requests = 0;
 
 /** What a session is called when not "KAS-042 — <session>". */
-const TITLES: Record<string, string> = { loose: "KAS-042 loose", going: "KAS-042-3 going" };
+const TITLES: Record<string, string> = {
+  going: "KAS-042-3 going",
+  loose: "KAS-050-2: loose",
+  free: "Cart for KAS-042",
+};
+/** Sessions with no ticket of their own or from a parent. */
+const UNLINKED = ["loose", "free"];
 
-/** One request of a session; no answer leaves it open. Later calls are later in time. */
-const ask = (session: string, question: string, answer?: string): HarnessAskedQuestions => {
-  requests += 1;
-  return {
+/** One request of a session, asked at 10:<minute>; no answer leaves it open. */
+const ask =
+  (session: string, question: string, answer?: string) =>
+  (minute: number): HarnessAskedQuestions => ({
     threadId: ThreadId.make(session),
     threadTitle: TITLES[session] ?? `KAS-042 — ${session}`,
-    ticketCode: session === "loose" ? null : "KAS-042",
-    requestId: RuntimeRequestId.make(`request-${requests}`),
+    ticketCode: UNLINKED.includes(session) ? null : "KAS-042",
+    requestId: RuntimeRequestId.make(`request-${minute}`),
     status: answer === undefined ? "pending" : "answered",
-    askedAt: new Date(2026, 11, 22, 10, requests).toISOString(),
+    askedAt: new Date(2026, 11, 22, 10, minute).toISOString(),
     questions: [{ id: "q", header: "Testing", question, options: [] }],
     answers: answer === undefined ? null : { q: answer },
-    answeredAt: answer === undefined ? null : new Date(2026, 11, 22, 11, requests).toISOString(),
-  };
-};
+    answeredAt: answer === undefined ? null : new Date(2026, 11, 22, 11, minute).toISOString(),
+  });
 
-const view = (rows: ReadonlyArray<HarnessAskedQuestions>, truncated = false) => (
+/** The requests in the order they were asked, one a minute from 10:01. */
+const view = (requests: ReadonlyArray<ReturnType<typeof ask>>, truncated = false) => (
   <SmokeRunsView
     environmentId={EnvironmentId.make("env-1")}
-    list={{ rows: rows.toReversed(), truncated }}
+    list={{ rows: requests.map((request, index) => request(index + 1)).toReversed(), truncated }}
     error={null}
   />
 );
@@ -63,12 +68,15 @@ describe("Testing runs", () => {
         ask("unsigned", "smoke-step ffffffff 1/1 One", "Pass"),
         ask("loose", "smoke-step 11111111 1/1 One", "Pass"),
         ask("loose", "prod-smoke-pass 8c41e02d5b7f", "Yes, prod PASS"),
+        ask("free", "smoke-step 22222222 1/1 One", "Pass"),
       ]),
     );
     await expect.element(screen.getByRole("table", { name: "Testing runs" })).toBeVisible();
     expect(cells(screen.container)).toEqual([
       ["aaaaaaaa", "KAS-042waiting", "1 of 2", "Step 2 waits on you"],
-      ["11111111", "No ticketKAS-042 loose", "1 of 1", "You confirmed production"],
+      ["22222222", "No ticketCart for KAS-042", "1 of 1", "Not confirmed yet"],
+      // Its header takes the code from the title too.
+      ["11111111", "KAS-050-2loose", "1 of 1", "You confirmed production"],
       ["ffffffff", "KAS-042unsigned", "1 of 1", "Not confirmed yet"],
       ["eeeeeeee", "KAS-042KAS-042-3 going", "1 of 3", "Not finished"],
       ["dddddddd", "KAS-042broken", "1 of 2", "Feedback"],
@@ -88,8 +96,8 @@ describe("Testing runs", () => {
       await using screen = await render(view(rows));
       return screen.container.querySelector("[data-run-time]")?.textContent;
     };
-    expect(await shown("24-hour")).toMatch(/10:\d\d$/);
-    expect(await shown("12-hour")).toMatch(/10:\d\d\sAM$/);
+    expect(await shown("24-hour")).toMatch(/10:01$/);
+    expect(await shown("12-hour")).toMatch(/10:01\sAM$/);
   });
 
   it("opens the run's session on its Testing tab", async () => {

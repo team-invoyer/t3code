@@ -118,7 +118,7 @@ describe("Resolver settings", () => {
     }
   });
 
-  it("a connected Invoyer token rereads Projects, Waiting and the day's plan; a refused one does not", async () => {
+  it("a connected Invoyer token runs the refreshers of Projects, Waiting and the day's plan; a refused one runs none", async () => {
     expect(INVOYER_REFRESHERS).toEqual([refreshProjects, refreshWaitingItems, refreshTicketsToday]);
     const refreshed: string[] = [];
     const refreshers = [() => refreshed.push("projects"), () => refreshed.push("waiting")];

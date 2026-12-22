@@ -151,7 +151,10 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     headingHidden: true,
     paths: ["/settings/voice", "/settings/snap-shot"],
   },
-  { heading: msg("Agents"), paths: ["/settings/devices", "/settings/scheduled-tasks"] },
+  {
+    heading: msg("Agents"),
+    paths: ["/settings/tools", "/settings/devices", "/settings/scheduled-tasks"],
+  },
   { heading: msg("Connections"), paths: ["/settings/connections", "/settings/access"] },
 ];
 

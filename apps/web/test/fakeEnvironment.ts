@@ -34,7 +34,9 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
+  type ServerSettings,
 } from "@t3tools/contracts";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -43,6 +45,7 @@ import type {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -755,6 +758,14 @@ export function updateThread(next: FakeThread): void {
       { kind: "synchronized" },
     ]),
   );
+}
+
+/** Changes the server's settings and sends its new config to the app. */
+export function updateServerSettings(patch: ServerSettingsPatch): ServerSettings {
+  const settings = applyServerSettingsPatch(baseServerConfig.settings, patch);
+  baseServerConfig = { ...baseServerConfig, settings };
+  publishSnapshots();
+  return settings;
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

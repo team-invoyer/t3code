@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import type { HarnessPushSettings } from "@t3tools/contracts/settings";
@@ -23,11 +24,13 @@ import {
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { hasMcpFailuresAtom } from "~/state/presentation";
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
 import { HarnessPage } from "../accounts/HarnessParts";
+import { HarnessDot } from "../shell/HarnessSidebar";
 import { useHarnessSettingsClient, type ClaudeModelChoice } from "./harnessSettingsClient";
 
 const SECTIONS = [
@@ -223,6 +226,7 @@ function ClaudeSection() {
   const gt = useGT();
   const client = useHarnessSettingsClient();
   const accounts = useHarnessAccountsClient().accounts;
+  const mcpFailed = useAtomValue(hasMcpFailuresAtom);
   const names =
     accounts.kind === "ready" ? accounts.value.accounts.map((account) => account.label) : [];
   return (
@@ -247,6 +251,14 @@ function ClaudeSection() {
         <NotServed state={client.claudeModel}>
           {(choice) => <ClaudeModelSelect choice={choice} onChange={client.setClaudeModel} />}
         </NotServed>
+      </Row>
+      <Row label={gt`MCP servers`} note={gt`See which MCP servers failed, and turn one off.`}>
+        <span className="flex shrink-0 items-center gap-2" data-harness-mcp-servers="">
+          {mcpFailed ? <HarnessDot tone="warning" /> : null}
+          <Link to="/settings/tools" className="text-accent-text hover:underline">
+            <T>MCP servers →</T>
+          </Link>
+        </span>
       </Row>
     </Section>
   );

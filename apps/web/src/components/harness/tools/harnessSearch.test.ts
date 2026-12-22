@@ -1,13 +1,21 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { archivedThreads, excerptOf, searchHits } from "./harnessSearch";
 
-const shell = (id: string, title: string, archivedAt: string | null, code: string | null) => ({
+const link = (tracker: string, key: string, title: string) =>
+  ({ tracker, key, displayKey: tracker === "github" ? `#${key}` : key, title }) as ThreadIssueLink;
+const shell = (
+  id: string,
+  title: string,
+  archivedAt: string | null,
+  code: string | null,
+  ...before: ReadonlyArray<ThreadIssueLink>
+) => ({
   id: ThreadId.make(id),
   title,
   archivedAt,
-  issues: code === null ? [] : [{ displayKey: code, title: `${code} task` }],
+  issues: code === null ? before : [...before, link("invoyer", code, `${code} task`)],
 });
 
 const SHELLS = [
@@ -34,6 +42,38 @@ describe("Resolver search and archive", () => {
         archivedAt: "2026-12-10T10:00:00.000Z",
       },
     ]);
+  });
+
+  it("takes only the Invoyer link as the ticket, and still finds a session by its GitHub issue", () => {
+    const issue = link("github", "14", "Cart loses items");
+    const at = "2026-12-12T10:00:00.000Z";
+    const shells = [
+      shell("both", "Cart", at, "KAS-050-2", issue),
+      shell("github", "Notes", at, null, issue),
+    ];
+    expect(
+      archivedThreads(shells).map((thread) => [
+        thread.threadId,
+        thread.ticketCode,
+        thread.ticketTitle,
+      ]),
+    ).toEqual([
+      ["both", "KAS-050-2", "KAS-050-2 task"],
+      ["github", null, null],
+    ]);
+    const found = (query: string, ticketCodes: ReadonlyArray<string> = []) =>
+      searchHits({ query, matches: [], shells, ticketCodes }).map((hit) => [
+        hit.threadId,
+        hit.ticketCode,
+      ]);
+    const all = [
+      ["both", "KAS-050-2"],
+      ["github", ""],
+    ];
+    expect(found("#14")).toEqual(all);
+    expect(found("loses items")).toEqual(all);
+    expect(found("kas-050")).toEqual([["both", "KAS-050-2"]]);
+    expect(found("nothing", ["KAS-050-2"])).toEqual([["both", "KAS-050-2"]]);
   });
 
   it("puts message matches first, then sessions whose task Invoyer matched", () => {

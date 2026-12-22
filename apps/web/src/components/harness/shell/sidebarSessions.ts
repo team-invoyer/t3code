@@ -80,14 +80,20 @@ export interface SidebarCoordinator extends SidebarSession {
   readonly children: ReadonlyArray<SidebarSession>;
 }
 
-/** The client's side of the server's `ticketCodeOf`. */
-export function ticketCodeOf(shell: Shell): string | null {
+/** A session's Invoyer link, the only one of its issues that is its ticket. */
+export function ticketLinkOf(
+  shell: Pick<Shell, "issues">,
+): { readonly code: string; readonly title: string } | null {
   for (const link of shell.issues ?? []) {
     const code = link.tracker === "invoyer" ? harnessTaskCode(link.key) : null;
-    if (code !== null) return code;
+    if (code !== null) return { code, title: link.title };
   }
   return null;
 }
+
+/** The client's side of the server's `ticketCodeOf`. */
+export const ticketCodeOf = (shell: Pick<Shell, "issues">): string | null =>
+  ticketLinkOf(shell)?.code ?? null;
 
 const isRoot = (shell: Shell) => isListedThreadLineage(shell.lineage);
 

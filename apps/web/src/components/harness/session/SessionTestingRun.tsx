@@ -5,14 +5,12 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { formatShortTimestamp } from "~/timestampFormat";
 
 import { StepRow } from "./StepRow";
-import { sessionTestingRun } from "./testingRun";
+import { testingRuns, type TestingRun } from "./testingRun";
 
 /** The session's Testing tab, read-only: the owner answers each step in Chat or Interview. */
-export function SessionTestingRun({ list }: { readonly list: HarnessQuestionsList }) {
-  const gt = useGT();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const run = sessionTestingRun(list.rows, list.truncated);
-  if (run === null) {
+export function SessionTestingRuns({ list }: { readonly list: HarnessQuestionsList }) {
+  const runs = testingRuns(list.rows, list.truncated);
+  if (runs.length === 0) {
     return (
       <p className="m-auto text-xs text-label-secondary">
         {list.truncated ? (
@@ -23,14 +21,23 @@ export function SessionTestingRun({ list }: { readonly list: HarnessQuestionsLis
       </p>
     );
   }
+  return (
+    <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-6 py-5">
+      {runs.map((run) => (
+        <SessionTestingRun key={run.id} run={run} />
+      ))}
+    </div>
+  );
+}
+
+function SessionTestingRun({ run }: { readonly run: TestingRun }) {
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const passed = run.steps.filter((step) => step.state === "pass").length;
   const total = run.steps.length;
   const { signOff, production } = run;
   return (
-    <div
-      className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-6 py-5"
-      data-harness-testing-run={run.id}
-    >
+    <div className="flex shrink-0 flex-col gap-3" data-harness-testing-run={run.id}>
       <div className="flex w-full max-w-xl shrink-0 flex-col rounded-harness-card border border-border px-3">
         <div className="flex h-9 shrink-0 items-center border-b border-border">
           <p className="grow font-mono text-2xs leading-3.5 font-medium text-label-primary">

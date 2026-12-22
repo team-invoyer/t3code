@@ -35,6 +35,7 @@ it("lists only the pages Resolver keeps, and leads back to Resolver Settings", a
     "/harness/settings",
     "/settings/voice",
     "/settings/snap-shot",
+    "/settings/tools",
     "/settings/devices",
     "/settings/scheduled-tasks",
     "/settings/connections",

@@ -200,6 +200,38 @@ describe("Session frame", () => {
     expect(screen.container.textContent).not.toContain("No testing run for this session yet.");
   });
 
+  it("shows every run of the session, newest first, each with its own answers and sign-off", async () => {
+    await using screen = await render(
+      frame({
+        startTab: "smoke",
+        questions: questionsOf([
+          asked(1, "smoke-step aaaaaaaa 1/2 Cart opens", "Pass"),
+          asked(3, "smoke-step aaaaaaaa 2/2 Logo shows", "Logo is old"),
+          asked(5, "smoke-pass 111111111111", "Not now"),
+          asked(7, "smoke-step bbbbbbbb 1/1 Logo is new", "Pass"),
+          asked(9, "smoke-pass 222222222222", "Yes, PASS"),
+        ]),
+      }),
+      { router: false },
+    );
+    await expect.element(screen.getByText("Run aaaaaaaa")).toBeVisible();
+    const runs = [...screen.container.querySelectorAll("[data-harness-testing-run]")];
+    expect(
+      runs.map((run) => [
+        run.getAttribute("data-harness-testing-run"),
+        [...run.querySelectorAll("[data-smoke-step]")].map((step) =>
+          step.getAttribute("data-state"),
+        ),
+        run.querySelector("[data-harness-testing-signoff]")?.textContent,
+      ]),
+    ).toEqual([
+      ["bbbbbbbb", ["pass"], "smoke-pass 222222222222 · You confirmed the PASS."],
+      ["aaaaaaaa", ["pass", "feedback"], "smoke-pass 111111111111 · You did not confirm the PASS."],
+    ]);
+    expect(runs[1]?.textContent).toContain("Logo is old");
+    expect(runs[0]?.textContent).not.toContain("Logo is old");
+  });
+
   it("never says a session has no questions while they load or fail to load", async () => {
     const loading: SessionQuestions = { list: null, error: null };
     for (const startTab of ["smoke", "interview"] as const) {

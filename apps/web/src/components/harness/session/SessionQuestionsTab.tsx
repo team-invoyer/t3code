@@ -7,7 +7,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { askedQuestionsQuery } from "./askedQuestionsQuery";
 import type { SessionTab } from "./SessionHeader";
 import { SessionInterview } from "./SessionInterview";
-import { SessionTestingRun } from "./SessionTestingRun";
+import { SessionTestingRuns } from "./SessionTestingRun";
 
 export type SessionQuestionsTabId = Exclude<SessionTab, "chat">;
 
@@ -48,7 +48,7 @@ export function SessionQuestionsView({
       )}
       {list !== null ? (
         tab === "smoke" ? (
-          <SessionTestingRun list={list} />
+          <SessionTestingRuns list={list} />
         ) : (
           <SessionInterview list={list} />
         )

@@ -1,18 +1,27 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
 import type {
   HarnessOwnerCard,
   HarnessSettingsCard,
   HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { environmentThreadShells } from "~/state/threads";
+import { makeThreadFixture } from "~/test-fixtures";
 
 import { render } from "../../../../test/render";
 import type { WaitingItem } from "./waitingModel";
-import { cardWaitingItems, pullRequestWaitingItems, serverWaitingItems } from "./waitingSources";
+import {
+  cardWaitingItems,
+  pullRequestWaitingItems,
+  serverWaitingItems,
+  useWaitingItems,
+} from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
@@ -215,7 +224,7 @@ describe("Waiting on you", () => {
         environmentId,
         id: ThreadId.make("thread-ism"),
         archivedAt: null,
-        issues: [{ displayKey: "ISM-130" }],
+        issues: [{ tracker: "invoyer", key: "ISM-130", displayKey: "ISM-130" }],
         pullRequests: [pullRequest(48, false), pullRequest(49, true)],
       },
     ] as const;
@@ -268,6 +277,73 @@ describe("Waiting on you", () => {
     expect(onDismissNotice).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await vi.waitFor(() => expect(onDismissNotice).toHaveBeenCalledWith("accounts_dry:x"));
+  });
+
+  it("names a session's Invoyer ticket on everything it waits with, never another tracker's issue", async () => {
+    const environmentId = EnvironmentId.make("env-a");
+    const github = { tracker: "github", key: "14", displayKey: "#14" } as ThreadIssueLink;
+    const invoyer = {
+      tracker: "invoyer",
+      key: "ISM-131",
+      displayKey: "ISM-131",
+    } as ThreadIssueLink;
+    const shell = (id: string, issues: ReadonlyArray<ThreadIssueLink>) => ({
+      ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: id }),
+      issues,
+      hasPendingApprovals: true,
+      pullRequests: [
+        {
+          repository: "karolis/shop",
+          number: 48,
+          linkedAt: "2026-12-19T09:00:00.000Z",
+          snapshot: {
+            state: "open",
+            title: "Checkout fix",
+            isDraft: false,
+            updatedAt: null,
+            reviewDecision: "review-required",
+          },
+        },
+      ] as never,
+    });
+    const signoff = (threadId: string): HarnessWaitingServerItem => ({
+      kind: "signoff",
+      signoff: "smoke-pass",
+      token: "3f9a1c0e",
+      threadId,
+      since: "2026-12-19T11:48:00.000Z",
+    });
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, [
+          shell("asks", [github, invoyer]),
+          shell("signs", [github, invoyer]),
+          shell("other", [github]),
+        ]),
+      ],
+    });
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    let items: ReadonlyArray<WaitingItem> = [];
+    function Probe() {
+      items = useWaitingItems(
+        { cards: [], settings: [], items: [signoff("signs")] } as never,
+        environmentId,
+      );
+      return null;
+    }
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <Probe />
+      </RegistryContext>,
+    );
+    expect(items.map((item) => [item.id.split(":")[0], item.ticket])).toEqual([
+      ["thread", "ISM-131"],
+      ["thread", null],
+      ["signoff", "ISM-131"],
+      ["pr", "ISM-131"],
+      ["pr", "ISM-131"],
+      ["pr", null],
+    ]);
   });
 
   it("an unconfirmed card says to check Invoyer and never books on one click", async () => {
