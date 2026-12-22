@@ -617,7 +617,11 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
         ...Story.turnStarts(threadId, text),
         Story.when(
           act("runs on Main", threadId, (id) =>
-            router.placeThread({ threadId: id, needs }).pipe(Effect.asVoid),
+            Effect.gen(function* () {
+              const { runs: all } = yield* (yield* Deferred.await(bound)).getThreadProjection(id);
+              runs.set(id, all.at(-1)!.id);
+              yield* router.placeThread({ threadId: id, needs });
+            }),
           ),
         ),
       ];
@@ -824,6 +828,59 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
         Story.runs(parent, ["completed", "completed"]),
       );
       assert.lengthOf(kit.recorded.cuts.continued, 1);
+    }).pipe(Effect.provide(kit.layer));
+  });
+
+  it.effect("a waiting follow-up the owner writes over still tells its outcome, once", () => {
+    const parent = Thread.ref("replaced-parent");
+    const child = Thread.ref("replaced-child");
+    const kit = makeKit();
+    const statuses = (expected: ReadonlyArray<string>) =>
+      Story.projection(parent, (p) =>
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          expected,
+        ),
+      );
+    return Effect.gen(function* () {
+      const { starts, cutOff, refusedStart, untilReleased, back } = yield* kit.steps;
+      yield* story(
+        Story.runningTurn(parent, "delegate a unit"),
+        Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+        ...starts(child, /the unit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /UNIT_DONE/),
+        Story.when(
+          Thread.send(child, "Now the tests", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: parent,
+          }),
+        ),
+        ...starts(child, /Now the tests/),
+        Story.emit(Provider.turnCompleted(parent)),
+        ...cutOff(child, "limit"),
+        statuses(["completed", "running"]),
+
+        // The new wait takes the old one's place, and nothing releases the old run by name.
+        Story.when(Thread.send(child, "Skip the docs")),
+        ...refusedStart(child, "Skip the docs"),
+        Story.turnStarts(parent, /failed/),
+        Story.emit(Provider.turnCompleted(parent)),
+        statuses(["completed", "failed", "running"]),
+
+        untilReleased("goes on", child, back("limit")),
+        Story.turnStarts(child, /Skip the docs/),
+        Story.emit(Provider.assistantMessage(child, "SKIPPED")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /SKIPPED/),
+        Story.emit(Provider.turnCompleted(parent)),
+        statuses(["completed", "failed", "completed"]),
+        Story.runs(parent, ["completed", "completed", "completed", "completed"]),
+      );
+      assert.lengthOf(kit.recorded.cuts.released, 1);
     }).pipe(Effect.provide(kit.layer));
   });
 });
