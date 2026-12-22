@@ -107,7 +107,8 @@ export const isSubSession = (shell: Shell) =>
     creationSource: shell.source.creationSource,
   });
 
-const isRow = (shell: Shell) => isRoot(shell) || isSubSession(shell);
+/** A session of its own, in the sidebar and in Archived. */
+export const isSession = (shell: Shell) => isRoot(shell) || isSubSession(shell);
 
 const byCreation = (a: Shell, b: Shell) => a.createdAt.localeCompare(b.createdAt);
 
@@ -122,14 +123,14 @@ export function sidebarSessions(shells: Shells): ReadonlyArray<SidebarCoordinato
 
   const waits = new Map<Shell, OwnerRequest>();
   for (const [shell, request] of ownerRequests(shells)) {
-    const row = nearest(shell, isRow);
+    const row = nearest(shell, isSession);
     if (row !== null && !waits.has(row)) waits.set(row, request);
   }
   const stateOf = (shell: Shell) => waits.get(shell) ?? ownListStatus(shell);
 
   const groups = new Map<string, { readonly code: string | null; readonly rows: Array<Shell> }>();
   for (const shell of open.values()) {
-    if (!isRow(shell)) continue;
+    if (!isSession(shell)) continue;
     // A sub-session runs under its coordinator's ticket; its own link is for when that one is gone.
     const root = nearest(shell, isRoot) ?? shell;
     const code = ticketCodeOf(root);

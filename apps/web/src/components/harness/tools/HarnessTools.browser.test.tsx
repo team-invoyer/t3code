@@ -198,14 +198,51 @@ describe("Resolver tool screens", () => {
     );
   });
 
-  it("groups archived sessions by task with no group for sessions without one", async () => {
+  it("groups archived sessions by task, and lists those without one after them", async () => {
     const groups = groupArchivedByTicket(await mockHarnessSource.archived());
     expect(groups.map((group) => group.ticketCode)).toEqual(["BRC-2497", "NORD-118"]);
 
-    await using screen = await render(<ArchivedScreen />);
-    await expect.element(page.getByRole("region", { name: "BRC-2497" })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("No task");
-    expect(screen.container.textContent).not.toContain("Scratch notes");
+    const unarchive = vi.fn(async () => {});
+    await using screen = await render(withSource({ unarchive }, <ArchivedScreen />));
+    const section = page.getByRole("region", { name: "No ticket" });
+    await expect.element(section.getByText("Scratch notes")).toBeVisible();
+    expect(
+      [...screen.container.querySelectorAll("section")].map((group) =>
+        group.getAttribute("aria-label"),
+      ),
+    ).toEqual(["BRC-2497", "NORD-118", "No ticket", "Old Harness"]);
+    // They share no task, so one click must not bring all of them back.
+    expect(section.getByRole("button", { name: "Unarchive task" }).elements()).toHaveLength(0);
+    await expect.element(page.getByText("2 tasks · 4 sessions")).toBeVisible();
+
+    await userEvent.click(section.getByRole("button", { name: "Unarchive" }));
+    expect(unarchive).toHaveBeenCalledExactlyOnceWith(["a4"]);
+  });
+
+  it("shows archived sessions without a ticket newest first, fifty at a time", async () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 8, n)).toISOString();
+    const archived = async () =>
+      Array.from({ length: 60 }, (_, n) => ({
+        threadId: `t${n}`,
+        title: `Chat ${n}`,
+        ticketCode: null,
+        ticketTitle: null,
+        archivedAt: day(n + 1),
+      }));
+    await using _screen = await render(withSource({ archived }, <ArchivedScreen />));
+    const section = page.getByRole("region", { name: "No ticket" });
+    await expect.element(section.getByText("Chat 59", { exact: true })).toBeVisible();
+    const rows = () => section.getByRole("button", { name: "Unarchive" }).elements();
+    expect(rows()).toHaveLength(50);
+    await expect.element(section.getByText("60 sessions")).toBeVisible();
+    expect(section.getByText("Chat 9", { exact: true }).elements()).toHaveLength(0);
+
+    await userEvent.click(section.getByRole("button", { name: "Show more" }));
+    await expect.element(section.getByText("Chat 0", { exact: true })).toBeVisible();
+    expect(rows()).toHaveLength(60);
+    await expect
+      .element(section.getByRole("button", { name: "Show more" }))
+      .not.toBeInTheDocument();
   });
 
   it("lists old Harness sessions read-only, a page at a time", async () => {

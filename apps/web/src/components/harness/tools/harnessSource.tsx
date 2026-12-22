@@ -59,7 +59,7 @@ export interface HarnessSearchHit {
 export interface HarnessArchivedThread {
   readonly threadId: string;
   readonly title: string;
-  /** Null for a session without a task code; Harness never groups those. */
+  /** Null for a session without a task code. */
   readonly ticketCode: string | null;
   readonly ticketTitle: string | null;
   readonly archivedAt: string;

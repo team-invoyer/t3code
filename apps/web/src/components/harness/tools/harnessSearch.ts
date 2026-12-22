@@ -1,14 +1,17 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts";
 
-import { ticketCodeOf, ticketLinkOf } from "../shell/sidebarSessions";
+import { isSession, ticketCodeOf, ticketLinkOf } from "../shell/sidebarSessions";
 import type { HarnessArchivedThread, HarnessSearchHit } from "./harnessSource";
 
 type Shell = Pick<EnvironmentThreadShell, "id" | "title" | "archivedAt" | "issues">;
 
-export function archivedThreads(shells: ReadonlyArray<Shell>): Array<HarnessArchivedThread> {
+/** Without a ticket only sessions count: a side chat comes back with the session it belongs to. */
+export function archivedThreads(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+): Array<HarnessArchivedThread> {
   return shells.flatMap((shell) =>
-    shell.archivedAt === null
+    shell.archivedAt === null || (ticketCodeOf(shell) === null && !isSession(shell))
       ? []
       : [
           {
