@@ -44,6 +44,12 @@ const READERS =
   "cat ls head tail wc sort uniq cut tr grep egrep fgrep diff cmp comm basename dirname realpath readlink stat file du date sleep true false : test [ [[ pwd set shift exit return break continue wait mktemp".split(
     " ",
   );
+/** Readers that can print their arguments, which may be written to a script and run. */
+const PRINTING_READERS = "od hexdump tac nl rev fold column paste seq md5 sha256sum jq which".split(
+  " ",
+);
+/** `jq` and `hexdump` options that load a program from a file. */
+const LOADS_PROGRAM = /^-(\w*[fL]|-from-file|-library-path)/;
 const GIT_READS =
   "status diff log show rev-parse ls-files ls-tree cat-file branch archive blame grep merge-base".split(
     " ",
@@ -525,6 +531,19 @@ function textStays(raw: string, state: State, code: boolean): boolean {
   return true;
 }
 
+/** Whether a program only reads and prints; one that is not known, or loads its own program, is false. */
+function onlyReads(tool: string, args: ReadonlyArray<string>, state: State): boolean {
+  // without `-v` it runs its argument
+  if (tool === "command") return args[0] === "-v";
+  if (!PRINTING_READERS.includes(tool)) return READERS.includes(tool);
+  if (/^(jq|hexdump)$/.test(tool) && args.some((arg) => LOADS_PROGRAM.test(arg))) return false;
+  return args.every((arg) => {
+    // jq's `//` is an operator, not the root folder
+    const text = tool === "jq" && !DELETES.test(arg) ? arg.replaceAll(" // ", " ") : arg;
+    return !/\s/.test(text) || textStays(text, state, false);
+  });
+}
+
 function check(simple: Simple, subs: ReadonlyArray<string>, state: State, depth: number): boolean {
   const at = (word: string) => place(word, subs, simple, state);
   const fileStays = (word: string) => {
@@ -634,7 +653,7 @@ function check(simple: Simple, subs: ReadonlyArray<string>, state: State, depth:
   } else if (tool === "sed") {
     // its script can write files
     if (!args.every((arg) => textStays(arg, state, false))) return false;
-  } else if (!own && !changes && !READERS.includes(tool)) return false;
+  } else if (!own && !changes && !onlyReads(tool, args, state)) return false;
 
   return args.every((arg) => {
     if (arg.startsWith("-")) {

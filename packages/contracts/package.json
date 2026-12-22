@@ -39,6 +39,10 @@
       "types": "./src/harnessArchive.ts",
       "import": "./src/harnessArchive.ts"
     },
+    "./harnessCouncil": {
+      "types": "./src/harnessCouncil.ts",
+      "import": "./src/harnessCouncil.ts"
+    },
     "./harnessImports": {
       "types": "./src/harnessImports.ts",
       "import": "./src/harnessImports.ts"

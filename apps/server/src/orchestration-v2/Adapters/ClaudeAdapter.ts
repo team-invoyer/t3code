@@ -4949,6 +4949,13 @@ function outputFromClaudeToolResult(
   }
 }
 
+function textFromClaudeToolResult(toolResult: ClaudeToolResultContentBlock): string {
+  const content = outputFromClaudeToolResult(toolResult);
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+}
+
 function isClaudeTypedToolResultErrorContent(content: ClaudeTypedToolResultContent): boolean {
   if (Array.isArray(content)) {
     return false;
@@ -10498,6 +10505,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }),
           );
           input.registry.delete(toolCall.nativeItemId);
+          if (!isClaudeToolResultError(input.toolResult)) return;
+          const gate = yield* Effect.serviceOption(HarnessGate);
+          if (Option.isSome(gate))
+            yield* gate.value.noteHookRefusal({
+              threadId: toolCall.threadId,
+              call: toolCall.nativeItemId,
+              output: textFromClaudeToolResult(input.toolResult),
+            });
         });
 
         const emitSubagentThinking = Effect.fnUntraced(function* (

@@ -1,4 +1,10 @@
 import { OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
+import {
+  HarnessCouncilDiff,
+  HarnessCouncilSeverity,
+  HarnessCouncilTarget,
+  HarnessCouncilVerdict,
+} from "@t3tools/contracts/harnessCouncil";
 import { TicketDetail, TicketError, TicketWriteResult } from "@t3tools/contracts/tickets";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
@@ -7,6 +13,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
@@ -22,6 +29,7 @@ const dependencies = [
   TicketService.TicketService,
   HarnessEngine,
   HarnessCards.HarnessCards,
+  CouncilStore,
   CredentialsService,
 ];
 
@@ -231,6 +239,59 @@ const ProposeTaskTool = Tool.make("propose_task", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const RecordCouncilReviewTool = Tool.make("record_council_review", {
+  description:
+    "Record one round of a council review of your ticket, for the owner's Council page. Call it once every finding of the round has a verdict; the same target and round again replaces the record. Only the ticket's main session can. The owner answers rejected findings in the chat, not on that page.",
+  parameters: Schema.Struct({
+    target: HarnessCouncilTarget.annotate({
+      description: "plan: the spec and plan review. diff: the ticket's code.",
+    }),
+    round: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
+    scores: Schema.Array(
+      Schema.Struct({
+        lens: TrimmedNonEmptyString,
+        score: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 10 })),
+      }),
+    ).check(Schema.isMaxLength(20)),
+    findings: Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        severity: HarnessCouncilSeverity,
+        title: TrimmedNonEmptyString,
+        location: Schema.optional(Schema.String),
+        verdict: HarnessCouncilVerdict,
+        claim: Schema.optional(Schema.String),
+        reason: Schema.optional(Schema.String),
+        commit: Schema.optional(Schema.String),
+      }),
+    )
+      .check(Schema.isMaxLength(100))
+      .annotate({
+        description:
+          "For a rejected finding give claim, the reviewer's words, and reason, why you rejected it. A text over 500 characters is cut.",
+      }),
+    diff: Schema.optional(HarnessCouncilDiff),
+    tokens: Schema.optional(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: "Tokens the reviewers used.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    ticketCode: Schema.String,
+    replaced: Schema.Boolean,
+    textsCut: Schema.Int,
+  }),
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Record a council review")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const FillStatus = Schema.Literals([
   "filled",
   "no_match",
@@ -283,5 +344,6 @@ export const HarnessToolkit = Toolkit.make(
   ProposeTimeEntryTool,
   DraftClientTextTool,
   ProposeTaskTool,
+  RecordCouncilReviewTool,
   CredentialsFillTool,
 );
