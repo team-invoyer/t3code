@@ -24,6 +24,7 @@ import {
   CCD_WRAP_UP_MESSAGE_ID_PREFIX,
   type CcdTurnEvent,
 } from "@t3tools/contracts/harnessCcd";
+import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -606,6 +607,59 @@ it.each([
     expect(invoyer.requests).toBe(1);
     await act(() => router.history.back());
     await vi.waitFor(() => expect(link()?.textContent).toMatch(/7$/));
+  },
+);
+
+it.each([
+  ["/today", "KAS-140"],
+  ["/parts/brainstorm", "KAS-141"],
+])(
+  "%s lists a ticket once its session starts and drops it once that is archived",
+  async (path, code) => {
+    const session = harnessThread(`thread-starts-${code}`);
+    const started = { ...session, issues: [invoyerLink(code)] };
+    using _environment = installFakeEnvironment([session]);
+    let open = false;
+    let reads = 0;
+    using _today = answerRpc(TICKET_WS_METHODS.ticketsToday, () => {
+      reads += 1;
+      return Effect.succeed(
+        open
+          ? ([
+              {
+                code,
+                title: "Buyer journey",
+                stage: 2,
+                stageLabel: null,
+                blockedReason: null,
+                project: null,
+                severityLabel: null,
+                dailyStatusLabel: null,
+                finished: false,
+              },
+            ] satisfies TicketSummary[])
+          : [],
+      );
+    });
+    using _coordinators = answerRpc(HARNESS_TOOLS_WS_METHODS.ticketCoordinators, () =>
+      Effect.succeed(open ? [{ code, threadId: session.id, state: "working" as const }] : []),
+    );
+    await using screen = await openApp(path);
+    const row = () => screen.container.querySelector(`a[href="/tickets/${code}"]`);
+    // An earlier test may have left the shared list cached, which only a refresh replaces.
+    refreshTicketsToday();
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(0));
+    expect(row()).toBeNull();
+
+    open = true;
+    updateThread(started);
+    await vi.waitFor(() => expect(row()).not.toBeNull());
+    await expect.element(page.getByRole("button", { name: `Continue ${code}` })).toBeVisible();
+
+    open = false;
+    // Archiving takes a session out of the open ones.
+    updateThread({ ...started, deleted: true });
+    await vi.waitFor(() => expect(row()).toBeNull());
   },
 );
 
