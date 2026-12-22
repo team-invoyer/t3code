@@ -53,6 +53,43 @@ describe("Rules & gates", () => {
     await expect.element(screen.getByText(/passed without you/)).not.toBeInTheDocument();
   });
 
+  it("says testing in its own words and leaves a hook's words as written", async () => {
+    await using _window = await wideWindow();
+    const reason = "production smoke test FAILED. No smoke-pass <tree> yet.";
+    const row = { source: "smoke_gate.py", count: 1, asked: 0, lastReason: reason, lastAt: AT };
+    const rules = ["signOff", "productionSmoke", "smokeTest"] as const;
+    await using screen = await render(
+      <RulesView
+        report={{ ...REPORT, rows: rules.map((rule) => ({ ...row, rule })) }}
+        error={null}
+      />,
+      { router: "/rules" },
+    );
+    await expect.element(screen.getByText("Sign-off gate")).toBeVisible();
+    const rows = [...screen.container.querySelectorAll("tbody tr")].map((element) =>
+      [...element.children].map((cell) => cell.textContent ?? ""),
+    );
+    expect(rows.map(([name, refuses, , , , help]) => [name, refuses, help])).toEqual([
+      [
+        "Sign-off gatesmoke_gate.py",
+        "Commits, pushes and pull requests without a testing PASS you confirmed",
+        "Run the testing steps and confirm the PASS.",
+      ],
+      [
+        "Production testing gatesmoke_gate.py",
+        "Work after a failed or blocked production test",
+        "Tell the session how to go on.",
+      ],
+      // Named after the owner's file, smoke-gate.sh.
+      [
+        "Smoke gate scriptsmoke_gate.py",
+        "Commands while the gate's own script fails to run",
+        "Repair the hook. The reason has its error.",
+      ],
+    ]);
+    for (const cells of rows) expect(cells[4]!.startsWith(reason)).toBe(true);
+  });
+
   it("tells a quiet week from a failed read", async () => {
     await using _window = await wideWindow();
     await using screen = await render(

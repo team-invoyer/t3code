@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { CouncilView } from "./CouncilView";
 
 const finding = (overrides: Partial<HarnessCouncilFinding>): HarnessCouncilFinding => ({
@@ -125,6 +126,17 @@ describe("Council", () => {
       "not recorded",
     );
   });
+
+  it("says when a round was recorded in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using _window = await wideWindow();
+      await using screen = await render(<CouncilView reviews={REVIEWS} error={null} />, {
+        router: "/council",
+      });
+      await expect.element(screen.getByText("Recorded", { exact: true })).toBeVisible();
+      const round = screen.container.querySelector("section[aria-label='This round']");
+      return /Recorded.*?(?=Files)/.exec(round?.textContent ?? "")?.[0];
+    }));
 
   it("switches ticket with the picker", async () => {
     await using _window = await wideWindow();
