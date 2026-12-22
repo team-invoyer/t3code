@@ -42,6 +42,7 @@ import { HARNESS_TOOLS_RPC_SCOPES } from "@t3tools/contracts/harnessTools";
 import { HARNESS_CHROME_RPC_SCOPES } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_PUSH_RPC_SCOPES } from "@t3tools/contracts/harnessPush";
 import { HARNESS_ARCHIVE_RPC_SCOPES } from "@t3tools/contracts/harnessArchive";
+import { HARNESS_QUESTIONS_RPC_SCOPES } from "@t3tools/contracts/harnessQuestions";
 import { HARNESS_UNIT_RPC_SCOPES } from "@t3tools/contracts/harnessUnits";
 import { HARNESS_WAITING_RPC_SCOPES } from "@t3tools/contracts/harnessWaiting";
 import * as Effect from "effect/Effect";
@@ -66,6 +67,7 @@ export const RPC_REQUIRED_SCOPES = {
   ...HARNESS_CHROME_RPC_SCOPES,
   ...HARNESS_PUSH_RPC_SCOPES,
   ...HARNESS_ARCHIVE_RPC_SCOPES,
+  ...HARNESS_QUESTIONS_RPC_SCOPES,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: AuthOrchestrationReadScope,

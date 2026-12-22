@@ -1,12 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
 import type { TicketComment } from "@t3tools/contracts/tickets";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import {
   useProject,
   useQuietThreadProjection,
@@ -23,7 +24,6 @@ import {
   ticketMergePullRequest,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
-import { sessionTestingRun, type AskedQuestions, type TestingRun } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -162,34 +162,23 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
 
 export type SessionTicket = ReturnType<typeof useSessionTicket>;
 
-/** The thread's latest testing run, from the AskUserQuestion items the thread already carries. */
-export function useSessionTestingRun(
+/**
+ * True while the thread's composer holds a question the owner can answer. Under a maximized right
+ * panel the composer is out of sight and takes no clicks.
+ */
+export function useAnswerBox(
   threadRef: ScopedThreadRef | null,
   session: HarnessSessionInfo | null,
-): TestingRun | null {
+): boolean {
   const detail = useQuietThreadProjection(session === null ? null : threadRef);
-  if (detail === null) return null;
-  const { turnItems, runtimeRequests } = detail.projection;
-  const asked = turnItems.flatMap((item): AskedQuestions[] =>
-    item.type === "user_input_request"
-      ? [
-          {
-            requestId: item.requestId,
-            askedAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
-            questions: item.questions,
-          },
-        ]
-      : [],
-  );
-  if (asked.length === 0) return null;
-  return sessionTestingRun(
-    asked,
-    runtimeRequests.map((request) => ({
-      id: request.id,
-      status: request.status,
-      resolvedAt: request.resolvedAt === null ? null : DateTime.toEpochMillis(request.resolvedAt),
-      answers: request.answers,
-    })),
+  const covered = useRightPanelStore((state) => {
+    const panel = selectThreadRightPanelState(state.byThreadKey, threadRef);
+    return panel.isOpen && panel.maximized === true;
+  });
+  return (
+    detail !== null &&
+    !covered &&
+    derivePendingThreadRequests(detail.projection).userInputs.length > 0
   );
 }
 

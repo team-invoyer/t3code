@@ -1,17 +1,27 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { TestingRun } from "../session/testingRun";
 
-/** One smoke run as the smoke gate records it. No server source yet (parked). */
-export interface SmokeRun {
-  readonly run: string;
-  readonly ticket: string;
-  readonly note: string;
-  readonly kind: "local" | "production" | "operational";
-  readonly passed: number;
-  readonly steps: number;
-  readonly state: "waitsOnYou" | "needsProdPass" | "staleTree" | "blocked" | "confirmed";
-  /** Short reason shown after the state, e.g. "sign-in". */
-  readonly stateNote: string | null;
-  readonly tree: string;
-  /** The chat that runs the smoke test: step answers, packet and evidence live there. */
-  readonly thread: ScopedThreadRef;
+/** Where a run stands for the owner; `waiting` is the only one that needs them now. */
+export type RunState =
+  | { readonly kind: "waiting"; readonly on: "sign-off" | "production" | number }
+  | { readonly kind: "feedback" }
+  | { readonly kind: "unfinished" }
+  | { readonly kind: "unconfirmed" }
+  | { readonly kind: "confirmed" | "declined"; readonly production: boolean };
+
+function runState({ steps, signOff, production }: TestingRun): RunState {
+  const asking = steps.find((step) => step.state === "asking");
+  if (asking !== undefined) return { kind: "waiting", on: asking.n };
+  if (production?.state === "asking") return { kind: "waiting", on: "production" };
+  if (signOff?.state === "asking") return { kind: "waiting", on: "sign-off" };
+  if (steps.some((step) => step.state === "feedback")) return { kind: "feedback" };
+  if (steps.some((step) => step.state === "pending")) return { kind: "unfinished" };
+  const answer = production ?? signOff;
+  if (answer === null || answer.state === "asking") return { kind: "unconfirmed" };
+  return { kind: answer.state, production: production !== null };
 }
+
+/** Runs waiting on the owner first; `runs` is already newest first. */
+export const runRows = (runs: ReadonlyArray<TestingRun>) =>
+  runs
+    .map((run) => ({ run, state: runState(run) }))
+    .toSorted((a, b) => Number(b.state.kind === "waiting") - Number(a.state.kind === "waiting"));

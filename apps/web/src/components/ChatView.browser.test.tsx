@@ -2,11 +2,17 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  RuntimeRequestId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
+import {
+  HARNESS_QUESTIONS_WS_METHODS,
+  type HarnessAskedQuestions,
+  type HarnessQuestionsListInput,
+} from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -35,7 +41,10 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateThread,
+  withOpenQuestion,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -890,6 +899,9 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
       Stream.concat(Stream.never),
     ),
   );
+  using _questions = answerRpc(HARNESS_QUESTIONS_WS_METHODS.list, () =>
+    Effect.succeed({ rows: [], truncated: false }),
+  );
   await page.viewport(1440, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -906,7 +918,7 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const header = page.getByRole("heading", { name: "KAS-042" });
   await expect.element(header).toBeVisible();
-  const rail = page.getByRole("complementary", { name: "Ticket rail" });
+  const rail = page.getByText("Loading the ticket…");
   await expect.element(rail).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
@@ -936,13 +948,183 @@ it("Resolver session: shows the suggested next prompt only in an empty composer,
 
   const tabs = page.getByRole("tablist", { name: "Session view" });
   await userEvent.click(tabs.getByRole("tab", { name: "Testing" }));
-  await expect.element(page.getByRole("region", { name: "Current step" })).toBeVisible();
-  expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
+  await expect.element(page.getByText("No testing run for this session yet.")).toBeVisible();
+  await expect.element(rail).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Ticket", exact: true })).toBeDisabled();
 
   await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
   await expect.element(rail).toBeVisible();
 });
+
+const askedStep = (
+  thread: FakeThread,
+  n: number,
+  total: number,
+  answer: string | null,
+): HarnessAskedQuestions => ({
+  threadId: thread.id,
+  threadTitle: thread.title,
+  ticketCode: "KAS-042",
+  requestId: RuntimeRequestId.make(`step-${n}`),
+  status: answer === null ? "pending" : "answered",
+  askedAt: new Date(2026, 11, 22, 10, n).toISOString(),
+  questions: [
+    {
+      id: "q",
+      header: "Testing",
+      question: `smoke-step 3f9a2c1e ${n}/${total} Step ${n}`,
+      options: ["Pass", "Feedback"],
+    },
+  ],
+  answers: answer === null ? null : { q: answer },
+  answeredAt: answer === null ? null : new Date(2026, 11, 22, 11, n).toISOString(),
+});
+
+/** The app's stylesheet, which the other tests here do without, until disposed. */
+async function appStyles(): Promise<Disposable> {
+  const { default: css } = await import("~/index.css?inline");
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  return { [Symbol.dispose]: () => style.remove() };
+}
+
+async function openApp(location: string) {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await router.load();
+  // AppRoot brings its own router.
+  return render(<AppRoot router={router} />, { router: false });
+}
+
+const harnessThread = (name: string): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  title: "KAS-042 Marketplace buyer journey",
+});
+
+it("Resolver session: Testing lists every step from the server, and reads them again when a question closes", async () => {
+  const idle = harnessThread("thread-harness-testing");
+  const thread = withOpenQuestion(idle, "step-12", "smoke-step 3f9a2c1e 12/12 Step 12");
+  using _environment = installFakeEnvironment([thread]);
+  const inputs: HarnessQuestionsListInput[] = [];
+  let last: string | null = null;
+  using _questions = answerRpc(
+    HARNESS_QUESTIONS_WS_METHODS.list,
+    (input: HarnessQuestionsListInput) => {
+      inputs.push(input);
+      const rows = Array.from({ length: 12 }, (_, index) =>
+        askedStep(thread, index + 1, 12, index === 11 ? last : "Pass"),
+      ).toReversed();
+      return Effect.succeed({ rows, truncated: false });
+    },
+  );
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}?sessionTab=smoke`);
+  const states = () =>
+    [...screen.container.querySelectorAll("[data-smoke-step]")].map((row) =>
+      row.getAttribute("data-state"),
+    );
+  await expect.element(page.getByText("Step 1", { exact: true })).toBeVisible();
+  expect(states()).toEqual([...Array.from({ length: 11 }, () => "pass"), "asking"]);
+  expect(inputs.every((input) => input.threadId === thread.id)).toBe(true);
+
+  last = "Pass";
+  const reads = inputs.length;
+  updateThread({
+    ...thread,
+    runtimeRequests: thread.runtimeRequests!.map((request) => ({ ...request, status: "resolved" })),
+  });
+  await vi.waitFor(() => expect(states().at(-1)).toBe("pass"));
+  expect(inputs.length).toBe(reads + 1);
+});
+
+it("Resolver: Testing runs reads its list again when a session starts or stops waiting", async () => {
+  const thread = harnessThread("thread-harness-runs");
+  using _environment = installFakeEnvironment([thread]);
+  let rows: HarnessAskedQuestions[] = [];
+  using _questions = answerRpc(
+    HARNESS_QUESTIONS_WS_METHODS.list,
+    (input: HarnessQuestionsListInput) => {
+      expect(input).toEqual({ contains: "smoke-" });
+      return Effect.succeed({ rows, truncated: false });
+    },
+  );
+  await using _screen = await openApp("/smoke-runs");
+  await expect.element(page.getByText("No session has run a test with you yet.")).toBeVisible();
+
+  rows = [askedStep(thread, 1, 1, null)];
+  const waiting = withOpenQuestion(thread, "step-1", "smoke-step 3f9a2c1e 1/1 Step 1");
+  updateThread(waiting);
+  await expect.element(page.getByText("Step 1 waits on you")).toBeVisible();
+
+  rows = [askedStep(thread, 1, 1, "Pass")];
+  updateThread(thread);
+  await expect.element(page.getByText("Not confirmed yet")).toBeVisible();
+});
+
+it.each([
+  ["a typed answer", "The label is cut off"],
+  ["a number key", "Pass"],
+])(
+  "Resolver session: Interview sends %s once, with only the answer box of Chat on screen",
+  async (kind, answer) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    using _styles = await appStyles();
+    const idle = harnessThread(`thread-harness-interview-${answer.length}`);
+    const thread = withOpenQuestion(idle, "step-2", "smoke-step 3f9a2c1e 2/2 Step 2");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _questions = answerRpc(HARNESS_QUESTIONS_WS_METHODS.list, () =>
+      Effect.succeed({
+        rows: [askedStep(thread, 2, 2, null), askedStep(thread, 1, 2, "Pass")],
+        truncated: false,
+      }),
+    );
+    await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}?sessionTab=interview`);
+    const answers = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "runtime-request.respond" ? [command.answers] : [],
+      );
+    const list = page.getByRole("list", { name: "Questions" });
+    await expect.element(list.getByText("Waiting for your answer")).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toBeVisible();
+    const box = screen.container.querySelector("[data-chat-composer-overlay]")!;
+    // The answer box sits under the list and inside the window.
+    expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      list.element().getBoundingClientRect().bottom,
+    );
+    expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(screen.container.querySelectorAll("[data-pending-user-input-toggle]")).toHaveLength(1);
+    const timeline = screen.container.querySelector('[data-workspace-area="conversation"]')!;
+    expect(timeline.checkVisibility()).toBe(false);
+
+    if (kind === "a typed answer") {
+      await userEvent.click(editor);
+      await insertText(answer);
+      await userEvent.keyboard("{Enter}");
+    } else {
+      await userEvent.keyboard("1");
+    }
+    await vi.waitFor(() => expect(answers()).toEqual([{ q: answer }]));
+
+    updateThread({
+      ...thread,
+      runtimeRequests: thread.runtimeRequests!.map((request) => ({
+        ...request,
+        status: "resolved",
+      })),
+    });
+    await expect.element(editor).not.toBeVisible();
+    await userEvent.keyboard("1");
+    expect(answers()).toHaveLength(1);
+  },
+);
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };

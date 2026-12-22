@@ -3,7 +3,12 @@ import { T, useGT, Var } from "gt-react";
 import { cn } from "~/lib/utils";
 
 import { LiveChromeMirror, useChromeMirror } from "./LiveChromeMirror";
-import type { SmokeCapture } from "./smokeData";
+
+interface SmokeCapture {
+  /** The tab URL in the owner's real Chrome. */
+  readonly url: string;
+  readonly tab: number;
+}
 
 function ChromeMark() {
   return (
