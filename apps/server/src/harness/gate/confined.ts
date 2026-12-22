@@ -77,7 +77,7 @@ const ABSOLUTE = /(^|[\s'"=(:,[{<>|;`])(\/[^\s'"`;|&()<>,\]}]*)/g;
 // `$` outside quotes, whose value the shell splits at spaces.
 export const MARK = /\u0000(\d+)\u0000/;
 const LITERAL_DOLLAR = "\u0002";
-const SPLIT_DOLLAR = "\u0003";
+export const SPLIT_DOLLAR = "\u0003";
 export const MAX_DEPTH = 8;
 
 /** Hits the confined check may clear: a program the matcher could not read, never a named server. */
@@ -134,6 +134,8 @@ export interface Simple {
   /** Runs for certain and in this shell, so what it assigns is really set afterwards. */
   sure: boolean;
   inBody: boolean;
+  /** Written in a function's body, which runs after what follows it. */
+  later: boolean;
   /** The subshells it runs in, outermost first; each has a working folder of its own. */
   subshells: ReadonlyArray<number>;
 }
@@ -313,12 +315,15 @@ export function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simp
   let subshells: ReadonlyArray<number> = [];
   let blocks = 0;
   let conditional = false;
+  /** How deep the function being read sits. */
+  let functionAt: number | undefined;
   const fresh = (): Simple => ({
     words: [],
     redirects: [],
     bodies: [],
     sure: true,
     inBody: false,
+    later: false,
     subshells: [],
   });
   let current = fresh();
@@ -330,8 +335,12 @@ export function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simp
     current.sure =
       subshells.length === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
     current.inBody = blocks > 0;
+    current.later = functionAt !== undefined;
     current.subshells = subshells;
-    if (CLOSES.includes(current.words[0] ?? "")) blocks -= 1;
+    if (CLOSES.includes(current.words[0] ?? "")) {
+      blocks -= 1;
+      if (functionAt !== undefined && blocks <= functionAt) functionAt = undefined;
+    }
     if (current.words.length + current.redirects.length > 0) {
       commands.push(current);
       conditional = ["&&", "||", "|"].includes(operator);
@@ -356,6 +365,7 @@ export function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simp
       if (state.strict && (current.words.length !== 1 || body?.text !== "{"))
         throw new Unreadable();
       state.functions.add(current.words[0]!);
+      functionAt ??= blocks;
       current = fresh();
       at += 1;
     } else {
@@ -375,6 +385,7 @@ export function place(
   simple: Simple,
   state: State,
 ): string | undefined {
+  if (!state.strict) return locate(raw, subs, simple, state);
   const word = raw.replaceAll(SPLIT_DOLLAR, "$");
   const mark = MARK.exec(word);
   const variable = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?[-=][^}]*)?\})/.exec(word);
@@ -394,13 +405,8 @@ export function place(
     head = state.cwd;
     if (simple.inBody) state.relativeInBody = true;
     // a `cd` before this may have failed, so `..` is counted from where the shell started
-    if (state.strict && rest.split("/").includes("..") && state.cwd !== state.where.cwd)
-      return undefined;
+    if (rest.split("/").includes("..") && state.cwd !== state.where.cwd) return undefined;
   }
-  if (!state.strict)
-    return head === undefined
-      ? undefined
-      : reaches(head, rest, mark?.index === 0 || variable !== null, state);
   if (head === undefined || rest.includes("$") || MARK.test(rest)) return undefined;
   if (mark !== null || variable !== null) {
     // the shell splits an unquoted value at its spaces
@@ -411,18 +417,45 @@ export function place(
   return NodePath.resolve(head, `./${plain(rest)}`);
 }
 
-/** Where `head` followed by `rest` lies; past an unknown part only the folder before it is known. */
-function reaches(head: string, rest: string, joined: boolean, state: State): string | undefined {
-  const unknown = rest.search(/[$\u0000]/);
-  const known = plain(unknown < 0 ? rest : rest.slice(0, rest.lastIndexOf("/", unknown) + 1));
-  const target = NodePath.resolve(joined ? `${head}${known}` : NodePath.join(head, known));
-  if (unknown < 0) return target;
-  // the unknown part may still lead into a root
-  if (allRoots(state.where).some((root) => within(root, target))) return undefined;
+/** `place` for finding what leaves: a known value is filled in wherever it stands in the word. */
+function locate(
+  raw: string,
+  subs: ReadonlyArray<string>,
+  simple: Simple,
+  state: State,
+): string | undefined {
+  let word = raw
+    .replaceAll(SPLIT_DOLLAR, "$")
+    .replace(
+      /\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?[-=?][^}]*)?\})/g,
+      (text, bare, braced) => lookup(bare ?? braced, state) ?? text,
+    )
+    .replace(
+      new RegExp(MARK, "g"),
+      (text, index) => substituted(subs[Number(index)]!, simple, state) ?? text,
+    );
+  if (word === "~" || word.startsWith("~/")) word = `${state.where.home}${word.slice(1)}`;
+  if (word.startsWith("~") || (state.cwd === undefined && !word.startsWith("/"))) return undefined;
+  const resolve = (known: string) => NodePath.resolve(state.cwd ?? "/", plain(known));
+  const unknown = word.search(/[$\u0000]/);
+  if (unknown < 0) return resolve(word);
+  if (unknown === 0) return undefined;
+  const cut = word.lastIndexOf("/", unknown) + 1;
+  const target = resolve(word.slice(0, cut));
+  // text beside the unknown part (`/tmp/run-$id`) keeps it from being the folder itself
+  const named =
+    /[\w-]/.test(word.slice(cut, unknown)) ||
+    /^(?:\$(?:\w+\b|\{\w+\}|\$)|\u0000\d+\u0000)+[/.-]*\w/.test(word.slice(unknown));
+  // the unknown part may still lead into a root, or be empty and leave the root itself
+  if (
+    allRoots(state.where).some((root) => within(root, target)) &&
+    !(named && inside(state.where, target))
+  )
+    return undefined;
   return NodePath.join(target, "…");
 }
 
-function lookup(name: string, state: State): string | undefined {
+export function lookup(name: string, state: State): string | undefined {
   if (state.vars.has(name)) return state.vars.get(name);
   if (name === "TMPDIR") return NodePath.resolve(state.where.tempDir);
   if (name === "PWD") return state.cwd;
@@ -434,6 +467,13 @@ function substituted(sub: string, simple: Simple, state: State): string | undefi
   if (sub.trim() === "pwd") return state.cwd;
   const subs: Array<string> = [];
   const [command, ...more] = assemble(tokenize(sub, subs, state.strict), state);
+  if (!state.strict) {
+    if ([command, ...more].some((each) => each?.words[0] !== "mktemp")) return undefined;
+    const template = command!.words.slice(1).find((word) => !word.startsWith("-"));
+    const made = NodePath.resolve(state.where.tempDir, "mktemp");
+    // whatever it is named after, what `mktemp` makes is new
+    return template === undefined ? made : (locate(template, subs, simple, state) ?? made);
+  }
   if (command?.words[0] !== "mktemp" || more.length > 0) return undefined;
   const [template, ...others] = command.words.slice(1).filter((word) => !/^-[dqu]+$/.test(word));
   if (template === undefined) return NodePath.resolve(state.where.tempDir, "mktemp");
@@ -464,7 +504,7 @@ function assign(
 
 const pathish = (word: string) => word.includes("/") || word.startsWith("~");
 /** A word that names a file where one is expected, an expansion included. */
-export const namesFile = (word: string) => pathish(word) || /^[$\u0000\u0003]/.test(word);
+const namesFile = (word: string) => pathish(word) || /^[$\u0000\u0003]/.test(word);
 
 /** Text another program reads or runs: no network, no home, every absolute path in a root. */
 function textStays(raw: string, state: State, code: boolean): boolean {

@@ -22,6 +22,7 @@ import {
   type GateQuestion,
   type OwnerAnswer,
 } from "./HarnessGate.ts";
+import { UNKNOWN_TARGET } from "./outside.ts";
 
 const scratch = () =>
   NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "harness-gate-"));
@@ -763,7 +764,6 @@ rm -rf "$d"`;
           "npm install --prefix . && pnpm install && vp i && composer install && pip install x",
           "git add -A && git commit -m 'rm -rf ~/x > ~/y'",
           "docker exec web rm -rf /app/cache",
-          'rm -rf "$unknown/x"',
         ]) {
           const verdict = yield* gate.preToolUse({
             threadId: "t1",
@@ -802,6 +802,74 @@ rm -rf "$d"`;
           );
           assert.strictEqual(nobody.asked.length, 4);
         }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("asks about a delete whose target it cannot work out", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const asks = [
+          'rm -rf "$DIR/x"',
+          'rm -rf "${BUILD:?}/x"',
+          'rm -rf "$PWD/$name"',
+          'D=$1; [ -z "$D" ] && D=dist; rm -rf "$D"',
+          'files="a /etc/x"; rm -rf $files',
+          'cd "$X" && rm -rf dist',
+          'rmdir "$(cat list)"',
+          'unlink "$X"',
+          'find "$X" -name a -delete',
+          'find "$X" -exec rm {} +',
+          "find . -name '*.log' | xargs rm -f",
+          'git -C "$X" clean -fdx',
+          'cleanup() { rm -rf "$d"; }; trap cleanup EXIT',
+          'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])"',
+          "python3 - <<'EOF'\nimport os\np='a'\np=input()\nos.remove(p)\nEOF",
+          "python3 - <<'EOF'\nfrom pathlib import Path\nfor p in Path('.').iterdir():\n  p.unlink()\nEOF",
+          "node -e 'fs.rmSync(`${base}/x`)'",
+        ];
+        const free = [
+          'd=$(mktemp -d); rm -rf "$d"',
+          'd=$(mktemp -d -t shop) && rm -rf "$d/a"',
+          'for f in *.log; do rm "$f"; done',
+          'BUILD=dist; rm -rf "${BUILD:?}/x"',
+          `BUILD=${PROJECT}/dist; rm -rf "\${BUILD:?}/x"`,
+          'cleanup() { rm -rf "$d"; }; trap cleanup EXIT; d=$(mktemp -d)',
+          "trap 'rm -rf \"$d\"' EXIT; d=$(mktemp -d)",
+          'rm -f "/tmp/run-$$.log" "dist/$name"',
+          "rm -f *.log",
+          "git clean -fdx",
+          'cp a "$X"; mv a "$X"; echo a > "$X"',
+          'python3 -c "import shutil,tempfile; d=tempfile.mkdtemp(); shutil.rmtree(d)"',
+          "python3 -c \"import os; os.remove('a.txt')\"",
+        ];
+        for (const command of asks) {
+          const before = nobody.asked.length;
+          yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.strictEqual(nobody.asked.length, before + 1, command);
+          assert.strictEqual(nobody.asked.at(-1)?.outside, UNKNOWN_TARGET, command);
+        }
+        for (const command of free) {
+          yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.strictEqual(nobody.asked.length, asks.length, command);
+        }
+        yield* gate.preToolUse({
+          threadId: "t1",
+          cwd: PROJECT,
+          ...bash('x=; rm -rf "$x/etc"; rm "$y"'),
+          ask: nobody.ask,
+        });
+        assert.strictEqual(nobody.asked.at(-1)?.outside, "/etc", "a known path is named first");
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
     it.effect("still refuses a worktree and an agent's merge, inside the project too", () =>

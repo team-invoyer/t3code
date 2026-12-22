@@ -11107,6 +11107,19 @@ describe("ClaudeAdapter Resolver gate", () => {
       assert.deepEqual(yield* Fiber.join(outside), {
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
       });
+
+      yield* preToolUse(hooks, root, 'rm -rf "$DIR/x"', "tool-gate-6").pipe(Effect.forkScoped);
+      const fourth = yield* h.harness.awaitRequest(
+        (r) => r.status === "pending" && ![first.id, second.id, third.id].includes(r.id),
+      );
+      const unknownCard = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === fourth.id,
+      );
+      assert.include(
+        JSON.stringify(unknownCard.turnItem),
+        "It deletes something, and the target can't be worked out.",
+      );
     }).pipe(Effect.provide(withGate(root)));
   });
 

@@ -1,6 +1,6 @@
 import { shouldPasteToFocusComposer, shouldRedirectInputToComposer } from "./composerFocusRedirect";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
-import { useEffect, useRef } from "react";
+import { use, useEffect, useRef } from "react";
 import { isMacPlatform } from "../../lib/utils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
@@ -8,6 +8,7 @@ import { isInSideChatPane } from "../../lib/sideChatPane";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { ThreadId } from "@t3tools/contracts";
+import { HiddenThreadContext } from "./backgroundThread";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 /**
  * Paste-to-focus: the resting composer blurs on a click into the timeline, so a paste that
@@ -19,9 +20,10 @@ export function usePasteToFocusComposer(
 ) {
   const pasteAsTextShortcutUntilRef = useRef(0);
   const view = useOwnerWindow();
+  const hiddenThread = use(HiddenThreadContext);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches window keydown and paste capture listeners that route stray pastes into the composer
   useEffect(() => {
-    if (!activeThreadId) return;
+    if (!activeThreadId || hiddenThread) return;
     const keyHandler = (event: KeyboardEvent) => {
       if (
         shouldRedirectInputToComposer(event) &&
@@ -50,5 +52,5 @@ export function usePasteToFocusComposer(
       view.removeEventListener("keydown", keyHandler, true);
       view.removeEventListener("paste", handler, true);
     };
-  }, [activeThreadId, composerRef, view]);
+  }, [activeThreadId, composerRef, hiddenThread, view]);
 }

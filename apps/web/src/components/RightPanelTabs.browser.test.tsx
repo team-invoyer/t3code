@@ -5,6 +5,7 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { HiddenThreadContext } from "~/components/chat/backgroundThread";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { act, render } from "../../test/render";
@@ -191,6 +192,28 @@ describe("add surface launcher", () => {
       expect(onAddFiles).toHaveBeenCalledTimes(1);
     });
     await expect.element(menu).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("leaves its keys alone while its thread is hidden: %s", async (hidden) => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onAddFiles = vi.fn();
+    await using _screen = await render(
+      <HiddenThreadContext value={hidden}>
+        <RightPanelTabs
+          {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+          open
+          surfaces={[]}
+          activeSurfaceId={null}
+          keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+          onAddFiles={onAddFiles}
+        >
+          {null}
+        </RightPanelTabs>
+      </HiddenThreadContext>,
+    );
+    await userEvent.keyboard("f");
+    expect(onAddFiles).toHaveBeenCalledTimes(hidden ? 0 : 1);
+    expect(await pressModT()).toBe(!hidden);
   });
 });
 

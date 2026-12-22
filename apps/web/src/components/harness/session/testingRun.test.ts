@@ -68,6 +68,21 @@ describe("sessionTestingRun", () => {
     expect(run?.signOff).toEqual({ tree: "8c41e02ab", state: "confirmed", at: 14 });
   });
 
+  it("keeps the run confirmed when a production check is answered after it", () => {
+    const step = "smoke-step 3f9a2c1e 1/1 Cart opens";
+    const passQ = "smoke-pass 8c41e02ab · 1/1 Pass";
+    const prodQ = "prod-smoke-pass 5d7e9f1a · home and checkout load";
+    const run = sessionTestingRun(
+      [ask("r1", 1, step), ask("r2", 2, passQ), ask("r3", 3, prodQ)],
+      [
+        answered("r1", step, "Pass", 10),
+        answered("r2", passQ, "Yes, PASS", 11),
+        answered("r3", prodQ, "Yes, prod PASS", 12),
+      ],
+    );
+    expect(run?.signOff).toEqual({ tree: "8c41e02ab", state: "confirmed", at: 11 });
+  });
+
   it("lists steps not asked yet as pending", () => {
     const s1 = "smoke-step 3f9a2c1e 1/2 Cart opens";
     const run = sessionTestingRun([ask("r1", 1, s1)], [answered("r1", s1, "Feedback", 2)]);

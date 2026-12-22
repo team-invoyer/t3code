@@ -68,7 +68,7 @@ export interface GateQuestion {
   readonly hosts: ReadonlyArray<string>;
   /** Why the command is asked even on a trusted host. */
   readonly destructive: string | undefined;
-  /** What it changes outside the project, its worktrees and temp folders. */
+  /** What it changes outside the project, its worktrees and temp folders, or `UNKNOWN_TARGET`. */
   readonly outside: string | undefined;
   /** Whether "allow for this session" may be offered: every host is named and its SSH configuration is plain. */
   readonly sessionAllowed: boolean;

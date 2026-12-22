@@ -36,7 +36,8 @@ export interface TestingRun {
 }
 
 const STEP_TOKEN = /\bsmoke-step ([0-9a-f]{8}) (\d+)\/(\d+)\b/;
-const PASS_TOKEN = /\bsmoke-pass ([0-9a-f]{7,64})\b/;
+// `prod-smoke-pass` signs off a deploy, not this run.
+const PASS_TOKEN = /(?<![\w-])smoke-pass ([0-9a-f]{7,64})\b/;
 
 export function parseStepToken(
   text: string,
