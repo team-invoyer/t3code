@@ -1,8 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 
+import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
 import { cn } from "~/lib/utils";
 
 import { TicketRail } from "../ticket/TicketRail";
@@ -73,6 +74,10 @@ export function HarnessSessionView({
   });
   const current = view.key === key ? view : { key, tab: "chat" as const, rail: true };
   const tab = session ? current.tab : "chat";
+  // The chat stays mounted under another tab, so its keys must not answer or send unseen.
+  const chatHidden = tab !== "chat";
+  const background = use(BackgroundThreadContext) || chatHidden;
+  const hidden = use(HiddenThreadContext) || chatHidden;
   const railShown = session !== null && current.rail && tab !== "smoke";
 
   return (
@@ -97,11 +102,13 @@ export function HarnessSessionView({
           session && "overflow-hidden rounded-xl bg-card",
         )}
       >
-        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", tab !== "chat" && "hidden")}>
+        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", chatHidden && "hidden")}>
           {session?.pullRequest && detail !== null ? (
             <ShippingBar stage={detail.stage} pullRequest={session.pullRequest} merge={merge} />
           ) : null}
-          {children}
+          <BackgroundThreadContext value={background}>
+            <HiddenThreadContext value={hidden}>{children}</HiddenThreadContext>
+          </BackgroundThreadContext>
         </div>
         {session && tab === "smoke" && testingRun !== null ? (
           <SessionTestingRun run={testingRun} />

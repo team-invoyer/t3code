@@ -1,11 +1,18 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { use, useRef, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
+import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
+import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
+import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
+import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
 import { environmentProjects } from "~/state/projects";
 import { environmentThreadShells } from "~/state/threads";
 import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
@@ -61,6 +68,7 @@ const frame = (
     readonly ticket?: SessionTicket;
     readonly testingRun?: TestingRun | null;
     readonly merge?: (() => Promise<MergeOutcome>) | null;
+    readonly chat?: ReactNode;
   } = {},
 ) => (
   <HarnessSessionView
@@ -70,7 +78,7 @@ const frame = (
     testingRun={options.testingRun ?? null}
     merge={options.merge ?? null}
   >
-    <div />
+    {options.chat ?? <div />}
   </HarnessSessionView>
 );
 
@@ -144,6 +152,98 @@ describe("Session frame", () => {
     expect(screen.container.textContent).not.toContain("No testing run for this session yet.");
   });
 
+  it("answers a question by digit only while Chat is shown", async () => {
+    const onToggleOption = vi.fn(() => true);
+    const onAdvance = vi.fn();
+    const chat = (
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[
+          {
+            requestId: RuntimeRequestId.make("step-1"),
+            createdAt: "2026-12-22T00:00:00.000Z",
+            dismissible: false,
+            responseCapability: "live",
+            questions: [
+              {
+                id: "step",
+                header: "Testing",
+                question: "smoke-step 3f9a2c1e 1/1 Cart opens",
+                options: [
+                  { label: "Pass", description: "It works" },
+                  { label: "Feedback", description: "It does not" },
+                ],
+                multiSelect: false,
+              },
+            ],
+          },
+        ]}
+        cwd={undefined}
+        threadRef={scopeThreadRef(session.environmentId, ThreadId.make("thread-1"))}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={0}
+        onToggleOption={onToggleOption}
+        onAdvance={onAdvance}
+        onDismiss={vi.fn()}
+      />
+    );
+    await using screen = await render(frame({ chat }));
+    for (const name of ["Testing", "Interview"]) {
+      await screen.getByRole("tab", { name }).click();
+      await userEvent.keyboard("1");
+      expect(onToggleOption, name).not.toHaveBeenCalled();
+    }
+    await screen.getByRole("tab", { name: "Chat" }).click();
+    await userEvent.keyboard("1");
+    expect(onToggleOption.mock.calls).toEqual([["step", "Pass"]]);
+    await vi.waitFor(() => expect(onAdvance).toHaveBeenCalledOnce());
+  });
+
+  it("sends no dictation and takes no paste while Chat is hidden", async () => {
+    const submit = vi.fn();
+    const paste = vi.fn(() => true);
+    function Listeners() {
+      const composer = useRef<ChatComposerHandle | null>({
+        isModelPickerOpen: () => false,
+        pasteTextAtEnd: paste,
+      } as never);
+      useDictationSubmissionShortcut({ enabled: true, onKeyDown: submit });
+      usePasteToFocusComposer(ThreadId.make("thread-1"), composer);
+      return null;
+    }
+    const act = () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "hello");
+      document.body.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    };
+    await using screen = await render(frame({ chat: <Listeners /> }), { router: false });
+    await screen.getByRole("tab", { name: "Testing" }).click();
+    act();
+    expect([submit.mock.calls.length, paste.mock.calls.length]).toEqual([0, 0]);
+    await screen.getByRole("tab", { name: "Chat" }).click();
+    act();
+    expect([submit.mock.calls.length, paste.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("keeps an outer background or hidden thread as it is", async () => {
+    function State() {
+      const background = use(BackgroundThreadContext);
+      const hidden = use(HiddenThreadContext);
+      return <p data-state="">{`${background} ${hidden}`}</p>;
+    }
+    const state = () => screen.container.querySelector("[data-state]")?.textContent;
+    await using screen = await render(
+      <BackgroundThreadContext value>{frame({ chat: <State /> })}</BackgroundThreadContext>,
+      { router: false },
+    );
+    expect(state()).toBe("true false");
+    await screen.getByRole("tab", { name: "Testing" }).click();
+    expect(state()).toBe("true true");
+  });
+
   it("offers Merge only from stage 9, and asks before merging", async () => {
     let calls = 0;
     const merge = () => {
@@ -162,13 +262,11 @@ describe("Session frame", () => {
     });
     await screen.getByRole("button", { name: "Merge" }).click();
     await expect
-      .element(
-        screen.getByText("Merging may deploy production on some projects.", { exact: false }),
-      )
+      .element(page.getByText("Merging may deploy production on some projects.", { exact: false }))
       .toBeVisible();
-    await expect.element(screen.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
     expect(calls).toBe(0);
-    await screen.getByRole("alertdialog").getByRole("button", { name: "Merge" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Merge" }).click();
     await expect.element(screen.getByText("Merged", { exact: true }).last()).toBeVisible();
     expect(calls).toBe(1);
   });
