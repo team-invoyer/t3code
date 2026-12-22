@@ -2168,9 +2168,10 @@ it("Resolver session: shows its plan, chapter and next-step card, sends a click,
   await expect.element(card.getByText("Merge it?")).toBeVisible();
   await expect.element(card.getByText("The card is built. Nothing is pushed.")).toBeVisible();
   await expect.element(card.getByRole("button", { name: "Not now" })).toBeVisible();
-  await expect
-    .element(page.getByRole("region", { name: "Task list" }).getByText("Merge the branch"))
-    .toBeVisible();
+  const plan = page.getByRole("region", { name: "Task list" });
+  await expect.element(plan.getByText("Merge the branch")).toBeVisible();
+  // The wrap-up finished it.
+  await expect.element(plan.getByText("1/1")).toBeVisible();
   await expect.element(page.getByText("Smoke fixes")).toBeVisible();
 
   await userEvent.click(card.getByRole("button", { name: "Merge" }));
