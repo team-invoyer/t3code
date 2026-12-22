@@ -14,7 +14,6 @@ import {
   type HarnessSignoff,
   isSubSession,
 } from "@t3tools/contracts/harnessSessions";
-import { ACCOUNTS_DRY_TOPIC } from "@t3tools/contracts/harnessWaiting";
 import type { TicketErrorReason } from "@t3tools/contracts/tickets";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
@@ -39,7 +38,8 @@ import { HarnessGate } from "../gate/HarnessGate.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { CutRuns } from "../units/CutRuns.ts";
-import { OwnerNotices } from "../waiting/OwnerNotices.ts";
+import { pushNoticeTopic } from "../units/HarnessEngine.ts";
+import { noticeAnswered, type OwnerNotice, OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { type ChatFacts, nextStepOf, type TicketStanding } from "./nextStep.ts";
 import { signoffIn } from "./signoff.ts";
 
@@ -66,6 +66,8 @@ export interface Known {
   readonly unreadable: ReadonlySet<string>;
   /** Chats that can't start before the owner approves their folder's settings. */
   readonly settings: ReadonlySet<string>;
+  /** What the owner was told and has not dismissed. */
+  readonly notices: ReadonlyArray<OwnerNotice>;
   readonly holds: (shell: Shell) => boolean;
 }
 
@@ -163,6 +165,17 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     return request === null ? null : { request, questions: 0, signoff: null };
   };
 
+  /**
+   * The supervisor's word that a chat no longer goes on by itself. Listed once, by its step, the
+   * chat would otherwise lose why. After a turn that ended well a notice is only an alert.
+   */
+  const noteOf = (shell: Shell) => {
+    const notice = known.notices.find(({ id }) => id === pushNoticeTopic(shell.id));
+    return shell.status !== "failed" || notice === undefined || noticeAnswered(notice, shell)
+      ? null
+      : `${notice.title} · ${notice.body}`;
+  };
+
   return new Map(
     chats.map((shell) => {
       const turn = known.turns.get(shell.id) ?? { plan: null, wrapUp: null };
@@ -200,6 +213,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
             ? { code, failed: known.unreadable.has(code), ...known.tickets.get(code) }
             : null,
         pullRequest: link?.snapshot == null ? null : { number: link.number, ...link.snapshot },
+        note: noteOf(shell),
         unit: unit
           ? { reportsTo: root === undefined ? null : (ticketCodeOf(root) ?? root.title) }
           : null,
@@ -376,6 +390,7 @@ const make = Effect.gen(function* () {
     tickets: new Map<string, TicketStanding>(),
     unreadable: new Set<string>(),
     settings: new Set<string>(),
+    notices: [] as ReadonlyArray<OwnerNotice>,
     holds: (shell: Shell) =>
       shell.status === "failed" &&
       shell.latestRunId !== null &&
@@ -383,6 +398,7 @@ const make = Effect.gen(function* () {
   };
   /** Tickets to read: never read yet, or a turn that may have moved them ended. */
   const stale = new Set<string>();
+  let noticesRead = false;
   let reading = false;
   let retry = { at: 0, after: RETRY_FIRST_MS };
 
@@ -512,6 +528,10 @@ const make = Effect.gen(function* () {
       }
     }
     for (const id of known.asked.keys()) if (!open.has(id)) known.asked.delete(id);
+    if (!noticesRead) {
+      known.notices = yield* notices.list();
+      noticesRead = true;
+    }
     const unsettled = shells.some(
       (shell) => shell.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE,
     );
@@ -566,10 +586,13 @@ const make = Effect.gen(function* () {
     yield* Effect.forkScoped(
       Stream.runForEach(tickets.readings, (ticket) => Queue.offer(queue, { reading: ticket })),
     );
-    // A run on hold ends its wait without a thread event; taking its notice back says so.
+    // A run on hold also ends its wait without a thread event; taking its notice back says so.
     yield* Effect.forkScoped(
-      Stream.runForEach(notices.topics, (topic) =>
-        topic.startsWith(ACCOUNTS_DRY_TOPIC) ? Queue.offer(queue, {}) : Effect.void,
+      Stream.runForEach(notices.topics, () =>
+        Effect.suspend(() => {
+          noticesRead = false;
+          return Queue.offer(queue, {});
+        }),
       ),
     );
     yield* apply([]);

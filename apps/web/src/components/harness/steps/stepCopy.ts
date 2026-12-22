@@ -92,7 +92,8 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
             ? gt`Waiting for an account with room`
             : gt`Waiting for the connection to Claude`,
         short: gt({ context: "a chat waits by itself" })`Waiting`,
-        detail: gt`It continues by itself.`,
+        // The failed turn and its notice in the chat already say that it goes on by itself.
+        detail: null,
       };
     case "working":
       return {
@@ -150,7 +151,11 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
     case "stage": {
       const title = stageTitle(step.stage, gt);
       const stage = [step.stage, step.stageLabel].filter(Boolean).join(" ");
-      return { title, short: title, detail: gt`Taken from the ticket, which is at ${{ stage }}.` };
+      return {
+        title,
+        short: title,
+        detail: step.note ?? gt`Taken from the ticket, which is at ${{ stage }}.`,
+      };
     }
     case "done":
       return {

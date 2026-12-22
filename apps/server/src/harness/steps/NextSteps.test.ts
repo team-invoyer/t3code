@@ -29,7 +29,8 @@ import { HarnessGate } from "../gate/HarnessGate.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { CutRuns } from "../units/CutRuns.ts";
-import { OwnerNotices } from "../waiting/OwnerNotices.ts";
+import { pushNoticeTopic } from "../units/HarnessEngine.ts";
+import { type OwnerNotice, OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { chatSteps, type Known, layer, NextSteps } from "./NextSteps.ts";
 
 const projectId = ProjectId.make("project:steps");
@@ -130,6 +131,7 @@ const kinds = (shells: ReadonlyArray<OrchestrationV2ThreadShell>, known: Partial
           ]),
           unreadable: new Set(),
           settings: new Set(),
+          notices: [],
           holds: () => false,
           ...known,
         },
@@ -262,6 +264,7 @@ const start = Effect.fn("startNextSteps")(function* (
   const readings = yield* PubSub.unbounded<TicketReading>();
   const topics = yield* PubSub.unbounded<string>();
   const held = new Set<string>();
+  const notices: Array<OwnerNotice> = [];
   const stages = new Map<string, number>();
   const invoyer = { reachable, asked: [] as Array<string> };
   const context = yield* Layer.build(
@@ -307,7 +310,10 @@ const start = Effect.fn("startNextSteps")(function* (
                     );
               }),
           } as never),
-          Layer.succeed(OwnerNotices, { topics: Stream.fromPubSub(topics) } as never),
+          Layer.succeed(OwnerNotices, {
+            topics: Stream.fromPubSub(topics),
+            list: () => Effect.sync(() => [...notices]),
+          } as never),
           Layer.succeed(HarnessGate, { settingsCards: () => Effect.succeed([]) } as never),
           Layer.succeed(CutRuns, { waits: ({ threadId }) => held.has(threadId) }),
         ),
@@ -349,6 +355,19 @@ const start = Effect.fn("startNextSteps")(function* (
       PubSub.publish(events, event).pipe(Effect.andThen(TestClock.adjust("1 second"))),
     reading: (code: string, stage: number) =>
       PubSub.publish(readings, { code, stage, stageLabel: null, blockedReason: null }).pipe(
+        Effect.andThen(TestClock.adjust("1 second")),
+      ),
+    told: (threadId: string, title: string, body: string, minuteAt: number) =>
+      Effect.sync(() =>
+        notices.push({
+          id: pushNoticeTopic(threadId),
+          title,
+          body,
+          threadId,
+          since: DateTime.formatIso(minute(minuteAt)),
+        }),
+      ).pipe(
+        Effect.andThen(PubSub.publish(topics, pushNoticeTopic(threadId))),
         Effect.andThen(TestClock.adjust("1 second")),
       ),
     withdrawn: (id: string) =>
@@ -441,7 +460,12 @@ describe("NextSteps", () => {
       // A turn that ends asks Invoyer again: the agent may have moved the ticket.
       live.stages.set("INVR-1", 9);
       yield* live.changed("coord", shell("coord", answered));
-      assert.deepStrictEqual(live.step("coord"), { kind: "stage", stage: 9, stageLabel: null });
+      assert.deepStrictEqual(live.step("coord"), {
+        kind: "stage",
+        stage: 9,
+        stageLabel: null,
+        note: null,
+      });
       assert.deepStrictEqual(live.invoyer.asked, ["INVR-1", "INVR-1"]);
 
       // The stage and the pull request change on their own as well.
@@ -473,11 +497,21 @@ describe("NextSteps", () => {
         failed: false,
       });
       yield* TestClock.adjust("1 second");
-      assert.deepStrictEqual(live.step("coord"), { kind: "stage", stage: 8, stageLabel: null });
+      assert.deepStrictEqual(live.step("coord"), {
+        kind: "stage",
+        stage: 8,
+        stageLabel: null,
+        note: null,
+      });
       yield* live.changed("coord", null);
       live.stages.set("INVR-1", 10);
       yield* live.changed("coord", coord);
-      assert.deepStrictEqual(live.step("coord"), { kind: "stage", stage: 10, stageLabel: null });
+      assert.deepStrictEqual(live.step("coord"), {
+        kind: "stage",
+        stage: 10,
+        stageLabel: null,
+        note: null,
+      });
       yield* live.changed("coord", null);
       yield* store.apply(item("coord", 1, askWrapUp("Ship it?")));
       yield* live.changed("coord", coord);
@@ -507,6 +541,17 @@ describe("NextSteps", () => {
       live.held.delete("coord");
       yield* live.withdrawn("coord");
       assert.strictEqual(live.step("coord")?.kind, "stage");
+      // The supervisor says why; the chat's own step carries it, and drops it with the next turn.
+      yield* live.told("coord", "It stopped", "No account may run it now.", 30);
+      assert.deepInclude(live.step("coord"), { note: "It stopped · No account may run it now." });
+      yield* live.changed(
+        "coord",
+        shell("coord", { code: "INVR-1", status: "failed", latestRunRequestedAt: minute(31) }),
+      );
+      assert.deepInclude(live.step("coord"), { note: null });
+      // What an agent said in a turn that ended well is no reason why the chat stopped.
+      yield* live.changed("coord", shell("coord", { code: "INVR-1" }));
+      assert.deepInclude(live.step("coord"), { kind: "stage", note: null });
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 

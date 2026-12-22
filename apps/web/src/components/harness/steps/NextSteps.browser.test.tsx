@@ -79,7 +79,7 @@ const CHATS: ReadonlyArray<HarnessChatStep> = [
   chatStep("ask", ASK, { since: "2026-12-22T13:04:00.000Z" }),
   chatStep(
     "paused",
-    { kind: "stage", stage: 7, stageLabel: "Ready for testing" },
+    { kind: "stage", stage: 7, stageLabel: "Ready for testing", note: null },
     { since: "2026-12-22T12:45:00.000Z" },
   ),
   chatStep("busy", { kind: "working", plan: { step: 2, of: 4, name: "Write the price rules" } }),

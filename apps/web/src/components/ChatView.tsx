@@ -8,6 +8,8 @@ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { CcdPlanCard } from "./chat/CcdPlanCard";
 import { NextStepBar } from "./harness/steps/NextStepBar";
+import { useChatStep } from "./harness/steps/nextSteps";
+import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
 import { pinnedPlan } from "../ccdTurn";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3131,12 +3133,16 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const nextStep = useChatStep(isServerThread ? activeThreadRef : null)?.step;
+  // A session that gave up waiting keeps its failure code, and its notice must not promise more.
+  const nextStepIsOwners = nextStep !== undefined && isOwnersStep(nextStep);
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          stopRequested: activeThreadShell.source.latestRunStopRequested === true,
+          stopRequested:
+            activeThreadShell.source.latestRunStopRequested === true || nextStepIsOwners,
           resetAt: serverRuntime?.usageLimitResetAt ?? null,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",

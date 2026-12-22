@@ -25,6 +25,7 @@ import {
   type OrchestrationProjectShell,
   type OrchestrationV2Command,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2ShellStreamItem,
@@ -259,6 +260,8 @@ export interface FakeThread {
   readonly deleted?: true;
   /** Makes this a thread whose last turn could not start, for this reason. */
   readonly lastError?: string;
+  /** Makes this a thread whose last turn failed; see `withFailure`. */
+  readonly failure?: OrchestrationV2ProviderFailure;
   readonly id: ThreadId;
   readonly title: string;
   /** The branch recorded on the thread; defaults to main. */
@@ -349,6 +352,29 @@ export function withOpenQuestion(thread: FakeThread, id: string, question: strin
   };
 }
 
+/** The thread after its last run failed, with the failure in its timeline as the server keeps it. */
+export function withFailure(
+  thread: FakeThread,
+  failure: OrchestrationV2ProviderFailure,
+): FakeThread {
+  const last = thread.runs.at(-1)!;
+  const ordinal = thread.items.length;
+  return {
+    ...thread,
+    failure,
+    runs: [...thread.runs.slice(0, -1), { ...last, status: "failed" }],
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, last.id, `${thread.id}-failure`, ordinal),
+        status: "failed",
+        type: "error",
+        failure,
+      },
+    ],
+  };
+}
+
 /** The thread after its last run called this tool, with the result as the server stores it. */
 export function withToolResult(thread: FakeThread, toolName: string, result: object): FakeThread {
   const ordinal = thread.items.length;
@@ -411,6 +437,13 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: thread.lastError === undefined ? (latest?.status ?? "idle") : "failed",
     ...(thread.lastError === undefined ? {} : { lastError: thread.lastError }),
+    ...(thread.failure === undefined
+      ? {}
+      : {
+          lastError: thread.failure.message,
+          lastErrorClass: thread.failure.class,
+          lastErrorCode: thread.failure.code,
+        }),
     pendingRuntimeRequest: pending
       ? { id: pending.id, kind: pending.kind, createdAt: pending.createdAt }
       : null,

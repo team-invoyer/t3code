@@ -52,6 +52,8 @@ export interface ChatFacts {
         | "deletions"
       >)
     | null;
+  /** Why its last turn failed for good, when Resolver told the owner. */
+  readonly note: string | null;
   /** Set for a sub-session: the ticket or title of its coordinator, while that one is open. */
   readonly unit: { readonly reportsTo: string | null } | null;
 }
@@ -124,5 +126,10 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
     return { kind: "unblock", reason: ticket.blockedReason ?? null };
   }
   if (ticket.stage === TICKET_STAGE_VERIFIED_LIVE) return { kind: "done" };
-  return { kind: "stage", stage: ticket.stage, stageLabel: ticket.stageLabel ?? null };
+  return {
+    kind: "stage",
+    stage: ticket.stage,
+    stageLabel: ticket.stageLabel ?? null,
+    note: facts.note,
+  };
 }

@@ -75,7 +75,7 @@ const waiting = (id: string, ticket: string): ChatAtStep => ({
     }),
     issues: [{ tracker: "invoyer", key: ticket, displayKey: ticket } as ThreadIssueLink],
   },
-  chat: chatStep(id, { kind: "stage", stage: 8, stageLabel: "In testing" }),
+  chat: chatStep(id, { kind: "stage", stage: 8, stageLabel: "In testing", note: null }),
 });
 
 const ITEMS: ReadonlyArray<WaitingItem> = [

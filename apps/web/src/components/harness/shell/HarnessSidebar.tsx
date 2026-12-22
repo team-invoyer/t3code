@@ -210,7 +210,12 @@ function SessionRow({
         <span
           className={cn(
             "size-2 rounded-sm",
-            waiting ? "bg-warning" : SESSION_TONE_DOT[sessionStatusTone(session.state)],
+            waiting
+              ? "bg-warning"
+              : // On hold it goes on by itself: nothing failed.
+                SESSION_TONE_DOT[
+                  chat?.step.kind === "held" ? "muted" : sessionStatusTone(session.state)
+                ],
           )}
         />
       </span>

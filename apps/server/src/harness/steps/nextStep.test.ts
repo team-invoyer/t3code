@@ -15,6 +15,7 @@ const QUIET: ChatFacts = {
   ticket: null,
   pullRequest: null,
   unit: null,
+  note: null,
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
   code: "INVR-598",
@@ -64,6 +65,7 @@ const stage = (at: number): HarnessNextStep => ({
   kind: "stage",
   stage: at,
   stageLabel: "In testing",
+  note: null,
 });
 
 const TABLE: ReadonlyArray<
@@ -203,6 +205,12 @@ const TABLE: ReadonlyArray<
     true,
   ],
   ["8 the stage says what comes next", { ticket: ticket(5) }, stage(5), true],
+  [
+    "8 with Resolver's word on why the chat stopped",
+    { ticket: ticket(5), note: "No account may run it now." },
+    { ...stage(5), note: "No account may run it now." } as HarnessNextStep,
+    true,
+  ],
   ["9 verified live", { ticket: ticket(12) }, { kind: "done" }, false],
   [
     "- a ticket Invoyer did not give",

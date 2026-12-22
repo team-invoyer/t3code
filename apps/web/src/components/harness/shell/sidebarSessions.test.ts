@@ -8,7 +8,7 @@ import { chatStep, chatStepMap } from "../../../../test/chatSteps";
 import { sidebarSessions } from "./sidebarSessions";
 
 const NO_STEPS = chatStepMap([]);
-const STAGE = { kind: "stage", stage: 8, stageLabel: null } as const;
+const STAGE = { kind: "stage", stage: 8, stageLabel: null, note: null } as const;
 const WORKING = { kind: "working", plan: null } as const;
 
 const ticketLink = (code: string) =>

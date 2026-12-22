@@ -1,6 +1,5 @@
 import { ThreadId } from "@t3tools/contracts";
 import type { HarnessWaitingServerItem } from "@t3tools/contracts/harnessWaiting";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { ChromeMirror } from "../chrome/ChromeMirror.ts";
@@ -9,7 +8,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { TicketService } from "../tickets/TicketService.ts";
 import { PARKED_TOPIC, UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
 import { UnitMerges } from "../units/UnitMerges.ts";
-import { OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
+import { noticeAnswered, OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
 
 /** One item per ticket with open parked questions, once none of its units still works. */
 export function parkedItems(units: ReadonlyArray<UnitRecord>): Array<HarnessWaitingServerItem> {
@@ -69,14 +68,11 @@ export const openNotices = Effect.fn("HarnessWaiting.openNotices")(function* () 
     Effect.fnUntraced(function* (notice) {
       if (notice.threadId === null || notice.id.startsWith(PARKED_TOPIC)) return true;
       const shell = yield* threads.getThreadShell(ThreadId.make(notice.threadId));
-      const since = Date.parse(notice.since);
       const over =
         shell === null ||
         shell.archivedAt !== null ||
         shell.deletedAt !== null ||
-        [shell.latestRunRequestedAt, shell.latestUserAuthoredMessageAt].some(
-          (at) => at != null && DateTime.toEpochMillis(at) > since,
-        );
+        noticeAnswered(notice, shell);
       if (over) yield* notices.withdraw(notice.id);
       return !over;
     }),

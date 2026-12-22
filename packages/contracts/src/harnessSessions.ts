@@ -74,7 +74,8 @@ export type HarnessSignoff = typeof HarnessSignoff.Type;
 
 /**
  * What comes next in a chat, decided once on the server; clients only word it. `ask`, `recap`,
- * `actions`, `name`, `reason` and `titles` are an agent's words: clients render them as plain text.
+ * `actions`, `name`, `reason`, `note` and `titles` can be an agent's words: clients render them as
+ * plain text.
  */
 export const HarnessNextStep = Schema.Union([
   /** The chat asks the owner something and has its own card for it. */
@@ -125,6 +126,8 @@ export const HarnessNextStep = Schema.Union([
     kind: Schema.Literal("stage"),
     stage: Schema.Number,
     stageLabel: Schema.NullOr(Schema.String),
+    /** Why its last turn failed for good, when Resolver told the owner. */
+    note: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal("done") }),
   /** The ticket is not read yet, or with `failed` Invoyer did not give it. */

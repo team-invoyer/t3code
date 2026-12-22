@@ -39,6 +39,7 @@ import {
   type TicketMergeResult,
   type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -72,6 +73,7 @@ import {
   threadWithHistory,
   updateServerSettings,
   updateThread,
+  withFailure,
   withOpenQuestion,
   withToolResult,
   type FakeDriver,
@@ -2233,12 +2235,12 @@ it("Resolver session: its next step answers with a click, and only the owner's o
   expect(merged).toEqual([{ code: "KAS-160", threadId: thread.id }]);
 
   // Without words of its own the chat goes on from its ticket, or waits until the morning.
-  step({ kind: "stage", stage: 8, stageLabel: "In testing" }, 3);
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 3);
   await userEvent.click(bar.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>
     expect(sent().map((command) => command.text)).toEqual(["Merge", "Continue"]),
   );
-  step({ kind: "stage", stage: 8, stageLabel: "In testing" }, 4);
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 4);
   await userEvent.click(bar.getByRole("button", { name: "Later" }));
   await vi.waitFor(() =>
     expect(dispatchedCommands().map((command) => command.type)).toContain("thread.snooze"),
@@ -2247,6 +2249,48 @@ it("Resolver session: its next step answers with a click, and only the owner's o
 
   updateSteps([]);
   await expect.element(bar).not.toBeInTheDocument();
+});
+
+it("a chat waiting for an account says so once, and asks for the owner once it no longer waits", async () => {
+  const waits = "This session waits and continues by itself once an account has room.";
+  const thread = withFailure(
+    { ...harnessThread("thread-limit-hold", "KAS-161"), issues: [invoyerLink("KAS-161")] },
+    {
+      class: "usage_limit",
+      message: `Claude usage limit reached. ${waits}`,
+      code: WAITS_FOR_PROVIDER_CODE,
+      retryable: null,
+    },
+  );
+  using _environment = installFakeEnvironment([thread]);
+  using _invoyer = fakeInvoyer(6);
+  updateSteps([chatStep(thread.id, { kind: "held", reason: "limit" })]);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  using _styles = await appStyles();
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const bar = page.getByRole("region", { name: "Next step" });
+  await expect.element(bar.getByText("Waiting for an account with room")).toBeVisible();
+  // The notice explains it; the bar adds only its one gray line.
+  const notice = page.getByText(waits, { exact: true });
+  await expect.element(notice).toBeVisible();
+  expect(bar.element().textContent).toBe("Nothing for youWaiting for an account with room");
+  expect(bar.element().getBoundingClientRect().height).toBe(34);
+  expect(bar.element().querySelector("button, a")).toBeNull();
+  const dot = () =>
+    screen.container.querySelector(`[data-harness-sidebar-session="${thread.id}"] .rounded-sm`);
+  expect(dot()?.classList).toContain("bg-label-tertiary");
+
+  // The supervisor let it go: nothing may promise any more that it goes on by itself.
+  const note = "It stopped · No account may run it now.";
+  updateSteps([chatStep(thread.id, { kind: "stage", stage: 6, stageLabel: null, note })]);
+  await expect.element(bar.getByText("Continue coding")).toBeVisible();
+  await expect.element(bar.getByText(note)).toBeVisible();
+  await expect.element(page.getByText("Usage limit reached")).toBeVisible();
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
 it.each(["closed", "beside the chat"])(

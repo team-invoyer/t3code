@@ -1,3 +1,4 @@
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,15 @@ const NoticeSchema = Schema.Struct({
 export type OwnerNotice = typeof NoticeSchema.Type;
 const StateSchema = Schema.Struct({ notices: Schema.Array(NoticeSchema) });
 type State = typeof StateSchema.Type;
+
+/** A chat's notice is over once the owner wrote there or it started a new turn. */
+export const noticeAnswered = (
+  notice: OwnerNotice,
+  shell: Pick<OrchestrationV2ThreadShell, "latestRunRequestedAt" | "latestUserAuthoredMessageAt">,
+): boolean =>
+  [shell.latestRunRequestedAt, shell.latestUserAuthoredMessageAt].some(
+    (at) => at != null && DateTime.toEpochMillis(at) > Date.parse(notice.since),
+  );
 
 export class OwnerNotices extends Context.Service<
   OwnerNotices,
