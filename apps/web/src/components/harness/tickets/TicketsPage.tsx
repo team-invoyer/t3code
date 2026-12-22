@@ -21,10 +21,13 @@ function ticketsFailure(
   return { unreachable: !refused, message: query.error };
 }
 
-export function useTicketsToday(date: string) {
+/** `withOpen` adds the tickets with an open session that are not on the day's plan. */
+export function useTicketsToday(date: string, { withOpen = false } = {}) {
   const environmentId = usePrimaryEnvironmentId();
   const query = useEnvironmentQuery(
-    environmentId === null ? null : ticketsTodayQuery({ environmentId, input: { date } }),
+    environmentId === null
+      ? null
+      : ticketsTodayQuery({ environmentId, input: withOpen ? { date, withOpen } : { date } }),
   );
   return {
     tickets: query.data,

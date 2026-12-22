@@ -124,7 +124,7 @@ function TicketDetailLoaded(props: {
 
   const coordinators = useTicketCoordinators();
   const ticket = detail._tag === "Success" ? detail.value : null;
-  const today = useTicketsToday(localIsoDate(useNowMs()));
+  const today = useTicketsToday(localIsoDate(useNowMs()), { withOpen: true });
   useTodayListStageSync(ticket, today.tickets, today.refresh);
   return (
     <>

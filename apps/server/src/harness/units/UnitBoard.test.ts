@@ -1,9 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
+import { ServerConfig } from "../../config.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
+import { parkedItems } from "../waiting/items.ts";
 import { column, parkedQuestions } from "./board.ts";
 import { reconcileWorking, unitIdFor } from "./delegation.ts";
 import { HarnessSupervisor } from "./Supervisor.ts";
@@ -29,6 +33,12 @@ const recordingPush = HarnessPush.of({
   alert: (alert) => Effect.sync(() => void pushed.push(`${alert.kind} ${alert.title}`)),
   drain: Effect.void,
 });
+
+/** What two units of INVR-598 reported on 2026-12-22, listed as questions then. */
+const NONE_TEXTS = [
+  "none. Decisions: none beyond the plan and the owner's rulings. Deviations: none.",
+  "none. Deviations: none.",
+];
 
 const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
   unitBoardLayer.pipe(
@@ -80,6 +90,61 @@ describe("parkedQuestions", () => {
     assert.deepStrictEqual(parkedQuestions("Parked: none of the two lists fit; which one?"), [
       "none of the two lists fit; which one?",
     ]);
+  });
+
+  it("parks nothing for 'none' followed by the report's decisions and deviations", () => {
+    for (const text of [
+      ...NONE_TEXTS,
+      "None; deviations: none",
+      "No parked questions. Decisions made: kept the list order.",
+      "Nothing parked. Rulings and decisions: none. No deviations.",
+      "n/a. No deviations.",
+      "-; deviations from the plan: none",
+      "none \u2014 deviations: none",
+      "\u2013",
+    ]) {
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions: ${text}`), [], text);
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions:\n- ${text}`), [], text);
+    }
+  });
+
+  it("keeps a question that opens like 'none', or follows it", () => {
+    for (const text of [
+      "None of the options fits: use A or B?",
+      "No list format is set, pick CSV or XLSX",
+      "No decisions on the format: pick CSV or XLSX",
+      "Nothing fits. Use A or B?",
+      "none. Use A or B, the owner picks",
+      "none. Decisions needed: CSV or XLSX",
+      "none. Decisions: used CSV. Should XLSX follow?",
+      "none. Deviations: none. Open question: CSV or XLSX",
+      "0.5 or 1 hour",
+    ]) {
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions: ${text}`), [text]);
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions:\n- ${text}`), [text]);
+    }
+  });
+
+  it("does not take the report's deviations for a question, wherever they stand", () => {
+    for (const report of [
+      "Parked questions: CSV or XLSX?\nDeviations: none.",
+      "Parked questions:\n- CSV or XLSX?\nDeviations: none.",
+      "Parked questions:\n- CSV or XLSX?\n- Deviations: none.",
+      "- Parked questions: CSV or XLSX?\n- Deviations: none.",
+      "- Decisions: none.\n- **Parked questions:** CSV or XLSX?\n- **Deviations:** none.",
+    ]) {
+      assert.deepStrictEqual(parkedQuestions(report), ["CSV or XLSX?"], report);
+    }
+    // A parked deviation is a question, with or without a question mark.
+    assert.deepStrictEqual(
+      parkedQuestions("Parked questions:\n- Deviations: add a table, A or B, I recommend A"),
+      ["Deviations: add a table, A or B, I recommend A"],
+    );
+    // The question on the header line survives whatever list item comes next.
+    assert.include(
+      parkedQuestions("- Parked questions: CSV or XLSX?\n- Branch: x"),
+      "CSV or XLSX?",
+    );
   });
 
   it("a unit keeps its id when its coordinator re-types the brief under the same title", () => {
@@ -267,6 +332,66 @@ describe("UnitBoard", () => {
       assert.deepStrictEqual((yield* restarted.records())[0]?.parked, []);
       assert.lengthOf(recorded.notified, 2);
     }).pipe(Effect.scoped, Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("entries stored before the 'none' rule are no questions when read", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig;
+      const stored = (id: string, ticket: string, parked: ReadonlyArray<string>) => ({
+        ...unit(id),
+        ticket,
+        state: "ended",
+        end: "completed",
+        report: `Done.\nParked questions: ${parked.join(" ")}`,
+        merged: false,
+        parked,
+        parkedSent: true,
+        threadId: `thread-${id}`,
+      });
+      yield* fileSystem.makeDirectory(stateDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(stateDir, "harness-units.json"),
+        JSON.stringify({
+          units: [
+            stored("a", "INVR-598", [NONE_TEXTS[0]!]),
+            stored("b", "INVR-598", [NONE_TEXTS[1]!]),
+            stored("c", "INVR-599", ["None of the options fits: use A or B?"]),
+          ],
+        }),
+      );
+
+      const records = yield* board.records();
+      assert.deepStrictEqual(
+        records.map((record) => record.parked),
+        [[], [], ["None of the options fits: use A or B?"]],
+      );
+      // Waiting on you, then the units board and the ticket page.
+      assert.deepStrictEqual(
+        parkedItems(records).map((item) => item.kind === "parked" && item.ticket),
+        ["INVR-599"],
+      );
+      const [none, real] = yield* board.board();
+      assert.deepStrictEqual(
+        none?.units.map((entry) => [entry.parked, entry.column]),
+        [
+          [[], "done"],
+          [[], "done"],
+        ],
+      );
+      assert.deepStrictEqual(real?.units[0]?.column, "parked");
+
+      // The next real question of the ticket is the only one in its batch.
+      yield* board.request({ ...unit("d"), ticket: "INVR-598" });
+      yield* board.ended({ id: "d", end: "completed", report: "Parked questions: CSV or XLSX?" });
+      assert.deepStrictEqual(
+        recorded.notified.map((item) => item.title),
+        ["INVR-598: 1 parked question"],
+      );
+    }).pipe(Effect.provide(testLayer(recorded)));
   });
 
   it.effect("a unit asked for again under its id keeps its open parked questions", () => {

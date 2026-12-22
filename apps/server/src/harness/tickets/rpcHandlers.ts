@@ -1,5 +1,12 @@
 import type { AuthEnvironmentScope } from "@t3tools/contracts";
-import { TICKET_WS_METHODS, TicketError, TicketRpcs } from "@t3tools/contracts/tickets";
+import {
+  TICKET_WS_METHODS,
+  TicketError,
+  TicketRpcs,
+  type TicketDetail,
+  type TicketSummary,
+} from "@t3tools/contracts/tickets";
+import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 
 import { mergeTicketPullRequest } from "./mergePullRequest.ts";
@@ -7,8 +14,23 @@ import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
 import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import type { PullRequestService } from "../../pullRequest/PullRequestService.ts";
-import type { HarnessEngine } from "../units/HarnessEngine.ts";
+import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { TicketService, commentHtml } from "./TicketService.ts";
+
+const unplannedRow = (ticket: TicketDetail): TicketSummary | null => ({
+  code: ticket.code,
+  title: ticket.title,
+  stage: ticket.stage,
+  stageLabel: ticket.stageLabel,
+  blockedReason: ticket.blockedReason,
+  project: ticket.project,
+  severityLabel: null,
+  dailyStatusLabel: null,
+  finished: false,
+  authorizationConfirmed:
+    ticket.stage >= 5 && ticket.stage <= 8 && ticket.handoff.authorizationConfirmed === true,
+  planned: false,
+});
 
 /**
  * Ticket RPC handlers for one connection. Owner writes mint their confirmation here, from the
@@ -39,9 +61,46 @@ export const ticketRpcHandlers = (currentSession: {
         }
         return confirmation;
       });
+      const engine = yield* HarnessEngine;
+      // Today and the Part pages re-read every minute; a ticket Invoyer cannot return waits too.
+      const unplanned = yield* Cache.make({
+        capacity: 200,
+        timeToLive: "60 seconds",
+        lookup: (code: string) =>
+          tickets.get(code).pipe(
+            Effect.map(unplannedRow),
+            Effect.catch((error) =>
+              Effect.logWarning("An open session's ticket could not be read", { code, error }).pipe(
+                Effect.as(null),
+              ),
+            ),
+          ),
+      });
+      const todayWithOpen = Effect.fn("TicketRpcs.todayWithOpen")(function* (date: string) {
+        const planned = yield* tickets.today(date);
+        const coordinators = yield* engine
+          .ticketCoordinators()
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Open sessions could not be listed", { error }).pipe(Effect.as([])),
+            ),
+          );
+        const onPlan = new Set(planned.map((ticket) => ticket.code));
+        const open = yield* Effect.forEach(
+          coordinators.filter(({ code }) => !onPlan.has(code)),
+          ({ code }) => Cache.get(unplanned, code),
+          { concurrency: 4 },
+        );
+        return [...planned, ...open.filter((ticket) => ticket !== null)];
+      });
       return TicketRpcs.of({
-        [TICKET_WS_METHODS.ticketsToday]: ({ date }) => tickets.today(date),
-        [TICKET_WS_METHODS.ticketsGet]: ({ code }) => tickets.get(code),
+        [TICKET_WS_METHODS.ticketsToday]: ({ date, withOpen }) =>
+          withOpen === true ? todayWithOpen(date) : tickets.today(date),
+        // The kept row follows, so the list a client refreshes next shows the same stage.
+        [TICKET_WS_METHODS.ticketsGet]: ({ code }) =>
+          tickets
+            .get(code)
+            .pipe(Effect.tap((ticket) => Cache.set(unplanned, ticket.code, unplannedRow(ticket)))),
         [TICKET_WS_METHODS.ticketsComments]: ({ code, page }) => tickets.comments(code, page),
         [TICKET_WS_METHODS.ticketsProjects]: () => tickets.projects(),
         [TICKET_WS_METHODS.ticketsPostComment]: ({ code, text }) =>

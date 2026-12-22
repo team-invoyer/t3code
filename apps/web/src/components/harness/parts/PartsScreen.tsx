@@ -13,7 +13,7 @@ import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { ConfirmationHint } from "../today/ConfirmationHint";
+import { ConfirmationHint, UnplannedHint } from "../today/ConfirmationHint";
 import { groupByPart, type TicketPart } from "../today/todayModel";
 import { PART_DOT, usePartCopy } from "../today/TodayView";
 
@@ -24,7 +24,7 @@ export interface PartsViewProps {
   readonly failure: TicketsFailure | null;
 }
 
-/** Today's open tickets in one Part, as CLAUDE.md routes them, with their coordinator. */
+/** Open tickets in one Part, planned today or with an open session, with their coordinator. */
 export function PartsView(props: PartsViewProps) {
   const gt = useGT();
   const copy = usePartCopy(props.part);
@@ -48,7 +48,7 @@ export function PartsView(props: PartsViewProps) {
             </p>
           ) : tickets.length === 0 ? (
             <p className="text-harness-nav text-label-secondary" data-harness-parts-empty="">
-              <T>No ticket of today's plan is in this part.</T>
+              <T>No ticket planned today or with an open session is in this part.</T>
             </p>
           ) : (
             <div className="flex min-h-0 flex-col overflow-clip rounded-harness-card border border-border">
@@ -85,13 +85,14 @@ export function PartsView(props: PartsViewProps) {
                       <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
                         {ticket.code}
                       </span>
-                      <span className="flex min-w-0 grow items-baseline gap-2">
-                        <span className="min-w-0 shrink-0 truncate text-harness-nav text-label-primary">
+                      <span className="flex min-w-0 grow items-baseline gap-2 overflow-hidden">
+                        <span className="min-w-0 truncate text-harness-nav text-label-primary">
                           {ticket.title}
                         </span>
                         <ConfirmationHint ticket={ticket} />
+                        <UnplannedHint ticket={ticket} />
                         {ticket.project ? (
-                          <span className="min-w-0 truncate text-xs text-label-tertiary">
+                          <span className="min-w-0 flex-1 truncate text-xs text-label-tertiary">
                             {ticket.project.name}
                           </span>
                         ) : null}
@@ -146,6 +147,6 @@ function CoordinatorState({
 }
 
 export function PartsPage({ part }: { readonly part: TicketPart }) {
-  const { tickets, failure } = useTicketsToday(localIsoDate(useNowMs()));
+  const { tickets, failure } = useTicketsToday(localIsoDate(useNowMs()), { withOpen: true });
   return <PartsView part={part} tickets={tickets} failure={failure} />;
 }

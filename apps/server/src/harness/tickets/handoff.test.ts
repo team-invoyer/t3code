@@ -47,6 +47,10 @@ describe("parseHandoff", () => {
     assert.deepStrictEqual(empty.parked, []);
     assert.deepStrictEqual(empty.deviations, []);
     assert.strictEqual(empty.nextAction, null);
+    const listed = parseHandoff(
+      "<p>Parked Questions: none. Decisions: none. Deviations: none.</p>",
+    );
+    assert.deepStrictEqual(listed.parked, []);
     const real = parseHandoff(
       "<p>Parked Questions: Nonexistent file missing</p><p>Deviation Log: None of the units agreed on X</p><p>NEXT ACTION: none yet, then deploy</p>",
     );

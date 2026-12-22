@@ -118,6 +118,20 @@ describe("Today", () => {
     expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(4);
   });
 
+  it("marks only the tickets that are not on the day's plan", async () => {
+    const tickets = [
+      ticket("NORD-121", 4),
+      ticket("INVR-595", 6, { authorizationConfirmed: true, planned: false }),
+    ];
+    await using screen = await render(<TodayView {...props({ tickets })} />);
+    await expect.element(page.getByText("Not planned today")).toBeVisible();
+    expect(
+      [...screen.container.querySelectorAll("[data-harness-unplanned]")].map((mark) =>
+        mark.closest("a")?.getAttribute("href"),
+      ),
+    ).toEqual(["/tickets/INVR-595"]);
+  });
+
   it("routes stages 5–8 by the handoff's coding-start confirmation", async () => {
     const parts = (container: HTMLElement) =>
       Object.fromEntries(

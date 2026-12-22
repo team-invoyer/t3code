@@ -10,7 +10,7 @@ import { TodayView } from "./TodayView";
 export function TodayPage() {
   const locale = useLocale();
   const now = useNowMs();
-  const { tickets, failure, refresh } = useTicketsToday(localIsoDate(now));
+  const { tickets, failure, refresh } = useTicketsToday(localIsoDate(now), { withOpen: true });
   const { waits, sessions } = todayThreads(useQuietThreadShells());
   const dayLabel = new Intl.DateTimeFormat(locale, {
     weekday: "long",

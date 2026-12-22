@@ -1,13 +1,22 @@
+import { RegistryContext } from "@effect/atom-react";
+import { minuteTick } from "@t3tools/client-runtime/clock";
+import { EnvironmentId } from "@t3tools/contracts";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { render } from "../../../../test/render";
+import { localIsoDate } from "../tickets/ticketGroups";
+import { TicketsPage } from "../tickets/TicketsPage";
+import { ticketsTodayQuery } from "../tickets/ticketsQuery";
+import { TodayPage } from "../today/TodayPage";
 import { HarnessSourceProvider, type HarnessSource } from "../tools/harnessSource";
 import { mockHarnessSource } from "../tools/mockHarnessSource";
-import { PartsView, type PartsViewProps } from "./PartsScreen";
+import { PartsPage, PartsView, type PartsViewProps } from "./PartsScreen";
 
 function ticket(code: string, stage: number): TicketSummary {
   return {
@@ -71,6 +80,69 @@ describe("Part pages", () => {
     await screen.rerender(view({ coordinators }, { part: "blocked" }));
     await expect.element(page.getByText("BLK-1", { exact: true })).toBeVisible();
     expect(listed(screen.container)).toEqual(["BLK-1"]);
+  });
+
+  it("marks a ticket listed for its open session, also beside a long title", async () => {
+    const long = "A ticket title that is much longer than the room a narrow window leaves for it";
+    const tickets = [
+      ticket("NEW-1", 2),
+      { ...ticket("OPEN-1", 2), planned: false },
+      { ...ticket("OPEN-2", 3), title: long, planned: false },
+    ];
+    await using screen = await render(view({}, { tickets }));
+    await expect.element(page.getByText("Not planned today").first()).toBeVisible();
+    const marks = [...screen.container.querySelectorAll<HTMLElement>("[data-harness-unplanned]")];
+    const row = (mark: HTMLElement) => mark.closest<HTMLElement>("[data-harness-part-ticket]")!;
+    expect(marks.map((mark) => row(mark).dataset.harnessPartTicket)).toEqual(["OPEN-1", "OPEN-2"]);
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight),
+    };
+    await page.viewport(1100, 700);
+    const mark = marks[1]!;
+    // The long title gives way, never the mark.
+    expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(
+      mark.parentElement!.getBoundingClientRect().right,
+    );
+
+    await screen.rerender(view({}, { tickets, part: "coding" }));
+    await expect
+      .element(page.getByText("No ticket planned today or with an open session is in this part."))
+      .toBeVisible();
+  });
+
+  it("lists open sessions' tickets on Today and the Part pages, not on the dated Tickets page", async () => {
+    const environmentId = EnvironmentId.make("environment-test");
+    // The minute the pages themselves read.
+    const date = localIsoDate(Date.parse(`${minuteTick.getSnapshot()}:00Z`));
+    const planned = [ticket("NEW-1", 2)];
+    const withOpen = [...planned, { ...ticket("OPEN-1", 2), planned: false }];
+    for (const { ui, shown } of [
+      { ui: <PartsPage part="brainstorm" />, shown: true },
+      { ui: <TodayPage />, shown: true },
+      { ui: <TicketsPage />, shown: false },
+    ]) {
+      const registry = AtomRegistry.make({
+        initialValues: [
+          Atom.initialValue(primaryEnvironmentIdAtom, environmentId),
+          Atom.initialValue(
+            ticketsTodayQuery({ environmentId, input: { date } }),
+            AsyncResult.success(planned),
+          ),
+          Atom.initialValue(
+            ticketsTodayQuery({ environmentId, input: { date, withOpen: true } }),
+            AsyncResult.success(withOpen),
+          ),
+        ],
+      });
+      await using screen = await render(
+        <RegistryContext value={registry}>
+          <HarnessSourceProvider source={mockHarnessSource}>{ui}</HarnessSourceProvider>
+        </RegistryContext>,
+      );
+      await expect.element(page.getByText("NEW-1", { exact: true })).toBeVisible();
+      expect(screen.container.textContent.includes("OPEN-1")).toBe(shown);
+    }
   });
 
   it("labels Start or Continue from the coordinators and opens the session once", async () => {

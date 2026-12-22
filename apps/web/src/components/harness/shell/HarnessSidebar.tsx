@@ -1,10 +1,18 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import type { ReactNode } from "react";
+import { ChevronRightIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
+import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
+import {
+  SESSION_TONE_DOT,
+  sessionStatusTone,
+  useSessionStatusLabels,
+} from "../sessions/SessionsView";
 import { harnessNavIcons } from "./HarnessNavIcons";
 import {
   HARNESS_FOOTER_NAV,
@@ -16,6 +24,7 @@ import {
   type HarnessDotKey,
   type HarnessNavItem,
 } from "./harnessNav";
+import type { SidebarCoordinator, SidebarSession } from "./sidebarSessions";
 
 export type HarnessTone = "success" | "warning" | "destructive";
 
@@ -37,6 +46,8 @@ export interface HarnessSidebarProps {
   readonly badges?: Partial<Record<HarnessBadgeKey, number>>;
   readonly dots?: Partial<Record<HarnessDotKey, HarnessTone>>;
   readonly status?: HarnessSidebarStatus;
+  /** Open coordinators with their sub-sessions; the section is left out when there are none. */
+  readonly sessions?: ReadonlyArray<SidebarCoordinator>;
   /** Second brand line, e.g. "karolis · MacBook Pro". */
   readonly hostLabel?: string;
   readonly userName?: string;
@@ -58,6 +69,19 @@ const PART_TONE: Record<NonNullable<HarnessNavItem["partTone"]>, string> = {
 };
 
 const METER_WARNING_PERCENT = 80;
+
+const ROW =
+  "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-harness-nav outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+const ROW_ACTIVE = "bg-accent-subtle font-medium text-accent-text";
+const ROW_IDLE = "text-label-primary hover:bg-secondary";
+
+function WaitingCount({ count }: { readonly count: number }) {
+  return (
+    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-lg bg-primary px-1.25 text-2xs font-semibold text-card">
+      {count}
+    </span>
+  );
+}
 
 function NavRow({
   item,
@@ -87,9 +111,7 @@ function NavRow({
       <span className="min-w-0 grow truncate">{m(item.label)}</span>
       {count !== undefined && count > 0 ? (
         item.badgeEmphasis ? (
-          <span className="flex h-4 min-w-4 items-center justify-center rounded-lg bg-primary px-1.25 text-2xs font-semibold text-card">
-            {count}
-          </span>
+          <WaitingCount count={count} />
         ) : (
           <span className="text-2xs text-label-secondary">{count}</span>
         )
@@ -97,12 +119,7 @@ function NavRow({
       {dot ? <span className={cn("size-2 shrink-0 rounded-full", DOT_TONE[dot])} /> : null}
     </>
   );
-  const className = cn(
-    "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-harness-nav outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    active
-      ? "bg-accent-subtle font-medium text-accent-text"
-      : "text-label-primary hover:bg-secondary",
-  );
+  const className = cn(ROW, active ? ROW_ACTIVE : ROW_IDLE);
   const ariaCurrent = active ? ("page" as const) : undefined;
   return (
     <Link
@@ -144,6 +161,108 @@ function NavGroup({
           dots={dots}
         />
       ))}
+    </div>
+  );
+}
+
+function SessionRow({
+  session,
+  ticketCode = null,
+  nested = false,
+  hiddenWaiting = 0,
+}: {
+  readonly session: SidebarSession;
+  readonly ticketCode?: string | null;
+  readonly nested?: boolean;
+  /** Folded sub-sessions that wait on the owner. */
+  readonly hiddenWaiting?: number;
+}) {
+  const gt = useGT();
+  const state = useSessionStatusLabels()[session.state];
+  const waiting = (session.waiting ? 1 : 0) + hiddenWaiting;
+  const name = [
+    [ticketCode, session.title].filter(Boolean).join(" "),
+    state,
+    ...(hiddenWaiting > 0 ? [gt`${{ count: hiddenWaiting }} waiting on you in sub-sessions`] : []),
+  ].join(" · ");
+  return (
+    <Link
+      to="/$environmentId/$threadId"
+      params={buildThreadRouteParams(session.threadRef)}
+      aria-label={name}
+      title={name}
+      className={cn(ROW, "min-w-0 shrink grow", nested && "ps-6")}
+      activeProps={{ className: ROW_ACTIVE }}
+      inactiveProps={{ className: ROW_IDLE }}
+      data-harness-sidebar-session={session.threadRef.threadId}
+    >
+      <span className="flex w-4 shrink-0 justify-center">
+        <span
+          className={cn("size-2 rounded-sm", SESSION_TONE_DOT[sessionStatusTone(session.state)])}
+        />
+      </span>
+      <span className="min-w-0 grow truncate">
+        {ticketCode ? (
+          <span className="font-mono text-2xs font-medium text-accent-text">{`${ticketCode} `}</span>
+        ) : null}
+        {session.title}
+      </span>
+      {waiting > 0 ? <WaitingCount count={waiting} /> : null}
+    </Link>
+  );
+}
+
+function CoordinatorRows({ coordinator }: { readonly coordinator: SidebarCoordinator }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(true);
+  const { children, ticketCode } = coordinator;
+  const hiddenWaiting = open ? 0 : children.filter((child) => child.waiting).length;
+  const name = ticketCode ?? coordinator.title;
+  return (
+    <li className="flex flex-col">
+      <div className="flex items-center">
+        <SessionRow session={coordinator} ticketCode={ticketCode} hiddenWaiting={hiddenWaiting} />
+        {children.length > 0 ? (
+          <Button
+            size="icon-tiny"
+            variant="ghost"
+            aria-expanded={open}
+            aria-label={gt`Sub-sessions of ${{ name }}`}
+            onClick={() => setOpen(!open)}
+          >
+            <ChevronRightIcon className={cn(open && "rotate-90")} />
+          </Button>
+        ) : null}
+      </div>
+      {open && children.length > 0 ? (
+        <ul className="flex flex-col">
+          {children.map((child) => (
+            <li key={child.threadRef.threadId} className="flex">
+              <SessionRow session={child} nested />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCoordinator> }) {
+  const gt = useGT();
+  if (sessions.length === 0) return null;
+  const label = gt`Open sessions`;
+  return (
+    <div className="flex shrink-0 flex-col pt-2.5" role="group" aria-label={label}>
+      <p className="px-2 pb-1 text-2xs font-medium text-label-secondary">{label}</p>
+      {/* Eight rows, so a long list scrolls here and Parts and Tools stay in reach. */}
+      <ul className="flex max-h-52 flex-col overflow-y-auto" data-harness-sidebar-sessions="">
+        {sessions.map((coordinator) => (
+          <CoordinatorRows
+            key={coordinator.ticketCode ?? coordinator.threadRef.threadId}
+            coordinator={coordinator}
+          />
+        ))}
+      </ul>
     </div>
   );
 }
@@ -231,6 +350,7 @@ export function HarnessSidebar({
   badges,
   dots,
   status,
+  sessions = [],
   hostLabel,
   userName,
   titlebarInset = false,
@@ -258,6 +378,7 @@ export function HarnessSidebar({
           {hostLabel ? <p className="truncate text-2xs text-label-secondary">{hostLabel}</p> : null}
         </div>
         <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
+        <SessionGroup sessions={sessions} />
         <NavGroup
           label={gt`Parts`}
           items={HARNESS_PARTS_NAV}

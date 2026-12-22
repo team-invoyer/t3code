@@ -26,7 +26,7 @@ export interface SessionsViewProps {
 
 type Tone = "primary" | "warning" | "destructive" | "muted";
 
-function statusTone(status: ThreadListStatus): Tone {
+export function sessionStatusTone(status: ThreadListStatus): Tone {
   switch (status) {
     case "approval":
     case "input":
@@ -45,7 +45,7 @@ function statusTone(status: ThreadListStatus): Tone {
   }
 }
 
-const DOT: Record<Tone, string> = {
+export const SESSION_TONE_DOT: Record<Tone, string> = {
   primary: "bg-primary",
   warning: "bg-warning",
   destructive: "bg-destructive",
@@ -58,16 +58,9 @@ const TEXT: Record<Tone, string> = {
   muted: "text-label-secondary",
 };
 
-export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProps) {
+export function useSessionStatusLabels(): Record<ThreadListStatus, string> {
   const gt = useGT();
-  const m = useMessages();
-  const navigate = useNavigate();
-  const [view, setView] = useState<"live" | "ready">("live");
-  const [archiving, setArchiving] = useState(false);
-  const live = groups.reduce((sum, group) => sum + group.rows.length, 0);
-  const readyThreads = ready.flatMap((entry) => entry.threads);
-
-  const statusLabel: Record<ThreadListStatus, string> = {
+  return {
     connecting: gt`Connecting`,
     reconnecting: gt`Reconnecting`,
     offline: gt`Offline`,
@@ -82,6 +75,18 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
     limited: gt`Hit a usage limit`,
     ready: gt`Idle`,
   };
+}
+
+export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const navigate = useNavigate();
+  const [view, setView] = useState<"live" | "ready">("live");
+  const [archiving, setArchiving] = useState(false);
+  const live = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const readyThreads = ready.flatMap((entry) => entry.threads);
+
+  const statusLabel = useSessionStatusLabels();
 
   const meterNote = (account: HarnessSessionAccount) => {
     const reserved = account.reservedFor === null ? "" : ` · ${account.reservedFor}`;
@@ -165,7 +170,7 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
                 </div>
                 <div className="flex flex-col rounded-harness-card border border-border px-3">
                   {group.rows.map((row) => {
-                    const tone = statusTone(row.status);
+                    const tone = sessionStatusTone(row.status);
                     return (
                       <div
                         key={row.key}
@@ -173,7 +178,9 @@ export function SessionsView({ groups, ready, now, onArchive }: SessionsViewProp
                         data-harness-session-row={row.key}
                       >
                         <span className="flex w-2 shrink-0">
-                          <span className={cn("size-2 shrink-0 rounded-sm", DOT[tone])} />
+                          <span
+                            className={cn("size-2 shrink-0 rounded-sm", SESSION_TONE_DOT[tone])}
+                          />
                         </span>
                         <p className="min-w-0 grow truncate text-harness-nav text-label-primary">
                           {row.ticket ? (
