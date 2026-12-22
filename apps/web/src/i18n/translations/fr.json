@@ -23681,6 +23681,11 @@
   "f644984768bc72fc": ["Next: ", ["next"]],
   "a20913e5862301dd": "Parked questions",
   "669650bc2aa7bfc9": "Shipping gates",
+  "12d511b06eccf90d": ["Step ", ["n"], " · last picture before the question"],
+  "97b9e4e03509e3dd": ["Step ", ["n"], ": the page as Claude saw it"],
+  "8e29a8b214d03a7b": "No picture was taken for this step.",
+  "71a81488ee48910d": "Loading the picture…",
+  "cf88c60de436b381": "The picture can't be loaded.",
   "51d18c7c64700295": [
     ["position"],
     " of ",

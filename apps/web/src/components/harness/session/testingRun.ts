@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 
 export type TestingStepState = "pass" | "asking" | "pending" | "feedback";
@@ -9,6 +9,8 @@ export interface TestingStep {
   readonly state: TestingStepState;
   readonly note?: string;
   readonly at: number | null;
+  /** The tool call with the last picture of Chrome before the question, and that question. */
+  readonly picture?: { readonly itemId: TurnItemId; readonly requestId: RuntimeRequestId };
 }
 
 interface OwnerConfirmation {
@@ -28,6 +30,8 @@ export interface TestingRun {
   /** When the run last asked something. */
   readonly askedAt: number;
   readonly steps: ReadonlyArray<TestingStep>;
+  /** The step it last asked: the one being asked, while there is one. */
+  readonly lastAsked: number;
   /** The owner's `smoke-pass` answer. */
   readonly signOff: TestingSignOff | null;
   /** The owner's `prod-smoke-pass` answer, on a run that checked production. */
@@ -97,6 +101,7 @@ interface OpenRun {
   readonly id: string;
   row: HarnessAskedQuestions;
   readonly firstStep: number;
+  lastAsked: number;
   total: number;
   readonly steps: Map<number, TestingStep>;
   signOff: TestingSignOff | null;
@@ -109,19 +114,24 @@ function askStep(
   n: number,
   question: { id: string; question: string },
 ) {
-  const title = stepTitle(question.question);
+  const asked = {
+    n,
+    title: stepTitle(question.question),
+    ...(row.pictureItemId === undefined
+      ? {}
+      : { picture: { itemId: row.pictureItemId, requestId: row.requestId } }),
+  };
   const answer = row.answers?.[question.id]?.trim();
   if (row.status === "pending") {
-    run.steps.set(n, { n, title, state: "asking", at: null });
+    run.steps.set(n, { ...asked, state: "asking", at: null });
   } else if (answer === undefined) {
     // Closed without an answer: the owner's last answer to this step still stands.
-    if (!run.steps.has(n)) run.steps.set(n, { n, title, state: "pending", at: null });
+    if (!run.steps.has(n)) run.steps.set(n, { ...asked, state: "pending", at: null });
   } else if (answer === "") {
-    run.steps.set(n, { n, title, state: "pending", at: null });
+    run.steps.set(n, { ...asked, state: "pending", at: null });
   } else {
     run.steps.set(n, {
-      n,
-      title,
+      ...asked,
       state: answer === "Pass" ? "pass" : "feedback",
       ...(answer === "Pass" || answer === "Feedback" ? {} : { note: answer }),
       at: answeredAt(row),
@@ -154,12 +164,14 @@ export function testingRuns(
         id: step.run,
         row,
         firstStep: step.n,
+        lastAsked: step.n,
         total: 0,
         steps: new Map(),
         signOff: null,
         production: null,
       };
       run.total = Math.max(run.total, step.total);
+      run.lastAsked = step.n;
       askStep(run, row, step.n, step.question);
       // A step asked again means the work changed after the sign-off.
       run.signOff = null;
@@ -197,6 +209,7 @@ export function testingRuns(
         (_, index): TestingStep =>
           run.steps.get(index + 1) ?? { n: index + 1, title: "", state: "pending", at: null },
       ),
+      lastAsked: run.lastAsked,
       signOff: run.signOff,
       production: run.production,
     }))

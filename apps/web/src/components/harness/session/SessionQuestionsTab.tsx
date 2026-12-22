@@ -1,7 +1,8 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
 import { T } from "gt-react";
 
+import type { TurnItemDetailSource } from "~/state/queries";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { askedQuestionsQuery } from "./askedQuestionsQuery";
@@ -31,14 +32,28 @@ export function SessionQuestionsTab({
       input: { threadId: threadRef.threadId },
     }),
   );
-  return <SessionQuestionsView tab={tab} list={questions.data} error={questions.error} />;
+  return (
+    <SessionQuestionsView
+      tab={tab}
+      list={questions.data}
+      error={questions.error}
+      environmentId={threadRef.environmentId}
+    />
+  );
 }
 
 export function SessionQuestionsView({
   tab,
   list,
   error,
-}: SessionQuestions & { readonly tab: SessionQuestionsTabId }) {
+  environmentId,
+  source,
+}: SessionQuestions & {
+  readonly tab: SessionQuestionsTabId;
+  /** Where the steps' pictures are read from; undefined shows none. */
+  readonly environmentId: EnvironmentId | undefined;
+  readonly source?: TurnItemDetailSource;
+}) {
   return (
     <>
       {error === null ? null : (
@@ -48,7 +63,7 @@ export function SessionQuestionsView({
       )}
       {list !== null ? (
         tab === "smoke" ? (
-          <SessionTestingRuns list={list} />
+          <SessionTestingRuns list={list} environmentId={environmentId} source={source} />
         ) : (
           <SessionInterview list={list} />
         )

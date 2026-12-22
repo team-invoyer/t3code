@@ -189,6 +189,64 @@ const seedQuestion = Effect.fnUntraced(function* (
   });
 });
 
+const CHROME = "mcp__claude-in-chrome__";
+const PICTURE = [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }];
+
+const seedTool = Effect.fnUntraced(function* (
+  thread: string,
+  ordinal: number,
+  input: {
+    readonly runId: RunId;
+    readonly toolName?: string;
+    readonly output?: unknown;
+    readonly status?: "completed" | "failed";
+  },
+) {
+  const threadId = ThreadId.make(thread);
+  const nodeId = NodeId.make(`node:tool:${thread}:${ordinal}`);
+  yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+    id: EventId.make(`event:tool:${thread}:${ordinal}`),
+    type: "turn-item.updated",
+    threadId,
+    nodeId,
+    driver,
+    occurredAt: at(ordinal),
+    payload: {
+      id: TurnItemId.make(`shot:${thread}:${ordinal}`),
+      threadId,
+      runId: input.runId,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      status: input.status ?? "completed",
+      title: null,
+      startedAt: at(ordinal),
+      completedAt: at(ordinal),
+      updatedAt: at(ordinal),
+      type: "dynamic_tool",
+      toolName: input.toolName ?? `${CHROME}computer`,
+      input: { action: "screenshot", tabId: 7 },
+      output: input.output ?? PICTURE,
+    },
+  });
+});
+
+const seedStep = (thread: string, minute: number, n: number, runId: RunId) =>
+  seedQuestion(
+    thread,
+    minute,
+    [question("one", `smoke-step 1a2b3c4d ${n}/9 Opens?`)],
+    { status: "resolved", answers: { one: "Pass" } },
+    { runId },
+  );
+
+/** The picture of each request, newest first. */
+const pictures = (list: Effect.Success<ReturnType<typeof listAskedQuestions>>) =>
+  list.rows.map((row) => [String(row.requestId), row.pictureItemId ?? null]);
+
 const summary = (list: Effect.Success<ReturnType<typeof listAskedQuestions>>) =>
   list.rows.map((row) => [String(row.requestId), row.status, row.answers, row.answeredAt]);
 
@@ -396,11 +454,79 @@ describe("asked questions", () => {
     }).pipe(Effect.provide(layerStore)),
   );
 
+  it.effect("gives a testing step the last Chrome picture taken since the step before it", () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:1");
+      yield* seedThread("a");
+      yield* seedThread("b");
+      yield* seedTool("a", 1, { runId });
+      yield* seedTool("a", 2, { runId, output: [{ type: "text", text: "Clicked" }] });
+      yield* seedStep("a", 3, 1, runId);
+      yield* seedTool("a", 4, { runId });
+      yield* seedTool("a", 5, { runId, toolName: `${CHROME}browser_batch` });
+      yield* seedTool("a", 6, { runId, status: "failed" });
+      yield* seedTool("a", 7, { runId, toolName: "mcp__t3-code__device_screenshot" });
+      yield* seedStep("a", 8, 2, runId);
+      // Another turn's and another chat's picture, at places that would fit step 3.
+      yield* seedTool("a", 9, { runId: RunId.make("run:2") });
+      yield* seedTool("b", 9, { runId });
+      yield* seedStep("a", 10, 3, runId);
+      yield* seedTool("a", 11, { runId });
+      yield* seedQuestion(
+        "a",
+        12,
+        [question("one", "Which colour?")],
+        { status: "pending" },
+        {
+          runId,
+        },
+      );
+      yield* seedStep("a", 13, 4, runId);
+
+      assert.deepEqual(pictures(yield* listAskedQuestions({ threadId: ThreadId.make("a") })), [
+        ["request:a:13", "shot:a:11"],
+        ["request:a:12", null],
+        ["request:a:10", null],
+        ["request:a:8", "shot:a:5"],
+        ["request:a:3", "shot:a:1"],
+      ]);
+    }).pipe(Effect.provide(layerStore)),
+  );
+
+  it.effect("shows no picture for a step that may only have another step's", () =>
+    Effect.gen(function* () {
+      const [first, second] = [RunId.make("run:1"), RunId.make("run:2")];
+      yield* seedThread("a");
+      yield* seedTool("a", 1, { runId: first });
+      yield* seedStep("a", 2, 1, first);
+      // Asked again without looking at the page again.
+      yield* seedStep("a", 3, 1, first);
+      yield* seedTool("a", 4, { runId: first });
+      yield* seedStep("a", 5, 2, first);
+      yield* seedTool("a", 6, { runId: second });
+      yield* seedStep("a", 7, 3, second);
+      const newest = (limit: number) =>
+        listAskedQuestions({ threadId: ThreadId.make("a"), limit }).pipe(Effect.map(pictures));
+
+      const whole = [
+        ["request:a:7", "shot:a:6"],
+        ["request:a:5", "shot:a:4"],
+        ["request:a:3", null],
+        ["request:a:2", "shot:a:1"],
+      ];
+      assert.deepEqual(yield* newest(4), whole);
+      // Cut off: the step before the oldest listed one is unknown, so its picture could be that one's.
+      assert.deepEqual(yield* newest(2), [whole[0], ["request:a:5", null]]);
+      assert.deepEqual(yield* newest(3), [whole[0], whole[1], ["request:a:3", null]]);
+    }).pipe(Effect.provide(layerStore)),
+  );
+
   it.effect("reads turn items through the thread, type and status index only", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seedThread("a");
       yield* seedQuestion("a", 1, [question("one", "First?")], { status: "pending" });
+      yield* seedStep("a", 3, 1, RunId.make("run:1"));
       const statements: Array<string> = [];
       const tracer = Tracer.make({
         span(options) {
@@ -418,7 +544,17 @@ describe("asked questions", () => {
       yield* listAskedQuestions({ threadId: ThreadId.make("a"), contains: "smoke-" }).pipe(
         Effect.withTracer(tracer),
       );
-      assert.lengthOf(statements, 2);
+      yield* listAskedQuestions({ threadId: ThreadId.make("a") }).pipe(Effect.withTracer(tracer));
+      // Only one session's whole list looks for pictures, once for all its steps.
+      assert.lengthOf(statements, 4);
+      const search = statements.splice(3)[0]!;
+      const searchPlan = (yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${search}`,
+      )).map((row) => row.detail);
+      assert.include(
+        searchPlan,
+        "SEARCH shot USING INDEX orchestration_v2_projection_turn_items_run_ordinal_idx (run_id=? AND ordinal>? AND ordinal<?)",
+      );
       for (const statement of statements) {
         const plan = (yield* sql.unsafe<{ readonly detail: string }>(
           `EXPLAIN QUERY PLAN ${statement}`,
