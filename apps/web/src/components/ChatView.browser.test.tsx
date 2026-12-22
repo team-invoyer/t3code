@@ -37,6 +37,7 @@ import {
   type TicketDetail,
   type TicketSummary,
   type TicketMergeResult,
+  type TicketPullRequestHead,
   type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -1906,9 +1907,12 @@ it.each([
       } satisfies TicketWriteResult);
     });
     const merged: unknown[] = [];
+    using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
+      Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+    );
     using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
       merged.push(input);
-      return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+      return Effect.succeed({ number: 14, sha: "abc123", told: true } satisfies TicketMergeResult);
     });
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     await using _viewport = {
@@ -1929,7 +1933,9 @@ it.each([
     await userEvent.click(
       page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }),
     );
-    await vi.waitFor(() => expect(merged).toEqual([{ code, threadId: thread.id }]));
+    await vi.waitFor(() =>
+      expect(merged).toEqual([{ code, threadId: thread.id, number: 14, headSha: "3f9a1c0e77" }]),
+    );
     expect([...invoyer.codes, ...comments]).toEqual([code, code]);
   },
 );
@@ -2031,9 +2037,12 @@ it("a merge, its dialog and a starting session stay with their own ticket", asyn
   using _invoyer = fakeInvoyer(9);
   using _comments = fakeComments();
   const merged: unknown[] = [];
+  using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
+    Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+  );
   using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
     merged.push(input);
-    return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+    return Effect.succeed({ number: 14, sha: "abc123", told: true } satisfies TicketMergeResult);
   });
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
@@ -2174,9 +2183,12 @@ it("Resolver session: its next step answers with a click, and only the owner's o
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   using _invoyer = fakeInvoyer(8);
   const merged: unknown[] = [];
+  using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
+    Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+  );
   using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
     merged.push(input);
-    return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+    return Effect.succeed({ number: 14, sha: "abc123", told: true } satisfies TicketMergeResult);
   });
   const step = (next: HarnessNextStep, minute: number) =>
     updateSteps([chatStep(thread.id, next, { since: `2026-12-22T09:0${minute}:00.000Z` })]);
@@ -2232,7 +2244,9 @@ it("Resolver session: its next step answers with a click, and only the owner's o
     page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }),
   );
   await expect.element(bar.getByRole("button", { name: "Merged" })).toBeDisabled();
-  expect(merged).toEqual([{ code: "KAS-160", threadId: thread.id }]);
+  expect(merged).toEqual([
+    { code: "KAS-160", threadId: thread.id, number: 14, headSha: "3f9a1c0e77" },
+  ]);
 
   // Without words of its own the chat goes on from its ticket, or waits until the morning.
   step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 3);

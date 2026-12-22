@@ -22,12 +22,13 @@ import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { render } from "../../../../test/render";
+import { act, render } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
   type HarnessSessionInfo,
   type MergeOutcome,
+  type HeadOutcome,
   type ThreadMerge,
   type SessionTicket,
 } from "./sessionData";
@@ -452,8 +453,15 @@ describe("Session frame", () => {
   it("merges once, after asking, and only where the chat's question holds the next step", async () => {
     using toast = vi.spyOn(toastManager, "add");
     let answer = (_: MergeOutcome) => {};
-    const merge = vi.fn(() => new Promise<MergeOutcome>((resolve) => (answer = resolve)));
-    const offered = { pullRequest: withPr.pullRequest!, merge };
+    const merge = vi.fn(
+      (_shown: Parameters<ThreadMerge["merge"]>[0]) =>
+        new Promise<MergeOutcome>((resolve) => (answer = resolve)),
+    );
+    const heads: Array<(head: HeadOutcome) => void> = [];
+    const readHead = vi.fn(
+      (_number: number) => new Promise<HeadOutcome>((resolve) => void heads.push(resolve)),
+    );
+    const offered = { pullRequest: withPr.pullRequest!, readHead, merge };
     {
       await using screen = await render(frame({ session: withPr, ticket: atStage(8) }), {
         router: false,
@@ -472,9 +480,33 @@ describe("Session frame", () => {
     await expect
       .element(dialog.getByText("Merging also approves the pull request", { exact: false }))
       .toBeVisible();
+    // Nothing to approve before the commit is known, and no answer meant for an earlier dialog.
+    const mergeNow = dialog.getByRole("button", { name: "Merge" });
+    await expect.element(mergeNow).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await open.click();
+    heads[1]!({ ok: false, message: "github.com did not answer in time." });
+    await expect.element(dialog.getByText("github.com did not answer in time.")).toBeVisible();
+    await act(async () => heads[0]!({ ok: true, headSha: "0ld0ld0ld0" }));
+    await expect.element(mergeNow).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await open.click();
+    heads[2]!({ ok: true, headSha: "3f9a1c0e77" });
+    await expect.element(dialog.getByText("Latest commit 3f9a1c0e")).toBeVisible();
+    // The agent links another pull request: the dialog stays with what the owner reads.
+    await screen.rerender(
+      frame({
+        session: withPr,
+        ticket: atStage(8),
+        merge: { ...offered, pullRequest: { ...withPr.pullRequest!, number: 43 } },
+      }),
+    );
+    await expect.element(dialog.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
     expect(merge).not.toHaveBeenCalled();
-    await dialog.getByRole("button", { name: "Merge" }).dblClick();
-    expect(merge).toHaveBeenCalledTimes(1);
+    await mergeNow.dblClick();
+    expect(merge.mock.calls).toEqual([[{ number: 42, headSha: "3f9a1c0e77" }]]);
 
     // The server refuses: the reason shows, and the button is there to try again.
     answer({ ok: false, message: "PR #42 is closed, not open." });
@@ -485,10 +517,18 @@ describe("Session frame", () => {
     );
     await expect.element(open).toBeEnabled();
     await open.click();
-    await dialog.getByRole("button", { name: "Merge" }).click();
-    answer({ ok: true, sha: "def456" });
+    await expect.element(dialog.getByRole("heading", { name: "Merge PR #43?" })).toBeVisible();
+    heads[3]!({ ok: true, headSha: "5a5a5a5a" });
+    await mergeNow.click();
+    answer({ ok: true, told: false });
     await expect.element(screen.getByRole("button", { name: "Merged" })).toBeDisabled();
     expect(merge).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "warning",
+        title: "PR #43 is merged, but its chat does not know",
+      }),
+    );
   });
 
   it.each([

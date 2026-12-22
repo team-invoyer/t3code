@@ -19,6 +19,7 @@ export const TICKET_WS_METHODS = {
   ticketsCreateSubtask: "tickets.createSubtask",
   ticketsAddTimeEntry: "tickets.addTimeEntry",
   ticketsSetStage: "tickets.setStage",
+  ticketsPullRequestHead: "tickets.pullRequestHead",
   ticketsMergePullRequest: "tickets.mergePullRequest",
 } as const;
 
@@ -32,6 +33,7 @@ export const TICKET_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsPullRequestHead]: AuthOrchestrationReadScope,
   [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
 } as const;
 
@@ -196,14 +198,28 @@ export const TicketsSetStageInput = Schema.Struct({
   blockedReason: Schema.optional(Schema.String),
 });
 
-/** The owner's Merge click on a session's open PR; only at a `mergeStage`. */
-export const TicketsMergePullRequestInput = Schema.Struct({
+/** The pull request a session's Merge shows; refused once the session has a newer one. */
+export const TicketsPullRequestInput = Schema.Struct({
   code: Schema.String,
   threadId: Schema.String,
+  number: Schema.Number,
+});
+export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
+export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
+
+/**
+ * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the commit
+ * the dialog showed: that is what they approved.
+ */
+export const TicketsMergePullRequestInput = Schema.Struct({
+  ...TicketsPullRequestInput.fields,
+  headSha: Schema.String,
 });
 export const TicketMergeResult = Schema.Struct({
   number: Schema.Number,
   sha: Schema.NullOr(Schema.String),
+  /** Whether the ticket's chat got the note that it was merged. */
+  told: Schema.Boolean,
 });
 export type TicketMergeResult = typeof TicketMergeResult.Type;
 
@@ -251,6 +267,11 @@ export const TicketRpcs = RpcGroup.make(
   Rpc.make(TICKET_WS_METHODS.ticketsSetStage, {
     payload: TicketsSetStageInput,
     success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsPullRequestHead, {
+    payload: TicketsPullRequestInput,
+    success: TicketPullRequestHead,
     error: TicketError,
   }),
   Rpc.make(TICKET_WS_METHODS.ticketsMergePullRequest, {

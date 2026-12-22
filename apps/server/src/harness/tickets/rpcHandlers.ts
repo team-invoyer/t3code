@@ -9,7 +9,7 @@ import {
 import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 
-import { mergeTicketPullRequest } from "./mergePullRequest.ts";
+import { mergeTicketPullRequest, pullRequestHead } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
 import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -127,6 +127,8 @@ export const ticketRpcHandlers = (currentSession: {
               tickets.setStage(confirmation, code, stage, blockedReason),
             ),
           ),
+        [TICKET_WS_METHODS.ticketsPullRequestHead]: (input) =>
+          pullRequestHead(input).pipe(Effect.provide(mergeContext)),
         [TICKET_WS_METHODS.ticketsMergePullRequest]: (input) =>
           owner("mergePullRequest").pipe(
             Effect.flatMap((confirmation) => mergeTicketPullRequest(confirmation, input)),
