@@ -517,6 +517,7 @@ describe("asked questions", () => {
       assert.deepEqual(yield* newest(4), whole);
       // Cut off: the step before the oldest listed one is unknown, so its picture could be that one's.
       assert.deepEqual(yield* newest(2), [whole[0], ["request:a:5", null]]);
+      assert.deepEqual(yield* newest(3), [whole[0], whole[1], ["request:a:3", null]]);
     }).pipe(Effect.provide(layerStore)),
   );
 
@@ -543,9 +544,10 @@ describe("asked questions", () => {
       yield* listAskedQuestions({ threadId: ThreadId.make("a"), contains: "smoke-" }).pipe(
         Effect.withTracer(tracer),
       );
-      // The list of every chat looks for no pictures; one chat's looks once, for all its steps.
-      assert.lengthOf(statements, 3);
-      const search = statements.splice(2)[0]!;
+      yield* listAskedQuestions({ threadId: ThreadId.make("a") }).pipe(Effect.withTracer(tracer));
+      // Only one session's whole list looks for pictures, once for all its steps.
+      assert.lengthOf(statements, 4);
+      const search = statements.splice(3)[0]!;
       const searchPlan = (yield* sql.unsafe<{ readonly detail: string }>(
         `EXPLAIN QUERY PLAN ${search}`,
       )).map((row) => row.detail);

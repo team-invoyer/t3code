@@ -187,8 +187,11 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
   `;
   const rows = yield* decodeRows(found.slice(0, limit));
   const truncated = found.length > limit;
+  // A filter may leave out the step before one, and with it where that one's pictures begin.
   const pictures =
-    input.threadId === undefined ? null : yield* stepPictures(input.threadId, rows, truncated);
+    input.threadId === undefined || input.contains !== undefined
+      ? null
+      : yield* stepPictures(input.threadId, rows, truncated);
   return {
     truncated,
     rows: rows.map((row): HarnessAskedQuestions => {

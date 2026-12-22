@@ -426,6 +426,37 @@ describe("Session frame", () => {
     ).toBe(String(step));
   });
 
+  it("closes the large picture once another step is asked, not on an answer", async () => {
+    using pictures = chromePictures("shot-1", "shot-2");
+    const tab = (...rows: ReadonlyArray<HarnessAskedQuestions>) => (
+      <RegistryContext value={pictures}>
+        {frame({ startTab: "smoke", pictures: pictures.source, questions: questionsOf(rows) })}
+      </RegistryContext>
+    );
+    const first = (answer?: string) =>
+      asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", answer, "shot-1");
+    await using screen = await render(tab(first()), { router: false });
+    await screen.getByRole("button", { name: "Preview Step 1: the page as Claude saw it" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
+
+    await screen.rerender(tab(first("Pass")));
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelector('[data-smoke-step="1"]')?.getAttribute("data-state"),
+      ).toBe("pass"),
+    );
+    await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
+
+    await screen.rerender(
+      tab(first("Pass"), asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2")),
+    );
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Preview Step 2: the page as Claude saw it" }))
+      .toHaveAttribute("src", `${PIXEL}#shot-2`);
+  });
+
   it("opens a step's picture large, and says when it can't be loaded", async () => {
     using pictures = chromePictures("shot-1");
     await using screen = await render(

@@ -105,7 +105,9 @@ function SessionTestingRun({
           </ol>
         </div>
         {environmentId === undefined || step === undefined ? null : (
+          // The key closes the large picture once another question's takes its place.
           <StepPicture
+            key={step.picture?.requestId ?? step.n}
             environmentId={environmentId}
             threadId={run.threadId}
             step={step}
