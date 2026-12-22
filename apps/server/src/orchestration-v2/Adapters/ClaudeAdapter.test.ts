@@ -11144,6 +11144,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         reason({ hosts: ["web1"], destructive: "it can change files" }),
         reason({ outside: { path: "/opt/x", deletes: false }, strangers: [web1] }),
         reason({ outside: { path: "/work/shop", deletes: true, root: true } }),
+        reason({ outside: { path: undefined, deletes: false, says: "It erases a disk." } }),
       ],
       [
         "It contacts web1, web2, which you haven't trusted.",
@@ -11151,6 +11152,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         "You trust web1 for reading only, and it can change files.",
         "It changes /opt/x, outside the project. It contacts web1, which you haven't trusted.",
         "It deletes the whole folder /work/shop.",
+        "It erases a disk.",
       ],
     );
   });

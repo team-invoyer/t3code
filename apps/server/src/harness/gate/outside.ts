@@ -36,6 +36,66 @@ export interface OutsideChange {
   readonly deletes: boolean;
   /** The project, a worktrees or a temp folder itself, not something outside them. */
   readonly root?: boolean;
+  /** The card's words for a change that is no file. */
+  readonly says?: string;
+}
+
+/**
+ * What plainly changes something that is no file: the program, what it is told, and the card's words.
+ * What it is told reads as its words first, then its options: `gh pr merge 3 --squash`.
+ */
+const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]> = [
+  [/^gh$/, /^pr merge\b/, "It merges a pull request."],
+  [/^gh$/, /^[\w-]+ delete\b/, "It deletes something on GitHub."],
+  [
+    /^gh$/,
+    /^api\b.*(\s|--method=|-X)(POST|PUT|PATCH|DELETE)\b/is,
+    "It changes something on GitHub.",
+  ],
+  // fields make it a POST, unless it says GET; a GraphQL query is one that only reads
+  [
+    /^gh$/,
+    /^api (?!graphql\b)(?!.*\bGET\b).*\s(-[fF]|--(raw-)?field\b|--input\b)/s,
+    "It changes something on GitHub.",
+  ],
+  [/^gh$/, /^api graphql\b.*\bmutation\b/s, "It changes something on GitHub."],
+  [
+    /^(npm|pnpm|yarn|bun)$/,
+    /^(npm )?(un)?publish\b(?!.*--dry-run)/s,
+    "It publishes or withdraws a package.",
+  ],
+  [/^crontab$/, /^(?!.*(^|\s)-l\b)/s, "It changes your scheduled jobs."],
+  [
+    /^launchctl$/,
+    /^(boot|load|unload|remove|submit|start|stop|kill|kickstart|enable|disable|setenv|unsetenv|reboot)/,
+    "It changes background services on this Mac.",
+  ],
+  [/^defaults$/, /^(write|delete|rename|import)\b/, "It changes settings on this Mac."],
+  // `-0`, `-l` and `-s` only look
+  [/^(killall|pkill)$/, /^(?!.*(^|\s)-[0ls]\b)/s, "It stops programs by name."],
+  [/^kill$/, /(^|\s)-\S+ -1$/, "It stops every program you run."],
+  [
+    /^diskutil$/,
+    /^(erase|secureErase|zeroDisk|randomDisk|reformat|partitionDisk|(apfs|cs|appleRAID) (erase|delete))/i,
+    "It erases a disk.",
+  ],
+  [/^security$/, /^(add|create|delete|import|remove|set)\b/, "It changes your keychain."],
+  [/^osascript$/, /^/, "It controls other apps on this Mac."],
+];
+/** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
+const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
+
+function acts(tool: string, args: ReadonlyArray<string>): OutsideChange | undefined {
+  if (args.includes("--help")) return undefined;
+  const kept = args.filter(
+    (arg, index) => !NAMES_PLACE.test(arg) && !NAMES_PLACE.test(args[index - 1] ?? ""),
+  );
+  const told = [
+    ...kept.filter((arg) => !arg.startsWith("-")),
+    ...kept.filter((arg) => arg.startsWith("-")),
+  ].join(" ");
+  const says = ACTS.find(([program, does]) => program.test(tool) && does.test(told))?.[2];
+  return says === undefined ? undefined : { path: undefined, deletes: false, says };
 }
 
 const DELETERS = ["rm", "rmdir", "unlink", "shred", "trash"];
@@ -293,6 +353,8 @@ function judge(
     if (!WRAPPERS.includes(wrapper)) break;
     fed ||= wrapper === "xargs";
     words = words.slice(1);
+    // `command -v osascript` only looks it up
+    if (wrapper === "command" && /^-[vV]$/.test(words[0] ?? "")) return undefined;
     // `env -S` splits a string into a command line of its own
     if (wrapper === "env" && /^-\w*S/.test(words[0] ?? ""))
       words = words
@@ -311,6 +373,8 @@ function judge(
   if (program === undefined) return undefined;
   // this Mac's file system ignores case, so RM runs rm
   const tool = NodePath.basename(program).toLowerCase();
+  const act = acts(tool, args.map(plain));
+  if (act !== undefined) return act;
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
   const paths = CHANGES_PATHS.includes(tool) ? files.flatMap(braces) : [];
   const valueOf = (...names: ReadonlyArray<string>) => {
