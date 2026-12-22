@@ -71,7 +71,7 @@ export function TicketDetailView(props: TicketDetailViewProps) {
         />
         {questions.length === 0 ? null : (
           <TicketParkedCard
-            key={questions.map((entry) => entry.question).join("\n")}
+            key={[ticket.code, ...questions.map((entry) => entry.question)].join("\n")}
             questions={questions}
             onSubmit={props.units?.coordinatorThreadId == null ? null : props.onAnswerParked}
           />

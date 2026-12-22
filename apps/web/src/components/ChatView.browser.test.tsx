@@ -1816,6 +1816,142 @@ it.each([
   },
 );
 
+/** Answers comments and posts; a post waits for `gate` and records the ticket it went to. */
+function fakeComments() {
+  const posts = { sent: [] as unknown[], gate: Promise.resolve() };
+  const list = answerRpc(TICKET_WS_METHODS.ticketsComments, () =>
+    Effect.succeed({ comments: [], nextPage: null, total: 0 } satisfies TicketCommentsPage),
+  );
+  const post = answerRpc(
+    TICKET_WS_METHODS.ticketsPostComment,
+    (input: { readonly code: string }) => {
+      posts.sent.push(input);
+      return Effect.promise(() => posts.gate).pipe(
+        Effect.as({
+          outcome: "confirmed",
+          message: "",
+          code: input.code,
+        } satisfies TicketWriteResult),
+      );
+    },
+  );
+  return Object.assign(posts, {
+    [Symbol.dispose]: () => {
+      list[Symbol.dispose]();
+      post[Symbol.dispose]();
+    },
+  });
+}
+
+it.each(["sessions", "ticket pages"])(
+  "a comment draft stays with its ticket when the owner switches between two %s, also while it posts",
+  async (kind) => {
+    const codes = kind === "sessions" ? ["KAS-130", "KAS-131"] : ["KAS-132", "KAS-133"];
+    const threads = codes.map((code) => ({
+      ...threadWithHistory(`thread-draft-${code}`, 1),
+      title: `${code} Cart`,
+      issues: [invoyerLink(code)],
+    }));
+    using _environment = installFakeEnvironment(threads);
+    using _invoyer = fakeInvoyer(6);
+    using posts = fakeComments();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    const [a, b] = codes.map((code, index) =>
+      kind === "sessions" ? `/${ENVIRONMENT_ID}/${threads[index]!.id}` : `/tickets/${code}`,
+    ) as [string, string];
+    const router = getRouter(createMemoryHistory({ initialEntries: [b] }));
+    await using _screen = await openApp(b, router);
+    const box = page.getByRole("textbox", { name: "Comment to the client" });
+    const post = page.getByRole("button", { name: "Post", exact: true });
+    const go = async (href: string) => {
+      await act(() => router.navigate({ href }));
+      await vi.waitFor(() => expect(router.state.location.href).toBe(href));
+    };
+    // Both tickets are loaded, so a switch shows the other one at once.
+    await expect.element(box).toBeVisible();
+    await go(a);
+    await expect.element(box).toBeVisible();
+
+    await userEvent.fill(box, "For the first client");
+    await go(b);
+    await expect.element(box).toHaveValue("");
+    await expect.element(post).toBeDisabled();
+    await userEvent.fill(box, "For the second client");
+    await go(a);
+    await expect.element(box).toHaveValue("For the first client");
+
+    const held = Promise.withResolvers<void>();
+    posts.gate = held.promise;
+    await userEvent.click(post);
+    await expect.element(page.getByRole("button", { name: "Posting…" })).toBeVisible();
+    await go(b);
+    await expect.element(post).toBeEnabled();
+    held.resolve();
+    await act(() => held.promise);
+    await expect.element(box).toHaveValue("For the second client");
+    expect(document.body.textContent).not.toContain("Read back");
+    await go(a);
+    await expect.element(page.getByText(/Read back/)).toBeVisible();
+    await expect.element(box).toHaveValue("");
+    expect(posts.sent).toEqual([{ code: codes[0], text: "For the first client" }]);
+  },
+);
+
+it("a merge, its dialog and a starting session stay with their own ticket", async () => {
+  const [first, second] = (["KAS-134", "KAS-135"] as const).map((code): FakeThread => ({
+    ...threadWithHistory(`thread-merge-${code}`, 1),
+    title: `${code} Cart`,
+    issues: [invoyerLink(code)],
+    pullRequests: OPEN_PULL_REQUEST,
+  })) as [FakeThread, FakeThread];
+  using _environment = installFakeEnvironment([first, second]);
+  using _invoyer = fakeInvoyer(9);
+  using _comments = fakeComments();
+  const merged: unknown[] = [];
+  using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
+    merged.push(input);
+    return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+  });
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  using _styles = await appStyles();
+  const href = (thread: FakeThread) => `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [href(second)] }));
+  await using screen = await openApp(href(second), router);
+  const go = (to: string) => act(() => router.navigate({ href: to }));
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(merge).toBeVisible();
+  await go(href(first));
+  await vi.waitFor(() => expect(sessionHeader(screen)?.[0]).toBe("KAS-134"));
+
+  await userEvent.click(merge);
+  await expect.element(dialog).toBeVisible();
+  // A notification can move the owner to another session while the dialog is open.
+  await go(href(second));
+  await expect.element(dialog).not.toBeInTheDocument();
+  await go(href(first));
+  await userEvent.click(merge);
+  await userEvent.click(dialog.getByRole("button", { name: "Merge", exact: true }));
+  await vi.waitFor(() => expect(merged).toHaveLength(1));
+  await expect.element(merge).not.toBeInTheDocument();
+  await go(href(second));
+  await expect.element(merge).toBeVisible();
+
+  await go("/tickets/KAS-134");
+  await userEvent.click(page.getByRole("button", { name: /KAS-134$/ }).first());
+  await expect.element(page.getByRole("button", { name: /KAS-134$/ }).first()).toBeDisabled();
+  await go("/tickets/KAS-135");
+  await expect.element(page.getByRole("button", { name: /KAS-135$/ }).first()).toBeEnabled();
+});
+
 it("Resolver session without a link: takes the ticket its title starts with, subtask number included", async () => {
   const thread = { ...threadWithHistory("thread-unlinked", 1), title: "KAS-108-2 — Cart" };
   using _environment = installFakeEnvironment([thread]);

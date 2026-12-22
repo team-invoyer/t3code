@@ -116,7 +116,12 @@ export function HarnessSessionView({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={tab === "chat" ? "contents" : "hidden"}>
             {session?.pullRequest && detail !== null ? (
-              <ShippingBar stage={detail.stage} pullRequest={session.pullRequest} merge={merge} />
+              <ShippingBar
+                key={`${key} ${session.pullRequest.number}`}
+                stage={detail.stage}
+                pullRequest={session.pullRequest}
+                merge={merge}
+              />
             ) : null}
           </div>
           {tab === "chat" ? null : renderQuestions(tab)}
