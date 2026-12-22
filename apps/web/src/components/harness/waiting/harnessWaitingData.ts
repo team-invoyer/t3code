@@ -2,6 +2,8 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
@@ -11,11 +13,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
+import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../../ui/toast";
 import type { HarnessWaitingServerData } from "./waitingModel";
-import { threadsWithRequests } from "./waitingSources";
+import { sessionsHeldBy, threadsWithRequests } from "./waitingSources";
 
 const cardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:cards",
@@ -23,10 +26,24 @@ const cardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   staleTimeMs: 15_000,
 });
 
+/** Changes when a session of the environment fails, as one held by unapproved settings does. */
+const failedSessionsSignal = (environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    get(environmentThreadShells.quietThreadShellsAtom)
+      .flatMap((shell) =>
+        shell.environmentId === environmentId && shell.runtime?.status === "failed"
+          ? [`${shell.id}:${shell.latestRun?.runId ?? ""}`]
+          : [],
+      )
+      .toSorted()
+      .join(),
+  ).pipe(Atom.withLabel("environment-data:harness-waiting:failed-sessions-signal"));
+
 const settingsCardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:settings-cards",
   tag: HARNESS_WAITING_WS_METHODS.settingsCards,
   staleTimeMs: 15_000,
+  refreshTrigger: ({ environmentId }) => failedSessionsSignal(environmentId),
 });
 
 const itemsRevision = Atom.make(0).pipe(
@@ -111,6 +128,18 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
       items.refresh();
     },
   };
+}
+
+/** The sessions that wait for the owner to approve their folder's settings, one list per folder. */
+export function useSettingsHolds(): ReadonlyArray<ReadonlyArray<EnvironmentThreadShell>> {
+  const environmentId = usePrimaryEnvironmentId();
+  const shells = useQuietThreadShells();
+  const settings = useEnvironmentQuery(
+    environmentId === null ? null : settingsCardsQuery({ environmentId, input: {} }),
+  );
+  return (settings.data ?? [])
+    .map((card) => sessionsHeldBy(card, shells, environmentId))
+    .filter((held) => held.length > 0);
 }
 
 /** The sidebar's problem line: a broken Invoyer or Chrome connection, from the same items. */

@@ -1,3 +1,4 @@
+import { useAtomSubscribe } from "@effect/atom-react";
 import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -5,8 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { toastManager } from "../../ui/toast";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { useHarnessSource, type HarnessSource } from "../tools/harnessSource";
+import { openTicketsSignal } from "./ticketsQuery";
 
 export interface TicketCoordinators {
   readonly coordinatorOf: (code: string) => HarnessTicketCoordinator | null;
@@ -14,7 +17,10 @@ export interface TicketCoordinators {
   readonly refresh: () => void;
 }
 
-/** Each ticket's open coordinator, read on mount, on window focus and after an action; never polled. */
+/**
+ * Each ticket's open coordinator, read on mount, on window focus, after an action and when a
+ * ticket's coordinator starts or is archived; never polled.
+ */
 export function useTicketCoordinators(): TicketCoordinators {
   const source = useHarnessSource();
   const [rows, setRows] = useState<ReadonlyArray<HarnessTicketCoordinator>>([]);
@@ -36,6 +42,7 @@ export function useTicketCoordinators(): TicketCoordinators {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [read, source]);
+  useAtomSubscribe(openTicketsSignal(usePrimaryEnvironmentId()), () => read(source));
   return {
     coordinatorOf: (code) => rows.find((row) => row.code === code) ?? null,
     refresh: () => read(source),

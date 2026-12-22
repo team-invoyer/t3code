@@ -108,6 +108,41 @@ describe("parkedQuestions", () => {
     }
   });
 
+  it("parks nothing once the entry says it was answered", () => {
+    for (const text of [
+      "ANSWERED 2026-12-22 by Karolis: users who may tick are managers and sales",
+      "Answered: CSV",
+      "All answered 2026-12-22: CSV; keep the order.",
+      "none open. ANSWERED 2026-12-22: who may tick? Managers and sales.",
+      "None. Answered: CSV or XLSX? CSV.",
+      "answered: which list? The first one; none open",
+    ]) {
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions: ${text}`), [], text);
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions:\n- ${text}`), [], text);
+    }
+  });
+
+  it("keeps an entry that may still ask something beside its answers", () => {
+    for (const text of [
+      "CSV or XLSX? ANSWERED: which list? The first",
+      "ANSWERED: CSV. Open: which list",
+      "ANSWERED 1: CSV. Still open: round up or down",
+      "ANSWERED: CSV; 2 is unanswered",
+      "Answered: CSV. New question: round up?",
+      "Answered: CSV. Parked: the second list",
+      "ANSWERED: CSV. Waiting for the owner on the second list",
+      "Answered questions do not cover XLSX, pick one",
+      "Not answered: CSV or XLSX",
+      "ANSWERED 1 of 2: CSV",
+    ]) {
+      assert.deepStrictEqual(parkedQuestions(`Done.\nParked questions: ${text}`), [text]);
+    }
+    assert.deepStrictEqual(
+      parkedQuestions("Parked questions: ANSWERED 2026-12-22: CSV or XLSX? CSV\n- Round up?"),
+      ["Round up?"],
+    );
+  });
+
   it("keeps a question that opens like 'none', or follows it", () => {
     for (const text of [
       "None of the options fits: use A or B?",
