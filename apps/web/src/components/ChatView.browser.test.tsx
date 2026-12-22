@@ -494,7 +494,7 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
   using _environment = installFakeEnvironment([]);
   using _get = answerRpc(TICKET_WS_METHODS.ticketsGet, () =>
     Effect.succeed({
-      code: "KAS-042",
+      code: "KAS-100",
       title: "Buyer journey",
       stage: 6,
       stageLabel: null,
@@ -521,7 +521,7 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets/KAS-042"] }));
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets/KAS-100"] }));
   await router.load();
   await using app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
@@ -1538,45 +1538,57 @@ it("Resolver session: a turn that ends during a ticket request asks once more af
   expect(invoyer.mostOpen).toBe(1);
 });
 
-it("Resolver session: out of sight it asks nothing, and catches up once when it is back", async () => {
-  const thread = harnessThread("thread-harness-hidden", "KAS-103");
-  using _environment = installFakeEnvironment([thread]);
-  using invoyer = fakeInvoyer(5);
-  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
-  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
-  await using screen = await openApp(location, router);
-  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+// An old settings page opens over the chat, which stays mounted; Resolver Settings replaces it.
+it.each([
+  ["covered", "/settings/scheduled-tasks", "KAS-103"],
+  ["closed", "/harness/settings", "KAS-104"],
+] as const)(
+  "Resolver session: %s by %s it asks nothing, and catches up once when it is back",
+  async (state, settings, code) => {
+    const thread = harnessThread(`thread-harness-${state}`, code);
+    using _environment = installFakeEnvironment([thread]);
+    using invoyer = fakeInvoyer(5);
+    const location = `/${ENVIRONMENT_ID}/${thread.id}`;
+    const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+    await using screen = await openApp(location, router);
+    await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
 
-  await act(() => router.navigate({ to: "/settings/general" }));
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[inert] [data-harness-delivery-strip]")).not.toBeNull(),
-  );
-  invoyer.stage = 7;
-  updateThread({ ...withTurn(thread, "completed"), title: "KAS-103 Coded journey" });
-  await vi.waitFor(() => expect(screen.container.textContent).toContain("Coded journey"));
-  focusWindow();
-  await act(() => {});
-  expect(invoyer.requests).toBe(1);
+    const chat = () => {
+      const strip = screen.container.querySelector("[data-harness-delivery-strip]");
+      if (strip === null) return "closed";
+      return strip.closest("[inert]") === null ? "shown" : "covered";
+    };
+    expect(chat()).toBe("shown");
+    await act(() => router.navigate({ to: settings }));
+    await vi.waitFor(() => expect(chat()).toBe(state));
+    expect(router.state.location.pathname).toBe(settings);
+    invoyer.stage = 7;
+    updateThread({ ...withTurn(thread, "completed"), title: `${code} Coded journey` });
+    await vi.waitFor(() => expect(screen.container.textContent).toContain("Coded journey"));
+    focusWindow();
+    await act(() => {});
+    expect(invoyer.requests).toBe(1);
 
-  await act(() => router.history.back());
-  await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
-  expect(invoyer.requests).toBe(2);
+    await act(() => router.history.back());
+    await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
+    expect(invoyer.requests).toBe(2);
 
-  // The same for a browser tab nobody looks at.
-  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  invoyer.stage = 8;
-  updateThread({
-    ...withTurn(withTurn(thread, "completed"), "completed"),
-    title: "KAS-103 Tested",
-  });
-  await expect.element(page.getByText("Tested", { exact: true }).first()).toBeVisible();
-  focusWindow();
-  expect(invoyer.requests).toBe(2);
-  visibility.mockRestore();
-  document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
-  expect(invoyer.requests).toBe(3);
-});
+    // The same for a browser tab nobody looks at.
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    invoyer.stage = 8;
+    updateThread({
+      ...withTurn(withTurn(thread, "completed"), "completed"),
+      title: `${code} Tested`,
+    });
+    await expect.element(page.getByText("Tested", { exact: true }).first()).toBeVisible();
+    focusWindow();
+    expect(invoyer.requests).toBe(2);
+    visibility.mockRestore();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+    expect(invoyer.requests).toBe(3);
+  },
+);
 
 it.each(["closed", "beside the chat"])(
   "number keys answer no question under a maximized right panel, and one answer once it is %s",
