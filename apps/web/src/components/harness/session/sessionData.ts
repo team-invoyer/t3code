@@ -7,8 +7,7 @@ import type {
   ScopedThreadRef,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
-import type { TicketComment } from "@t3tools/contracts/tickets";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { ownPullRequest, type TicketComment } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -55,7 +54,7 @@ const NO_PULL_REQUESTS: never[] = [];
 function shownPullRequest(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): HarnessSessionInfo["pullRequest"] {
-  const link = visibleThreadPullRequests(links).at(-1);
+  const link = ownPullRequest(links);
   return link === undefined
     ? null
     : {

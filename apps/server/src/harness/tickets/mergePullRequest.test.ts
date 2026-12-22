@@ -104,6 +104,7 @@ const setup = (input: {
           input.pullRequests ??
             ({
               invalidate: () => Effect.void,
+              stack: () => Effect.succeed(null),
               detail: () =>
                 Effect.suspend(() => live.reads).pipe(
                   Effect.map(() => ({
@@ -142,7 +143,14 @@ const setup = (input: {
 /** Resolver's own GitHub code over a GitHub that, like the real one, sends only what a query names. */
 const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<string, unknown>>) {
   const at = "2026-12-22T12:00:00Z";
-  const live = { pullRequest, refuses: false, merges: [] as Array<unknown> };
+  const live = {
+    pullRequest,
+    refuses: false,
+    merges: [] as Array<unknown>,
+    /** The numbers of its stack, bottom first; each but those merged is open. */
+    stack: [] as ReadonlyArray<number>,
+    landed: [] as ReadonlyArray<number>,
+  };
   const node = () => ({
     __typename: "PullRequest",
     id: "PR_42",
@@ -186,6 +194,7 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
     stack: null,
     stackEntry: null,
     baseRef: null,
+    headRefOid: "",
     ...live.pullRequest,
   });
   const named = (query: string) =>
@@ -199,9 +208,44 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
     ref: null,
     pullRequest: named(query),
   });
-  const answer = (path: string, body: { query: string; variables: Record<string, unknown> }) => {
+  const merge = () => {
+    live.pullRequest = {
+      ...live.pullRequest,
+      state: "MERGED",
+      mergedAt: at,
+      mergeCommit: { oid: "def456" },
+    };
+  };
+  const answer = (
+    path: string,
+    body: { query: string; variables: Record<string, unknown>; sha?: string },
+  ) => {
     if (path === "/user") return { id: 1, login: "team" };
     if (path.endsWith("/actions/runs")) return { total_count: 0, workflow_runs: [] };
+    if (path.endsWith("/stacks")) {
+      return live.stack.length === 0
+        ? []
+        : [
+            {
+              id: 5639206,
+              number: 3,
+              url: "https://api.github.com/repos/team/app/stacks/3",
+              base: { ref: "main" },
+              pull_requests: live.stack.map((number) => ({
+                number,
+                state: live.landed.includes(number) ? "closed" : "open",
+                draft: false,
+                merged_at: live.landed.includes(number) ? at : null,
+                head: { ref: `branch-${number}`, sha: number === 42 ? node().headRefOid : "beef" },
+              })),
+            },
+          ];
+    }
+    if (path.endsWith("/merge-async")) {
+      live.merges.push({ path, sha: body.sha });
+      merge();
+      return { status: "merged", details: {} };
+    }
     if (!body.query.includes("mergePullRequest(")) {
       return {
         data: { repository: repository(body.query), _0_repository: repository(body.query) },
@@ -209,12 +253,7 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
     }
     live.merges.push(body.variables.input);
     if (live.refuses) return { data: null, errors: [{ message: "Pull Request is not mergeable" }] };
-    live.pullRequest = {
-      ...live.pullRequest,
-      state: "MERGED",
-      mergedAt: at,
-      mergeCommit: { oid: "def456" },
-    };
+    merge();
     return { data: { mergePullRequest: { pullRequest: named(body.query) } } };
   };
   const { pullRequests } = yield* gitHubDriver.make.pipe(
@@ -303,6 +342,37 @@ describe("tickets.mergePullRequest", () => {
         expectedHeadOid: "0ff1ce0000",
       };
       assert.deepStrictEqual(live.merges, [pinned, pinned]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("merges a chat's own layer of a stack, and never another ticket's below it", () =>
+    Effect.gen(function* () {
+      const { live, service } = yield* gitHubAt({ headRefOid: "227be71cc6" });
+      const neighbour = { ...link, number: 43, source: "stack" };
+      const { head, mergeAt } = setup({
+        stage: 9,
+        pullRequests: service,
+        // GitHub stacked another chat's pull request with this one, after it.
+        links: [link, neighbour],
+      });
+      live.stack = [41, 42, 43];
+      const below =
+        "Pull request 42 stands on pull request 41, which is not merged yet. Merge that one first.";
+      assert.strictEqual((yield* Effect.flip(head)).message, below);
+      assert.strictEqual((yield* Effect.flip(mergeAt("227be71cc6"))).message, below);
+      assert.deepStrictEqual(live.merges, []);
+
+      live.landed = [41];
+      assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
+      assert.deepStrictEqual(yield* mergeAt("227be71cc6"), {
+        number: 42,
+        sha: "def456",
+        told: true,
+      });
+      // GitHub's plain merge refuses a stacked pull request.
+      assert.deepStrictEqual(live.merges, [
+        { path: "/repos/team/app/pulls/42/merge-async", sha: "227be71cc6" },
+      ]);
     }).pipe(Effect.scoped),
   );
 

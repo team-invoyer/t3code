@@ -5,7 +5,7 @@ import {
 import { resolveSnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { ownPullRequest } from "@t3tools/contracts/tickets";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
@@ -91,7 +91,7 @@ export function StepActions({
   const runtimeMode = useQuietThreadShellSelector(threadRef, (shell) => shell?.runtimeMode ?? null);
   const projectId = useQuietThreadShellSelector(threadRef, (shell) => shell?.projectId ?? null);
   const pullRequest = useQuietThreadShellSelector(threadRef, (shell) =>
-    shell === null ? null : (visibleThreadPullRequests(shell.pullRequests).at(-1) ?? null),
+    shell === null ? null : (ownPullRequest(shell.pullRequests) ?? null),
   );
   const merge = useThreadMerge(threadRef);
   const size = place === "chat" ? "h-6.5 px-3" : undefined;

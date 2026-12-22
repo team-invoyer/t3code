@@ -1,6 +1,7 @@
 import { ThreadId } from "@t3tools/contracts";
 import {
   mergeStage,
+  ownPullRequest,
   TicketError,
   type TicketMergeResult,
   type TicketPullRequestHead,
@@ -12,7 +13,6 @@ import * as Result from "effect/Result";
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { type PullRequestError, PullRequestService } from "../../pullRequest/PullRequestService.ts";
-import { visibleThreadPullRequests } from "../../sourceControl/threadPullRequests.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
 import { ticketCodeOf } from "./sessionRule.ts";
@@ -43,7 +43,7 @@ interface Shown {
   readonly number: number;
 }
 
-/** The chat's newest pull request, when it still is the one the chat showed. */
+/** The chat's own pull request, when it still is the one the chat showed. */
 const linkedPullRequest = Effect.fn("HarnessTickets.linkedPullRequest")(function* (input: Shown) {
   const threads = yield* ThreadManagementService;
   const shell = yield* threads
@@ -52,7 +52,7 @@ const linkedPullRequest = Effect.fn("HarnessTickets.linkedPullRequest")(function
   if (shell === null || ticketCodeOf(shell) !== input.code) {
     return yield* refuse(`This session is not on ${input.code}.`, "not-found");
   }
-  const link = visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
+  const link = ownPullRequest(shell.pullRequests ?? []);
   if (link === undefined) return yield* refuse("This session has no pull request.", "not-found");
   if (link.number !== input.number) return yield* changed(input.number);
   const { host, repository, number } = link;
@@ -60,23 +60,54 @@ const linkedPullRequest = Effect.fn("HarnessTickets.linkedPullRequest")(function
 });
 type Ref = Effect.Success<ReturnType<typeof linkedPullRequest>>;
 
-/**
- * As its host has it now. GitHub's `summary` names no commit; `detail` does, and keeps its last
- * answer for a minute.
- */
-const readNow = Effect.fn("HarnessTickets.readPullRequest")(function* (ref: Ref) {
-  const pullRequests = yield* PullRequestService;
-  return yield* pullRequests.invalidate({ reference: ref }).pipe(
-    Effect.andThen(pullRequests.detail({ ...ref, allowStale: false })),
+const fromHost = <A>(ref: Ref, read: Effect.Effect<A, PullRequestError>) =>
+  read.pipe(
     Effect.mapError((error) => refuse(answerOf(error))),
     Effect.timeoutOrElse({
       duration: READ_LIMIT,
       orElse: () => Effect.fail(refuse(`${ref.host} did not answer in time.`, "unreachable")),
     }),
   );
+
+/**
+ * As its host has it now. GitHub's `summary` names no commit; `detail` does, and keeps its last
+ * answer for a minute.
+ */
+const readNow = Effect.fn("HarnessTickets.readPullRequest")(function* (ref: Ref) {
+  const pullRequests = yield* PullRequestService;
+  return yield* fromHost(
+    ref,
+    pullRequests
+      .invalidate({ reference: ref })
+      .pipe(Effect.andThen(pullRequests.detail({ ...ref, allowStale: false }))),
+  );
 });
 
-const openHead = Effect.fn("HarnessTickets.openHead")(function* (ref: Ref) {
+/**
+ * What a merge has to name for a pull request that its host stacks: GitHub's plain merge takes
+ * none. Merging a layer lands every open one below it, which nobody asked the owner about.
+ */
+const readStack = Effect.fn("HarnessTickets.readStack")(function* (ref: Ref, headSha: string) {
+  const pullRequests = yield* PullRequestService;
+  const stack = yield* fromHost(
+    ref,
+    pullRequests.stack(ref, { includeDetails: false, bypassCache: true }),
+  );
+  const at = stack?.layers.findIndex(({ number }) => number === ref.number) ?? -1;
+  if (stack === null || at < 0) return {};
+  const below = stack.layers.slice(0, at).findLast(({ state }) => state !== "merged");
+  if (below !== undefined) {
+    return yield* refuse(
+      `Pull request ${ref.number} stands on pull request ${below.number}, which is not merged yet. Merge that one first.`,
+    );
+  }
+  return (yield* pullRequests.mergeLandsStack(ref))
+    ? {}
+    : { stackNumber: stack.number, expectedStackHeads: [{ number: ref.number, headSha }] };
+});
+
+/** The open pull request's commit, and how its merge names its stack. */
+const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
   const { state, headSha } = yield* readNow(ref);
   if (state !== "open") return yield* refuse(`PR #${ref.number} is ${state}, not open.`);
   if (headSha === undefined) {
@@ -84,12 +115,15 @@ const openHead = Effect.fn("HarnessTickets.openHead")(function* (ref: Ref) {
       `${ref.host} did not say which commit pull request ${ref.number} stands at. Merge it there.`,
     );
   }
-  return { headSha } satisfies TicketPullRequestHead;
+  return { headSha, stack: yield* readStack(ref, headSha) };
 });
 
 /** The commit the owner's Merge would take, for the dialog that asks them. */
 export const pullRequestHead = (input: Shown) =>
-  linkedPullRequest(input).pipe(Effect.flatMap(openHead));
+  linkedPullRequest(input).pipe(
+    Effect.flatMap(readOpen),
+    Effect.map(({ headSha }): TicketPullRequestHead => ({ headSha })),
+  );
 
 /** The chat whose pull request it is; once that one is gone, the ticket's newest coordinator. */
 const chatToTell = Effect.fn("HarnessTickets.chatToTell")(function* (
@@ -111,11 +145,18 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
   { code, threadId, headSha }: Shown & TicketPullRequestHead,
   ref: Ref,
 ) {
-  if ((yield* openHead(ref)).headSha !== headSha) return yield* changed(ref.number);
+  const open = yield* readOpen(ref);
+  if (open.headSha !== headSha) return yield* changed(ref.number);
   const { host, repository, number } = ref;
   const pullRequests = yield* PullRequestService;
   const outcome = yield* pullRequests
-    .runAction({ ...ref, action: "merge", mergeMethod: "merge", expectedHeadSha: headSha })
+    .runAction({
+      ...ref,
+      ...open.stack,
+      action: "merge",
+      mergeMethod: "merge",
+      expectedHeadSha: headSha,
+    })
     .pipe(Effect.timeoutOption(MERGE_LIMIT), Effect.result);
   yield* (yield* PullRequestSyncReactor).requestSync({ host, repository, number });
   if (Result.isFailure(outcome) || Option.isNone(outcome.success)) {

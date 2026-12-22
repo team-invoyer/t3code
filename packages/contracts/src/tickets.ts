@@ -8,6 +8,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
+import type { ThreadPullRequestLink } from "./threadPullRequest.ts";
 
 export const TICKET_WS_METHODS = {
   ticketsToday: "tickets.today",
@@ -204,6 +205,13 @@ export const TicketsPullRequestInput = Schema.Struct({
   threadId: Schema.String,
   number: Schema.Number,
 });
+/**
+ * A session's own pull request: its newest. One it has only because the host stacks the two is
+ * another session's.
+ */
+export const ownPullRequest = (links: ReadonlyArray<ThreadPullRequestLink>) =>
+  links.findLast(({ source }) => source !== "stack" && source !== "stack-dismissed");
+
 export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
 export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
 

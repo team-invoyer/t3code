@@ -14,10 +14,9 @@ import {
   type HarnessSignoff,
   isSubSession,
 } from "@t3tools/contracts/harnessSessions";
-import type { TicketErrorReason } from "@t3tools/contracts/tickets";
+import { ownPullRequest, type TicketErrorReason } from "@t3tools/contracts/tickets";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -135,7 +134,7 @@ function lastActive(shells: Iterable<Shell>, keyOf: (shell: Shell) => string | n
 const ticketChats = (shells: Known["shells"]): ReadonlyMap<string, Shell> =>
   lastActive(shells.values(), ticketCodeOf);
 
-const pullRequestOf = (shell: Shell) => visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
+const pullRequestOf = (shell: Shell) => ownPullRequest(shell.pullRequests ?? []);
 /** Only chats on the same ticket can take a pull request's step from each other. */
 const pullRequestKey = (shell: Shell) => {
   const link = pullRequestOf(shell);

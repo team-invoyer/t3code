@@ -167,6 +167,13 @@ describe("chatSteps", () => {
       first: "merge",
       second: "stage",
     });
+    // GitHub stacked another chat's pull request with it: that one is not this chat's step.
+    const [own] = pullRequest().pullRequests as ReadonlyArray<object>;
+    const neighbour = { ...own, number: 2, source: "stack", snapshot: { state: "merged" } };
+    assert.deepStrictEqual(kinds([first({ pullRequests: [own, neighbour] as never }), second()]), {
+      first: "merge",
+      second: "stage",
+    });
     assert.deepStrictEqual(kinds([first(pullRequest({ checksState: "failing" })), second()]), {
       first: "mergeBlocked",
       second: "stage",
