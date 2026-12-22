@@ -1,64 +1,35 @@
-/**
- * A Fable council review of one ticket. No server source yet (parked): the council skill's
- * records would feed this shape.
- */
-export type CouncilSeverity = "high" | "medium" | "low";
-export type CouncilDecision = "agree" | "reopen";
+import type {
+  HarnessCouncilReview,
+  HarnessCouncilVerdict,
+} from "@t3tools/contracts/harnessCouncil";
 
-export type CouncilVerdict =
-  | { readonly kind: "fixed"; readonly commit: string }
-  | { readonly kind: "parked" }
-  | {
-      readonly kind: "rejected";
-      /** What Fable claimed and why Opus rejected it; the owner agrees or reopens. */
-      readonly fable: string;
-      readonly opus: string;
-    };
+/** The council's own target: a lens below it goes into the review packet as an open risk. */
+export const COUNCIL_TARGET_SCORE = 8;
 
-export interface CouncilFinding {
-  readonly id: string;
-  readonly lensId: string;
-  readonly severity: CouncilSeverity;
-  readonly title: string;
-  readonly location: string;
-  readonly verdict: CouncilVerdict;
+/** The reviews of each ticket; tickets and reviews keep the server's order, newest first. */
+export function reviewsByTicket(
+  reviews: ReadonlyArray<HarnessCouncilReview>,
+): ReadonlyMap<string, ReadonlyArray<HarnessCouncilReview>> {
+  const tickets = new Map<string, Array<HarnessCouncilReview>>();
+  for (const review of reviews) {
+    const known = tickets.get(review.ticketCode);
+    if (known === undefined) tickets.set(review.ticketCode, [review]);
+    else known.push(review);
+  }
+  return tickets;
 }
 
-export interface CouncilLens {
-  readonly id: string;
-  readonly name: string;
-  readonly part: 1 | 2;
-  /** Part 1 plan review has no score, only findings sent into the question sweep. */
-  readonly scores: ReadonlyArray<number>;
-  readonly note: string | null;
-  readonly summary: string | null;
+/** One row per lens, one score per given round; null where the round has no score for the lens. */
+export function lensScores(rounds: ReadonlyArray<HarnessCouncilReview>) {
+  const lenses = new Set(rounds.flatMap((round) => round.scores.map(({ lens }) => lens)));
+  return [...lenses].map((lens) => ({
+    lens,
+    scores: rounds.map((round) => round.scores.find((score) => score.lens === lens)?.score ?? null),
+  }));
 }
 
-export interface CouncilReview {
-  readonly ticket: string;
-  readonly title: string;
-  readonly round: number;
-  readonly rounds: number;
-  readonly target: number;
-  readonly brief: string;
-  readonly lenses: ReadonlyArray<CouncilLens>;
-  readonly findings: ReadonlyArray<CouncilFinding>;
-  readonly diff: {
-    readonly branch: string;
-    readonly range: string;
-    readonly code: string;
-    readonly skipped: string;
-  };
-  readonly usage: {
-    readonly total: string;
-    readonly estimate: string;
-    readonly share: number;
-    readonly parts: ReadonlyArray<{ readonly label: string; readonly tokens: string }>;
-  };
-}
-
-export function findingCounts(findings: ReadonlyArray<CouncilFinding>) {
+export function verdictCounts(review: HarnessCouncilReview): Record<HarnessCouncilVerdict, number> {
   const counts = { fixed: 0, parked: 0, rejected: 0 };
-  for (const finding of findings) counts[finding.verdict.kind] += 1;
+  for (const finding of review.findings) counts[finding.verdict] += 1;
   return counts;
 }
