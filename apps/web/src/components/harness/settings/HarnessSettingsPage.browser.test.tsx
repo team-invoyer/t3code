@@ -54,6 +54,23 @@ describe("Resolver settings", () => {
     }
     for (const gone of ["T3 Connect", "Devices", "Sharing"]) expect(text).not.toContain(gone);
     await expect.element(page.getByText("~/Code")).toBeVisible();
+    expect(text).toContain(
+      "Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.",
+    );
+  });
+
+  // Pairing a phone or another computer exists on no other page.
+  it("Phones and computers opens the pairing page", async () => {
+    await using screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient()}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    await expect.element(page.getByText("Phones and computers")).toBeVisible();
+    await userEvent.click(page.getByRole("link", { name: "Environments →" }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe("/settings/connections"),
+    );
   });
 
   it("the session model reads Claude default when unset and saves a picked model", async () => {

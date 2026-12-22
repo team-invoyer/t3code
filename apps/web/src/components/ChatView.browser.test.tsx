@@ -566,6 +566,39 @@ it("refreshTicketsToday makes the mounted plan reader read the plan again", asyn
   await vi.waitFor(() => expect(reads).toBeGreaterThan(answered));
 });
 
+it.each([
+  // Pairing a phone or another computer exists on no other page.
+  ["/settings/connections", "/settings/connections"],
+  ["/settings/access?machine=m1", "/settings/access?machine=m1"],
+  ["/settings/devices", "/settings/devices"],
+  ["/settings/scheduled-tasks", "/settings/scheduled-tasks"],
+  ["/settings/voice#voice-raw-audio", "/settings/voice#voice-raw-audio"],
+  // The root route sends an interrupted SnapShot setup here.
+  ["/settings/snap-shot", "/settings/snap-shot"],
+  ["/settings/connections#authorized-clients", "/settings/access#authorized-clients"],
+  ["/settings", "/harness/settings"],
+  ["/settings/", "/harness/settings"],
+  ["/settings#theme", "/harness/settings"],
+  ["/settings/general#voice-raw-audio", "/harness/settings"],
+  ["/settings/providers?machine=m1", "/harness/settings"],
+  ["/settings/integrations/", "/harness/settings"],
+  // An anchor that moved to a page Resolver does not keep.
+  ["/settings/connections#theme", "/harness/settings"],
+  ["/projects/some-project", "/harness/settings"],
+])("the old settings link %s opens %s", async (link, href) => {
+  using _environment = installFakeEnvironment([]);
+  const router = getRouter(createMemoryHistory({ initialEntries: [link] }));
+  await router.load();
+  // The router follows a redirect in a second load.
+  await vi.waitFor(() => {
+    expect(router.state.location.href).toBe(href);
+    expect(router.state.matches.at(-1)).toMatchObject({
+      pathname: router.state.location.pathname,
+      status: "success",
+    });
+  });
+});
+
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
 it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
   using _environment = installFakeEnvironment([]);

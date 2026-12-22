@@ -251,4 +251,21 @@ describe("CommandPalette open intents", () => {
     await userEvent.click(open);
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/tickets/BRC-120"));
   });
+
+  it("adds a project on Resolver's own page and offers no T3 project settings", async () => {
+    setup({ projects: [makeProject("Garden")] });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    const input = page.getByRole("combobox");
+    await userEvent.fill(input, "project");
+    const add = page.getByRole("option", { name: "Add project" });
+    await expect.element(add).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /Project settings/ }))
+      .not.toBeInTheDocument();
+    await userEvent.click(add);
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/projects/new"));
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+  });
 });

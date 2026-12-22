@@ -316,7 +316,7 @@ function ProjectsSection() {
     <Section
       id="projects"
       title={gt`Projects`}
-      note={gt`Every Invoyer project gets one folder in the root folder. You never pick a project folder by hand.`}
+      note={gt`Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.`}
     >
       <Row
         label={gt`Projects root folder`}
@@ -557,6 +557,14 @@ function PhoneAlertsSection() {
       title={gt`Phone alerts`}
       note={gt`This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.`}
     >
+      <Row
+        label={gt`Phones and computers`}
+        note={gt`Pair a phone or another computer with this Mac, and see what is connected.`}
+      >
+        <Link to="/settings/connections" className="shrink-0 text-accent-text hover:underline">
+          <T>Environments →</T>
+        </Link>
+      </Row>
       <TextSettingRow
         label={gt`APNs key id`}
         note={gt`The 10-character id of the APNs key.`}
