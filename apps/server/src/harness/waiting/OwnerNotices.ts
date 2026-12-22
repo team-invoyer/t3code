@@ -25,14 +25,24 @@ export type OwnerNotice = typeof NoticeSchema.Type;
 const StateSchema = Schema.Struct({ notices: Schema.Array(NoticeSchema) });
 type State = typeof StateSchema.Type;
 
-/** A chat's notice is over once the owner wrote there or it started a new turn. */
+/** The supervisor's notice that a cut-off chat does not go on by itself; the thread's id follows. */
+export const CUT_STUCK_TOPIC = "cut_stuck:";
+
+/**
+ * A chat's notice is over once the owner wrote there or it started a new turn. A stuck wait is
+ * over only with the turn: a message can sit in the queue behind the run that does not end.
+ */
 export const noticeAnswered = (
   notice: OwnerNotice,
-  shell: Pick<OrchestrationV2ThreadShell, "latestRunRequestedAt" | "latestUserAuthoredMessageAt">,
+  shell: Pick<
+    OrchestrationV2ThreadShell,
+    "latestRunRequestedAt" | "latestRunStartedAt" | "latestUserAuthoredMessageAt"
+  >,
 ): boolean =>
-  [shell.latestRunRequestedAt, shell.latestUserAuthoredMessageAt].some(
-    (at) => at != null && DateTime.toEpochMillis(at) > Date.parse(notice.since),
-  );
+  (notice.id.startsWith(CUT_STUCK_TOPIC)
+    ? [shell.latestRunStartedAt]
+    : [shell.latestRunRequestedAt, shell.latestUserAuthoredMessageAt]
+  ).some((at) => at != null && DateTime.toEpochMillis(at) > Date.parse(notice.since));
 
 export class OwnerNotices extends Context.Service<
   OwnerNotices,

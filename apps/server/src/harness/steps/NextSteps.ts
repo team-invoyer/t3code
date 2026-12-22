@@ -39,7 +39,12 @@ import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { CutRuns } from "../units/CutRuns.ts";
 import { pushNoticeTopic } from "../units/HarnessEngine.ts";
-import { noticeAnswered, type OwnerNotice, OwnerNotices } from "../waiting/OwnerNotices.ts";
+import {
+  CUT_STUCK_TOPIC,
+  noticeAnswered,
+  type OwnerNotice,
+  OwnerNotices,
+} from "../waiting/OwnerNotices.ts";
 import { type ChatFacts, nextStepOf, type TicketStanding } from "./nextStep.ts";
 import { signoffIn } from "./signoff.ts";
 
@@ -72,7 +77,9 @@ export interface Known {
 }
 
 const ms = (at: DateTime.Utc | null | undefined) => (at == null ? 0 : DateTime.toEpochMillis(at));
-const isChat = (shell: Shell) => isListedThreadLineage(shell.lineage) || isSubSession(shell);
+/** Whether a thread has a next step of its own. */
+export const isChat = (shell: Pick<Shell, "lineage" | "creationSource">) =>
+  isListedThreadLineage(shell.lineage) || isSubSession(shell);
 
 /** Requests that never come to the owner: re-auth is the app's, a dynamic tool call the client's. */
 const NOT_THE_OWNERS = new Set(["auth_refresh", "dynamic_tool_call"]);
@@ -187,13 +194,15 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     return request === null ? null : { request, questions: 0, signoff: null };
   };
 
+  const noticeFor = (shell: Shell, topic: string) =>
+    known.notices.find((notice) => notice.id === topic && !noticeAnswered(notice, shell));
   /**
    * The supervisor's word that a chat no longer goes on by itself. Listed once, by its step, the
    * chat would otherwise lose why. After a turn that ended well a notice is only an alert.
    */
   const noteOf = (shell: Shell) => {
-    const notice = known.notices.find(({ id }) => id === pushNoticeTopic(shell.id));
-    return shell.status !== "failed" || notice === undefined || noticeAnswered(notice, shell)
+    const notice = noticeFor(shell, pushNoticeTopic(shell.id));
+    return shell.status !== "failed" || notice === undefined
       ? null
       : `${notice.title} · ${notice.body}`;
   };
@@ -214,9 +223,11 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       );
       const isRunning = running(shell);
       const request = requestOf(shell);
+      const stuck = noticeFor(shell, `${CUT_STUCK_TOPIC}${shell.id}`);
       const step = nextStepOf({
         ...turn,
         request,
+        stuck: stuck?.body ?? null,
         held: !known.holds(shell)
           ? null
           : shell.lastErrorClass === "usage_limit"
@@ -247,11 +258,13 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       const since =
         step.kind === "request"
           ? ms(pendingOf(asking.get(shell.id))?.createdAt) || endedAt
-          : step.kind === "ask"
-            ? turn.wrapUp!.at
-            : isRunning
-              ? ms(shell.activityRunStartedAt ?? shell.latestRunRequestedAt) || endedAt
-              : endedAt;
+          : step.kind === "stuck"
+            ? Date.parse(stuck!.since)
+            : step.kind === "ask"
+              ? turn.wrapUp!.at
+              : isRunning
+                ? ms(shell.activityRunStartedAt ?? shell.latestRunRequestedAt) || endedAt
+                : endedAt;
       // T3 keeps a snooze through finished turns; here anything new in the chat ends it, also a
       // question from one of Claude's own subagents or one that waits outside the app.
       const newest = Math.max(
@@ -259,6 +272,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         wroteAt,
         turn.wrapUp?.at ?? 0,
         ms(pendingOf(asking.get(shell.id))?.createdAt),
+        stuck === undefined ? 0 : Date.parse(stuck.since),
         ...(shell.pendingBackgroundTasks ?? []).flatMap(({ needsUserActionAt }) =>
           needsUserActionAt === undefined ? [] : [Date.parse(needsUserActionAt)],
         ),

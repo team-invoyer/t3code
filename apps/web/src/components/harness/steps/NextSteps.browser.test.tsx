@@ -234,6 +234,30 @@ describe("Next step", () => {
     expect(bars[3]!.getBoundingClientRect().height).toBe(34);
   });
 
+  it("a stuck chat waits on the owner in all four places, and says what to do", async () => {
+    const reason = "Its last turn was cut off but has not ended. Press Stop in it.";
+    const chats = [chatStep("paused", { kind: "stuck", reason })];
+    await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    const row = `AKR-052This chat is stuck waiting · ${reason}`;
+    for (const name of ["waiting", "today"]) {
+      expect(place(name).querySelector("h2")?.textContent).toBe("1 chat waits on you");
+      const shown = place(name).querySelector("[data-harness-chat-step]");
+      expect(shown?.textContent).toContain(row);
+      expect(texts(shown!, "button")).toEqual(["Open chat"]);
+    }
+    expect(texts(place("sidebar"), '[data-harness-nav="waiting"]')).toEqual(["Waiting on you1"]);
+    const session = place("sidebar").querySelector('[data-harness-sidebar-session="paused"]');
+    expect(session?.textContent).toBe("AKR-052Stuck waiting");
+    expect(session?.querySelector(".rounded-sm")?.classList).toContain("bg-warning");
+    expect(texts(place("today"), "[data-harness-ticket-step]")).toContain(
+      "You: this chat is stuck waiting",
+    );
+    const bar = place("chat").querySelector("[data-harness-next-step]");
+    expect(bar?.textContent).toBe(`Your next stepThis chat is stuck waiting${reason}`);
+    expect(bar?.classList).toContain("bg-warning-subtle");
+  });
+
   it("draws an agent's words as text, keeps long ones inside, and leaves a question to its card", async () => {
     const long = `<b>Ship</b> ${"a very long question that goes on ".repeat(12)}?`;
     const bar = (step: HarnessNextStep, rest = {}) =>

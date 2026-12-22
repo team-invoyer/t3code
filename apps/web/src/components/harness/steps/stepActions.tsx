@@ -224,6 +224,7 @@ export function StepActions({
           {merge === null ? null : <MergeButton {...merge} tone={main} className={size} />}
         </>
       );
+    case "stuck":
     case "mergeBlocked":
     case "unblock":
       return open(gt`Open chat`, main);

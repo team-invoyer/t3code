@@ -21,6 +21,8 @@ export interface TicketStanding {
 export interface ChatFacts {
   /** What it asks the owner right now. */
   readonly request: Omit<StepOf<"request">, "kind"> | null;
+  /** Its cut-off turn does not go on by itself: what the owner can do about it. */
+  readonly stuck: string | null;
   readonly held: CutReason | null;
   readonly running: boolean;
   readonly plan: { readonly items: ReadonlyArray<CcdPlanItem>; readonly at: number } | null;
@@ -104,6 +106,7 @@ function mergeStep({
 export function nextStepOf(facts: ChatFacts): HarnessNextStep {
   const { request, held, units, wrapUp, ownerActedAt, ticket, unit } = facts;
   if (request !== null) return { kind: "request", ...request };
+  if (facts.stuck !== null) return { kind: "stuck", reason: facts.stuck };
   if (held !== null) return { kind: "held", reason: held };
   if (facts.running) return { kind: "working", plan: planStep(facts) };
   if (units.length > 0) return { kind: "units", titles: units };

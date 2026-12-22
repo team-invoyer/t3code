@@ -439,6 +439,7 @@ const start = Effect.fn("startNextSteps")(function* (
     heard,
     step: (id: string): HarnessNextStep | undefined => seen.get(id)?.step,
     aside: (id: string) => seen.get(id)?.asideUntil,
+    since: (id: string) => seen.get(id)?.since,
     changed: (id: string, next: OrchestrationV2ThreadShell | null) =>
       Effect.sync(() => (next === null ? open.delete(id) : open.set(id, next))).pipe(
         Effect.andThen(
@@ -467,6 +468,30 @@ const start = Effect.fn("startNextSteps")(function* (
         }),
       ).pipe(
         Effect.andThen(PubSub.publish(topics, pushNoticeTopic(threadId))),
+        Effect.andThen(TestClock.adjust("1 second")),
+      ),
+    /** The supervisor's notice that a wait does not end, and its taking it back. */
+    stuck: (threadId: string, minuteAt: number) =>
+      Effect.sync(() =>
+        notices.push({
+          id: `cut_stuck:${threadId}`,
+          title: `A session is stuck waiting: ${threadId}`,
+          body: "Press Stop in it, then write in it.",
+          threadId,
+          since: DateTime.formatIso(minute(minuteAt)),
+        }),
+      ).pipe(
+        Effect.andThen(PubSub.publish(topics, `cut_stuck:${threadId}`)),
+        Effect.andThen(TestClock.adjust("1 second")),
+      ),
+    unstuck: (threadId: string) =>
+      Effect.sync(() => {
+        notices.splice(
+          notices.findIndex(({ id }) => id === `cut_stuck:${threadId}`),
+          1,
+        );
+      }).pipe(
+        Effect.andThen(PubSub.publish(topics, `cut_stuck:${threadId}`)),
         Effect.andThen(TestClock.adjust("1 second")),
       ),
     withdrawn: (id: string) =>
@@ -651,6 +676,56 @@ describe("NextSteps", () => {
       // What an agent said in a turn that ended well is no reason why the chat stopped.
       yield* live.changed("coord", shell("coord", { code: "INVR-1" }));
       assert.deepInclude(live.step("coord"), { kind: "stage", note: null });
+    }).pipe(Effect.scoped, Effect.provide(layerStore)),
+  );
+
+  it.effect("a wait that does not end is the owner's until it does", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const chat = { code: "INVR-1", status: "failed" } as const;
+      const live = yield* start([shell("coord", chat)]);
+      live.held.add("coord");
+      yield* live.changed("coord", shell("coord", chat));
+      assert.strictEqual(live.step("coord")?.kind, "held");
+
+      const reason = "Press Stop in it, then write in it.";
+      const stuck: HarnessNextStep = { kind: "stuck", reason };
+      yield* live.stuck("coord", 30);
+      assert.deepStrictEqual(live.step("coord"), stuck);
+      assert.strictEqual(live.since("coord"), "2026-12-22T09:30:00.000Z");
+      // Writing without pressing Stop only queues the message.
+      const wrote = { latestUserAuthoredMessageAt: minute(31), latestRunRequestedAt: minute(31) };
+      yield* live.changed("coord", shell("coord", { ...chat, ...wrote, ...running(5) }));
+      assert.deepStrictEqual(live.step("coord"), stuck);
+      yield* live.unstuck("coord");
+      yield* live.changed("coord", shell("coord", chat));
+      assert.strictEqual(live.step("coord")?.kind, "held");
+
+      // A turn that started is the end of the wait, before the supervisor looks again.
+      yield* live.stuck("coord", 32);
+      yield* live.changed(
+        "coord",
+        shell("coord", { code: "INVR-1", ...running(33), latestRunStartedAt: minute(33) }),
+      );
+      assert.strictEqual(live.step("coord")?.kind, "working");
+    }).pipe(Effect.scoped, Effect.provide(layerStore)),
+  );
+
+  it.effect("a wait found stuck since Later brings the chat back", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const live = yield* start([
+        shell("coord", {
+          code: "INVR-1",
+          snoozedAt: minute(30),
+          snoozedUntil: DateTime.makeUnsafe("2026-12-23T08:00:00.000Z"),
+        }),
+      ]);
+      yield* live.stuck("coord", 29);
+      assert.isString(live.aside("coord"));
+      yield* live.unstuck("coord");
+      yield* live.stuck("coord", 31);
+      assert.isNull(live.aside("coord"));
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 

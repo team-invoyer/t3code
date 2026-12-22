@@ -171,6 +171,56 @@ describe("Waiting items from owner notices", () => {
     }),
   );
 
+  it.effect("a stuck wait is its chat's own step, and only a new turn ends it", () =>
+    Effect.gen(function* () {
+      const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 22, 9, minute));
+      const chat = (rest: object = {}) => ({
+        archivedAt: null,
+        deletedAt: null,
+        creationSource: "web",
+        lineage: { parentThreadId: null, relationshipToParent: null },
+        // The owner wrote, but did not press Stop first.
+        latestUserAuthoredMessageAt: at(31),
+        latestRunRequestedAt: at(31),
+        latestRunStartedAt: at(5),
+        ...rest,
+      });
+      const shells: Record<string, object> = {
+        chat: chat(),
+        // It has no step of its own, so nothing else would say it.
+        side: chat({
+          lineage: { parentThreadId: "chat", relationshipToParent: "fork", sideChat: true },
+        }),
+        moved: chat({ latestRunStartedAt: at(31) }),
+        archived: chat({ archivedAt: at(31) }),
+      };
+      const withdrawn: Array<string> = [];
+      const open = yield* openNotices().pipe(
+        Effect.provideService(OwnerNotices, {
+          list: () =>
+            Effect.succeed(
+              Object.keys(shells).map((id) => ({
+                id: `cut_stuck:${id}`,
+                title: "A session is stuck waiting",
+                body: "Press Stop in it, then write in it.",
+                threadId: id,
+                since: DateTime.formatIso(at(30)),
+              })),
+            ),
+          withdraw: (id: string) => Effect.sync(() => void withdrawn.push(id)),
+        } as never),
+        Effect.provideService(ThreadManagementService, {
+          getThreadShell: (id: string) => Effect.succeed(shells[id]),
+        } as never),
+      );
+      assert.deepStrictEqual(
+        open.map(({ id }) => id),
+        ["cut_stuck:side"],
+      );
+      assert.deepStrictEqual(withdrawn, ["cut_stuck:moved", "cut_stuck:archived"]);
+    }),
+  );
+
   it("lists each notice in its own words; a parked batch shows as its parked item instead", () => {
     const notice = {
       id: "accounts_dry:t1",

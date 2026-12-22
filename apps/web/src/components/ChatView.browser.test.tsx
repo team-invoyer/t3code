@@ -2298,6 +2298,19 @@ it("a chat waiting for an account says so once, and asks for the owner once it n
     screen.container.querySelector(`[data-harness-sidebar-session="${thread.id}"] .rounded-sm`);
   expect(dot()?.classList).toContain("bg-label-tertiary");
 
+  // It does not end: the owner has to act, so nothing may promise that it goes on by itself.
+  const held = chatStep(thread.id, { kind: "held", reason: "limit" });
+  const reason = "Press Stop in it, then write in it.";
+  updateSteps([chatStep(thread.id, { kind: "stuck", reason })]);
+  await expect.element(bar.getByText("This chat is stuck waiting")).toBeVisible();
+  await expect.element(bar.getByText(reason)).toBeVisible();
+  await expect.element(notice).not.toBeInTheDocument();
+  expect(dot()?.classList).toContain("bg-warning");
+  updateSteps([held]);
+  await expect.element(bar.getByText("Waiting for an account with room")).toBeVisible();
+  await expect.element(notice).toBeVisible();
+  expect(dot()?.classList).toContain("bg-label-tertiary");
+
   // The supervisor let it go: nothing may promise any more that it goes on by itself.
   const note = "It stopped · No account may run it now.";
   updateSteps([chatStep(thread.id, { kind: "stage", stage: 6, stageLabel: null, note })]);

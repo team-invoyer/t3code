@@ -85,6 +85,12 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
   switch (step.kind) {
     case "request":
       return requestCopy(step, gt);
+    case "stuck":
+      return {
+        title: gt`This chat is stuck waiting`,
+        short: gt`Stuck waiting`,
+        detail: step.reason,
+      };
     case "held":
       return {
         title:
