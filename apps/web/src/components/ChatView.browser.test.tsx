@@ -1508,6 +1508,20 @@ const OPEN_PULL_REQUEST: FakeThread["pullRequests"] = [
   },
 ];
 
+/** The link the server gives a session for its ticket, and checks before it merges. */
+const invoyerLink = (code: string): ThreadIssueLink => ({
+  tracker: IssueTrackerKind.make("invoyer"),
+  host: "invoyer.cloud",
+  scope: "today",
+  key: code,
+  projectId: PROJECT_ID,
+  url: "https://invoyer.cloud/",
+  source: "manual",
+  linkedAt: "2026-03-17T19:12:28.000Z",
+  displayKey: code,
+  title: code,
+});
+
 const focusWindow = () => window.dispatchEvent(new Event("focus"));
 const currentStage = (screen: { readonly container: Element }) =>
   screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
@@ -1516,6 +1530,7 @@ const currentStage = (screen: { readonly container: Element }) =>
 it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-harness-stage", "KAS-101"),
+    issues: [invoyerLink("KAS-101")],
     pullRequests: OPEN_PULL_REQUEST,
   };
   using _environment = installFakeEnvironment([thread]);
@@ -1650,19 +1665,6 @@ it.each([
   },
 );
 
-/** The link the server gives a session for its ticket, and checks before it merges. */
-const invoyerLink = (code: string): ThreadIssueLink => ({
-  tracker: IssueTrackerKind.make("invoyer"),
-  host: "invoyer.cloud",
-  scope: "today",
-  key: code,
-  projectId: PROJECT_ID,
-  url: "https://invoyer.cloud/",
-  source: "manual",
-  linkedAt: "2026-03-17T19:12:28.000Z",
-  displayKey: code,
-  title: code,
-});
 const sessionHeader = (screen: { readonly container: Element }) => {
   const code = screen.container.querySelector("[data-harness-session-header] h1");
   return code === null ? null : [code.textContent, code.nextElementSibling?.textContent];
@@ -1748,6 +1750,43 @@ it("Resolver session without a link: takes the ticket its title starts with, sub
     updateThread({ ...thread, title });
     await vi.waitFor(() => expect(sessionHeader(screen), title).toEqual(header));
   }
+});
+
+// The server merges only for the session's own link, so the button would always be refused.
+it("Resolver session without a link of its own: offers no Merge, even when its ticket is accepted", async () => {
+  const parent: FakeThread = {
+    ...threadWithHistory("thread-merge-parent", 1),
+    title: "Coordinator",
+    issues: [invoyerLink("KAS-111")],
+  };
+  const unlinked = { pullRequests: OPEN_PULL_REQUEST };
+  const titled = { ...harnessThread("thread-merge-titled", "KAS-112"), ...unlinked };
+  const unit = {
+    ...threadWithHistory("thread-merge-unit", 1),
+    title: "Cart API",
+    subSessionOf: parent.id,
+    ...unlinked,
+  };
+  using _environment = installFakeEnvironment([parent, titled, unit]);
+  using _invoyer = fakeInvoyer(9);
+  const location = `/${ENVIRONMENT_ID}/${titled.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await using screen = await openApp(location, router);
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  for (const [thread, code] of [
+    [titled, "KAS-112"],
+    [unit, "KAS-111"],
+  ] as const) {
+    await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${thread.id}` }));
+    await vi.waitFor(() => expect(sessionHeader(screen)?.[0]).toBe(code));
+    await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+    await expect.element(page.getByRole("list", { name: "Shipping gates" })).toBeInTheDocument();
+    await expect.element(merge, { message: code }).not.toBeInTheDocument();
+  }
+
+  updateThread({ ...titled, issues: [invoyerLink("KAS-112")] });
+  await act(() => router.navigate({ href: location }));
+  await expect.element(merge).toBeInTheDocument();
 });
 
 it("Resolver sub-session without a link: runs under its parent's ticket, unlike Claude's own subagent", async () => {

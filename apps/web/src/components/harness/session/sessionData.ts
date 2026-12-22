@@ -210,7 +210,10 @@ export type MergeOutcome =
   | { readonly ok: true; readonly sha: string | null }
   | { readonly ok: false; readonly message: string };
 
-/** The owner's Merge click; null where this connection may not merge or the thread has no ticket. */
+/**
+ * The owner's Merge click; null where this connection may not merge or the session has no Invoyer
+ * link of its own, without which the server always refuses.
+ */
 export function useSessionMerge(
   threadRef: ScopedThreadRef | null,
   session: HarnessSessionInfo | null,
@@ -219,7 +222,11 @@ export function useSessionMerge(
     ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
   );
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
-  if (!allowed || session === null || threadRef === null) return null;
+  const linked = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell !== null && ticketCodeOf(shell) !== null,
+  );
+  if (!allowed || !linked || session === null || threadRef === null) return null;
   return async () => {
     const result = await merge({
       environmentId: session.environmentId,
