@@ -227,7 +227,7 @@ const ArchiveSessionTool = Tool.make("archive_session", {
 
 const UpdatePlanTool = Tool.make("update_plan", {
   description:
-    "Keep the task list pinned under your latest message. First call: items, the whole plan, one in_progress. Then advance: true (completes the in_progress step, starts the next), or done (1-based) and start. Plan changed: items again.",
+    "Keep the task list pinned under your latest message. Send it with the first tool call of every request that edits files or runs more than one command, and each update with the next call. First call: items, the whole plan, one in_progress. Then advance: true (completes the in_progress step, starts the next), or done (1-based) and start. Plan changed: items again.",
   parameters: Schema.Struct({
     intro: Schema.optional(Text(300, "One line above the list.")),
     items: Schema.optional(Schema.Array(CcdPlanItem).check(Schema.isMaxLength(12))),

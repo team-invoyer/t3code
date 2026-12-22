@@ -23,7 +23,7 @@ export const SESSION_RULES =
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
   "(pushed, pull request opened, merged, deployed), so the app shows where the change stands. " +
   "PushNotification is mcp__ccd_session__PushNotification here; SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message. " +
-  "For work of three or more steps, keep the plan with mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite, and advance it as steps finish.";
+  "Send the whole plan with mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite, in the same message as the first tool call of every request that edits files or runs more than one command, and advance it with the next call as each step finishes.";
 
 /** A sub-session ends with its report, which the coordinator reads; only the owner reads the card. */
 const MAIN_SESSION_RULES = `${SESSION_RULES} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up.`;
