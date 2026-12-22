@@ -83,7 +83,7 @@ export interface GateQuestion {
   readonly destructive: string | undefined;
   /** What it changes outside the project, its worktrees and temp folders. */
   readonly outside: OutsideChange | undefined;
-  /** Whether "allow for this session" may be offered: every host is named and its SSH configuration is plain. */
+  /** Whether "allow for this session" may be offered: no push, every host named, its SSH configuration plain. */
   readonly sessionAllowed: boolean;
 }
 
@@ -245,6 +245,9 @@ const hostsOf = (hits: ReadonlyArray<GateHit>) =>
   ].toSorted();
 const hostKnown = (hits: ReadonlyArray<GateHit>) =>
   hits.length > 0 && hits.every((hit) => hit.host !== null);
+/** A push is known by its remote's name, which says neither where it leads nor what it does there. */
+const onceOnly = (hits: ReadonlyArray<GateHit>) =>
+  hits.some(({ tool, reads }) => tool === "git" && !reads);
 const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
@@ -326,6 +329,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
 
   const sessionAllowed = (hits: ReadonlyArray<GateHit>) =>
     hostKnown(hits) &&
+    !onceOnly(hits) &&
     hostsOf(hits).every(
       (host) => SshConfig.refusal(input.sshUser, input.sshSystem, host) === undefined,
     );
@@ -434,6 +438,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       hits.length === 0 ||
       readsGitOnly(hits) ||
       (hostKnown(hits) &&
+        !onceOnly(hits) &&
         (covered(threadId, pairs) || (reads && (yield* strangersIn(hits)).length === 0)));
     if (allowed) {
       yield* record({
@@ -568,14 +573,14 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         if (secretPath === undefined) {
           const file = WRITE_TOOLS.includes(toolName) ? writtenFile(toolInput) : undefined;
           if (file === undefined || folder === undefined) return undefined;
-          const outside = fileOutside(file, workRoots(folder, shellCwd));
-          if (outside === undefined) return undefined;
+          const written = fileOutside(file, workRoots(folder, shellCwd));
+          if (written === undefined) return undefined;
           return yield* askOwner(
             threadId,
-            `${toolName} ${outside}`,
+            `${toolName} ${written.file}`,
             [],
             undefined,
-            { path: outside, deletes: false },
+            written.change,
             ask,
           );
         }
