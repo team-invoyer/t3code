@@ -39,10 +39,14 @@ export const TICKET_RPC_SCOPES = {
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
 export const TICKET_STAGE_READY_FOR_TESTING = 7;
-export const TICKET_STAGE_ACCEPTED = 9;
-export const TICKET_STAGE_READY_FOR_SHIPPING = 10;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
+
+/**
+ * 8 In testing, 9 Accepted and 10 Ready for shipping: the owner may merge from testing on, which
+ * also approves the pull request.
+ */
+export const mergeStage = (stage: number): boolean => stage >= 8 && stage <= 10;
 
 export const TicketProject = Schema.Struct({ id: Schema.Number, name: Schema.String });
 export type TicketProject = typeof TicketProject.Type;
@@ -192,7 +196,7 @@ export const TicketsSetStageInput = Schema.Struct({
   blockedReason: Schema.optional(Schema.String),
 });
 
-/** The owner's Merge click on a session's open PR; only at stage 9 or 10. */
+/** The owner's Merge click on a session's open PR; only at a `mergeStage`. */
 export const TicketsMergePullRequestInput = Schema.Struct({
   code: Schema.String,
   threadId: Schema.String,
