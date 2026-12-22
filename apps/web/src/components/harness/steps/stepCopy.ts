@@ -160,7 +160,11 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
       return {
         title,
         short: title,
-        detail: step.note ?? gt`Taken from the ticket, which is at ${{ stage }}.`,
+        detail:
+          step.note ??
+          (step.failed
+            ? gt`Its last turn failed. Taken from the ticket, which is at ${{ stage }}.`
+            : gt`Taken from the ticket, which is at ${{ stage }}.`),
       };
     }
     case "done":

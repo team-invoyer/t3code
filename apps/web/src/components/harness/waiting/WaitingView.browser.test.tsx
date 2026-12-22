@@ -80,7 +80,13 @@ const waiting = (id: string, ticket: string): ChatAtStep => ({
     }),
     issues: [{ tracker: "invoyer", key: ticket, displayKey: ticket } as ThreadIssueLink],
   },
-  chat: chatStep(id, { kind: "stage", stage: 8, stageLabel: "In testing", note: null }),
+  chat: chatStep(id, {
+    kind: "stage",
+    stage: 8,
+    stageLabel: "In testing",
+    failed: false,
+    note: null,
+  }),
 });
 
 const ITEMS: ReadonlyArray<WaitingItem> = [

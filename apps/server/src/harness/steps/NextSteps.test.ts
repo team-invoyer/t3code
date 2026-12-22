@@ -595,6 +595,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 9,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       assert.deepStrictEqual(live.invoyer.asked, ["INVR-1", "INVR-1"]);
@@ -632,6 +633,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 8,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       yield* live.changed("coord", null);
@@ -641,6 +643,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 10,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       yield* live.changed("coord", null);
@@ -679,10 +682,10 @@ describe("NextSteps", () => {
         "coord",
         shell("coord", { code: "INVR-1", status: "failed", latestRunRequestedAt: minute(31) }),
       );
-      assert.deepInclude(live.step("coord"), { note: null });
+      assert.deepInclude(live.step("coord"), { failed: true, note: null });
       // What an agent said in a turn that ended well is no reason why the chat stopped.
       yield* live.changed("coord", shell("coord", { code: "INVR-1" }));
-      assert.deepInclude(live.step("coord"), { kind: "stage", note: null });
+      assert.deepInclude(live.step("coord"), { kind: "stage", failed: false, note: null });
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 

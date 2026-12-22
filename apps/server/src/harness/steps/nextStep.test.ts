@@ -16,6 +16,7 @@ const QUIET: ChatFacts = {
   ticket: null,
   pullRequest: null,
   unit: null,
+  failed: false,
   note: null,
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
@@ -67,6 +68,7 @@ const stage = (at: number): HarnessNextStep => ({
   kind: "stage",
   stage: at,
   stageLabel: "In testing",
+  failed: false,
   note: null,
 });
 
@@ -226,9 +228,15 @@ const TABLE: ReadonlyArray<
   ],
   ["8 the stage says what comes next", { ticket: ticket(5) }, stage(5), true],
   [
+    "8 after a turn that failed",
+    { ticket: ticket(5), failed: true },
+    { ...stage(5), failed: true } as HarnessNextStep,
+    true,
+  ],
+  [
     "8 with Resolver's word on why the chat stopped",
-    { ticket: ticket(5), note: "No account may run it now." },
-    { ...stage(5), note: "No account may run it now." } as HarnessNextStep,
+    { ticket: ticket(5), failed: true, note: "No account may run it now." },
+    { ...stage(5), failed: true, note: "No account may run it now." } as HarnessNextStep,
     true,
   ],
   [

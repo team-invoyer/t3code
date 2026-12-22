@@ -62,7 +62,9 @@ export interface ChatFacts {
         | "deletions"
       >)
     | null;
-  /** Why its last turn failed for good, when Resolver told the owner. */
+  /** Its last turn ended with an error. */
+  readonly failed: boolean;
+  /** Why it failed for good, when Resolver told the owner. */
   readonly note: string | null;
   /** Set for a sub-session: the ticket or title of its coordinator, while that one is open. */
   readonly unit: { readonly reportsTo: string | null } | null;
@@ -143,6 +145,7 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
     kind: "stage",
     stage: ticket.stage,
     stageLabel: ticket.stageLabel ?? null,
+    failed: facts.failed,
     note: facts.note,
   };
 }

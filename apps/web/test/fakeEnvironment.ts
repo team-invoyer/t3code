@@ -256,6 +256,8 @@ export interface FakeThread {
   readonly olderSettled?: true;
   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
   readonly woke?: true;
+  /** Makes this a thread that is snoozed until then. */
+  readonly snoozedUntil?: string;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
   /** Makes this a thread whose last turn could not start, for this reason. */
@@ -460,6 +462,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...(thread.snoozedUntil === undefined
+      ? {}
+      : { snoozedAt: AT, snoozedUntil: DateTime.makeUnsafe(thread.snoozedUntil) }),
   };
 }
 

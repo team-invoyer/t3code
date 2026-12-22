@@ -128,7 +128,9 @@ export const HarnessNextStep = Schema.Union([
     kind: Schema.Literal("stage"),
     stage: Schema.Number,
     stageLabel: Schema.NullOr(Schema.String),
-    /** Why its last turn failed for good, when Resolver told the owner. */
+    /** Its last turn ended with an error. */
+    failed: Schema.Boolean,
+    /** Why it failed for good, when Resolver told the owner. */
     note: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal("done") }),

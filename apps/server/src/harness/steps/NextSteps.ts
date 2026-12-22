@@ -248,6 +248,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
           link?.snapshot == null || pullRequests.get(pullRequestKey(shell) ?? "") !== shell
             ? null
             : { number: link.number, ...link.snapshot },
+        failed: shell.status === "failed",
         note: noteOf(shell),
         unit: unit
           ? { reportsTo: root === undefined ? null : (ticketCodeOf(root) ?? root.title) }

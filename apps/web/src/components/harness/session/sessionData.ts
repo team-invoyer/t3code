@@ -39,7 +39,10 @@ export interface HarnessSessionInfo {
   readonly environmentId: EnvironmentId;
   readonly ticketCode: string;
   readonly ticketTitle: string;
-  /** The worktree's branch, or the project folder's current one for a session that runs there. */
+  /**
+   * The worktree's branch; for a session in the project folder its open pull request's, else the
+   * folder's current one.
+   */
   readonly branch: string | null;
   readonly pullRequest: {
     readonly number: number;
@@ -117,14 +120,17 @@ export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSes
   );
   const ticketCode = useSessionTicketCode(threadRef, title);
   const folderStatus = useProjectFolderStatus(ticketCode === null ? null : threadRef);
-  const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
+  const pullRequest = shownPullRequest(links);
+  // Chats that share the folder switch it under each other; an open pull request's branch is its own.
+  const ownBranch = pullRequest?.state === "open" ? pullRequest.headBranch : null;
+  const branch = folderStatus === null ? recordedBranch : (ownBranch ?? folderStatus.refName);
   if (ticketCode === null || threadRef === null) return null;
   return {
     environmentId: threadRef.environmentId,
     ticketCode,
     ticketTitle: titleWithoutCode(title, ticketCode),
     branch,
-    pullRequest: shownPullRequest(links),
+    pullRequest,
   };
 }
 
