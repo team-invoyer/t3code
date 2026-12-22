@@ -20,12 +20,15 @@ import { environmentProjects } from "~/state/projects";
 import { environmentThreadShells } from "~/state/threads";
 import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
+import { toastManager } from "~/components/ui/toast";
+
 import { render } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
   type HarnessSessionInfo,
   type MergeOutcome,
+  type ThreadMerge,
   type SessionTicket,
 } from "./sessionData";
 import type { SessionTab } from "./SessionHeader";
@@ -94,7 +97,7 @@ const frame = (
     readonly questions?: SessionQuestions;
     readonly answerBox?: boolean;
     readonly startTab?: SessionTab;
-    readonly merge?: (() => Promise<MergeOutcome>) | null;
+    readonly merge?: ThreadMerge | null;
     readonly chat?: ReactNode;
   } = {},
 ) => (
@@ -446,31 +449,46 @@ describe("Session frame", () => {
     expect(state()).toBe("true true");
   });
 
-  it("offers Merge only from stage 9, and asks before merging", async () => {
-    let calls = 0;
-    const merge = () => {
-      calls += 1;
-      return Promise.resolve<MergeOutcome>({ ok: true, sha: "def456" });
-    };
+  it("merges once, after asking, and only where the chat's question holds the next step", async () => {
+    using toast = vi.spyOn(toastManager, "add");
+    let answer = (_: MergeOutcome) => {};
+    const merge = vi.fn(() => new Promise<MergeOutcome>((resolve) => (answer = resolve)));
+    const offered = { pullRequest: withPr.pullRequest!, merge };
     {
-      await using screen = await render(frame({ session: withPr, ticket: atStage(8), merge }), {
+      await using screen = await render(frame({ session: withPr, ticket: atStage(8) }), {
         router: false,
       });
       await expect.element(screen.getByRole("list", { name: "Shipping gates" })).toBeVisible();
       expect(screen.container.querySelector("[data-harness-shipping-bar] button")).toBeNull();
     }
-    await using screen = await render(frame({ session: withPr, ticket: atStage(9), merge }), {
-      router: false,
-    });
-    await screen.getByRole("button", { name: "Merge" }).click();
+    await using screen = await render(
+      frame({ session: withPr, ticket: atStage(8), merge: offered }),
+      { router: false },
+    );
+    const open = screen.getByRole("button", { name: "Merge" });
+    await open.click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
     await expect
-      .element(page.getByText("Merging may deploy production on some projects.", { exact: false }))
+      .element(dialog.getByText("Merging also approves the pull request", { exact: false }))
       .toBeVisible();
-    await expect.element(page.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
-    expect(calls).toBe(0);
-    await page.getByRole("alertdialog").getByRole("button", { name: "Merge" }).click();
-    await expect.element(screen.getByText("Merged", { exact: true }).last()).toBeVisible();
-    expect(calls).toBe(1);
+    expect(merge).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Merge" }).dblClick();
+    expect(merge).toHaveBeenCalledTimes(1);
+
+    // The server refuses: the reason shows, and the button is there to try again.
+    answer({ ok: false, message: "PR #42 is closed, not open." });
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "error", description: "PR #42 is closed, not open." }),
+      ),
+    );
+    await expect.element(open).toBeEnabled();
+    await open.click();
+    await dialog.getByRole("button", { name: "Merge" }).click();
+    answer({ ok: true, sha: "def456" });
+    await expect.element(screen.getByRole("button", { name: "Merged" })).toBeDisabled();
+    expect(merge).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -489,6 +507,7 @@ describe("Session frame", () => {
           Atom.initialValue(environmentThreadShells.quietThreadShellAtom(threadRef), {
             title: "INVR-596 Harness hello",
             branch: "chore/INVR-596-harness-hello",
+            source: { creationSource: "web" },
             pullRequests: [],
             lineage: { parentThreadId: null, relationshipToParent: null },
           } as never),

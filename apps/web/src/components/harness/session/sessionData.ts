@@ -1,7 +1,12 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PullRequestState,
+  ScopedThreadRef,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import type { TicketComment } from "@t3tools/contracts/tickets";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
@@ -45,6 +50,20 @@ export interface HarnessSessionInfo {
 }
 
 const NO_PULL_REQUESTS: never[] = [];
+
+function shownPullRequest(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): HarnessSessionInfo["pullRequest"] {
+  const link = visibleThreadPullRequests(links).at(-1);
+  return link === undefined
+    ? null
+    : {
+        number: link.number,
+        state: link.snapshot?.state ?? null,
+        headBranch: link.snapshot?.headBranch ?? null,
+        baseBranch: link.snapshot?.baseBranch ?? null,
+      };
+}
 
 /**
  * The code of the ticket a session runs under: its Invoyer link, which the server checks before a
@@ -100,21 +119,12 @@ export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSes
   const folderStatus = useProjectFolderStatus(ticketCode === null ? null : threadRef);
   const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
   if (ticketCode === null || threadRef === null) return null;
-  const link = visibleThreadPullRequests(links).at(-1);
   return {
     environmentId: threadRef.environmentId,
     ticketCode,
     ticketTitle: titleWithoutCode(title, ticketCode),
     branch,
-    pullRequest:
-      link === undefined
-        ? null
-        : {
-            number: link.number,
-            state: link.snapshot?.state ?? null,
-            headBranch: link.snapshot?.headBranch ?? null,
-            baseBranch: link.snapshot?.baseBranch ?? null,
-          },
+    pullRequest: shownPullRequest(links),
   };
 }
 
@@ -210,30 +220,37 @@ export type MergeOutcome =
   | { readonly ok: true; readonly sha: string | null }
   | { readonly ok: false; readonly message: string };
 
+export interface ThreadMerge {
+  readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
+  readonly merge: () => Promise<MergeOutcome>;
+}
+
 /**
- * The owner's Merge click; null where this connection may not merge or the session has no Invoyer
- * link of its own, without which the server always refuses.
+ * The owner's Merge click on a chat's pull request; null where this connection may not merge, or
+ * the chat has no pull request or no Invoyer link of its own, without which the server refuses.
  */
-export function useSessionMerge(
-  threadRef: ScopedThreadRef | null,
-  session: HarnessSessionInfo | null,
-): (() => Promise<MergeOutcome>) | null {
+export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge | null {
   const allowed = useAtomValue(
-    ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
+    ticketMergePullRequest.permissionAtom(threadRef?.environmentId ?? null),
   );
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
-  const linked = useQuietThreadShellSelector(
+  const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const links = useQuietThreadShellSelector(
     threadRef,
-    (shell) => shell !== null && ticketCodeOf(shell) !== null,
+    (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
   );
-  if (!allowed || !linked || session === null || threadRef === null) return null;
-  return async () => {
-    const result = await merge({
-      environmentId: session.environmentId,
-      input: { code: session.ticketCode, threadId: threadRef.threadId },
-    });
-    return result._tag === "Success"
-      ? { ok: true, sha: result.value.sha }
-      : { ok: false, message: causeMessage(result.cause) };
+  const pullRequest = shownPullRequest(links);
+  if (!allowed || code === null || pullRequest === null || threadRef === null) return null;
+  return {
+    pullRequest,
+    merge: async () => {
+      const result = await merge({
+        environmentId: threadRef.environmentId,
+        input: { code, threadId: threadRef.threadId },
+      });
+      return result._tag === "Success"
+        ? { ok: true, sha: result.value.sha }
+        : { ok: false, message: causeMessage(result.cause) };
+    },
   };
 }

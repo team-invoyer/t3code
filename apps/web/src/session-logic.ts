@@ -29,7 +29,7 @@ import {
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
-import { ccdTurnEventOf } from "./ccdTurn";
+import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,

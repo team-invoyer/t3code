@@ -36,6 +36,11 @@ import {
   type ResolvedKeybindingsConfig,
   type ServerSettings,
 } from "@t3tools/contracts";
+import {
+  HARNESS_SESSIONS_WS_METHODS,
+  type HarnessChatStep,
+  type HarnessNextSteps,
+} from "@t3tools/contracts/harnessSessions";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import type {
   ConnectionAttemptError,
@@ -531,6 +536,9 @@ const subscribeConfig = () =>
       configSubscribers.delete(queue);
     };
   });
+let chatSteps: ReadonlyArray<HarnessChatStep> = [];
+const stepSubscribers = new Set<Queue.Queue<HarnessNextSteps>>();
+const allSteps = (): HarnessNextSteps => ({ reset: true, steps: chatSteps, gone: [] });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
@@ -628,6 +636,14 @@ const handlers: Record<string, (input: never) => unknown> = {
       };
     }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+  // Kept between tests, as the app keeps its subscription.
+  [HARNESS_SESSIONS_WS_METHODS.nextSteps]: () =>
+    subscribe<HarnessNextSteps>([allSteps()], (queue) => {
+      stepSubscribers.add(queue);
+      return () => {
+        stepSubscribers.delete(queue);
+      };
+    }),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -754,6 +770,7 @@ export function installFakeEnvironment(
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
+      updateSteps([]);
       publishSnapshots();
     },
   };
@@ -788,6 +805,12 @@ export function updateThread(next: FakeThread): void {
       { kind: "synchronized" },
     ]),
   );
+}
+
+/** What the server says comes next in each chat. */
+export function updateSteps(next: ReadonlyArray<HarnessChatStep>): void {
+  chatSteps = next;
+  for (const subscriber of stepSubscribers) Effect.runSync(Queue.offer(subscriber, allSteps()));
 }
 
 /** Changes the server's settings and sends its new config to the app. */

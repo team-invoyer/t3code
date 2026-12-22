@@ -1,0 +1,81 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type HarnessNextStep, isOwnersStep } from "@t3tools/contracts/harnessSessions";
+import { T, useGT } from "gt-react";
+
+import { cn } from "~/lib/utils";
+
+import { useChatStep } from "./nextSteps";
+import { StepActions } from "./stepActions";
+import { stepCopy } from "./stepCopy";
+
+/** The chat draws its own card for these, and that card is the bar. */
+const hasOwnCard = (step: HarnessNextStep) =>
+  step.kind === "request" && !["settings", "action"].includes(step.request);
+
+/** What comes next in this chat, always above its message box: amber when it is the owner's. */
+export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
+  const gt = useGT();
+  const chat = useChatStep(threadRef);
+  if (chat === null || threadRef === null || hasOwnCard(chat.step)) return null;
+  const { step, asideUntil, since } = chat;
+  const { title, detail } = stepCopy(step, gt);
+  const actions = (
+    <StepActions
+      // Another chat, or a new step, starts with fresh buttons and no open dialog.
+      key={`${threadRef.threadId} ${step.kind} ${since} ${asideUntil}`}
+      threadRef={threadRef}
+      chat={chat}
+      place="chat"
+    />
+  );
+  if (isOwnersStep(step) && asideUntil === null) {
+    return (
+      <section
+        aria-label={gt`Next step`}
+        data-harness-next-step={step.kind}
+        className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-harness-card bg-warning-subtle px-3 py-2.5"
+      >
+        <div className="flex min-w-0 grow basis-60 flex-col gap-0.5">
+          <p className="text-2xs leading-3.5 font-semibold text-warning">
+            <T>Your next step</T>
+          </p>
+          <p className="line-clamp-3 text-sm leading-5 font-semibold text-label-primary">{title}</p>
+          {detail === null ? null : (
+            <p className="line-clamp-2 text-xs text-label-secondary">{detail}</p>
+          )}
+        </div>
+        <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-3">
+          {actions}
+        </div>
+      </section>
+    );
+  }
+  const done = step.kind === "done";
+  return (
+    <section
+      aria-label={gt`Next step`}
+      data-harness-next-step={asideUntil === null ? step.kind : "aside"}
+      className="mb-2 flex h-8.5 items-center gap-3 rounded-harness-card bg-muted px-3"
+    >
+      <div className="flex min-w-0 grow items-center gap-2.5">
+        <p
+          className={cn(
+            "shrink-0 text-2xs font-semibold",
+            done ? "text-success" : "text-label-secondary",
+          )}
+        >
+          {asideUntil === null
+            ? done
+              ? gt({ context: "state of a finished ticket" })`Done`
+              : gt`Nothing for you`
+            : gt`Put aside`}
+        </p>
+        <p className="min-w-0 truncate text-harness-nav font-medium text-label-primary">{title}</p>
+        {detail === null ? null : (
+          <p className="min-w-0 flex-1 truncate text-xs text-label-secondary">{detail}</p>
+        )}
+      </div>
+      {actions}
+    </section>
+  );
+}
