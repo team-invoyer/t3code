@@ -1,21 +1,34 @@
-// Port of Harness `crates/ic-core/src/gate.rs`: which servers a shell command reaches, and why a
-// command must go to the owner even on a trusted host. Keep it in step with the Rust original.
+import {
+  given,
+  LITERAL_DOLLAR,
+  MARK,
+  marks,
+  MAX_DEPTH,
+  MAX_READS,
+  MAX_VALUE,
+  plain,
+  read,
+  SHELLS,
+  split,
+  SPLIT_DOLLAR,
+} from "./shellText.ts";
+
+// Which servers a shell command visibly reaches, and why a command must go to the owner even on a
+// trusted host. A program that cannot be read is no hit: the owner is asked about what the text
+// shows, not about what it may hide.
 
 export interface GateHit {
   readonly tool: string;
-  /** `null`: a server the matcher cannot name, never equal to one the owner allowed. */
+  /** `null`: the tool reaches a server the text does not name; never equal to one the owner allowed. */
   readonly host: string | null;
 }
 
 // `undefined`: local, no hit. `null`: a server that cannot be named. A string: that server.
 type Reach = string | null | undefined;
 
-const MAX_DEPTH = 32;
-const MAX_WRAPPED = 256;
-const LOCAL = ["localhost", "127.0.0.1", "::1"];
-const KEYWORDS = ["if", "then", "else", "elif", "do", "while", "until", "!", "{"];
-const DECLARATIONS = ["export", "declare", "typeset", "readonly", "local"];
-const SHELLS = ["bash", "sh", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
+const MAX_WRAPPED = 1024;
+/** How many ways to fill in a command's variables are looked at. */
+const MAX_FILLED = 256;
 const WRAPPERS = [
   "sudo",
   "doas",
@@ -55,6 +68,7 @@ const WRAPPERS = [
   "torsocks",
   "noglob",
   "nocorrect",
+  "coproc",
   "-",
 ];
 const RUNNERS = ["npx", "bunx", "npm", "pnpm", "yarn", "composer", "bundle", "php"];
@@ -146,6 +160,7 @@ const GIT_VALUE_OPTIONS = [
   "--shallow-since",
   "--shallow-exclude",
 ];
+export const SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw";
 const WEB_VALUE_OPTIONS = [
   "-X",
   "-d",
@@ -261,15 +276,13 @@ const REDIRECT_VARIABLES = ["RSYNC_RSH", "RSYNC_CONNECT_PROG", "GIT_SSH", "GIT_S
 interface Place {
   readonly unwrap: boolean;
   readonly strict: boolean;
-  readonly first: boolean;
 }
 
-const TOP: Place = { unwrap: true, strict: true, first: true };
+const TOP: Place = { unwrap: true, strict: true };
 
 const isDbClient = (word: string) =>
   POSTGRES_CLIENTS.includes(word) || OTHER_CLIENTS.includes(word);
 const identifier = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9_]$/.test(c);
-const isSpace = (c: string | undefined) => c !== undefined && /^\s$/u.test(c);
 const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 const lastSegment = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 const splitOnce = (
@@ -286,243 +299,143 @@ const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
 
 export function gateHits(command: string): Array<GateHit> {
-  const hits: Array<GateHit> = [];
-  scan(resolveClients(command), 0, hits);
-  return hits;
-}
-
-/** `B=/path/to/mysql; $B -h127.0.0.1 …` is read as that client, only when nothing else can have set it. */
-function resolveClients(command: string): string {
-  const chars = Array.from(command);
-  let resolved = command;
-  let at = 0;
-  while (at < chars.length) {
-    const previous = chars[at - 1];
-    const starts = at === 0 || isSpace(previous) || [";", "&", "|", "("].includes(previous!);
-    let name = "";
-    for (let i = at; i < chars.length && identifier(chars[i]); i++) name += chars[i];
-    if (!starts || name === "" || chars[at + name.length] !== "=") {
-      at += 1;
-      continue;
-    }
-    let value = "";
-    for (let i = at + name.length + 1; i < chars.length; i++) {
-      const c = chars[i]!;
-      if (isSpace(c) || [";", "&", "|", ")"].includes(c)) break;
-      value += c;
-    }
-    at += name.length + 1 + Array.from(value).length;
-    const plainValue =
-      value !== "" && Array.from(value).every((c) => identifier(c) || [".", "/", "-"].includes(c));
-    const client = asciiLower(lastSegment(value));
-    if (plainValue && isDbClient(client)) {
-      const text = substitute(resolved, name, value);
-      if (text !== undefined) resolved = text;
-    }
-  }
-  return resolved;
-}
-
-function substitute(text: string, name: string, value: string): string | undefined {
-  let out = "";
-  let rest = text;
-  let assigned = false;
-  let used = false;
-  for (let found = rest.indexOf(name); found >= 0; found = rest.indexOf(name)) {
-    const before = rest.slice(0, found);
-    const after = rest.slice(found + name.length);
-    const bounded = !identifier(before.at(-1)) && !identifier(after[0]);
-    let keep: string;
-    let replaced: string;
-    let next: string;
-    if (!bounded) {
-      [keep, replaced, next] = [before, name, after];
-    } else if (before.endsWith("${") && after.startsWith("}") && assigned) {
-      [keep, replaced, next] = [before.slice(0, -2), value, after.slice(1)];
-    } else if (before.endsWith("$") && assigned) {
-      [keep, replaced, next] = [before.slice(0, -1), value, after];
-    } else if (after.startsWith("=") && !assigned && !before.endsWith("$")) {
-      assigned = true;
-      [keep, replaced, next] = [before, name, after];
-    } else {
-      return undefined;
-    }
-    used ||= bounded && replaced === value;
-    out += keep + replaced;
-    rest = next;
-  }
-  out += rest;
-  return assigned && used ? out : undefined;
-}
-
-function scan(command: string, depth: number, hits: Array<GateHit>): void {
-  if (depth > MAX_DEPTH) {
-    // no honest command nests this deep: gate it unread
-    hits.push({ tool: "nested", host: null });
-    return;
-  }
-  const chars = Array.from(command);
-  const found: Array<string> = [];
-  let word: string | undefined;
-  const cursor = { i: 0 };
-  const flush = () => {
-    if (word !== undefined) found.push(word);
-    word = undefined;
+  const reading: Reading = {
+    values: new Map(),
+    hits: [],
+    reads: 0,
+    runsFetched: RUNS_FETCHED.test(command),
   };
-  while (cursor.i < chars.length) {
-    const body = substitution(chars, cursor);
-    if (body !== undefined) {
-      scan(body, depth + 1, hits);
-      // marks the word as not literal, so it is never taken for a host name
-      word = `${word ?? ""}$`;
-      continue;
-    }
-    const c = chars[cursor.i]!;
-    cursor.i += 1;
-    const next = chars[cursor.i];
-    if (c === "\\") {
-      if (next === "\n") cursor.i += 1;
-      else if (next !== undefined) {
-        word = `${word ?? ""}${next}`;
-        cursor.i += 1;
+  scan(command, 0, reading);
+  return reading.hits;
+}
+
+/** A shell, or an interpreter without a program of its own, which may run what was fetched. */
+const RUNS_FETCHED =
+  /(?:^|[\s;|&(/])(?:(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?=[\s;|&)]|$)|(?:python[0-9.]*|node|ruby|perl|php)\s*(?:-\s*)?(?:[;|&\n)]|$))|(?:^|[;|&(\n])\s*\.\s/;
+
+/** What each variable is given in the command's own text; one that holds `$` is not known. */
+type Values = Map<string, Set<string>>;
+
+interface Reading {
+  readonly values: Values;
+  readonly hits: Array<GateHit>;
+  readonly runsFetched: boolean;
+  reads: number;
+}
+
+function scan(text: string, depth: number, reading: Reading): void {
+  if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
+  const { values, hits } = reading;
+  for (const { commands, subs } of read(text)) {
+    // `$(which ssh)` is ssh
+    const words = (raw: ReadonlyArray<string>) =>
+      raw.map((word) =>
+        word.replace(
+          MARK,
+          (_, index) =>
+            /^\s*(?:which|command -v|type -p|echo)\s+([\w./-]+)\s*$/.exec(
+              subs[Number(index)]!,
+            )?.[1] ?? LITERAL_DOLLAR,
+        ),
+      );
+    for (const simple of commands) remember(words(simple.words), values);
+    for (const simple of commands) {
+      const targets = simple.redirects.map(({ target }) => target);
+      for (const mark of [...simple.words, ...targets, ...simple.bodies].flatMap(marks))
+        scan(subs[mark]!, depth + 1, reading);
+      for (const body of simple.bodies) scan(plain(body), depth + 1, reading);
+      for (const target of targets) {
+        const connection = /^\/dev\/(tcp|udp)\/([^/]+)/.exec(plain(target));
+        if (connection !== null)
+          addHit(hits, { tool: connection[1]!, host: plainHost(connection[2]!) });
       }
-    } else if (c === "'") {
-      let quoted = word ?? "";
-      while (cursor.i < chars.length && chars[cursor.i] !== "'") quoted += chars[cursor.i++];
-      cursor.i += 1;
-      word = quoted;
-    } else if (c === '"') {
-      let quoted = word ?? "";
-      while (cursor.i < chars.length && chars[cursor.i] !== '"') {
-        const inner = substitution(chars, cursor);
-        if (inner !== undefined) {
-          scan(inner, depth + 1, hits);
-          quoted += "$";
-        } else if (chars[cursor.i] === "\\" && cursor.i + 1 < chars.length) {
-          if (chars[cursor.i + 1] !== "\n") quoted += chars[cursor.i + 1];
-          cursor.i += 2;
-        } else {
-          quoted += chars[cursor.i++];
-        }
-      }
-      cursor.i += 1;
-      word = quoted;
-    } else if (c === "&" && ((word !== undefined && /[<>]$/.test(word)) || next === ">")) {
-      // part of a redirection (2>&1, &>file), not a command separator
-      word = `${word ?? ""}${c}`;
-    } else if (c === "$" && (next === "'" || next === '"')) {
-      // $'…' and $"…" are quoted strings; the quote itself is read on the next turn
-    } else if ([";", "|", "&", "\n", "(", ")"].includes(c)) {
-      flush();
-      judge(found, depth, hits);
-      found.length = 0;
-    } else if (isSpace(c)) {
-      flush();
-    } else {
-      word = `${word ?? ""}${c}`;
+      for (const filled of fill(words(simple.words), values))
+        run(filled, given(simple).map(plain), depth, TOP, reading);
     }
   }
-  flush();
-  judge(found, depth, hits);
 }
 
-function substitution(chars: ReadonlyArray<string>, cursor: { i: number }): string | undefined {
-  const backtick = chars[cursor.i] === "`";
-  if (!backtick && !(chars[cursor.i] === "$" && chars[cursor.i + 1] === "(")) return undefined;
-  cursor.i += backtick ? 1 : 2;
-  const start = cursor.i;
-  let depth = 1;
-  let quote: string | null = null;
-  while (cursor.i < chars.length) {
-    const c = chars[cursor.i]!;
-    if (quote !== null && c === quote) quote = null;
-    else if ((quote === '"' || quote === null) && c === "\\") cursor.i += 1;
-    else if (quote !== null) {
-      // inside a quote
-    } else if (backtick && c === "`") break;
-    else if (!backtick && (c === "'" || c === '"')) quote = c;
-    else if (!backtick && c === "(") depth += 1;
-    else if (!backtick && c === ")") {
-      depth -= 1;
-      if (depth === 0) break;
-    }
-    cursor.i += 1;
+const BREAK = "\u0001";
+const VARIABLE = /([$\u0003])(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?:(:?[-?]|%)([^}]*))?\})/g;
+
+/** The word lists a command stands for, by what its variables are given in the same text. */
+function fill(raw: ReadonlyArray<string>, values: Values): Array<ReadonlyArray<string>> {
+  const names = new Set(
+    raw.flatMap((word) => [...word.matchAll(VARIABLE)].map((match) => match[2] ?? match[3]!)),
+  );
+  let ways: Array<ReadonlyMap<string, string>> = [new Map()];
+  for (const name of names) {
+    const held = [...(values.get(name) ?? [])];
+    if (held.length > 0 && ways.length * held.length <= MAX_FILLED)
+      ways = ways.flatMap((way) => held.map((value) => new Map(way).set(name, value)));
   }
-  const end = Math.min(cursor.i, chars.length);
-  cursor.i = end + 1;
-  return chars.slice(start, end).join("");
+  return ways.map((way) =>
+    raw.flatMap((word) => {
+      const text = word.replace(VARIABLE, (whole, dollar, bare, braced, operator, fallback) => {
+        const value =
+          way.get(bare ?? braced) ?? (/^:?-$/.test(operator ?? "") ? fallback : undefined);
+        // the shell splits an unquoted value at its spaces
+        return value === undefined
+          ? whole
+          : dollar === SPLIT_DOLLAR
+            ? value.replace(/\s+/g, BREAK)
+            : value;
+      });
+      return text.split(BREAK).flatMap((part) => (part === "" && word !== "" ? [] : [plain(part)]));
+    }),
+  );
 }
 
-function assignment(word: string): readonly [string, string] | undefined {
-  const split = splitOnce(word, "=");
-  if (split === undefined) return undefined;
-  const [name] = split;
-  return name !== "" && !/^[0-9]/.test(name) && /^[A-Za-z0-9_]+$/.test(name) ? split : undefined;
-}
-
-function judge(found: ReadonlyArray<string>, depth: number, hits: Array<GateHit>): void {
-  const command: Array<string> = [];
-  const hereStrings: Array<string> = [];
-  for (let at = 0; at < found.length; at++) {
-    const word = found[at]!;
-    const operator = word.replace(/^[0-9&]*/, "");
-    if (!operator.startsWith("<") && !operator.startsWith(">")) {
-      command.push(word);
-      continue;
-    }
-    const trimmed = operator.replace(/^[<>&\-|]*/, "");
-    const target = trimmed === "" ? found[++at] : trimmed;
-    if (operator.startsWith("<<<") && target !== undefined) hereStrings.push(target);
-  }
-  run(command, hereStrings, depth, TOP, hits);
+/** Keeps what a command sets; a name read from elsewhere may hold anything. */
+function remember(raw: ReadonlyArray<string>, values: Values): void {
+  const keep = (name: string, value: string) =>
+    values.set(
+      name,
+      (values.get(name) ?? new Set()).add(value.length > MAX_VALUE ? `$${name}` : value),
+    );
+  const { assigned, command } = split(raw);
+  for (const { name, adds, value } of assigned)
+    for (const filled of fill([value], values)) keep(name, adds ? `$${name}` : filled.join(" "));
+  const [tool = "", ...args] = command;
+  if (tool === "for" && args[1] === "in")
+    for (const filled of fill(args.slice(2), values))
+      for (const value of filled) keep(args[0]!, value);
+  if (["read", "mapfile", "readarray", "getopts", "unset", "printf"].includes(tool))
+    for (const name of args) if (values.has(name)) keep(name, `$${name}`);
 }
 
 function run(
   all: ReadonlyArray<string>,
-  hereStrings: ReadonlyArray<string>,
+  inputs: ReadonlyArray<string>,
   depth: number,
   place: Place,
-  hits: Array<GateHit>,
+  reading: Reading,
 ): void {
-  let rest = all;
+  const { hits } = reading;
+  const { assigned, command: rest } = split(all);
   const byVariable: Array<string | null> = [];
-  const assignedNames: Array<string> = [];
-  const assignedValues: Array<string> = [];
-  while (rest.length > 0) {
-    const word = rest[0]!;
-    const assigned = assignment(word);
-    if (assigned !== undefined) {
-      assignedNames.push(assigned[0]);
-      assignedValues.push(assigned[1]);
-      pushReach(byVariable, variableReach(assigned[0], assigned[1]));
-    } else if (!KEYWORDS.includes(word)) break;
-    rest = rest.slice(1);
-  }
+  for (const { name, value } of assigned) pushReach(byVariable, variableReach(name, value));
   const program = rest[0] ?? "";
   // this Mac's file system ignores case, so SSH runs ssh
   const tool = asciiLower(lastSegment(program));
   const args = rest.slice(1);
   const hosts: Array<string | null> = [];
   const proxyCommands: Array<string> = [];
-  // a program that is not written out (`$s`, `{s,x}sh`, `/usr/bin/s*`) cannot be told from ssh
-  const hidden = place.first && !literalProgram(program);
-  if (hidden) hosts.push(null);
+  const again = (text: string) => scan(text, depth + 1, reading);
 
+  // `command -v ssh` only looks it up
+  if (tool === "command" && /^-[vV]$/.test(args[0] ?? "")) return;
   if (WRAPPERS.includes(tool) && place.unwrap) {
-    if (
-      tool === "env" &&
-      args.some((a) => a.startsWith("--split-string") || (shortFlag(a) && a.includes("S")))
-    ) {
-      // `env -S` splits a string into a command line of its own
-      hosts.push(null);
-    }
-    if (
-      tool === "php" &&
-      place.strict &&
-      namesRemoteTool([...assignedValues, ...inlineCode(tool, args)])
-    ) {
-      hosts.push(null);
-    }
+    // `env -S` splits a string into a command line of its own
+    const splitAt = tool === "env" ? args.findIndex((a) => /^(--split-string|-\w*S)/.test(a)) : -1;
+    if (splitAt >= 0)
+      again(
+        args
+          .slice(splitAt)
+          .join(" ")
+          .replace(/^(--split-string=?|-\w*?S)/, ""),
+      );
+    if (tool === "php" && place.strict) codeReach(tool, args, assigned, again, hits);
     const starts: Array<number> = [];
     for (let at = 0; at < args.length; at++) {
       if (
@@ -532,30 +445,13 @@ function run(
         starts.push(at);
       }
     }
-    if (starts.length > MAX_WRAPPED) hosts.push(null);
-    const firstIndex = args.findIndex(
-      (a) => !startsWithDash(a) && assignment(a) === undefined && !isDuration(a),
-    );
     const runner = RUNNERS.includes(tool);
     for (const at of starts.slice(0, MAX_WRAPPED)) {
       const strict =
         !runner ||
         args.slice(0, at).every(startsWithDash) ||
         (at > 0 && ["exec", "dlx", "x", "--"].includes(args[at - 1]!));
-      run(
-        args.slice(at),
-        hereStrings,
-        depth,
-        { unwrap: false, strict, first: at === firstIndex },
-        hits,
-      );
-    }
-  } else if ((tool === "function" || tool === "coproc") && place.strict) {
-    hosts.push(null);
-  } else if (DECLARATIONS.includes(tool)) {
-    for (const a of args) {
-      const assigned = assignment(a);
-      if (assigned !== undefined) pushReach(byVariable, variableReach(assigned[0], assigned[1]));
+      run(args.slice(at), inputs, depth, { unwrap: false, strict }, reading);
     }
   } else if (SHELLS.includes(tool) || tool === "su") {
     const short = (a: string, letter: string) => shortFlag(a) && a.includes(letter);
@@ -564,25 +460,20 @@ function run(
     const attached = args
       .filter((a) => a.startsWith("--command="))
       .map((a) => a.slice("--command=".length));
-    const scripts = [...afterFlag, ...attached, ...hereStrings];
-    for (const script of scripts) scan(script, depth + 1, hits);
     const hasFile = args.some((a) => !startsWithDash(a));
-    const fromStdin =
-      flag < 0 && scripts.length === 0 && (!hasFile || args.some((a) => short(a, "s")));
-    // the commands come through a pipe or a file this matcher does not read
-    if (fromStdin && tool !== "su") hosts.push(null);
-    if (flag >= 0 && scripts.every((script) => script.trim() === "") && tool !== "su")
-      hosts.push(null);
-    if (flag < 0 && hasFile && place.strict && namesRemoteTool(assignedValues)) hosts.push(null);
+    // options and their values may stand between `-c` and the script
+    for (const script of [...afterFlag.slice(0, 4), ...attached, ...(hasFile ? [] : inputs)])
+      again(script);
+    if (flag < 0 && hasFile && place.strict) codeReach(tool, [], assigned, again, hits);
   } else if (tool === "eval") {
-    scan(args.join(" "), depth + 1, hits);
+    again(args.join(" "));
   } else if (tool === "trap") {
     const action = args.find((a) => !startsWithDash(a));
-    if (action !== undefined) scan(action, depth + 1, hits);
+    if (action !== undefined) again(action);
   } else if (["ssh", "autossh", "ssh-copy-id", "mosh", "scp", "sftp"].includes(tool)) {
     const valueFlags =
       tool === "ssh"
-        ? "BbcDEeFIiJLlmOoPpQRSWw"
+        ? SSH_VALUE_OPTIONS
         : tool === "autossh"
           ? "BbcDEeFIiJLlMmOoPpQRSWw"
           : tool === "ssh-copy-id"
@@ -596,7 +487,9 @@ function run(
     if (tool === "scp") {
       hosts.push(...positional.filter(isRemote).map((a) => remoteHost(a, true)));
     } else if (positional[0] !== undefined) {
-      hosts.push(remoteHost(positional[0], tool === "sftp"));
+      const host = remoteHost(positional[0], tool === "sftp");
+      hosts.push(host);
+      if (host !== null && isLocal(host)) again(positional.slice(1).join(" "));
     }
     if (hosts.length === 0 || !remoteOptionsSafe(tool, args)) hosts.push(null);
     for (const [flag, value] of values) {
@@ -643,7 +536,7 @@ function run(
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
-    hosts.push(...webUpload(tool, args));
+    hosts.push(...webReach(tool, args, reading.runsFetched));
   } else if (["nc", "ncat", "netcat", "telnet", "ftp", "lftp"].includes(tool) && place.strict) {
     hosts.push(...rawNetwork(tool, args));
   } else if ((tool === "terraform" || tool === "tofu") && place.strict) {
@@ -657,30 +550,22 @@ function run(
     if (!onlyPrintsInformation(args)) hosts.push(null);
   } else if (isDbClient(tool)) {
     // the client uses the last server named; any one that is not local makes the command a hit
-    const [found, named] = databaseReach(tool, args);
-    byVariable.push(...found);
-    const postgres = POSTGRES_CLIENTS.includes(tool);
-    const declared = assignedNames.some((name) =>
-      postgres
-        ? ["PGHOST", "PGHOSTADDR"].includes(name)
-        : name === "MYSQL_HOST" && (tool.startsWith("my") || tool.startsWith("mariadb")),
-    );
+    byVariable.push(...databaseReach(tool, args));
     if (byVariable.length > 0) hosts.push(byVariable.pop()!);
-    // the server then comes from a file or a default this matcher does not read
-    else if (!(named || declared || onlyPrintsInformation(args))) hosts.push(null);
     byVariable.length = 0;
   } else if (place.strict && runsScript(tool, program)) {
     // a script or an interpreter: only what the line itself shows is judged
-    if (namesRemoteTool([...assignedValues, ...inlineCode(tool, args)])) hosts.push(null);
+    codeReach(tool, args, assigned, again, hits);
   }
 
-  for (const host of hosts) addHit(hits, { tool: hidden ? "unread command" : tool, host });
+  for (const host of hosts) addHit(hits, { tool, host });
   // a database variable set for anything but a client: what runs behind it is not read here
   for (const host of byVariable) addHit(hits, { tool: "env", host });
-  for (const proxy of proxyCommands) scan(proxy, depth + 1, hits);
+  for (const proxy of proxyCommands) again(proxy);
 }
 
 function addHit(hits: Array<GateHit>, hit: GateHit) {
+  if (hit.host !== null && isLocal(hit.host)) return;
   if (!hits.some((known) => known.tool === hit.tool && known.host === hit.host)) hits.push(hit);
 }
 
@@ -738,7 +623,9 @@ function remoteShellSafe(value: string): boolean {
   return parts[0] === "ssh" && remoteOptionsSafe("ssh", parts.slice(1));
 }
 
-const isLocal = (host: string) => LOCAL.some((local) => asciiLower(local) === asciiLower(host));
+/** This Mac is not a server. */
+export const isLocal = (host: string) =>
+  /^(localhost|.+\.(localhost|test)|127(\.\d{1,3}){3}|0\.0\.0\.0|::1?)$/i.test(host);
 
 function reach(value: string): Reach {
   const split = splitOnce(value, "://");
@@ -768,23 +655,29 @@ function variableReach(name: string, value: string): Reach {
 const onlyPrintsInformation = (args: ReadonlyArray<string>) =>
   args[0] !== undefined && ["--version", "-V", "--help", "-?"].includes(args[0]);
 
-function literalProgram(program: string): boolean {
-  return (
-    ["[", "[[", "]", "]]", "{", "}", "{}", "*", "?"].includes(program) || !/[$`*?[{}]/.test(program)
-  );
-}
+const CODE_HOST =
+  /(?:\bhost(?:addr|name)?\b['"]?\s*(?:=>?|:|,)\s*['"]?|['"\s]-h['"]?[\s,]*['"]?|:\/\/(?:[^\s/@'"]*@)?)([^\s'",;:/?)]+)/gi;
 
-function isDuration(word: string): boolean {
-  const digits = word.replace(/[smhd]+$/, "");
-  return digits !== "" && /^[0-9.]+$/.test(digits);
-}
-
-/** Whether any of the texts has a word that names a tool that reaches a server. */
-function namesRemoteTool(texts: ReadonlyArray<string>): boolean {
-  return texts
-    .flatMap((text) => text.split(/[^A-Za-z0-9_.-]/))
-    .map((word) => asciiLower(word.replace(/^[.-]+|[.-]+$/g, "")))
-    .some((word) => REMOTE_WORDS.includes(word) || isDbClient(word));
+/** What a script's variables and inline code name: a tool that reaches a server, or a database's host. */
+function codeReach(
+  tool: string,
+  args: ReadonlyArray<string>,
+  assigned: ReadonlyArray<{ readonly value: string }>,
+  again: (text: string) => void,
+  hits: Array<GateHit>,
+): void {
+  for (const { value } of assigned) again(value);
+  for (const code of inlineCode(tool, args)) {
+    const named = code
+      .split(/[^A-Za-z0-9_.-]/)
+      .map((word) => asciiLower(word.replace(/^[.-]+|[.-]+$/g, "")));
+    const remote = named.find((word) => REMOTE_WORDS.includes(word));
+    if (remote !== undefined) addHit(hits, { tool: remote, host: null });
+    const client = named.find(isDbClient);
+    if (client !== undefined)
+      for (const [, host] of code.matchAll(CODE_HOST))
+        addHit(hits, { tool: client, host: plainHost(host!) });
+  }
 }
 
 function runsScript(tool: string, program: string): boolean {
@@ -934,12 +827,21 @@ function looksLikeAddress(arg: string): boolean {
   );
 }
 
-/** curl, wget and HTTPie read freely; a request that sends data or uploads to a host that is not local is a hit. */
-function webUpload(tool: string, args: ReadonlyArray<string>): Array<string | null> {
+/**
+ * curl, wget and HTTPie read freely from a server that is written out. A request that sends data, one
+ * whose answer a shell may run, and one whose server cannot be worked out are hits.
+ */
+function webReach(
+  tool: string,
+  args: ReadonlyArray<string>,
+  runsFetched: boolean,
+): Array<string | null> {
   const httpie = tool !== "curl" && tool !== "wget";
   const sends = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
-  let writes = false;
+  let writes = runsFetched;
+  let unknown = false;
   const addresses: Array<string> = [];
+  const perhaps: Array<string> = [];
   let at = 0;
   const value = () => args[at++] ?? "";
   const longSends = [
@@ -955,7 +857,7 @@ function webUpload(tool: string, args: ReadonlyArray<string>): Array<string | nu
   while (at < args.length) {
     const arg = args[at]!;
     at += 1;
-    if (arg === "-X" || arg === "--request" || arg === "--method") writes ||= sends(value());
+    if (/^(-\w*X|--request|--method)$/.test(arg)) writes ||= sends(value());
     else if (arg.startsWith("--request=") || arg.startsWith("--method="))
       writes ||= sends(splitOnce(arg, "=")?.[1] ?? "");
     else if (arg.startsWith("-X") && !arg.startsWith("--")) writes ||= sends(arg.slice(2));
@@ -983,37 +885,36 @@ function webUpload(tool: string, args: ReadonlyArray<string>): Array<string | nu
       })()
     ) {
       writes = true;
-    } else if (looksLikeAddress(arg)) addresses.push(arg);
+    } else if (looksLikeAddress(arg)) {
+      // `--connect-timeout 2.5` is no address
+      if (arg.includes("://") || !startsWithDash(args[at - 2] ?? "")) addresses.push(arg);
+      else perhaps.push(arg);
+    } else if (/^[^/]*\$/.test(arg)) unknown = true;
   }
-  if (!writes) return [];
-  if (addresses.length === 0) return [null];
+  if (addresses.length === 0) addresses.push(...perhaps);
+  if (addresses.length === 0) return unknown || (writes && !runsFetched) ? [null] : [];
   const found: Array<string | null> = [];
   for (const address of addresses) pushReach(found, webHost(address));
-  return found;
+  return writes ? found : found.filter((host) => host === null);
 }
 
 /** nc, telnet and ftp name their server as the first word that is not an option. */
 function rawNetwork(tool: string, args: ReadonlyArray<string>): Array<string | null> {
-  if (
-    ["nc", "ncat", "netcat"].includes(tool) &&
-    args.some((a) => a === "--listen" || (shortFlag(a) && a.includes("l")))
-  ) {
-    return [];
-  }
-  const [positional] = options(args, "IiOPpqsTwXxVecbl");
+  const netcat = ["nc", "ncat", "netcat"].includes(tool);
+  // `-U` is a socket file
+  if (netcat && args.some((a) => a === "--listen" || (shortFlag(a) && /[lU]/.test(a)))) return [];
+  const [positional] = options(args, `IiOPpqsTwXxVecbl${netcat ? "GHJKL" : ""}`);
   if (positional[0] === undefined) return [null];
   const found: Array<string | null> = [];
   pushReach(found, webHost(positional[0]));
   return found;
 }
 
-/** The servers the arguments name, and whether they name one at all (a local one counts). */
-function databaseReach(
-  tool: string,
-  args: ReadonlyArray<string>,
-): readonly [Array<string | null>, boolean] {
+/** The servers the arguments name. A client that is given none uses this Mac's. */
+function databaseReach(tool: string, args: ReadonlyArray<string>): Array<string | null> {
   const found: Array<string | null> = [];
   let namedAny = false;
+  let elsewhere = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     let named: string | undefined;
@@ -1033,8 +934,10 @@ function databaseReach(
         (o) => arg.startsWith(o),
       )
     ) {
-      // the server is named in a file this matcher does not read
-      found.push(null);
+      // the file may name the server; one on the line comes before it
+      elsewhere = true;
+    } else if (/^\$\{?\w*(URL|URI|DSN)\b/i.test(arg)) {
+      elsewhere = true;
     } else if (POSTGRES_CLIENTS.includes(tool)) {
       // `\c` and `\connect` inside a command or a script switch the server
       if (arg.includes("\\connect") || arg.includes("\\c ") || arg.trimEnd().endsWith("\\c"))
@@ -1052,6 +955,7 @@ function databaseReach(
     } else if (
       (tool === "mongosh" || tool === "mongo") &&
       !startsWithDash(arg) &&
+      args[i - 1] !== "--eval" &&
       !arg.endsWith(".js") &&
       /[.:/]/.test(arg)
     ) {
@@ -1059,10 +963,10 @@ function databaseReach(
       pushReach(found, reach(arg.split(/[:/]/)[0] ?? ""));
     }
   }
-  return [found, namedAny];
+  return elsewhere && !namedAny ? [null] : found;
 }
 
-function options(
+export function options(
   args: ReadonlyArray<string>,
   valueFlags: string,
 ): readonly [Array<string>, Array<readonly [string, string]>] {

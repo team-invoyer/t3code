@@ -126,6 +126,7 @@ import {
 } from "./claudePreparedCompaction.ts";
 import {
   HarnessGate,
+  type GateQuestion,
   HarnessSettingsPending,
   makeGate,
   memoryLedgerLayer,
@@ -11051,6 +11052,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         card.turnItem.type === "approval_request" ? card.turnItem.prompt : undefined,
         "ssh web1 uptime",
       );
+      assert.include(JSON.stringify(card.turnItem), "It contacts web1, which you haven't trusted.");
       assert.deepEqual(
         card.turnItem.type === "approval_request"
           ? card.turnItem.options?.map((option) => option.decision)
@@ -11082,10 +11084,8 @@ describe("ClaudeAdapter Resolver gate", () => {
       });
 
       assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
-      // The gate is told the session's folder, so work inside it raises no card.
-      assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {
-        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
-      });
+      // A program that cannot be read raises no card.
+      assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {});
 
       const outside = yield* preToolUse(hooks, root, "rm -rf /opt/x", "tool-gate-5").pipe(
         Effect.forkScoped,
@@ -11098,10 +11098,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === third.id,
       );
       const item = outsideCard.turnItem;
-      assert.include(
-        JSON.stringify(item),
-        "It changes /opt/x, outside the project and temp folders.",
-      );
+      assert.include(JSON.stringify(item), "It deletes /opt/x, outside the project.");
       assert.notInclude(JSON.stringify(item), "acceptForSession");
       yield* h.runtime.respondToRuntimeRequest({ requestId: third.id, decision: "accept" });
       assert.deepEqual(yield* Fiber.join(outside), {
@@ -11121,6 +11118,41 @@ describe("ClaudeAdapter Resolver gate", () => {
         "It deletes something, and the target can't be worked out.",
       );
     }).pipe(Effect.provide(withGate(root)));
+  });
+
+  it("tells the owner the real reason a command is asked about", () => {
+    const reason = (question: Partial<GateQuestion>) =>
+      ClaudeAdapter.harnessGateReason({
+        threadId: "t1",
+        command: "x",
+        hits: [],
+        hosts: [],
+        strangers: [],
+        destructive: undefined,
+        outside: undefined,
+        sessionAllowed: false,
+        ...question,
+      });
+    const web1 = { tool: "ssh", host: "web1" };
+    assert.deepEqual(
+      [
+        reason({
+          strangers: [web1, { tool: "scp", host: "web2" }],
+          destructive: "it can change files",
+        }),
+        reason({ strangers: [{ tool: "curl", host: null }] }),
+        reason({ hosts: ["web1"], destructive: "it can change files" }),
+        reason({ outside: { path: "/opt/x", deletes: false }, strangers: [web1] }),
+        reason({ outside: { path: "/work/shop", deletes: true, root: true } }),
+      ],
+      [
+        "It contacts web1, web2, which you haven't trusted.",
+        "It uses curl, and the server can't be worked out.",
+        "You trust web1 for reading only, and it can change files.",
+        "It changes /opt/x, outside the project. It contacts web1, which you haven't trusted.",
+        "It deletes the whole folder /work/shop.",
+      ],
+    );
   });
 
   it.effect("counts a call the owner's own hook refused, by how its failed result starts", () => {
