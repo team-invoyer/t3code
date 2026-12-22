@@ -183,7 +183,8 @@ export const make = Effect.gen(function* () {
 
   return HarnessEngine.of({
     sendMessage: Effect.fn("HarnessEngine.sendMessage")(function* (input) {
-      yield* send(input.threadId, input.text, input.kind);
+      // An agent's message can't carry this label (`withMessageSenderNote`).
+      yield* send(input.threadId, `[Resolver: app note] ${input.text}`, input.kind);
     }),
 
     reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {

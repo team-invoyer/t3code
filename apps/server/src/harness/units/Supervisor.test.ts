@@ -991,6 +991,32 @@ describe("HarnessSupervisor with a wait that does not end", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("takes a note from before a restart back, once, when nothing is stuck any more", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router } = yield* setUp;
+      yield* allOut(LATER);
+      yield* router.setWaiting("t1", needs, { runId: "t1-run", reason: "unreachable", tries: 1 });
+      yield* Effect.gen(function* () {
+        yield* HarnessSupervisor;
+        const takenBack = () => recorded.withdrawn.filter((topic) => topic === stuck).length;
+        yield* look(recorded, "2 minutes", () => takenBack() === 1);
+        const looks = recorded.cuts.chosen.length;
+        for (let next = 1; next <= 3; next++) {
+          yield* look(recorded, "33 seconds", () => recorded.cuts.chosen.length === looks + next);
+        }
+        // It still waits, for an account.
+        assert.isTrue((yield* CutRuns).waits({ threadId: "t1", runId: "t1-run" }));
+        assert.strictEqual(takenBack(), 1);
+        // Stuck for real now, it says so and takes that back as well.
+        recorded.cuts.broken.add("accounts");
+        yield* look(recorded, "11 minutes", () => notes(recorded, stuck).length === 1);
+        recorded.cuts.broken.clear();
+        yield* look(recorded, "2 minutes", () => takenBack() === 2);
+      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a note that could not be sent is sent at the next look", () => {
     const recorded = recordingEngine({ failNotifies: 1 });
     return Effect.gen(function* () {

@@ -7,6 +7,7 @@ import {
   type PullRequestActionInput,
 } from "@t3tools/contracts";
 import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -55,6 +56,7 @@ const setup = (input: {
     state: input.state ?? "open",
     headSha: "abc123",
     links: input.links ?? [link],
+    chat: {} as object | null,
     reads: Effect.void as Effect.Effect<void>,
   };
   let deaf = input.deaf ?? 0;
@@ -73,7 +75,7 @@ const setup = (input: {
                 : recorded.engine.sendMessage(message),
             ),
           ticketCoordinators: () =>
-            Effect.succeed([{ code: "INVR-595", threadId: "thread-coord", state: "idle" }]),
+            Effect.succeed([{ code: "INVR-595", threadId: "thread-newer", state: "idle" }]),
         }),
         Layer.succeed(TicketService, {
           get: (code: string) => Effect.succeed({ code, stage: input.stage }),
@@ -82,7 +84,8 @@ const setup = (input: {
           requestSync: (key: unknown) => Effect.sync(() => void synced.push(key)),
         } as never),
         Layer.succeed(ThreadManagementService, {
-          getThreadShell: () => Effect.sync(() => shell(live.links)),
+          getThreadShell: () =>
+            Effect.sync(() => live.chat && { ...shell(live.links), ...live.chat }),
         } as never),
         Layer.succeed(PullRequestService, {
           summary: () =>
@@ -118,7 +121,7 @@ const setup = (input: {
 };
 
 describe("tickets.mergePullRequest", () => {
-  it.effect("merges the open PR once from stage 8 and tells the coordinator it is approved", () => {
+  it.effect("merges the open PR once from stage 8 and tells its chat it is approved", () => {
     const { recorded, actions, synced, merge } = setup({ stage: 8 });
     return Effect.gen(function* () {
       // Two windows, or a double click.
@@ -219,6 +222,24 @@ describe("tickets.mergePullRequest", () => {
       assert.strictEqual(
         (yield* Fiber.join(blind)).detail,
         "github.com did not answer in time. It isn't known whether pull request 42 was merged: look at it on github.com.",
+      );
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect.each([
+    { name: "deleted", chat: null },
+    { name: "archived", chat: { archivedAt: DateTime.makeUnsafe(0) } },
+  ])("tells the ticket's newest coordinator once the chat itself was $name", ({ chat }) => {
+    const { live, recorded, merge } = setup({
+      stage: 9,
+      // It goes while GitHub merges.
+      github: (merged) => merged.pipe(Effect.tap(() => Effect.sync(() => (live.chat = chat)))),
+    });
+    return Effect.gen(function* () {
+      assert.include(yield* merge, { told: true });
+      assert.deepStrictEqual(
+        recorded.sent.map(({ threadId }) => threadId),
+        ["thread-newer"],
       );
     }).pipe(Effect.scoped);
   });

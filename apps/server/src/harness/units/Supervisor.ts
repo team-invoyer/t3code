@@ -78,6 +78,8 @@ interface Cut extends CutRun {
   /** Since when it is stuck, and whether the owner was told; once per wait. */
   stuckSince: number | null;
   stuckTold: boolean;
+  /** Its stuck notice may be up: sent in this wait, or by a server that went away since. */
+  stuckNoticed: boolean;
 }
 
 interface Thread {
@@ -273,15 +275,17 @@ const make = Effect.gen(function* () {
     why: string | null,
   ) {
     if (why === null) {
-      const told = cut.stuckSince !== null && cut.stuckTold;
       cut.stuckSince = null;
-      if (told) yield* engine.withdrawOwnerNotice(stuckTopic(cut.threadId));
+      if (!cut.stuckNoticed) return;
+      yield* engine.withdrawOwnerNotice(stuckTopic(cut.threadId));
+      cut.stuckNoticed = false;
       return;
     }
     cut.stuckSince ??= now;
     if (cut.stuckTold || now - cut.stuckSince < STUCK_MS) return;
     yield* tellStuck(cut.threadId, why);
     cut.stuckTold = true;
+    cut.stuckNoticed = true;
   });
 
   /**
@@ -458,6 +462,7 @@ const make = Effect.gen(function* () {
       start: "idle",
       stuckSince: null,
       stuckTold: false,
+      stuckNoticed: true,
     };
     if (watching) return;
     watching = true;

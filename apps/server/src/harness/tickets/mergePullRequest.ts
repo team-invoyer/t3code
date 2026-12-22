@@ -78,6 +78,22 @@ const openHead = Effect.fn("HarnessTickets.openHead")(function* (ref: Ref) {
 export const pullRequestHead = (input: Shown) =>
   linkedPullRequest(input).pipe(Effect.flatMap(openHead));
 
+/** The chat whose pull request it is; once that one is gone, the ticket's newest coordinator. */
+const chatToTell = Effect.fn("HarnessTickets.chatToTell")(function* (
+  code: string,
+  threadId: string,
+) {
+  const open = yield* (yield* ThreadManagementService).getThreadShell(ThreadId.make(threadId)).pipe(
+    Effect.map((shell) => shell !== null && shell.archivedAt === null && shell.deletedAt == null),
+    Effect.orElseSucceed(() => true),
+  );
+  if (open) return threadId;
+  const coordinators = yield* (yield* HarnessEngine)
+    .ticketCoordinators()
+    .pipe(Effect.orElseSucceed(() => []));
+  return coordinators.find((entry) => entry.code === code)?.threadId ?? threadId;
+});
+
 const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
   { code, threadId, headSha }: Shown & TicketPullRequestHead,
   ref: Ref,
@@ -113,12 +129,9 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
     Effect.orElseSucceed(() => headSha),
   );
   const engine = yield* HarnessEngine;
-  const coordinator = (yield* engine
-    .ticketCoordinators()
-    .pipe(Effect.orElseSucceed(() => []))).find((entry) => entry.code === code);
   const told = yield* engine
     .sendMessage({
-      threadId: coordinator?.threadId ?? threadId,
+      threadId: yield* chatToTell(code, threadId),
       text: `The owner merged PR #${number} (${sha}) with the Merge button. That is the owner's approval of this pull request, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping.`,
       kind: "ownerMerged",
     })
@@ -126,7 +139,7 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
       Effect.retry({ times: 1 }),
       Effect.as(true),
       Effect.catch((error) =>
-        Effect.logWarning("Merged, but the coordinator note did not send", {
+        Effect.logWarning("Merged, but the note to its chat did not send", {
           code,
           detail: error.message,
         }).pipe(Effect.as(false)),
@@ -137,9 +150,9 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
 
 /**
  * The owner's Merge click: a plain merge of the pull request and the commit its dialog showed, from
- * stage 8 to 10, and the owner's approval of it (owner, 2026-12-22). On success the coordinator
- * gets a server note, never stamped as the owner's turn, so it walks the stages and goes on with
- * shipping. No agent tool reaches this; only the owner RPC mints a confirmation.
+ * stage 8 to 10, and the owner's approval of it (owner, 2026-12-22). On success its chat gets a
+ * server note, never stamped as the owner's turn, so it walks the stages and goes on with shipping.
+ * No agent tool reaches this; only the owner RPC mints a confirmation.
  */
 export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest")(function* (
   confirmation: OwnerConfirmation,
