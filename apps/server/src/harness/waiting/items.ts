@@ -8,7 +8,8 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { TicketService } from "../tickets/TicketService.ts";
 import { PARKED_TOPIC, UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
 import { UnitMerges } from "../units/UnitMerges.ts";
-import { noticeAnswered, OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
+import { isChat } from "../steps/NextSteps.ts";
+import { CUT_STUCK_TOPIC, noticeAnswered, OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
 
 /** One item per ticket with open parked questions, once none of its units still works. */
 export function parkedItems(units: ReadonlyArray<UnitRecord>): Array<HarnessWaitingServerItem> {
@@ -57,7 +58,7 @@ export function unitBranches(units: ReadonlyArray<UnitRecord>) {
 /**
  * The notices still worth reading. One about a chat is over once the owner wrote there or it
  * started a new turn, and with the chat itself; it is taken back so it never comes up again. A
- * parked batch ends with its answers instead.
+ * parked batch ends with its answers instead, and a chat's stuck wait is its own next step.
  */
 export const openNotices = Effect.fn("HarnessWaiting.openNotices")(function* () {
   const notices = yield* OwnerNotices;
@@ -74,7 +75,7 @@ export const openNotices = Effect.fn("HarnessWaiting.openNotices")(function* () 
         shell.deletedAt !== null ||
         noticeAnswered(notice, shell);
       if (over) yield* notices.withdraw(notice.id);
-      return !over;
+      return !over && !(notice.id.startsWith(CUT_STUCK_TOPIC) && isChat(shell));
     }),
   );
 });

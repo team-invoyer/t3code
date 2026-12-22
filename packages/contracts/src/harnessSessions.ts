@@ -85,6 +85,8 @@ export const HarnessNextStep = Schema.Union([
     questions: Schema.Number,
     signoff: Schema.NullOr(HarnessSignoff),
   }),
+  /** Its turn was cut off and can't go on by itself; `reason` says what the owner can do. */
+  Schema.Struct({ kind: Schema.Literal("stuck"), reason: Schema.String }),
   /** An outage or a usage limit cut its turn off; it goes on by itself. */
   Schema.Struct({
     kind: Schema.Literal("held"),
@@ -157,6 +159,7 @@ export type HarnessChatStep = typeof HarnessChatStep.Type;
 
 const OWNERS_KINDS: ReadonlySet<HarnessNextStep["kind"]> = new Set([
   "request",
+  "stuck",
   "ask",
   "merge",
   "mergeBlocked",

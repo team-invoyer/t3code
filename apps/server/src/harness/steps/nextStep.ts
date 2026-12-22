@@ -21,6 +21,8 @@ export interface TicketStanding {
 export interface ChatFacts {
   /** What it asks the owner right now. */
   readonly request: Omit<StepOf<"request">, "kind"> | null;
+  /** Its cut-off turn does not go on by itself: what the owner can do about it. */
+  readonly stuck: string | null;
   readonly held: CutReason | null;
   readonly running: boolean;
   readonly plan: { readonly items: ReadonlyArray<CcdPlanItem>; readonly at: number } | null;
@@ -36,10 +38,18 @@ export interface ChatFacts {
   } | null;
   /** When the owner last wrote here, or settled its question elsewhere. */
   readonly ownerActedAt: number | null;
-  /** Without a stage until Invoyer gave it; `failed` once it did not. */
+  /**
+   * Without a stage until Invoyer gave it; `failed` once it did not. Of several chats on a ticket
+   * only the one that carries it takes a step from the stage.
+   */
   readonly ticket:
-    | ({ readonly code: string; readonly failed: boolean } & Partial<TicketStanding>)
+    | ({
+        readonly code: string;
+        readonly carried: boolean;
+        readonly failed: boolean;
+      } & Partial<TicketStanding>)
     | null;
+  /** Its own; null in all but one of the chats that have the same one. */
   readonly pullRequest:
     | ({ readonly number: number } & Pick<
         ThreadPullRequestSnapshot,
@@ -96,6 +106,7 @@ function mergeStep({
 export function nextStepOf(facts: ChatFacts): HarnessNextStep {
   const { request, held, units, wrapUp, ownerActedAt, ticket, unit } = facts;
   if (request !== null) return { kind: "request", ...request };
+  if (facts.stuck !== null) return { kind: "stuck", reason: facts.stuck };
   if (held !== null) return { kind: "held", reason: held };
   if (facts.running) return { kind: "working", plan: planStep(facts) };
   if (units.length > 0) return { kind: "units", titles: units };
@@ -119,9 +130,11 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
   }
   if (ticket === null) return resting;
   if (merge !== null) return merge;
-  if (ticket.stage === undefined) {
+  // Whether an open pull request can be merged depends on the stage too.
+  if (ticket.stage === undefined && (ticket.carried || facts.pullRequest?.state === "open")) {
     return { kind: "unread", ticket: ticket.code, failed: ticket.failed };
   }
+  if (!ticket.carried || ticket.stage === undefined) return resting;
   if (ticket.stage === TICKET_STAGE_BLOCKED) {
     return { kind: "unblock", reason: ticket.blockedReason ?? null };
   }

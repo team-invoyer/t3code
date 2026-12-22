@@ -28,6 +28,7 @@ import {
   ticketCommentsQuery,
   ticketDetailQuery,
   ticketMergePullRequest,
+  ticketPullRequestHead,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
@@ -216,13 +217,23 @@ export function useAnswerBox(
   );
 }
 
-export type MergeOutcome =
-  | { readonly ok: true; readonly sha: string | null }
-  | { readonly ok: false; readonly message: string };
+interface Refused {
+  readonly ok: false;
+  readonly message: string;
+}
+export type HeadOutcome = { readonly ok: true; readonly headSha: string } | Refused;
+/** `told` is whether the chat got its note, without which it does not go on by itself. */
+export type MergeOutcome = { readonly ok: true; readonly told: boolean } | Refused;
 
 export interface ThreadMerge {
   readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
-  readonly merge: () => Promise<MergeOutcome>;
+  /** The commit this pull request stands at now. */
+  readonly readHead: (number: number) => Promise<HeadOutcome>;
+  /** Merges what the owner was shown; the server refuses anything else. */
+  readonly merge: (shown: {
+    readonly number: number;
+    readonly headSha: string;
+  }) => Promise<MergeOutcome>;
 }
 
 /**
@@ -234,6 +245,7 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
     ticketMergePullRequest.permissionAtom(threadRef?.environmentId ?? null),
   );
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
+  const readHead = useAtomCommand(ticketPullRequestHead, { reportFailure: false });
   const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
   const links = useQuietThreadShellSelector(
     threadRef,
@@ -241,15 +253,19 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
   );
   const pullRequest = shownPullRequest(links);
   if (!allowed || code === null || pullRequest === null || threadRef === null) return null;
+  const { environmentId, threadId } = threadRef;
   return {
     pullRequest,
-    merge: async () => {
-      const result = await merge({
-        environmentId: threadRef.environmentId,
-        input: { code, threadId: threadRef.threadId },
-      });
+    readHead: async (number) => {
+      const result = await readHead({ environmentId, input: { code, threadId, number } });
       return result._tag === "Success"
-        ? { ok: true, sha: result.value.sha }
+        ? { ok: true, headSha: result.value.headSha }
+        : { ok: false, message: causeMessage(result.cause) };
+    },
+    merge: async (shown) => {
+      const result = await merge({ environmentId, input: { code, threadId, ...shown } });
+      return result._tag === "Success"
+        ? { ok: true, told: result.value.told }
         : { ok: false, message: causeMessage(result.cause) };
     },
   };

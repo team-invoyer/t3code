@@ -24,7 +24,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatRelativeTime } from "~/timestampFormat";
 
 import { ChatStepRows } from "../steps/ChatStepRows";
-import type { ChatAtStep } from "../steps/nextSteps";
+import type { ChatAtStep, StepsAnswer } from "../steps/nextSteps";
 import { WaitingIconGlyph } from "./WaitingIcons";
 import {
   WAITING_FILTERS,
@@ -34,8 +34,12 @@ import {
 } from "./waitingModel";
 
 export interface WaitingViewProps {
+  /** Whether the server told which chats wait; an empty list is an answer only then. */
+  readonly answer: StepsAnswer;
   /** The chats that stand still until the owner acts, longest wait first. */
   readonly chats: ReadonlyArray<ChatAtStep>;
+  /** What else waits in a chat than its next step, by chat. */
+  readonly notes?: ReadonlyMap<string, string>;
   readonly aside: ReadonlyArray<ChatAtStep>;
   readonly items: ReadonlyArray<WaitingItem>;
   readonly settings: ReadonlyArray<HarnessSettingsCard>;
@@ -61,7 +65,9 @@ type OpenDialog =
   | null;
 
 export function WaitingView({
+  answer,
   chats,
+  notes,
   aside,
   items,
   settings,
@@ -101,6 +107,7 @@ export function WaitingView({
   };
   const smaller = items.length;
   const summary = [
+    answerNote(answer, chats.length, gt),
     smaller === 0
       ? null
       : chats.length === 0
@@ -163,7 +170,7 @@ export function WaitingView({
     <>
       <div className="flex h-7.5 shrink-0 items-center gap-2.5">
         <h2 className="shrink-0 text-lg font-semibold text-label-primary">
-          <ChatsWaiting count={chats.length} />
+          <ChatsWaiting count={chats.length} answer={answer} />
         </h2>
         <p className="min-w-0 grow truncate text-xs text-label-secondary">
           {summary.filter(Boolean).join(" · ")}
@@ -198,6 +205,7 @@ export function WaitingView({
             >
               <ChatStepRows
                 chats={chats}
+                notes={notes}
                 onReviewSettings={(threadId) => {
                   const card = settings.find((entry) => entry.threadIds.includes(threadId));
                   if (card !== undefined) setDialog({ type: "settings", card });
@@ -274,11 +282,53 @@ export function WaitingView({
 }
 
 /** "3 chats wait on you", the heading Waiting on you and Today share. */
-export function ChatsWaiting({ count }: { readonly count: number }) {
+export function ChatsWaiting({
+  count,
+  answer,
+}: {
+  readonly count: number;
+  readonly answer: StepsAnswer;
+}) {
   const gt = useGT();
-  return count === 0
-    ? gt`Nothing waits on you`
-    : gt`${plural({ count }, { one: part`${{ count }} chat waits on you`, other: part`${{ count }} chats wait on you` })}`;
+  if (count > 0) {
+    return gt`${plural({ count }, { one: part`${{ count }} chat waits on you`, other: part`${{ count }} chats wait on you` })}`;
+  }
+  switch (answer) {
+    case "told":
+      return gt`Nothing waits on you`;
+    case "reading":
+      return gt`Reading the chats…`;
+    case "partial":
+      return gt`Not every ticket could be read`;
+    case "silent":
+      return gt`No answer about your chats`;
+    case "lost":
+      return gt`Connection lost`;
+  }
+}
+
+/** What the heading's count leaves open. */
+export function answerNote(
+  answer: StepsAnswer,
+  count: number,
+  gt: ReturnType<typeof useGT>,
+): string | null {
+  switch (answer) {
+    case "told":
+      return null;
+    case "reading":
+      return count === 0 ? null : gt`Reading the chats…`;
+    case "partial":
+      return gt`Invoyer did not give some chats' tickets, so more may wait.`;
+    case "silent":
+      return count === 0
+        ? gt`Resolver did not say what waits on you.`
+        : gt`Resolver did not say it for every chat, so more may wait.`;
+    case "lost":
+      return count === 0
+        ? gt`What waits on you shows again once it is back.`
+        : gt`The connection is lost; this is what waited before.`;
+  }
 }
 
 function Band({

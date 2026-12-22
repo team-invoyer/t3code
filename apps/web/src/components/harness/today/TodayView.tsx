@@ -16,7 +16,7 @@ import { cn } from "~/lib/utils";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { ChatStepRows } from "../steps/ChatStepRows";
-import type { ChatAtStep } from "../steps/nextSteps";
+import type { ChatAtStep, StepsAnswer } from "../steps/nextSteps";
 import { type StepCopy, stepCopy } from "../steps/stepCopy";
 import { StagePill } from "../tickets/StagePill";
 import {
@@ -25,15 +25,17 @@ import {
   type TicketCoordinators,
 } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { ChatsWaiting } from "../waiting/WaitingView";
+import { answerNote, ChatsWaiting } from "../waiting/WaitingView";
 import { ConfirmationHint, UnplannedHint } from "./ConfirmationHint";
 import { groupByPart, type TicketPart, type TodaySession } from "./todayModel";
 
-export type TodayState = "waiting" | "clear" | "broke";
+export type TodayState = "waiting" | "clear" | "broke" | "unknown";
 
 export interface TodayViewProps {
   /** The long date for the top bar, e.g. "Monday, December 14". */
   readonly dayLabel: string;
+  /** Whether the server told which chats wait; an empty list is an answer only then. */
+  readonly answer: StepsAnswer;
   readonly chats: ReadonlyArray<ChatAtStep>;
   /** What comes next in each ticket's chat, by ticket code. */
   readonly steps: ReadonlyMap<string, HarnessChatStep>;
@@ -43,16 +45,22 @@ export interface TodayViewProps {
   readonly onRetryTickets: () => void;
 }
 
-function todayState(props: Pick<TodayViewProps, "chats" | "ticketsFailure">): TodayState {
+function todayState(
+  props: Pick<TodayViewProps, "answer" | "chats" | "ticketsFailure">,
+): TodayState {
   if (props.ticketsFailure !== null) return "broke";
-  return props.chats.length === 0 ? "clear" : "waiting";
+  if (props.chats.length > 0) return "waiting";
+  return props.answer === "told" ? "clear" : "unknown";
 }
 
 export function TodayView(props: TodayViewProps) {
   const gt = useGT();
   const state = todayState(props);
   const count = props.chats.length;
-  const ticketsSection = <TicketsByPart tickets={props.tickets ?? []} steps={props.steps} />;
+  const note = answerNote(props.answer, count, gt);
+  const ticketsSection = (
+    <TicketsByPart tickets={props.tickets ?? []} steps={props.steps} answer={props.answer} />
+  );
   const sessionsSection = <LiveSessions sessions={props.sessions} />;
   return (
     <SidebarInset className="h-dvh">
@@ -64,12 +72,15 @@ export function TodayView(props: TodayViewProps) {
               <InvoyerBanner failure={props.ticketsFailure} onRetry={props.onRetryTickets} />
             </div>
           ) : null}
-          <h2 className="pb-3 text-lg leading-6 font-semibold text-label-primary">
-            <ChatsWaiting count={count} />
-          </h2>
+          <div className="flex flex-col gap-0.5 pb-3">
+            <h2 className="text-lg leading-6 font-semibold text-label-primary">
+              <ChatsWaiting count={count} answer={props.answer} />
+            </h2>
+            {note === null ? null : <p className="text-xs text-label-secondary">{note}</p>}
+          </div>
           {count === 0 ? (
             <>
-              <AllClear />
+              {props.answer === "told" ? <AllClear /> : null}
               {sessionsSection}
               {ticketsSection}
             </>
@@ -191,9 +202,11 @@ export function usePartCopy(ticketPart: TicketPart) {
 function TicketsByPart({
   tickets,
   steps,
+  answer,
 }: {
   readonly tickets: ReadonlyArray<TicketSummary>;
   readonly steps: TodayViewProps["steps"];
+  readonly answer: StepsAnswer;
 }) {
   const gt = useGT();
   const coordinators = useTicketCoordinators();
@@ -210,6 +223,7 @@ function TicketsByPart({
             tickets={group.tickets}
             coordinators={coordinators}
             steps={steps}
+            answer={answer}
           />
         ))}
       </div>
@@ -222,11 +236,13 @@ function PartGroupRows({
   tickets,
   coordinators,
   steps,
+  answer,
 }: {
   readonly ticketPart: TicketPart;
   readonly tickets: ReadonlyArray<TicketSummary>;
   readonly coordinators: TicketCoordinators;
   readonly steps: TodayViewProps["steps"];
+  readonly answer: StepsAnswer;
 }) {
   const gt = useGT();
   const copy = usePartCopy(ticketPart);
@@ -266,7 +282,7 @@ function PartGroupRows({
                 </span>
               ) : null}
             </span>
-            <TicketStep chat={steps.get(ticket.code) ?? null} />
+            <TicketStep chat={steps.get(ticket.code) ?? null} answer={answer} />
             <span className="flex w-32.5 shrink-0 justify-end max-lg:hidden">
               <StagePill ticket={ticket} className="rounded-md px-1.5 py-0" />
             </span>
@@ -285,7 +301,13 @@ function PartGroupRows({
 }
 
 /** What comes next in a ticket's chat, in the words of its bar. */
-function TicketStep({ chat }: { readonly chat: HarnessChatStep | null }) {
+function TicketStep({
+  chat,
+  answer,
+}: {
+  readonly chat: HarnessChatStep | null;
+  readonly answer: StepsAnswer;
+}) {
   const gt = useGT();
   const locale = useLocale();
   const waits = chat !== null && waitsOnOwner(chat);
@@ -298,7 +320,10 @@ function TicketStep({ chat }: { readonly chat: HarnessChatStep | null }) {
       data-harness-ticket-step={chat?.step.kind ?? ""}
     >
       {chat === null
-        ? gt`No chat yet`
+        ? // Without the server's answer nobody knows; the heading says so.
+          answer === "told" || answer === "partial"
+          ? gt`No chat yet`
+          : null
         : chat.asideUntil !== null
           ? gt`Put aside`
           : waits

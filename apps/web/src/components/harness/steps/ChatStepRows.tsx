@@ -32,9 +32,12 @@ function iconOf(step: HarnessNextStep): WaitingIcon {
 /** The chats that stand still until the owner acts, as Waiting on you and Today both list them. */
 export function ChatStepRows({
   chats,
+  notes,
   onReviewSettings,
 }: {
   readonly chats: ReadonlyArray<ChatAtStep>;
+  /** What else waits in a chat, by `keyOf`. */
+  readonly notes?: ReadonlyMap<string, string> | undefined;
   readonly onReviewSettings?: ((threadId: string) => void) | undefined;
 }) {
   const gt = useGT();
@@ -44,7 +47,14 @@ export function ChatStepRows({
   return chats.map(({ shell, chat }, index) => {
     const { step } = chat;
     const icon = iconOf(step);
-    const { title, detail } = stepCopy(step, gt);
+    const copy = stepCopy(step, gt);
+    const { title } = copy;
+    const note = notes?.get(keyOf(shell));
+    // A blocked ticket's reason often is the same batch of questions.
+    const detail =
+      [note !== undefined && copy.detail?.includes(note) ? null : note, copy.detail]
+        .filter(Boolean)
+        .join(" · ") || null;
     const threadRef = scopeThreadRef(shell.environmentId, shell.id);
     return (
       <div

@@ -6,6 +6,7 @@ import { type ChatFacts, nextStepOf } from "./nextStep.ts";
 
 const QUIET: ChatFacts = {
   request: null,
+  stuck: null,
   held: null,
   running: false,
   plan: null,
@@ -19,6 +20,7 @@ const QUIET: ChatFacts = {
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
   code: "INVR-598",
+  carried: true,
   failed: false,
   stage,
   stageLabel: "In testing",
@@ -74,6 +76,24 @@ const TABLE: ReadonlyArray<
   [
     "1 something is asked, before everything else",
     { request: questions, running: true, ticket: ticket(8), pullRequest },
+    { kind: "request", ...questions },
+    true,
+  ],
+  [
+    "2 stuck: held or still running, it needs the owner",
+    { stuck: "Press Stop in it.", held: "limit", running: true, units: ["A"] },
+    { kind: "stuck", reason: "Press Stop in it." },
+    true,
+  ],
+  [
+    "2 a sub-session as well",
+    { stuck: "Press Stop in it.", unit: { reportsTo: "INVR-598" } },
+    { kind: "stuck", reason: "Press Stop in it." },
+    true,
+  ],
+  [
+    "2 but what it asks comes first",
+    { stuck: "Press Stop in it.", request: questions },
     { kind: "request", ...questions },
     true,
   ],
@@ -211,10 +231,28 @@ const TABLE: ReadonlyArray<
     { ...stage(5), note: "No account may run it now." } as HarnessNextStep,
     true,
   ],
+  [
+    "8 another chat carries the ticket",
+    { ticket: { ...ticket(8), carried: false } },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "8 but its own pull request is still its own",
+    { ticket: { ...ticket(8), carried: false }, pullRequest },
+    MERGE,
+    true,
+  ],
+  [
+    "8 and it can't tell before the ticket is read",
+    { ticket: { code: "INVR-598", carried: false, failed: false }, pullRequest },
+    { kind: "unread", ticket: "INVR-598", failed: false },
+    false,
+  ],
   ["9 verified live", { ticket: ticket(12) }, { kind: "done" }, false],
   [
     "- a ticket Invoyer did not give",
-    { ticket: { code: "INVR-598", failed: true } },
+    { ticket: { code: "INVR-598", carried: true, failed: true } },
     { kind: "unread", ticket: "INVR-598", failed: true },
     false,
   ],

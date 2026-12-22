@@ -19,7 +19,13 @@ import { sidebarSessions } from "../shell/sidebarSessions";
 import { ticketSteps } from "../today/todayModel";
 import { TodayView } from "../today/TodayView";
 import { WaitingView } from "../waiting/WaitingView";
-import { applySteps, chatStepsAtom, ownersChats } from "./nextSteps";
+import {
+  applySteps,
+  chatStepsAtom,
+  ownersChats,
+  type StepsAnswer,
+  ticketsAnswer,
+} from "./nextSteps";
 import { NextStepBar } from "./NextStepBar";
 import { nextMorning } from "./stepActions";
 import { shortAsk } from "./stepCopy";
@@ -99,8 +105,14 @@ const withChats = (chats: ReadonlyArray<HarnessChatStep>, ui: ReactNode) => {
 const texts = (container: Element, selector: string) =>
   [...container.querySelectorAll(selector)].map((element) => element.textContent);
 
-function FourPlaces() {
-  const steps = chatStepMap(CHATS);
+function FourPlaces({
+  chats = CHATS,
+  answer = "told",
+}: {
+  readonly chats?: ReadonlyArray<HarnessChatStep>;
+  readonly answer?: StepsAnswer;
+}) {
+  const steps = chatStepMap(chats);
   const { waiting } = ownersChats(SHELLS, steps);
   const sessions = sidebarSessions(SHELLS, steps);
   const ticket = (code: string, stage: number) => ({
@@ -122,6 +134,7 @@ function FourPlaces() {
       </div>
       <div data-place="waiting">
         <WaitingView
+          answer={answer}
           chats={waiting}
           aside={[]}
           items={[]}
@@ -135,6 +148,7 @@ function FourPlaces() {
       <div data-place="today">
         <TodayView
           dayLabel="Tuesday, December 22"
+          answer={answer}
           chats={waiting}
           steps={ticketSteps(sessions)}
           sessions={[]}
@@ -220,6 +234,30 @@ describe("Next step", () => {
     expect(bars[3]!.getBoundingClientRect().height).toBe(34);
   });
 
+  it("a stuck chat waits on the owner in all four places, and says what to do", async () => {
+    const reason = "Its last turn was cut off but has not ended. Press Stop in it.";
+    const chats = [chatStep("paused", { kind: "stuck", reason })];
+    await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    const row = `AKR-052This chat is stuck waiting · ${reason}`;
+    for (const name of ["waiting", "today"]) {
+      expect(place(name).querySelector("h2")?.textContent).toBe("1 chat waits on you");
+      const shown = place(name).querySelector("[data-harness-chat-step]");
+      expect(shown?.textContent).toContain(row);
+      expect(texts(shown!, "button")).toEqual(["Open chat"]);
+    }
+    expect(texts(place("sidebar"), '[data-harness-nav="waiting"]')).toEqual(["Waiting on you1"]);
+    const session = place("sidebar").querySelector('[data-harness-sidebar-session="paused"]');
+    expect(session?.textContent).toBe("AKR-052Stuck waiting");
+    expect(session?.querySelector(".rounded-sm")?.classList).toContain("bg-warning");
+    expect(texts(place("today"), "[data-harness-ticket-step]")).toContain(
+      "You: this chat is stuck waiting",
+    );
+    const bar = place("chat").querySelector("[data-harness-next-step]");
+    expect(bar?.textContent).toBe(`Your next stepThis chat is stuck waiting${reason}`);
+    expect(bar?.classList).toContain("bg-warning-subtle");
+  });
+
   it("draws an agent's words as text, keeps long ones inside, and leaves a question to its card", async () => {
     const long = `<b>Ship</b> ${"a very long question that goes on ".repeat(12)}?`;
     const bar = (step: HarnessNextStep, rest = {}) =>
@@ -246,6 +284,49 @@ describe("Next step", () => {
     await expect.element(region.getByText("Put aside")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Bring back" })).toBeVisible();
     expect(page.getByRole("button", { name: "Start test" }).query()).toBeNull();
+  });
+
+  it("never says that nothing waits before the server told it", async () => {
+    await using screen = await render(withChats([], <FourPlaces chats={[]} />));
+    const headings = () =>
+      ["waiting", "today"].map(
+        (name) => screen.container.querySelector(`[data-place="${name}"] h2`)?.textContent,
+      );
+    expect(headings()).toEqual(["Nothing waits on you", "Nothing waits on you"]);
+    await expect.element(page.getByText("All clear")).toBeVisible();
+    for (const [answer, heading, note] of [
+      ["reading", "Reading the chats…", null],
+      [
+        "partial",
+        "Not every ticket could be read",
+        "Invoyer did not give some chats' tickets, so more may wait.",
+      ],
+      ["silent", "No answer about your chats", "Resolver did not say what waits on you."],
+      ["lost", "Connection lost", "What waits on you shows again once it is back."],
+    ] as const) {
+      await screen.rerender(withChats([], <FourPlaces chats={[]} answer={answer} />));
+      expect(headings()).toEqual([heading, heading]);
+      expect(page.getByText("All clear").query()).toBeNull();
+      expect(page.getByText("No chat yet").elements()).toHaveLength(answer === "partial" ? 5 : 0);
+      if (note !== null) expect(page.getByText(note).elements()).toHaveLength(2);
+    }
+    // What it was told before stays, marked as old.
+    await screen.rerender(withChats(CHATS, <FourPlaces answer="lost" />));
+    expect(headings()).toEqual(["3 chats wait on you", "3 chats wait on you"]);
+    expect(
+      page
+        .getByText("The connection is lost; this is what waited before.", { exact: false })
+        .elements(),
+    ).toHaveLength(2);
+  });
+
+  it("a ticket that is not read yet, or can't be, is no answer either", () => {
+    const unread = (failed: boolean) =>
+      chatStep(`unread-${failed}`, { kind: "unread", ticket: "INVR-598", failed });
+    const answers = [[], [unread(true)], [unread(true), unread(false)]].map((chats) =>
+      ticketsAnswer(chatStepMap([...CHATS, ...chats])),
+    );
+    expect(answers).toEqual(["told", "partial", "reading"]);
   });
 
   it("follows the server's changes, and starts over when it says so", () => {

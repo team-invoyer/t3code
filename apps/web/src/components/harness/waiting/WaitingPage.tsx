@@ -6,16 +6,18 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { useOwnersChats } from "../steps/nextSteps";
+import { useOwnersChats, useStepsAnswer } from "../steps/nextSteps";
 import { useHarnessWaitingServerData } from "./harnessWaitingData";
-import { useWaitingItems } from "./waitingSources";
+import { parkedNotes, useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 export function WaitingPage() {
   const gt = useGT();
   const server = useHarnessWaitingServerData();
+  const answer = useStepsAnswer();
   const { waiting, aside } = useOwnersChats();
-  const items = useWaitingItems(server, waiting, usePrimaryEnvironmentId());
+  const environmentId = usePrimaryEnvironmentId();
+  const items = useWaitingItems(server, waiting, environmentId);
   // The minute store holds a UTC ISO string cut to minutes.
   const now = Date.parse(`${useNowMinute()}:00Z`);
   return (
@@ -24,7 +26,9 @@ export function WaitingPage() {
         <HarnessTopBar title={gt`Waiting on you`} subtitle={gt`every chat with its next step`} />
         <HarnessContentCard>
           <WaitingView
+            answer={answer}
             chats={waiting}
+            notes={parkedNotes(server.items, waiting, environmentId, gt)}
             aside={aside}
             items={items}
             settings={server.settings}
