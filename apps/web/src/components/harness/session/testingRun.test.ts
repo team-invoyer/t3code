@@ -2,7 +2,7 @@ import { RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseStepToken, sessionTestingRun, testingRuns } from "./testingRun";
+import { parseStepToken, testingRuns, type TestingRun } from "./testingRun";
 
 const TREE = "8c41e02ab9d0";
 const at = (minute: number) => Date.UTC(2026, 11, 22, 10, minute);
@@ -34,7 +34,7 @@ const step = (n: number, total: number, title = `Step ${n}`, run = "3f9a2c1e") =
 /** The server lists newest first. */
 const newestFirst = (...rows: HarnessAskedQuestions[]) =>
   rows.toSorted((a, b) => b.askedAt.localeCompare(a.askedAt));
-const states = (run: ReturnType<typeof sessionTestingRun>) => run?.steps.map((s) => s.state);
+const states = (run: TestingRun) => run.steps.map((s) => s.state);
 
 describe("parseStepToken", () => {
   it("reads run, step and total, and rejects malformed tokens", () => {
@@ -197,19 +197,5 @@ describe("testingRuns", () => {
       "bbbbbbbb",
       "aaaaaaaa",
     ]);
-  });
-});
-
-describe("sessionTestingRun", () => {
-  it("is the session's latest run, or null when it has none", () => {
-    expect(sessionTestingRun([ask(1, "Start coding?", "Yes")])).toBeNull();
-    const run = sessionTestingRun(
-      newestFirst(
-        ask(1, step(1, 1, "Old", "aaaaaaaa"), "Pass"),
-        ask(3, step(1, 1, "New", "bbbbbbbb"), undefined),
-      ),
-    );
-    expect(run?.id).toBe("bbbbbbbb");
-    expect(states(run)).toEqual(["asking"]);
   });
 });

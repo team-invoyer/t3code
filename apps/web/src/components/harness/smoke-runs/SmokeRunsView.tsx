@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 
-import { testingRuns, titleWithoutCode } from "../session/testingRun";
+import { codeInTitle, testingRuns, titleWithoutCode } from "../session/testingRun";
 import { runRows, type RunState } from "./smokeRunsModel";
 
 const STATE_TEXT: Record<RunState["kind"], string> = {
@@ -128,6 +128,7 @@ function SmokeRunsTable({
         {rows.map(({ run, state }) => {
           const passed = run.steps.filter((step) => step.state === "pass").length;
           const total = run.steps.length;
+          const code = run.ticketCode ?? codeInTitle(run.threadTitle);
           return (
             <div
               key={`${run.threadId} ${run.id}`}
@@ -146,13 +147,13 @@ function SmokeRunsTable({
                 <p
                   className={cn(
                     "shrink-0 text-xs font-medium",
-                    run.ticketCode === null ? "text-label-tertiary" : "font-mono text-accent-text",
+                    code === null ? "text-label-tertiary" : "font-mono text-accent-text",
                   )}
                 >
-                  {run.ticketCode ?? gt`No ticket`}
+                  {code ?? gt`No ticket`}
                 </p>
                 <p className="min-w-0 truncate text-2xs text-label-tertiary">
-                  {titleWithoutCode(run.threadTitle, run.ticketCode)}
+                  {titleWithoutCode(run.threadTitle, code)}
                 </p>
               </div>
               <div role="cell" className="flex w-37.5 shrink-0 items-center gap-2">

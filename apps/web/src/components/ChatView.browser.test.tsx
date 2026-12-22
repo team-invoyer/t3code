@@ -23,6 +23,7 @@ import {
   TicketError,
   type TicketCommentsPage,
   type TicketDetail,
+  type TicketSummary,
   type TicketMergeResult,
   type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
@@ -550,36 +551,86 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
   await expect.element(box).toHaveValue("Quick question");
 });
 
-// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
-it("refreshTicketsToday makes the mounted plan reader read the plan again", async () => {
-  using _environment = installFakeEnvironment([]);
-  let reads = 0;
-  using _today = answerRpc(TICKET_WS_METHODS.ticketsToday, () => {
-    reads += 1;
-    return Effect.succeed([]);
-  });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  // An earlier test may have left the shared query pending, which only a refresh replaces.
-  await vi.waitFor(
-    () => {
-      if (reads === 0) refreshTicketsToday();
-      expect(reads).toBeGreaterThan(0);
-    },
-    { timeout: 10_000 },
-  );
-  const answered = reads;
+it.each([
+  ["Tickets", "/tickets", "KAS-120"],
+  // Listed for its open session only, not on the day's plan.
+  ["Today", "/today", "KAS-121"],
+])(
+  "%s shows the stage its ticket's page just read, without waiting for the next minute",
+  async (_page, path, code) => {
+    using _environment = installFakeEnvironment([]);
+    using invoyer = fakeInvoyer(6);
+    using _today = answerRpc(
+      TICKET_WS_METHODS.ticketsToday,
+      (input: { readonly withOpen?: boolean }) =>
+        Effect.succeed(
+          input.withOpen === true || path === "/tickets"
+            ? ([
+                {
+                  code,
+                  title: "Buyer journey",
+                  stage: invoyer.stage,
+                  stageLabel: null,
+                  blockedReason: null,
+                  project: null,
+                  severityLabel: null,
+                  dailyStatusLabel: null,
+                  finished: false,
+                },
+              ] satisfies TicketSummary[])
+            : [],
+        ),
+    );
+    const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+    await using screen = await openApp(path, router);
+    const link = () => screen.container.querySelector(`a[href="/tickets/${code}"]`);
+    // An earlier test may have left the shared list cached, which only a refresh replaces.
+    refreshTicketsToday();
+    await vi.waitFor(() => expect(link()?.textContent).toMatch(/6$/));
 
-  refreshTicketsToday();
-  await vi.waitFor(() => expect(reads).toBeGreaterThan(answered));
+    invoyer.stage = 7;
+    await userEvent.click(link()!);
+    await expect
+      .element(page.getByRole("textbox", { name: "Comment to the client" }))
+      .toBeVisible();
+    expect(invoyer.requests).toBe(1);
+    await act(() => router.history.back());
+    await vi.waitFor(() => expect(link()?.textContent).toMatch(/7$/));
+  },
+);
+
+// A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.
+// Tickets reads the plan alone, Today with the open sessions' tickets.
+it("refreshTicketsToday makes the mounted plan readers read the plan again", async () => {
+  using _environment = installFakeEnvironment([]);
+  const reads = { plan: 0, withOpen: 0 };
+  using _today = answerRpc(
+    TICKET_WS_METHODS.ticketsToday,
+    (input: { readonly withOpen?: boolean }) => {
+      reads[input.withOpen === true ? "withOpen" : "plan"] += 1;
+      return Effect.succeed([]);
+    },
+  );
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets"] }));
+  await using _app = await openApp("/tickets", router);
+  for (const [path, reader] of [
+    ["/tickets", "plan"],
+    ["/today", "withOpen"],
+  ] as const) {
+    await act(() => router.navigate({ to: path }));
+    // An earlier test may have left the shared query pending, which only a refresh replaces.
+    await vi.waitFor(
+      () => {
+        if (reads[reader] === 0) refreshTicketsToday();
+        expect(reads[reader], path).toBeGreaterThan(0);
+      },
+      { timeout: 10_000 },
+    );
+    const answered = reads[reader];
+
+    refreshTicketsToday();
+    await vi.waitFor(() => expect(reads[reader], path).toBeGreaterThan(answered));
+  }
 });
 
 it.each([

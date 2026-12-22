@@ -14,6 +14,7 @@ import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { localIsoDate } from "../tickets/ticketGroups";
 import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
+import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import type { PostOutcome } from "./TicketRail";
 import { TicketDetailView } from "./TicketDetailView";
 import {
@@ -30,15 +31,17 @@ const causeMessage = (cause: Cause.Cause<unknown>) => {
   return error instanceof Error ? error.message : String(error);
 };
 
-/** Refreshes today's cached list once per fresh detail whose stage the list does not show yet. */
+/** Refreshes today's cached lists once per fresh detail whose stage one of them does not show yet. */
 export function useTodayListStageSync(
   detail: TicketDetail | null,
   todayTickets: ReadonlyArray<TicketSummary> | null | undefined,
   refreshToday: () => void,
 ) {
   const syncedFor = useRef<TicketDetail | null>(null);
-  const listed = todayTickets?.find((ticket) => ticket.code === detail?.code);
-  const stale = detail !== null && listed !== undefined && listed.stage !== detail.stage;
+  const stale =
+    todayTickets?.some(
+      (ticket) => ticket.code === detail?.code && ticket.stage !== detail.stage,
+    ) === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the day plan, an external cache, when a fresh detail shows another stage
   useEffect(() => {
     // Once per detail fetch: a list that stays stale must not refetch in a loop.
@@ -124,8 +127,11 @@ function TicketDetailLoaded(props: {
 
   const coordinators = useTicketCoordinators();
   const ticket = detail._tag === "Success" ? detail.value : null;
-  const today = useTicketsToday(localIsoDate(useNowMs()), { withOpen: true });
-  useTodayListStageSync(ticket, today.tickets, today.refresh);
+  const date = localIsoDate(useNowMs());
+  // Tickets lists the day's plan alone; Today and the Part pages add the open sessions' tickets.
+  const planned = useTicketsToday(date).tickets ?? [];
+  const withOpen = useTicketsToday(date, { withOpen: true }).tickets ?? [];
+  useTodayListStageSync(ticket, [...planned, ...withOpen], refreshTicketsToday);
   return (
     <>
       <HarnessTopBar

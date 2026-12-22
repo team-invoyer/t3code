@@ -26,7 +26,7 @@ import {
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
-import { titleWithoutCode } from "./testingRun";
+import { codeInTitle, titleWithoutCode } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -44,8 +44,6 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-/** `harnessTaskCode`'s pattern, at the start of a title. */
-const TITLE_CODE = /^[A-Z]+-\d+(?:-\d+)?\b/;
 const NO_PULL_REQUESTS: never[] = [];
 
 /**
@@ -64,7 +62,7 @@ function useSessionTicketCode(threadRef: ScopedThreadRef | null, title: string):
       : scopeThreadRef(threadRef.environmentId, parentId),
     (shell) => shell && ticketCodeOf(shell),
   );
-  return own ?? parents ?? TITLE_CODE.exec(title)?.[0] ?? null;
+  return own ?? parents ?? codeInTitle(title);
 }
 
 /**
