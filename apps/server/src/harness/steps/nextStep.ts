@@ -7,6 +7,7 @@ import {
   TICKET_STAGE_VERIFIED_LIVE,
 } from "@t3tools/contracts/tickets";
 
+import type { BaseHold } from "../tickets/pullRequestBase.ts";
 import type { CutReason } from "../units/CutRuns.ts";
 
 type StepOf<K extends HarnessNextStep["kind"]> = Extract<HarnessNextStep, { readonly kind: K }>;
@@ -51,7 +52,7 @@ export interface ChatFacts {
     | null;
   /** Its own; null in all but one of the chats that have the same one. */
   readonly pullRequest:
-    | ({ readonly number: number } & Pick<
+    | ({ readonly number: number; readonly hold: BaseHold | null } & Pick<
         ThreadPullRequestSnapshot,
         | "state"
         | "isDraft"
@@ -62,7 +63,9 @@ export interface ChatFacts {
         | "deletions"
       >)
     | null;
-  /** Why its last turn failed for good, when Resolver told the owner. */
+  /** Its last turn ended with an error. */
+  readonly failed: boolean;
+  /** Why it failed for good, when Resolver told the owner. */
   readonly note: string | null;
   /** Set for a sub-session: the ticket or title of its coordinator, while that one is open. */
   readonly unit: { readonly reportsTo: string | null } | null;
@@ -85,13 +88,17 @@ function mergeStep({
 }: ChatFacts): StepOf<"merge"> | StepOf<"mergeBlocked"> | null {
   if (pullRequest === null || ticket?.stage === undefined || !mergeStage(ticket.stage)) return null;
   if (pullRequest.state !== "open" || pullRequest.isDraft) return null;
+  const { hold } = pullRequest;
+  if (hold !== null) return { kind: "mergeBlocked", pullRequest: pullRequest.number, ...hold };
   const reason =
     pullRequest.mergeability === "conflicting"
       ? "conflicts"
       : pullRequest.checksState === "failing"
         ? "checks"
         : null;
-  if (reason !== null) return { kind: "mergeBlocked", pullRequest: pullRequest.number, reason };
+  if (reason !== null) {
+    return { kind: "mergeBlocked", pullRequest: pullRequest.number, reason, on: null };
+  }
   const { additions, deletions } = pullRequest;
   return {
     kind: "merge",
@@ -143,6 +150,7 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
     kind: "stage",
     stage: ticket.stage,
     stageLabel: ticket.stageLabel ?? null,
+    failed: facts.failed,
     note: facts.note,
   };
 }

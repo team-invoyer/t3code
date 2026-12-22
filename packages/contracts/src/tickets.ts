@@ -8,6 +8,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
+import type { ThreadPullRequestLink } from "./threadPullRequest.ts";
 
 export const TICKET_WS_METHODS = {
   ticketsToday: "tickets.today",
@@ -148,14 +149,14 @@ export const TicketErrorReason = Schema.Literals([
 ]);
 export type TicketErrorReason = typeof TicketErrorReason.Type;
 
-/** Nothing was written (or, for reads, nothing could be read). */
+/** Nothing was written (or, for reads, nothing could be read). `detail` is what the owner reads. */
 export class TicketError extends Schema.TaggedError<TicketError>()("TicketError", {
   operation: Schema.String,
   reason: TicketErrorReason,
   detail: Schema.String,
 }) {
   override get message(): string {
-    return `Ticket ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 
@@ -204,6 +205,34 @@ export const TicketsPullRequestInput = Schema.Struct({
   threadId: Schema.String,
   number: Schema.Number,
 });
+/**
+ * A session's own pull request: the newest one it made or the owner linked, else the newest its
+ * agent linked or watches. One it has only because the host stacks the two is another session's.
+ * Of its own that build on each other the lowest open one comes first.
+ */
+export function ownPullRequest(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): ThreadPullRequestLink | undefined {
+  const made = links.filter(({ source }) => source === "created" || source === "manual");
+  const own = made.length > 0 ? made : links.filter(({ source }) => source === "agent");
+  let first = own.at(-1);
+  // As many steps down as there are links, so that two that name each other end.
+  for (const _ of own) {
+    const { host, repository, snapshot } = first!;
+    const below = own.find(
+      (link) =>
+        link !== first &&
+        link.host === host &&
+        link.repository === repository &&
+        link.snapshot?.state === "open" &&
+        link.snapshot.headBranch === snapshot?.baseBranch,
+    );
+    if (below === undefined) break;
+    first = below;
+  }
+  return first;
+}
+
 export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
 export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
 

@@ -8,6 +8,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   HARNESS_SESSIONS_WS_METHODS,
   type HarnessChatStep,
+  type HarnessNextStep,
   type HarnessNextSteps,
   isOwnersStep,
   waitsOnOwner,
@@ -169,6 +170,14 @@ const NO_STEP = Atom.make((): HarnessChatStep | null => null);
 
 export const useChatStep = (threadRef: ScopedThreadRef | null): HarnessChatStep | null =>
   useAtomValue(threadRef === null ? NO_STEP : chatStepAtom(threadKey(threadRef)));
+
+/** The chat draws its own card for these, and that card is the bar. */
+export const hasOwnCard = (step: HarnessNextStep) =>
+  step.kind === "request" && !["settings", "action"].includes(step.request);
+
+/** The bar says until when the chat is put aside and brings it back: T3's own line would repeat it. */
+export const barShowsAside = (chat: HarnessChatStep | null) =>
+  chat !== null && chat.asideUntil !== null && !hasOwnCard(chat.step);
 
 export const useChatSteps = (): ChatSteps => useAtomValue(chatStepsAtom);
 

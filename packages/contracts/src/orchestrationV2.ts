@@ -756,10 +756,13 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
 
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
+/** What reads like one of Resolver's own notes, the ones below included. */
+const LIKE_A_NOTE = /\[\s*(?:Resolver|Harness)\b/iu;
+
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent.
+ * start of a prompt, so those stay as sent, unless they carry a copy of a note.
  */
 export function withMessageSenderNote(
   message: {
@@ -782,7 +785,7 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[Resolver: this message came through Resolver's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
+  if (note === undefined || (LEADING_COMMAND.test(text) && !LIKE_A_NOTE.test(text))) return text;
   return text === "" ? note : `${note}\n\n${text}`;
 }
 

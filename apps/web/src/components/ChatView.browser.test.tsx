@@ -567,7 +567,7 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
     new TicketError({ operation: "postComment", reason: "rejected", detail: "Invoyer said no" }),
   );
   await post();
-  await expect.element(page.getByText(/^Not posted: .*Invoyer said no/u)).toBeVisible();
+  await expect.element(page.getByText("Not posted: Invoyer said no")).toBeVisible();
   await expect.element(box).toHaveValue("Quick question");
 });
 
@@ -2249,12 +2249,12 @@ it("Resolver session: its next step answers with a click, and only the owner's o
   ]);
 
   // Without words of its own the chat goes on from its ticket, or waits until the morning.
-  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 3);
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", failed: false, note: null }, 3);
   await userEvent.click(bar.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>
     expect(sent().map((command) => command.text)).toEqual(["Merge", "Continue"]),
   );
-  step({ kind: "stage", stage: 8, stageLabel: "In testing", note: null }, 4);
+  step({ kind: "stage", stage: 8, stageLabel: "In testing", failed: false, note: null }, 4);
   await userEvent.click(bar.getByRole("button", { name: "Later" }));
   await vi.waitFor(() =>
     expect(dispatchedCommands().map((command) => command.type)).toContain("thread.snooze"),
@@ -2263,6 +2263,61 @@ it("Resolver session: its next step answers with a click, and only the owner's o
 
   updateSteps([]);
   await expect.element(bar).not.toBeInTheDocument();
+});
+
+it("a ticket chat that was put aside says so once, with the time it comes back", async () => {
+  const until = "2099-01-01T09:00:00.000Z";
+  const ticketed: FakeThread = {
+    ...harnessThread("thread-put-aside", "KAS-162"),
+    issues: [invoyerLink("KAS-162")],
+    snoozedUntil: until,
+  };
+  const plain: FakeThread = { ...ticketed, id: ThreadId.make("thread-snoozed"), issues: [] };
+  using _environment = installFakeEnvironment([ticketed, plain], { acceptCommands: true });
+  using _invoyer = fakeInvoyer(8);
+  const stage = {
+    kind: "stage",
+    stage: 8,
+    stageLabel: "In testing",
+    failed: false,
+    note: null,
+  } as const;
+  const aside = chatStep(ticketed.id, stage, { asideUntil: until });
+  updateSteps([aside]);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${ticketed.id}`] }),
+  );
+  await using _screen = await openApp(`/${ENVIRONMENT_ID}/${ticketed.id}`, router);
+  const bar = page.getByRole("region", { name: "Next step" });
+  const line = page.getByRole("button", { name: "Wake now" });
+  await expect.element(bar.getByText(/^Put aside, \d+d left$/u)).toBeVisible();
+  await expect.element(line).not.toBeInTheDocument();
+
+  // Something new came in: the bar asks again, and only T3's line knows of the snooze.
+  updateSteps([chatStep(ticketed.id, stage)]);
+  await expect.element(line).toBeVisible();
+  // Its question has a card in place of the bar.
+  updateSteps([
+    chatStep(
+      ticketed.id,
+      { kind: "request", request: "questions", questions: 1, signoff: null },
+      { asideUntil: until },
+    ),
+  ]);
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(line).toBeVisible();
+
+  updateSteps([aside]);
+  await expect.element(line).not.toBeInTheDocument();
+  await userEvent.click(bar.getByRole("button", { name: "Bring back" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain("thread.unsnooze"),
+  );
+
+  // A chat without a ticket keeps T3's line.
+  updateSteps([chatStep(plain.id, stage, { asideUntil: until })]);
+  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${plain.id}` }));
+  await expect.element(line).toBeVisible();
 });
 
 it("a chat waiting for an account says so once, and asks for the owner once it no longer waits", async () => {
@@ -2313,7 +2368,9 @@ it("a chat waiting for an account says so once, and asks for the owner once it n
 
   // The supervisor let it go: nothing may promise any more that it goes on by itself.
   const note = "It stopped · No account may run it now.";
-  updateSteps([chatStep(thread.id, { kind: "stage", stage: 6, stageLabel: null, note })]);
+  updateSteps([
+    chatStep(thread.id, { kind: "stage", stage: 6, stageLabel: null, failed: true, note }),
+  ]);
   await expect.element(bar.getByText("Continue coding")).toBeVisible();
   await expect.element(bar.getByText(note)).toBeVisible();
   await expect.element(page.getByText("Usage limit reached")).toBeVisible();

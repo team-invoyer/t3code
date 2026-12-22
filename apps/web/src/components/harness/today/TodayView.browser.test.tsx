@@ -25,7 +25,7 @@ const chat = (id: string, code: string, step: HarnessNextStep): ChatAtStep => ({
 });
 const CHATS = [
   chat("t-1", "KAS-042", { kind: "request", request: "questions", questions: 2, signoff: null }),
-  chat("t-2", "NORD-121", { kind: "stage", stage: 4, stageLabel: null, note: null }),
+  chat("t-2", "NORD-121", { kind: "stage", stage: 4, stageLabel: null, failed: false, note: null }),
 ];
 
 const SESSIONS: ReadonlyArray<TodaySession> = [

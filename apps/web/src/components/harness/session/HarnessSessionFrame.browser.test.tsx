@@ -532,9 +532,11 @@ describe("Session frame", () => {
   });
 
   it.each([
-    ["the folder's current branch", null, "chore/INVR-597-version-check"],
-    ["its own worktree's recorded branch", "/wt/invr-596", "chore/INVR-596-harness-hello"],
-  ])("shows %s", async (_name, worktreePath, expected) => {
+    ["the folder's current branch", null, null, "chore/INVR-597-version-check"],
+    ["its own worktree's recorded branch", "/wt/invr-596", null, "chore/INVR-596-harness-hello"],
+    ["its open pull request's branch", null, "open", "chore/INVR-596-cart"],
+    ["the folder's branch once that is merged", null, "merged", "chore/INVR-597-version-check"],
+  ])("shows %s", async (_name, worktreePath, state, expected) => {
     const environmentId = EnvironmentId.make("env-1");
     const projectId = ProjectId.make("project-1");
     const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
@@ -548,7 +550,20 @@ describe("Session frame", () => {
             title: "INVR-596 Harness hello",
             branch: "chore/INVR-596-harness-hello",
             source: { creationSource: "web" },
-            pullRequests: [],
+            pullRequests:
+              state === null
+                ? []
+                : [
+                    {
+                      number: 1,
+                      source: "created",
+                      snapshot: { state, headBranch: "chore/INVR-596-cart", baseBranch: "main" },
+                    },
+                    // Another chat's, there because GitHub stacks the two.
+                    { number: 2, source: "stack", snapshot: { state: "open", headBranch: "x" } },
+                  ].toSorted((a, b) =>
+                    state === "open" ? a.number - b.number : b.number - a.number,
+                  ),
             lineage: { parentThreadId: null, relationshipToParent: null },
           } as never),
           Atom.initialValue(environmentThreadShells.threadWorkspaceAtom(threadRef), {
@@ -575,7 +590,12 @@ describe("Session frame", () => {
       },
     );
     function Branch() {
-      return <p data-branch="">{useHarnessSession(threadRef)?.branch}</p>;
+      const session = useHarnessSession(threadRef);
+      return (
+        <p data-branch="" data-pull-request={session?.pullRequest?.number ?? "none"}>
+          {session?.branch}
+        </p>
+      );
     }
     await using screen = await render(
       <RegistryContext value={registry}>
@@ -583,6 +603,8 @@ describe("Session frame", () => {
       </RegistryContext>,
       { router: false },
     );
-    expect(screen.container.querySelector("[data-branch]")?.textContent).toBe(expected);
+    const shown = screen.container.querySelector<HTMLElement>("[data-branch]")!;
+    expect(shown.textContent).toBe(expected);
+    expect(shown.dataset.pullRequest).toBe(state === null ? "none" : "1");
   });
 });

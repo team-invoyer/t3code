@@ -119,7 +119,7 @@ interface ThreadLifecycleInput {
   readonly activeThreadShell: EnvironmentThreadShell | null;
   /** The driver of the started thread's provider, which decides its goal controls. */
   readonly threadDriver: ProviderDriverKind | null;
-  /** The usage-limit recovery banner shows this snooze and its Wake now. */
+  /** The usage-limit recovery banner, or Resolver's bar, shows this snooze and its Wake now. */
   readonly limitRecoveryHoldsSnooze: boolean;
   readonly activeLatestRun: EnvironmentThreadShell["latestRun"];
   readonly activeProjectCwd: string | null;

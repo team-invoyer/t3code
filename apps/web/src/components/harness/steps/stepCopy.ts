@@ -139,15 +139,26 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
           .join(" "),
       };
     }
-    case "mergeBlocked":
+    case "mergeBlocked": {
+      const title = gt`Pull request ${{ number: step.pullRequest }} can’t be merged yet`;
+      if (step.on !== null) {
+        return {
+          title,
+          short: gt`Merge PR #${{ number: step.on }} first`,
+          detail: gt`It builds on pull request ${{ number: step.on }}, which must be merged first.`,
+        };
+      }
       return {
-        title: gt`Pull request ${{ number: step.pullRequest }} can’t be merged yet`,
+        title,
         short: gt`Fix the pull request`,
         detail:
           step.reason === "conflicts"
             ? gt`It has conflicts with the branch it goes into.`
-            : gt`Its checks failed.`,
+            : step.reason === "checks"
+              ? gt`Its checks failed.`
+              : gt`Its base is a branch that is already merged.`,
       };
+    }
     case "unblock":
       return {
         title: gt`Unblock this ticket`,
@@ -160,7 +171,11 @@ export function stepCopy(step: HarnessNextStep, gt: GT): StepCopy {
       return {
         title,
         short: title,
-        detail: step.note ?? gt`Taken from the ticket, which is at ${{ stage }}.`,
+        detail:
+          step.note ??
+          (step.failed
+            ? gt`Its last turn failed. Taken from the ticket, which is at ${{ stage }}.`
+            : gt`Taken from the ticket, which is at ${{ stage }}.`),
       };
     }
     case "done":

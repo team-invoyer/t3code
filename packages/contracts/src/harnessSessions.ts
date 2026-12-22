@@ -120,7 +120,10 @@ export const HarnessNextStep = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("mergeBlocked"),
     pullRequest: Schema.Number,
-    reason: Schema.Literals(["conflicts", "checks"]),
+    /** `mergedBase`: it goes into a branch that was merged already. */
+    reason: Schema.Literals(["conflicts", "checks", "buildsOn", "mergedBase"]),
+    /** For `buildsOn` the pull request whose branch it goes into, which is merged first. */
+    on: Schema.NullOr(Schema.Number),
   }),
   Schema.Struct({ kind: Schema.Literal("unblock"), reason: Schema.NullOr(Schema.String) }),
   /** The chat did not say: taken from the ticket's stage. */
@@ -128,7 +131,9 @@ export const HarnessNextStep = Schema.Union([
     kind: Schema.Literal("stage"),
     stage: Schema.Number,
     stageLabel: Schema.NullOr(Schema.String),
-    /** Why its last turn failed for good, when Resolver told the owner. */
+    /** Its last turn ended with an error. */
+    failed: Schema.Boolean,
+    /** Why it failed for good, when Resolver told the owner. */
     note: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal("done") }),

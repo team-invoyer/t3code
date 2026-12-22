@@ -127,30 +127,174 @@ const pullRequest = (snapshot: object = {}) => ({
   ] as never,
 });
 
-/** Each chat's kind of step, with `!` when it waits on the owner's side. */
-const kinds = (shells: ReadonlyArray<OrchestrationV2ThreadShell>, known: Partial<Known> = {}) =>
+const stepsOf = (shells: ReadonlyArray<OrchestrationV2ThreadShell>, known: Partial<Known> = {}) => [
+  ...chatSteps(
+    {
+      shells: new Map(shells.map((entry) => [entry.id, entry])),
+      turns: new Map(),
+      asked: new Map(),
+      tickets: new Map([["INVR-1", { stage: 8, stageLabel: "In testing", blockedReason: null }]]),
+      unreadable: new Set(),
+      settings: new Set(),
+      notices: [],
+      holds: () => false,
+      ...known,
+    },
+    NOW,
+  ),
+];
+/** Each chat's kind of step, or `aside`. */
+const kinds = (...input: Parameters<typeof stepsOf>) =>
   Object.fromEntries(
-    [
-      ...chatSteps(
-        {
-          shells: new Map(shells.map((entry) => [entry.id, entry])),
-          turns: new Map(),
-          asked: new Map(),
-          tickets: new Map([
-            ["INVR-1", { stage: 8, stageLabel: "In testing", blockedReason: null }],
-          ]),
-          unreadable: new Set(),
-          settings: new Set(),
-          notices: [],
-          holds: () => false,
-          ...known,
-        },
-        NOW,
-      ),
-    ].map(([id, chat]) => [id, chat.asideUntil === null ? chat.step.kind : "aside"]),
+    stepsOf(...input).map(([id, chat]) => [
+      id,
+      chat.asideUntil === null ? chat.step.kind : "aside",
+    ]),
   );
 
+const LAYERS = [
+  { number: 1, headBranch: "greet-check", baseBranch: "main" },
+  { number: 2, headBranch: "greet-two", baseBranch: "greet-check" },
+] as const;
+type Layer = Partial<(typeof LAYERS)[number]> & { readonly state?: string };
+
+/** The owner's two chats: pull request 2 goes into the branch of 1, and T3 linked both to both. */
+const stackedChats = (
+  options: {
+    readonly first?: Omit<Layer, "baseBranch">;
+    readonly second?: { readonly baseBranch?: string };
+    /** Without it the host stacks nothing, so each chat has only its own. */
+    readonly native?: boolean;
+    /** The first chat is archived, and T3 has not linked its pull request to the second yet. */
+    readonly alone?: boolean;
+    readonly reversed?: boolean;
+  } = {},
+) => {
+  const layers = [
+    { ...LAYERS[0], state: "open", ...options.first },
+    { ...LAYERS[1], state: "open", ...options.second },
+  ];
+  const link = ({ number, ...snapshot }: (typeof layers)[number], source: string) => ({
+    number,
+    host: "github.com",
+    repository: "team/app",
+    source,
+    linkedAt: "2026-12-22T09:00:00Z",
+    snapshot: {
+      isDraft: false,
+      mergeability: "mergeable",
+      syncedAt: "2026-12-22T09:00:00Z",
+      ...snapshot,
+    },
+    stack: options.native === false ? null : { kind: "native", number: 3, base: "main", layers },
+  });
+  const chat = (code: string, own: number) => {
+    const links = [
+      link(layers[own]!, "created"),
+      ...(options.native === false || options.alone === true
+        ? []
+        : [link(layers[1 - own]!, "stack")]),
+    ];
+    return shell(code, {
+      code,
+      pullRequests: (options.reversed === true ? links.toReversed() : links) as never,
+    });
+  };
+  const steps = stepsOf(
+    [...(options.alone === true ? [] : [chat("INVR-598", 0)]), chat("INVR-598-1", 1)],
+    {
+      tickets: new Map(
+        ["INVR-598", "INVR-598-1"].map((code) => [
+          code,
+          { stage: 9, stageLabel: null, blockedReason: null },
+        ]),
+      ),
+    },
+  );
+  return steps.map(([, { step }]) =>
+    step.kind === "merge"
+      ? `merge ${step.pullRequest}`
+      : step.kind === "mergeBlocked"
+        ? `${step.pullRequest} ${step.reason} ${step.on}`
+        : step.kind,
+  );
+};
+
 describe("chatSteps", () => {
+  it.each([{ reversed: false }, { reversed: true }])(
+    "each chat has its own pull request of a stack, and the upper one waits (%o)",
+    ({ reversed }) => {
+      assert.deepStrictEqual(stackedChats({ reversed }), ["merge 1", "2 buildsOn 1"]);
+      // Pull request 1 is merged, and GitHub pointed 2 at main.
+      const first = { state: "merged" };
+      assert.deepStrictEqual(stackedChats({ reversed, first, second: { baseBranch: "main" } }), [
+        "stage",
+        "merge 2",
+      ]);
+      // It did not: merging 2 would end in a branch that never reaches main again.
+      assert.deepStrictEqual(stackedChats({ reversed, first }), ["stage", "2 mergedBase null"]);
+    },
+  );
+
+  it("a merge lands every open layer below, so those count whatever their branches say", () => {
+    const second = { baseBranch: "main" };
+    assert.deepStrictEqual(stackedChats({ second }), ["merge 1", "2 buildsOn 1"]);
+    const first = { state: "merged" };
+    assert.deepStrictEqual(stackedChats({ first, second, alone: true }), ["merge 2"]);
+  });
+
+  it("a pull request waits for the one it goes into without a stack too", () => {
+    const native = false;
+    assert.deepStrictEqual(stackedChats({ native }), ["merge 1", "2 buildsOn 1"]);
+    assert.deepStrictEqual(stackedChats({ native, first: { state: "merged" } }), [
+      "stage",
+      "2 mergedBase null",
+    ]);
+    // A closed one holds nothing up, nor does a fork's branch that is called main as well.
+    assert.deepStrictEqual(stackedChats({ native, first: { state: "closed" } })[1], "merge 2");
+    assert.deepStrictEqual(
+      stackedChats({
+        native,
+        first: { headBranch: "main" as never },
+        second: { baseBranch: "main" },
+      })[1],
+      "merge 2",
+    );
+  });
+
+  it("a chat with only another's pull requests has none of its own", () => {
+    const linked = (source: string, number = 1) => ({
+      ...(pullRequest().pullRequests as ReadonlyArray<object>)[0],
+      source,
+      number,
+    });
+    const step = (...links: ReadonlyArray<object>) => {
+      const [chat] = stepsOf([shell("coord", { code: "INVR-1", pullRequests: links as never })]);
+      const { step: next } = chat![1];
+      return next.kind === "merge" ? next.pullRequest : next.kind;
+    };
+    assert.strictEqual(step(linked("stack")), "stage");
+    assert.strictEqual(step(linked("stack-dismissed")), "stage");
+    assert.strictEqual(step(linked("agent")), 1);
+    // What its agent only linked or watches comes after what the chat made or the owner linked.
+    assert.strictEqual(step(linked("created"), linked("agent", 7)), 1);
+    assert.strictEqual(step(linked("manual"), linked("agent", 7)), 1);
+    assert.strictEqual(step(linked("created"), linked("created", 7)), 7);
+    // Of two that build on each other the lower one goes first, then the other.
+    const chain = (state: string, baseBranch: string) => [
+      {
+        ...linked("created"),
+        snapshot: { state, headBranch: "a", baseBranch: "main", syncedAt: "1" },
+      },
+      {
+        ...linked("created", 2),
+        snapshot: { state: "open", headBranch: "b", baseBranch, syncedAt: "1" },
+      },
+    ];
+    assert.strictEqual(step(...chain("open", "a")), 1);
+    assert.strictEqual(step(...chain("merged", "main")), 2);
+  });
+
   it("a second chat on a ticket never hides the first one's question or pull request", () => {
     const first = (extra: object = {}) => shell("first", { code: "INVR-1", at: 1, ...extra });
     const second = (extra: object = {}) => shell("second", { code: "INVR-1", at: 5, ...extra });
@@ -588,6 +732,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 9,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       assert.deepStrictEqual(live.invoyer.asked, ["INVR-1", "INVR-1"]);
@@ -625,6 +770,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 8,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       yield* live.changed("coord", null);
@@ -634,6 +780,7 @@ describe("NextSteps", () => {
         kind: "stage",
         stage: 10,
         stageLabel: null,
+        failed: false,
         note: null,
       });
       yield* live.changed("coord", null);
@@ -672,10 +819,10 @@ describe("NextSteps", () => {
         "coord",
         shell("coord", { code: "INVR-1", status: "failed", latestRunRequestedAt: minute(31) }),
       );
-      assert.deepInclude(live.step("coord"), { note: null });
+      assert.deepInclude(live.step("coord"), { failed: true, note: null });
       // What an agent said in a turn that ended well is no reason why the chat stopped.
       yield* live.changed("coord", shell("coord", { code: "INVR-1" }));
-      assert.deepInclude(live.step("coord"), { kind: "stage", note: null });
+      assert.deepInclude(live.step("coord"), { kind: "stage", failed: false, note: null });
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 

@@ -16,6 +16,7 @@ const QUIET: ChatFacts = {
   ticket: null,
   pullRequest: null,
   unit: null,
+  failed: false,
   note: null,
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
@@ -39,6 +40,7 @@ const plan = (...statuses: ReadonlyArray<"pending" | "in_progress" | "completed"
 });
 const pullRequest = {
   number: 1,
+  hold: null,
   state: "open",
   isDraft: false,
   mergeability: "mergeable",
@@ -67,6 +69,7 @@ const stage = (at: number): HarnessNextStep => ({
   kind: "stage",
   stage: at,
   stageLabel: "In testing",
+  failed: false,
   note: null,
 });
 
@@ -156,6 +159,16 @@ const TABLE: ReadonlyArray<
     true,
   ],
   [
+    "5 but not one that builds on another",
+    {
+      wrapUp: wrapUp("Start the test now?"),
+      ticket: ticket(8),
+      pullRequest: { ...pullRequest, hold: { reason: "buildsOn", on: 2 } },
+    },
+    ASK,
+    true,
+  ],
+  [
     "5 a pull request with conflicts is not offered beside the question",
     {
       wrapUp: wrapUp("Start the test now?"),
@@ -209,13 +222,13 @@ const TABLE: ReadonlyArray<
   [
     "6 conflicts are named",
     { ticket: ticket(9), pullRequest: { ...pullRequest, mergeability: "conflicting" } },
-    { kind: "mergeBlocked", pullRequest: 1, reason: "conflicts" },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "conflicts", on: null },
     true,
   ],
   [
     "6 and so are failed checks",
     { ticket: ticket(9), pullRequest: { ...pullRequest, checksState: "failing" } },
-    { kind: "mergeBlocked", pullRequest: 1, reason: "checks" },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "checks", on: null },
     true,
   ],
   [
@@ -226,9 +239,15 @@ const TABLE: ReadonlyArray<
   ],
   ["8 the stage says what comes next", { ticket: ticket(5) }, stage(5), true],
   [
+    "8 after a turn that failed",
+    { ticket: ticket(5), failed: true },
+    { ...stage(5), failed: true } as HarnessNextStep,
+    true,
+  ],
+  [
     "8 with Resolver's word on why the chat stopped",
-    { ticket: ticket(5), note: "No account may run it now." },
-    { ...stage(5), note: "No account may run it now." } as HarnessNextStep,
+    { ticket: ticket(5), failed: true, note: "No account may run it now." },
+    { ...stage(5), failed: true, note: "No account may run it now." } as HarnessNextStep,
     true,
   ],
   [

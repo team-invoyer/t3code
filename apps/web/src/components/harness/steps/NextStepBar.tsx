@@ -1,16 +1,22 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { type HarnessNextStep, isOwnersStep } from "@t3tools/contracts/harnessSessions";
-import { T, useGT } from "gt-react";
+import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
+import { T, useGT, useMessages } from "gt-react";
 
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { useChatStep } from "./nextSteps";
+import { hasOwnCard, useChatStep } from "./nextSteps";
 import { StepActions } from "./stepActions";
 import { stepCopy } from "./stepCopy";
 
-/** The chat draws its own card for these, and that card is the bar. */
-const hasOwnCard = (step: HarnessNextStep) =>
-  step.kind === "request" && !["settings", "action"].includes(step.request);
+function AsideLabel({ until }: { readonly until: string }) {
+  const gt = useGT();
+  const messages = useMessages();
+  const now = `${useNowMinute()}:00.000Z`;
+  if (isIndefiniteSnooze(until) || Date.parse(until) <= Date.parse(now)) return gt`Put aside`;
+  return gt`Put aside, ${{ remaining: snoozeWakeLabel(until, { now }, messages) }} left`;
+}
 
 /** What comes next in this chat, always above its message box: amber when it is the owner's. */
 export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
@@ -64,11 +70,13 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
             done ? "text-success" : "text-label-secondary",
           )}
         >
-          {asideUntil === null
-            ? done
-              ? gt({ context: "state of a finished ticket" })`Done`
-              : gt`Nothing for you`
-            : gt`Put aside`}
+          {asideUntil !== null ? (
+            <AsideLabel until={asideUntil} />
+          ) : done ? (
+            gt({ context: "state of a finished ticket" })`Done`
+          ) : (
+            gt`Nothing for you`
+          )}
         </p>
         <p className="min-w-0 truncate text-harness-nav font-medium text-label-primary">{title}</p>
         {detail === null ? null : (

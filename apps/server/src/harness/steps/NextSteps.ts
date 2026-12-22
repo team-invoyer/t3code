@@ -14,10 +14,9 @@ import {
   type HarnessSignoff,
   isSubSession,
 } from "@t3tools/contracts/harnessSessions";
-import type { TicketErrorReason } from "@t3tools/contracts/tickets";
+import { ownPullRequest, type TicketErrorReason } from "@t3tools/contracts/tickets";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -35,6 +34,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { isSnoozed } from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
+import { baseHold, knownPullRequests } from "../tickets/pullRequestBase.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { CutRuns } from "../units/CutRuns.ts";
@@ -135,7 +135,7 @@ function lastActive(shells: Iterable<Shell>, keyOf: (shell: Shell) => string | n
 const ticketChats = (shells: Known["shells"]): ReadonlyMap<string, Shell> =>
   lastActive(shells.values(), ticketCodeOf);
 
-const pullRequestOf = (shell: Shell) => visibleThreadPullRequests(shell.pullRequests ?? []).at(-1);
+const pullRequestOf = (shell: Shell) => ownPullRequest(shell.pullRequests ?? []);
 /** Only chats on the same ticket can take a pull request's step from each other. */
 const pullRequestKey = (shell: Shell) => {
   const link = pullRequestOf(shell);
@@ -150,6 +150,9 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
   const chats = [...shells.values()].filter(isChat);
   const carriers = ticketChats(shells);
   const pullRequests = lastActive(shells.values(), pullRequestKey);
+  const others = knownPullRequests(
+    [...shells.values()].flatMap((shell) => shell.pullRequests ?? []),
+  );
   const running = (shell: Shell) =>
     shell.activeRunId !== null || (shell.activityRunStatus ?? null) !== null;
 
@@ -248,7 +251,16 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         pullRequest:
           link?.snapshot == null || pullRequests.get(pullRequestKey(shell) ?? "") !== shell
             ? null
-            : { number: link.number, ...link.snapshot },
+            : {
+                ...link.snapshot,
+                number: link.number,
+                hold: baseHold(
+                  { number: link.number, baseBranch: link.snapshot.baseBranch },
+                  link.stack?.layers ?? [],
+                  [...(link.stack?.layers ?? []), ...others(link)],
+                ),
+              },
+        failed: shell.status === "failed",
         note: noteOf(shell),
         unit: unit
           ? { reportsTo: root === undefined ? null : (ticketCodeOf(root) ?? root.title) }

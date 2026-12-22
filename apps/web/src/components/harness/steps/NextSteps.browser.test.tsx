@@ -3,6 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
 import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { page } from "vite-plus/test/browser";
@@ -85,7 +86,7 @@ const CHATS: ReadonlyArray<HarnessChatStep> = [
   chatStep("ask", ASK, { since: "2026-12-22T13:04:00.000Z" }),
   chatStep(
     "paused",
-    { kind: "stage", stage: 7, stageLabel: "Ready for testing", note: null },
+    { kind: "stage", stage: 7, stageLabel: "Ready for testing", failed: false, note: null },
     { since: "2026-12-22T12:45:00.000Z" },
   ),
   chatStep("busy", { kind: "working", plan: { step: 2, of: 4, name: "Write the price rules" } }),
@@ -258,6 +259,33 @@ describe("Next step", () => {
     expect(bar?.classList).toContain("bg-warning-subtle");
   });
 
+  it("a pull request that builds on another offers no Merge, and names the one before it", async () => {
+    const blocked = (reason: "buildsOn" | "mergedBase", on: number | null) =>
+      chatStep("ask", { kind: "mergeBlocked", pullRequest: 2, reason, on });
+    const chats = [blocked("buildsOn", 1)];
+    await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    const title = "Pull request 2 can’t be merged yet";
+    const detail = "It builds on pull request 1, which must be merged first.";
+    for (const name of ["waiting", "today"]) {
+      const row = place(name).querySelector("[data-harness-chat-step]")!;
+      expect(row.textContent).toContain(`${title} · ${detail}`);
+      expect(texts(row, "button")).toEqual(["Open chat"]);
+    }
+    expect(
+      place("sidebar").querySelector('[data-harness-sidebar-session="ask"]')?.textContent,
+    ).toContain("Merge PR #1 first");
+    const bar = () => place("chat").querySelector("[data-harness-next-step]");
+    expect(bar()?.textContent).toBe(`Your next step${title}${detail}`);
+    expect(page.getByRole("button", { name: "Merge" }).query()).toBeNull();
+
+    const late = [blocked("mergedBase", null)];
+    await screen.rerender(withChats(late, <FourPlaces chats={late} />));
+    expect(bar()?.textContent).toBe(
+      `Your next step${title}Its base is a branch that is already merged.`,
+    );
+  });
+
   it("draws an agent's words as text, keeps long ones inside, and leaves a question to its card", async () => {
     const long = `<b>Ship</b> ${"a very long question that goes on ".repeat(12)}?`;
     const bar = (step: HarnessNextStep, rest = {}) =>
@@ -280,10 +308,22 @@ describe("Next step", () => {
       bar({ kind: "request", request: "questions", questions: 2, signoff: null }),
     );
     await expect.element(region).not.toBeInTheDocument();
-    await screen.rerender(bar(ASK, { asideUntil: "2026-12-23T08:00:00.000Z" }));
-    await expect.element(region.getByText("Put aside")).toBeVisible();
+    await screen.rerender(bar(ASK, { asideUntil: INDEFINITE_SNOOZE_UNTIL }));
+    await expect.element(region.getByText("Put aside", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Bring back" })).toBeVisible();
     expect(page.getByRole("button", { name: "Start test" }).query()).toBeNull();
+
+    // A turn that failed leaves the step as it is, and says so.
+    await screen.rerender(
+      bar({ kind: "stage", stage: 1, stageLabel: "Not started", failed: true, note: null }),
+    );
+    await expect
+      .element(
+        region.getByText("Its last turn failed. Taken from the ticket, which is at 1 Not started."),
+      )
+      .toBeVisible();
+    await expect.element(region.getByText("Continue the brainstorm")).toBeVisible();
+    await expect.element(region.getByRole("button", { name: "Continue" })).toBeVisible();
   });
 
   it("never says that nothing waits before the server told it", async () => {

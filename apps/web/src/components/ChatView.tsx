@@ -8,7 +8,8 @@ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { CcdPlanCard } from "./chat/CcdPlanCard";
 import { NextStepBar } from "./harness/steps/NextStepBar";
-import { useChatStep } from "./harness/steps/nextSteps";
+import { barShowsAside, useChatStep } from "./harness/steps/nextSteps";
+import { ticketCodeOf } from "./harness/shell/sidebarSessions";
 import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
 import { pinnedPlan } from "../ccdTurn";
 import {
@@ -1324,6 +1325,7 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (activeThreadShell?.latestRun ?? null)
       : null;
+  const chatAtStep = useChatStep(isServerThread ? activeThreadRef : null);
   // The recovery banner offers Wake now for a snooze it set.
   const limitRecoveryHoldsSnooze = limitRecoveryOwnsSnooze({
     runId: limitRecoveryRun?.runId,
@@ -2989,7 +2991,12 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadShell,
     threadDriver: lockedProvider,
     activeLatestRun,
-    limitRecoveryHoldsSnooze,
+    limitRecoveryHoldsSnooze:
+      limitRecoveryHoldsSnooze ||
+      (!embedded &&
+        activeThreadShell !== null &&
+        ticketCodeOf(activeThreadShell) !== null &&
+        barShowsAside(chatAtStep)),
     activeProjectCwd,
     serverConfig,
     runtimeMode,
@@ -3133,7 +3140,7 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
-  const nextStep = useChatStep(isServerThread ? activeThreadRef : null)?.step;
+  const nextStep = chatAtStep?.step;
   // A session that gave up waiting keeps its failure code, and its notice must not promise more.
   const nextStepIsOwners = nextStep !== undefined && isOwnersStep(nextStep);
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
