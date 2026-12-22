@@ -96,6 +96,7 @@ export type HarnessQueryFields = Pick<
   | "sandbox"
   | "mcpServers"
   | "allowedTools"
+  | "hooks"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
 const appendRules = (
