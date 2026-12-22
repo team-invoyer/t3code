@@ -408,7 +408,12 @@ function judge(
     const cluster = args.findIndex((arg) =>
       names.some((name) => /^-\w$/.test(name) && /^-\w+$/.test(arg) && arg.endsWith(name[1]!)),
     );
-    const into = valueOf(...names) ?? (cluster < 0 ? undefined : args[cluster + 1]);
+    // `curl -O` and a plain `wget` write where the shell stands
+    const here =
+      tool === "wget"
+        ? files.length > 0
+        : tool === "curl" && args.some((arg) => /^(-\w*O\w*|--remote-name(-all)?)$/.test(arg));
+    const into = valueOf(...names) ?? (cluster >= 0 ? args[cluster + 1] : here ? "." : undefined);
     return into === undefined || into === "-" ? undefined : changed(into);
   }
   if (tool === "dd")

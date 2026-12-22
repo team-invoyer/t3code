@@ -37,7 +37,7 @@ const KEYWORDS = [
 // Private marks in a word: a substitution's number between NULs, a `$` that is plain text, and a
 // `$` outside quotes, whose value the shell splits at spaces.
 export const MARK = /\u0000(\d+)\u0000/g;
-export const LITERAL_DOLLAR = "\u0002";
+const LITERAL_DOLLAR = "\u0002";
 export const SPLIT_DOLLAR = "\u0003";
 export const MAX_DEPTH = 32;
 /** How many texts of one command are read: `x='eval "$x"; eval "$x"'` doubles at every level. */
@@ -65,6 +65,8 @@ export interface Simple {
   later: boolean;
   /** The subshells it runs in, outermost first; each has a working folder of its own. */
   subshells: ReadonlyArray<number>;
+  /** The subshell in its arguments: `bash <(…)`. */
+  opens?: number;
 }
 
 export interface Script {
@@ -349,6 +351,7 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
       current = fresh();
       at += 1;
     } else {
+      if (token.text === "(") current.opens = opened + 1;
       finish(token.text);
       if (token.text === "(") subshells = subshells.concat(++opened);
       if (token.text === ")") subshells = subshells.slice(0, -1);

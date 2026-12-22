@@ -381,12 +381,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     if (outside !== undefined) return yield* askOwner(threadId, command, hits, outside, ask);
     if (hits.length === 0) return undefined;
     const pairs = pairsOf(hits);
-    // a trusted host passes only commands that read
+    // a trusted host passes only commands that read; what a fetch writes here is judged above
+    const reads = hits.every((hit) => hit.reads) || destructive(command) === undefined;
     const allowed =
       readsGitOnly(command, hits) ||
       (hostKnown(hits) &&
-        (covered(threadId, pairs) ||
-          (destructive(command) === undefined && (yield* strangersIn(hits)).length === 0)));
+        (covered(threadId, pairs) || (reads && (yield* strangersIn(hits)).length === 0)));
     const hosts = hostsOf(hits);
     if (allowed) {
       yield* record({

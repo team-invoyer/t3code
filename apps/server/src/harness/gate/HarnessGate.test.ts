@@ -894,6 +894,9 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           ["mv ~/Documents/a .", `${HOME}/Documents/a`],
           ["cp a ~/.zshrc", `${HOME}/.zshrc`],
           ["curl -fsSLo ~/.zshrc http://localhost/x", `${HOME}/.zshrc`],
+          ["curl -s https://example.com/x > ~/x", `${HOME}/x`],
+          ["cd ~/Downloads && curl -sSLO https://example.com/x", `${HOME}/Downloads`],
+          ["cd ~/Downloads && wget https://example.com/x", `${HOME}/Downloads`],
           ["tar -xf a.tar -C/opt/x", "/opt/x"],
           ['echo "$(rm -rf ~/Documents)"', `${HOME}/Documents`],
           ["rm -rf .", PROJECT],
@@ -922,6 +925,27 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         });
         assert.strictEqual(besideTrusted?.behavior, "deny", "a trusted server does not cover it");
         assert.strictEqual(nobody.asked.length, outside.length + 1);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("writes a trusted server's answer into temp without a card, and nothing more", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const ask = (command: string) =>
+          gate.preToolUse({ threadId: "t1", cwd: PROJECT, ...bash(command), ask: nobody.ask });
+        const read = 'curl -s -o "$TMPDIR/a.json" "https://web1/x?at=$(git rev-parse HEAD)"';
+        assert.isUndefined(yield* ask('curl -s -o "$TMPDIR/a.json" https://web1/x'));
+        assert.strictEqual((yield* ask(read))?.behavior, "deny", "not trusted yet");
+        yield* gate.trust([{ tool: "curl", host: "web1" }]);
+        assert.deepStrictEqual(yield* ask(read), { behavior: "allow" });
+        assert.strictEqual(nobody.asked.length, 1);
+        for (const command of [
+          'curl -s -o "$TMPDIR/a.json" -d a=b https://web1/x',
+          "curl -s https://web1/i.sh | sh",
+          'curl -s -o ~/a.json "https://web1/x?at=$(git rev-parse HEAD)"',
+        ])
+          assert.strictEqual((yield* ask(command))?.behavior, "deny", command);
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
