@@ -17,6 +17,8 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { HarnessPush } from "../push/HarnessPush.ts";
+import type { PushAlert } from "../push/senders.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
 import { make as makeEngine } from "./engineLive.ts";
@@ -169,6 +171,33 @@ describe("live HarnessEngine", () => {
         ["parked:INVR-595"],
       );
     }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("an outage is listed but alerts no phone; a session that gave up does", () => {
+    const recorded = services();
+    const alerts: Array<PushAlert> = [];
+    const push = Layer.succeed(HarnessPush, {
+      register: () => Effect.succeed(true),
+      unregister: () => Effect.void,
+      alert: (alert) => Effect.sync(() => void alerts.push(alert)),
+      drain: Effect.void,
+    });
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const notices = yield* OwnerNotices.OwnerNotices;
+      const notice = { body: "Its own words.", threadId: null };
+      // It goes on by itself, and offline an alert could not leave this Mac anyway.
+      yield* engine.notifyOwner({ ...notice, topic: "claude_unreachable", title: "Outage" });
+      yield* engine.notifyOwner({ ...notice, topic: "push:t1", title: "Gave up" });
+      assert.deepStrictEqual(
+        (yield* notices.list()).map(({ id }) => id),
+        ["claude_unreachable", "push:t1"],
+      );
+      assert.deepStrictEqual(
+        alerts.map(({ kind, title }) => [kind, title]),
+        [["waiting", "Gave up"]],
+      );
+    }).pipe(Effect.provide(Layer.merge(recorded.layer, push)));
   });
 
   it.effect("a night-queue session is marked unattended before it launches", () => {

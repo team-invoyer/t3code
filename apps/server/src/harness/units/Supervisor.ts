@@ -1,4 +1,5 @@
 import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
+import { ACCOUNTS_DRY_TOPIC, CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -41,7 +42,6 @@ const FRESH_GROWTH = 0.1;
 const CHAIN_CAP = 3;
 const CHAIN_WINDOW_MS = 30 * 60 * 1000;
 
-const UNREACHABLE_TOPIC = "claude_unreachable";
 /** How long a thread cut off once, twice, ... in a row holds off; past the last it gives up. */
 const CUT_HOLD_MINUTES = [0, 2, 5, 15, 30];
 /**
@@ -190,7 +190,7 @@ const make = Effect.gen(function* () {
   const continueOn = (threadId: string) =>
     engine.sendMessage({ threadId, text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" });
 
-  const dryTopic = (threadId: string) => `accounts_dry:${threadId}`;
+  const dryTopic = (threadId: string) => `${ACCOUNTS_DRY_TOPIC}${threadId}`;
 
   /**
    * Every account is out: the thread continues by itself once one has room again. The router
@@ -278,7 +278,7 @@ const make = Effect.gen(function* () {
       noticed = false;
       return quietly(
         "withdrawing the outage notice",
-        engine.withdrawOwnerNotice(UNREACHABLE_TOPIC),
+        engine.withdrawOwnerNotice(CLAUDE_UNREACHABLE_TOPIC),
       );
     });
     while (true) {
@@ -314,7 +314,7 @@ const make = Effect.gen(function* () {
           yield* quietly(
             "telling that Claude is out of reach",
             engine.notifyOwner({
-              topic: UNREACHABLE_TOPIC,
+              topic: CLAUDE_UNREACHABLE_TOPIC,
               title: "No connection to Claude",
               body: "The sessions it cut off wait and continue by themselves once Claude can be reached again. Nothing is lost and there is nothing to do.",
               threadId: null,

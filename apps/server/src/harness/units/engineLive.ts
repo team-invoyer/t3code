@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
+import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -279,7 +280,8 @@ export const make = Effect.gen(function* () {
 
     notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
       yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
-      if (Option.isSome(push)) {
+      // Sessions an outage cut off go on by themselves, and offline no alert leaves this Mac.
+      if (Option.isSome(push) && item.topic !== CLAUDE_UNREACHABLE_TOPIC) {
         yield* push.value.alert(
           pushAlert("waiting", {
             title: item.title,

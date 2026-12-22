@@ -1,10 +1,11 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type {
-  HarnessOwnerCard,
-  HarnessSettingsCard,
-  HarnessWaitingServerItem,
+import {
+  type HarnessOwnerCard,
+  type HarnessSettingsCard,
+  type HarnessWaitingServerItem,
+  isNoticeWithoutDecision,
 } from "@t3tools/contracts/harnessWaiting";
 import { useGT } from "gt-react";
 
@@ -274,8 +275,9 @@ export function serverWaitingItems(
       case "notice":
         return {
           id: `notice:${item.id}`,
-          group: "coding",
-          filter: "questions",
+          ...(isNoticeWithoutDecision(item.id)
+            ? { group: "setup", filter: "setup" }
+            : { group: "coding", filter: "questions" }),
           icon: "question",
           ticket: item.threadId === null ? null : ticketOf(item.threadId),
           title: item.title,
