@@ -252,7 +252,10 @@ function ClaudeSection() {
           {(choice) => <ClaudeModelSelect choice={choice} onChange={client.setClaudeModel} />}
         </NotServed>
       </Row>
-      <Row label={gt`MCP servers`} note={gt`See which MCP servers failed, and turn one off.`}>
+      <Row
+        label={gt`MCP servers`}
+        note={gt`See which MCP servers failed, and turn off or remove one.`}
+      >
         <span className="flex shrink-0 items-center gap-2" data-harness-mcp-servers="">
           {mcpFailed ? <HarnessDot tone="warning" /> : null}
           <Link to="/settings/tools" className="text-accent-text hover:underline">

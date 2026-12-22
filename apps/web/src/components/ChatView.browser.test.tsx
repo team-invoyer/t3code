@@ -7,6 +7,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   WS_METHODS,
+  type McpGatewayServers,
   type OrchestrationV2ThreadLaunchInput,
   type ThreadIssueLink,
   type VcsStatusStreamEvent,
@@ -687,6 +688,19 @@ it("the MCP warning leads from Settings to the failed server, and goes once that
     ({ patch }: { readonly patch: ServerSettingsPatch }) =>
       Effect.sync(() => updateServerSettings(patch)),
   );
+  using _servers = answerRpc(WS_METHODS.mcpGatewayServers, () =>
+    Effect.succeed({
+      enabled: false,
+      servers: [
+        {
+          name: "linear",
+          summary: "https://mcp.linear.app/mcp",
+          signIn: "signed-out",
+          unavailable: "labs-off",
+        },
+      ],
+    } satisfies McpGatewayServers),
+  );
   using _styles = await appStyles();
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
@@ -701,11 +715,19 @@ it("the MCP warning leads from Settings to the failed server, and goes once that
   const row = "[data-harness-mcp-servers]";
   const link = page.getByRole("link", { name: "MCP servers →" });
   await expect.element(link).toBeVisible();
+  await expect
+    .element(page.getByText("See which MCP servers failed, and turn off or remove one."))
+    .toBeVisible();
   await vi.waitFor(() => expect([warned(sidebar), warned(row)]).toEqual([true, true]));
 
   await userEvent.click(link);
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/tools"));
   await expect.element(page.getByText("Failed to start in", { exact: false })).toBeVisible();
+  // Resolver keeps no Labs page, where the gateway is switched on.
+  await expect
+    .element(page.getByText("The MCP gateway is off, so sign-ins don't work here."))
+    .toBeVisible();
+  expect(document.querySelector('a[href^="/settings/labs"]')).toBeNull();
   await userEvent.click(page.getByRole("button", { name: "Remove paper from Resolver" }));
   await userEvent.click(
     page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }),

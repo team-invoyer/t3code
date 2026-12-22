@@ -18,7 +18,7 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -60,7 +60,7 @@ import {
   configOf,
   formatAgentSourcesCompact,
   formatAgentSourcesDetail,
-  gatewayOffImpact,
+  gatewayOffBlocksSignIn,
   groupMcpServers,
   isAgentMcpServerInT3,
   mcpServerNote,
@@ -510,15 +510,17 @@ function McpServerRows({
     );
   }
 
-  const offImpact = gatewayOffImpact(query.data.enabled, query.data.servers);
+  const gatewayOff = gatewayOffBlocksSignIn(query.data.enabled, query.data.servers);
   const { groups, showGroupHeaders } = groupMcpServers(query.data.servers);
   const gridCols = canManage ? TOOLS_GRID_ACTIONS : TOOLS_GRID_READONLY;
-  const hasTopBanner = offImpact !== null || editDisabledReason !== undefined;
+  const hasTopBanner = gatewayOff || editDisabledReason !== undefined;
 
   return section(
     <>
-      {offImpact !== null ? (
-        <McpGatewayOffRow environmentId={environmentId} impact={offImpact} />
+      {gatewayOff ? (
+        <p className="px-4 py-2.5 text-xs text-muted-foreground first:rounded-t-xl">
+          <T>The MCP gateway is off, so sign-ins don't work here.</T>
+        </p>
       ) : null}
       {notice}
       <div className="@container/tools-table">
@@ -580,37 +582,6 @@ function McpServerRows({
         </div>
       </div>
     </>,
-  );
-}
-
-function McpGatewayOffRow({
-  environmentId,
-  impact,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly impact: "sign-in-and-use" | "sign-in" | "use";
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 first:rounded-t-xl">
-      <p className="min-w-0 text-xs text-muted-foreground">
-        {impact === "sign-in" ? (
-          <T>The MCP gateway is off, so you can't sign in here.</T>
-        ) : impact === "use" ? (
-          <T>The MCP gateway is off, so agents don't use these sign-ins.</T>
-        ) : (
-          <T>The MCP gateway is off. Turn it on in Labs to use sign-ins here.</T>
-        )}
-      </p>
-      <Button
-        variant="outline"
-        size="sm"
-        render={
-          <Link to="/settings/labs" search={{ machine: environmentId }} hash="mcp-gateway-beta" />
-        }
-      >
-        <T>Open Labs</T>
-      </Button>
-    </div>
   );
 }
 
