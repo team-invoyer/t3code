@@ -59,6 +59,16 @@ describe("parseHandoff", () => {
     assert.strictEqual(real.nextAction, "none yet, then deploy");
   });
 
+  it("lists no parked question once the owner answered them", () => {
+    const parked = (value: string) =>
+      parseHandoff(`<p><strong>Parked Questions:</strong> ${value}</p>`).parked;
+    const answered = "ANSWERED 2026-12-22 by Karolis: users who may tick are managers and sales";
+    assert.deepStrictEqual(parked(answered), []);
+    assert.deepStrictEqual(parked(`none open. ${answered}`), []);
+    const both = `open: CSV or XLSX? ${answered}`;
+    assert.deepStrictEqual(parked(both), [both]);
+  });
+
   it("reads the coding-start confirmation from CURRENT STATE only", () => {
     const confirmed = (authorization: string, history = "") =>
       parseHandoff(
@@ -67,7 +77,17 @@ describe("parseHandoff", () => {
     assert.isTrue(confirmed("Confirmed; owner said Start coding, 2026-12-21"));
     assert.isTrue(confirmed("Coding-start confirmation: Confirmed; owner said Start coding"));
     assert.isTrue(confirmed("coding-start confirmed 2026-12-21"));
+    // A coordinator's own words, INVR-598.
+    assert.isTrue(
+      confirmed("Coding-start confirmation CONFIRMED 2026-12-22 (owner: Start coding, scope)"),
+    );
+    assert.isTrue(confirmed("Coding-start confirmation \u2014 confirmed 2026-12-22"));
     assert.isFalse(confirmed("Coding-start confirmation: Pending"));
+    assert.isFalse(confirmed("Coding-start confirmation PENDING"));
+    assert.isFalse(confirmed("Coding-start confirmation NOT confirmed"));
+    assert.isFalse(confirmed("Coding-start NOT confirmed yet"));
+    assert.isFalse(confirmed("Coding-start confirmation: Confirmed / Pending / Unknown"));
+    assert.isFalse(confirmed("Confirmed / Pending / Unknown; the owner's words"));
     assert.isFalse(confirmed("Unknown"));
     assert.isFalse(confirmed("Unconfirmed"));
     assert.isFalse(
