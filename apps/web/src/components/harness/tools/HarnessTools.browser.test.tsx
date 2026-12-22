@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { NewSessionScreen } from "../new-session/NewSessionScreen";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
 import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
@@ -283,4 +284,19 @@ describe("Resolver tool screens", () => {
     await userEvent.click(page.getByRole("button", { name: "Start" }));
     await vi.waitFor(() => expect(startRun).toHaveBeenCalledWith("c3"));
   });
+
+  it("shows the next run of a scheduled task in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using screen = await render(withSource({}, <ScheduledScreen />));
+      await expect.element(page.getByText("Weekly testing of checkout")).toBeVisible();
+      return screen.container.querySelector("[data-scheduled-next-run]")?.textContent;
+    }));
+
+  it("says since when a command runs in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using _screen = await render(withSource({}, <RunPreviewScreen />));
+      const since = page.getByText(/running since/).first();
+      await expect.element(since).toBeVisible();
+      return since.element().textContent;
+    }));
 });

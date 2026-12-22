@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { AccountsPage } from "./AccountsPage";
 import { HarnessAccountsClientContext, type HarnessAccountsClient } from "./harnessAccountsClient";
 
@@ -94,6 +95,34 @@ describe("Accounts & usage", () => {
     await userEvent.click(page.getByRole("button", { name: "Add account" }));
     await expect.element(page.getByPlaceholder("sk-ant-oat01-…")).toHaveValue("");
   });
+
+  it("says when a limit resets today in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+      vi.setSystemTime(new Date("2026-12-22T14:00:00"));
+      const resetsAt = Date.parse("2026-12-22T17:40:00") / 1000;
+      const soon: HarnessAccountView = {
+        ...MAIN,
+        meter: { ...MAIN.meter, fiveHour: { utilization: 0.96, resetsAt }, sevenDay: null },
+      };
+      const client: HarnessAccountsClient = {
+        accounts: { kind: "ready", value: { accounts: [soon], switchAt: 0.98, rolloverAt: 0.8 } },
+        add: async () => soon,
+        remove: async () => undefined,
+        setIdentity: async () => undefined,
+        markSignedIn: null,
+      };
+      await using screen = await render(
+        <HarnessAccountsClientContext.Provider value={client}>
+          <AccountsPage />
+        </HarnessAccountsClientContext.Provider>,
+      );
+      // The headline and the meter both say it.
+      const resets = screen.container.textContent?.match(/resets \d+:\d\d(\s[AP]M)?/g) ?? [];
+      expect(resets).toHaveLength(2);
+      expect(resets[0]).toBe(resets[1]);
+      return resets[0];
+    }));
 
   it("offers Signed in again on a signed-out account only, to the owner", async () => {
     const markSignedIn = vi.fn(async (_accountId: string) => undefined);
