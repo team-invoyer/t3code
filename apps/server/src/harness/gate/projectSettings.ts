@@ -138,6 +138,10 @@ function folders(cwd: string, home: string): Array<string> {
   return found;
 }
 
+/** The text of the owner's own Claude settings, which every session loads. */
+export const userSettings = (home: string): string | undefined =>
+  read(NodePath.join(home, ".claude", "settings.json"));
+
 /** Everything in and above `cwd` the CLI would load that can change what runs, in a fixed order. */
 export function scan(cwd: string, home: string = NodeOS.homedir()): Array<SettingsSource> {
   const sources: Array<SettingsSource> = [];

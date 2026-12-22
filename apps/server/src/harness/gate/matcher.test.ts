@@ -1133,7 +1133,7 @@ describe("gate trust", () => {
         "git ls-remote origin",
         "git -C repo fetch --prune origin main",
       ],
-      (command) => readsGitOnly(command, gateHits(command)),
+      (command) => readsGitOnly(gateHits(command)),
     ));
 
   it("other git commands and other servers still ask", () => {
@@ -1144,11 +1144,12 @@ describe("gate trust", () => {
         "git clone git@github.com:a/b.git",
         "git fetch --all",
         "git fetch origin; ssh forge@web1 uptime",
+        "git fetch origin; g=git; $g push -f origin main",
       ],
-      (command) => !readsGitOnly(command, gateHits(command)),
+      (command) => !readsGitOnly(gateHits(command)),
     );
-    assert.isFalse(readsGitOnly("ls", []), "nothing to exempt");
-    assert.isFalse(readsGitOnly("git fetch", [hit("ssh", "web1")]));
+    assert.isFalse(readsGitOnly([]), "nothing to exempt");
+    assert.isFalse(readsGitOnly([hit("ssh", "web1")]));
   });
 
   it("a local database client behind a variable is read as that client", () => {
