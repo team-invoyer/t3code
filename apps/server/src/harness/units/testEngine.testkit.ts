@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -10,7 +11,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ServerConfig } from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
-import { AccountRouter, layer as accountRouterLayer } from "../accounts/AccountRouter.ts";
+import {
+  AccountRouter,
+  AccountStoreError,
+  layer as accountRouterLayer,
+} from "../accounts/AccountRouter.ts";
 import type { Choice } from "../accounts/router.ts";
 import { ClaudeReach } from "./ClaudeReach.ts";
 import type { CutReason, CutRun } from "./CutRuns.ts";
@@ -38,6 +43,20 @@ const recordingCuts = () => {
   const stored: Array<string> = [];
   const continuedAt: Array<number> = [];
   const released: Array<string> = [];
+  /** What fails until the test mends it: reading accounts or a chat's runs, or starting a turn. */
+  const broken = new Set<"accounts" | "chat" | "start">();
+  /** How long starting a turn takes. */
+  const start = { takes: Duration.zero };
+  /** What else happens while an account is being chosen. */
+  const choosing = { meanwhile: Effect.void as Effect.Effect<void> };
+  /** The runs asked to go on, as each start begins. */
+  const starting: Array<string> = [];
+  const unless = <A>(part: "accounts" | "chat" | "start", effect: Effect.Effect<A>) =>
+    Effect.suspend((): Effect.Effect<A, HarnessEngineError> =>
+      broken.has(part)
+        ? Effect.fail(new HarnessEngineError({ operation: part, detail: "broken" }))
+        : effect,
+    );
   let changed = Deferred.makeUnsafe<void>();
   const touch = () => {
     Deferred.doneUnsafe(changed, Exit.void);
@@ -59,6 +78,10 @@ const recordingCuts = () => {
     lastFailed,
     continuedAt,
     released,
+    broken,
+    start,
+    starting,
+    choosing,
     touch,
     /** Waits until what was recorded, an owner notice included, satisfies `done`. */
     until: Effect.fn("recordingCuts.until")(function* (done: () => boolean) {
@@ -66,20 +89,38 @@ const recordingCuts = () => {
     }),
     engine: {
       cutStanding: (run: CutRun) =>
-        record(asked, run).pipe(Effect.as(standing.get(run.runId) ?? ("ready" as const))),
+        record(asked, run).pipe(
+          Effect.andThen(
+            unless(
+              "chat",
+              Effect.sync(() => standing.get(run.runId) ?? ("ready" as const)),
+            ),
+          ),
+        ),
       lastFailedRun: (threadId: string) =>
-        Effect.sync(() =>
-          lastFailed.has(threadId) ? lastFailed.get(threadId)! : `${threadId}-run`,
+        unless(
+          "chat",
+          Effect.sync(() =>
+            lastFailed.has(threadId) ? lastFailed.get(threadId)! : `${threadId}-run`,
+          ),
         ),
       continueCut: (run: CutRun, reason: CutReason) =>
-        Clock.currentTimeMillis.pipe(
-          Effect.tap((now) =>
-            Effect.sync(() => {
-              continuedAt.push(now);
-              reasons.push(reason);
-            }),
+        record(starting, run).pipe(
+          Effect.andThen(
+            unless(
+              "start",
+              Effect.suspend(() => Effect.sleep(start.takes)).pipe(
+                Effect.andThen(Clock.currentTimeMillis),
+                Effect.tap((now) =>
+                  Effect.sync(() => {
+                    continuedAt.push(now);
+                    reasons.push(reason);
+                  }),
+                ),
+                Effect.andThen(record(continued, run)),
+              ),
+            ),
           ),
-          Effect.andThen(record(continued, run)),
         ),
       releaseCut: (run: CutRun) => record(released, run),
     },
@@ -240,6 +281,10 @@ export const supervisorLayerTest = (
             yield* router.setWaiting(threadId, needs, cut);
           }),
           chooseFor: Effect.fn("AccountRouter.chooseFor")(function* (needs) {
+            if (recorded.cuts.broken.has("accounts")) {
+              return yield* new AccountStoreError({ operation: "read", detail: "broken" });
+            }
+            yield* recorded.cuts.choosing.meanwhile;
             const choice = yield* router.chooseFor(needs);
             recorded.cuts.chosen.push(choice._tag);
             recorded.cuts.touch();

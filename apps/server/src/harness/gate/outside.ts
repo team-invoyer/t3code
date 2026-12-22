@@ -7,6 +7,7 @@ import {
   filledIn,
   given,
   inside,
+  interpreted,
   isDevice,
   lookup,
   marks,
@@ -20,6 +21,7 @@ import {
   SHELLS,
   split,
   SPLIT_DOLLAR,
+  within,
   type Simple,
   type State,
   type WorkRoots,
@@ -42,7 +44,7 @@ export interface OutsideChange {
 
 const SENDS_ELSEWHERE = "It changes where git sends this project's code.";
 /** The values of git's own options, which stand before its command: `git -c a.b=c remote …`. */
-const GIT_VALUES = String.raw`(?:\S*[=/.]\S* )*`;
+const GIT_VALUES = String.raw`(?:[^\s=/.]*[=/.]\S* )*`;
 /** The settings that say where a push goes. */
 const GIT_ADDRESS = String.raw`(?:(?:remote|url|include|includeif)\.|core\.(?:sshcommand|gitproxy)\b)`;
 
@@ -53,6 +55,16 @@ const GIT_ADDRESS = String.raw`(?:(?:remote|url|include|includeif)\.|core\.(?:ss
 const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]> = [
   [/^gh$/, /^pr merge\b/, "It merges a pull request."],
   [/^gh$/, /^[\w-]+ delete\b/, "It deletes something on GitHub."],
+  [/^gh$/, /^gist (create|edit)\b/, "It publishes files as a gist on GitHub."],
+  [/^gh$/, /^repo create\b/, "It creates a repository on GitHub."],
+  [
+    /^gh$/,
+    /^repo (edit|rename|archive|unarchive)\b/,
+    "It changes a repository's settings on GitHub.",
+  ],
+  [/^gh$/, /^workflow (run|enable|disable)\b/, "It runs or changes a workflow on GitHub."],
+  [/^gh$/, /^release (create|edit|upload)\b/, "It publishes or changes a release on GitHub."],
+  [/^gh$/, /^(secret|variable) (set|remove)\b/, "It changes secrets or variables on GitHub."],
   [
     /^gh$/,
     /^api\b.*(\s|--method=|-X)(POST|PUT|PATCH|DELETE)\b/is,
@@ -65,20 +77,27 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
     "It changes something on GitHub.",
   ],
   [/^gh$/, /^api graphql\b.*\bmutation\b/s, "It changes something on GitHub."],
+  // `--dry-run` only tries, unless it is told `false`
   [
-    /^(npm|pnpm|yarn|bun)$/,
-    /^(npm )?(un)?publish\b(?!.*--dry-run)/s,
+    /^(npm|pnpm|yarn|bun|cargo|uv|poetry|deno)$/,
+    /^(npm )?(un)?publish\b(?!(?!.*\bfalse\b).*\s--dry-run(\s|$))/s,
     "It publishes or withdraws a package.",
   ],
-  [/^crontab$/, /^(?!.*(^|\s)-l\b)/s, "It changes your scheduled jobs."],
+  [/^(gem|cargo)$/, /^(push|yank)\b/, "It publishes or withdraws a package."],
+  [/^(twine|python[0-9.]*)$/, /^(twine )?upload( |$)/, "It publishes or withdraws a package."],
+  [
+    /^(docker|podman)$/,
+    /^((image |manifest |compose (?!.*\b(exec|run)\b)(\S+ )*)?push\b|(buildx )?build\b.*\s--push\b)/s,
+    "It publishes a container image.",
+  ],
+  [/^crontab$/, /^/, "It changes your scheduled jobs."],
   [
     /^launchctl$/,
     /^(boot|load|unload|remove|submit|start|stop|kill|kickstart|enable|disable|setenv|unsetenv|reboot)/,
     "It changes background services on this Mac.",
   ],
   [/^defaults$/, /^(write|delete|rename|import)\b/, "It changes settings on this Mac."],
-  // `-0`, `-l` and `-s` only look
-  [/^(killall|pkill)$/, /^(?!.*(^|\s)-[0ls]\b)/s, "It stops programs by name."],
+  [/^(killall|pkill)$/, /^/, "It stops programs by name."],
   [/^kill$/, /(^|\s)-\S+ -1$/, "It stops every program you run."],
   [
     /^diskutil$/,
@@ -97,11 +116,22 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
     SENDS_ELSEWHERE,
   ],
 ];
+/**
+ * What only looks, exactly as it is written: these programs take what follows a name for another
+ * name, and `pkill -l` prints what it stops.
+ */
+const ONLY_LOOKS =
+  /^(?:killall (?:-l|-[0s] [^-].*)|pkill -0 .*|crontab (?:-l|-u \S+ -l|-l -u \S+))$/s;
+/** They only print their help when they are asked for it, whatever else they are told. */
+const PRINTS_HELP = /^(?:gh|npm|pnpm|yarn|bun|docker|podman|cargo|gem|twine|uv|poetry|deno)$/;
 /** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
 const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
 
 function acts(tool: string, args: ReadonlyArray<string>): OutsideChange | undefined {
-  if (args.includes("--help")) return undefined;
+  // the value of an option is no question for help: `gh repo create x --description --help`
+  const asksHelp = args.at(-1) === "--help" && !args.at(-2)?.startsWith("-");
+  if ((PRINTS_HELP.test(tool) && asksHelp) || ONLY_LOOKS.test([tool, ...args].join(" ")))
+    return undefined;
   const kept = args.filter(
     (arg, index) => !NAMES_PLACE.test(arg) && !NAMES_PLACE.test(args[index - 1] ?? ""),
   );
@@ -129,7 +159,7 @@ const WRITES_TO: Readonly<Record<string, ReadonlyArray<string>>> = {
   sort: ["-o", "--output"],
 };
 const EDITORS = ["sed", "perl"];
-const CODE = /^(python[0-9.]*|node|bun|deno|ruby|php)$/;
+const CODE = /^(python[0-9.]*|node|nodejs|bun|deno|ruby|php|perl)$/;
 const WRAPPERS = [
   "sudo",
   "doas",
@@ -159,10 +189,14 @@ const IN_PLACE = /^(-[nprslaeEu0-9]*i|--in-place)/;
 // Inline code: a call that writes or deletes, given a path that is written out.
 const LITERAL = String.raw`[rbfu]?(['"\x60])([^'"\x60\n]+)\1`;
 const FS = String.raw`(?:\b(?:os|shutil|fs|fsp|fsPromises|promises|File|FileUtils)|require\([^()]*\)(?:\.promises)?)\.`;
-const CODE_DELETES = new RegExp(
-  String.raw`(?:${FS}(?:remove|unlink|rmdir|removedirs|rm|rm_rf|delete)(?:Sync)?|\b(?:rmtree|rmSync|unlinkSync|rmdirSync|unlink))\(\s*${LITERAL}`,
-  "g",
-);
+/** A string of the code, by its number, once `strings` has taken it out. */
+const TAKEN = String.raw`\u0001(\d+)\u0001`;
+/** A delete, up to the path it is given: `unlink("x")`, `rm_rf "x"`, `rmtree(path="x")`. */
+const DELETE_CALL = String.raw`(?:${FS}(?:remove|unlink|rmdir|removedirs|rm|rm_rf|delete)(?:Sync)?|\b(?:rmtree|rmSync|unlinkSync|rmdirSync|unlink))(?:\(\s*|\s+|(?=\u0001))(?:\w+\s*=\s*)?`;
+const CODE_DELETES = [
+  new RegExp(String.raw`${DELETE_CALL}${TAKEN}(\s*\+)?`, "g"),
+  new RegExp(String.raw`${TAKEN}()\.(?:unlink|rmdir)\(`, "g"),
+];
 const CODE_WRITES = [
   String.raw`(?:${FS}(?:mkdir|makedirs|truncate|chmod|chown|rename|replace|move|write|utimes)(?:Sync)?|\b(?:writeFile|appendFile|mkdir|createWriteStream|chmod|rename)(?:Sync)?|\bfile_put_contents)\(\s*${LITERAL}`,
   String.raw`\bopen(?:Sync)?\(\s*${LITERAL}\s*,\s*(?:mode\s*=\s*)?['"][^'"]*[wax+]`,
@@ -174,6 +208,25 @@ const PATH_WRITES = new RegExp(
 );
 
 const REMOVES = /unlink|rmdir|rmtree|remove|\brm|delete/;
+
+/** The home folder, as inline code says it. */
+const CODE_HOME = [
+  String.raw`(?:\bpathlib\.)?\bPath\.home\(\)`,
+  String.raw`(?:require\((?:'(?:node:)?os'|"(?:node:)?os")\)\.|\bos\.|\b)homedir\(\)`,
+  String.raw`\bDir\.home\b`,
+  String.raw`\bprocess\.env\.HOME\b`,
+  String.raw`(?:\bos\.environ(?:\.get)?|\b(?:os\.)?getenv|\bprocess\.env|\bENV(?:\.fetch)?|\$_(?:SERVER|ENV))[\[(]\s*(?:'HOME'|"HOME")\s*[\])]`,
+].join("|");
+/** Calls that give back the path they are given. */
+const SAME_PATH = String.raw`\b(?:(?:pathlib\.)?Path|str|(?:os\.)?fspath|(?:os\.path\.)?(?:expanduser|abspath|realpath)|path\.(?:resolve|normalize)|File\.expand_path)`;
+/** Calls that run a shell command or a program. */
+const CODE_RUNS = String.raw`\b(?:os\.(?:system|popen)|subprocess\.\w+|system|shell_exec|passthru|exec(?:File)?(?:Sync)?|spawn(?:Sync)?|check_call|check_output|Popen)\(\s*`;
+const RUNS_TEXT = new RegExp(String.raw`${CODE_RUNS}${TAKEN}\s*[,)]`, "g");
+const RUNS_WORDS = new RegExp(String.raw`${CODE_RUNS}((?:${TAKEN}\s*,\s*)?)\[([^\]]*)\]`, "g");
+
+/** What decides where this repository's git connects and which programs it runs by itself. */
+const GIT_RULES =
+  /\/\.git(?:\/(?:worktrees|modules)\/.+)?\/(?:config(?:\.worktree)?|commondir|hooks(?:\/.*)?)$/i;
 
 /** Deletes whose target could not be worked out. */
 interface Deletes {
@@ -209,11 +262,28 @@ export function changesOutside(command: string, where: WorkRoots): OutsideChange
   );
 }
 
-/** The file a tool call names, when it lies outside the roots. */
-export function fileOutside(file: string, where: WorkRoots): string | undefined {
+/** The file a tool call writes, when it lies outside the roots or rules this repository's git. */
+export function fileOutside(
+  file: string,
+  where: WorkRoots,
+): { readonly file: string; readonly change: OutsideChange } | undefined {
   const target = NodePath.resolve(where.cwd, file.replace(/^~(?=\/|$)/, where.home));
-  return inside(where, target) ? undefined : target;
+  const change =
+    rulesGit(where, target) ??
+    (inside(where, target) ? undefined : { path: target, deletes: false });
+  return change && { file: target, change };
 }
+
+/** `.git` itself counts where it is written: as a file it names another repository. */
+const rulesGit = (where: WorkRoots, path: string, written = true): OutsideChange | undefined =>
+  where.roots.some((root) => within(path, root)) &&
+  (GIT_RULES.test(path) || (written && /\/\.git$/i.test(path)))
+    ? {
+        path: undefined,
+        deletes: false,
+        says: "It changes this repository's git settings or hooks.",
+      }
+    : undefined;
 
 function walk(text: string, state: Walk, depth: number): OutsideChange | undefined {
   if (depth > MAX_DEPTH) return undefined;
@@ -289,18 +359,33 @@ function judge(
   final = false,
 ): OutsideChange | undefined {
   const at = (word: string) => place(word, subs, state);
-  const changed = (word: string): OutsideChange | undefined => {
+  const leaves = (word: string): OutsideChange | undefined => {
     const path = at(word);
     return path === undefined || inside(state.where, path) || isDevice(path)
       ? undefined
       : { path, deletes: false };
   };
+  const changed = (word: string): OutsideChange | undefined => {
+    const path = at(word);
+    return (path === undefined ? undefined : rulesGit(state.where, path)) ?? leaves(word);
+  };
   const moved = (word: string): OutsideChange | undefined => {
     const path = at(word);
-    return path === undefined || deletable(state.where, path)
-      ? undefined
-      : { path, deletes: false, root: inside(state.where, path) };
+    if (path === undefined) return undefined;
+    return (
+      rulesGit(state.where, path, false) ??
+      (deletable(state.where, path)
+        ? undefined
+        : { path, deletes: false, root: inside(state.where, path) })
+    );
   };
+  /** `cp -r ../x/.git .` brings the repository's rules along. */
+  const copied = (sources: ReadonlyArray<string>, into: string) =>
+    changed(into) ??
+    first(
+      sources.filter((source) => NodePath.basename(plain(source)) === ".git"),
+      () => changed(`${into}/.git`),
+    );
   // the shell splits an unquoted value at its spaces
   const splits = (word: string) =>
     [...word.matchAll(new RegExp(String.raw`${SPLIT_DOLLAR}\{?([A-Za-z_]\w*)`, "g"))].some(
@@ -448,20 +533,27 @@ function judge(
     return isLocal(host.slice(host.indexOf("@") + 1)) ? script(remote.join(" ")) : undefined;
   }
   if (SHELLS.includes(tool) || tool === "su") {
-    const flag = args.findIndex((arg) => /^-[a-z]*c$/.test(arg));
-    const scripts = flag >= 0 ? [args[flag + 1] ?? ""] : files.length > 0 ? [] : given(simple);
+    // `su someone -c 'code'` names a user first
+    const told = tool === "su" ? args.findIndex((arg) => /^-\w*c$/.test(arg)) : 0;
+    const { code, file } = interpreted("sh", told > 0 ? args.slice(told) : args);
     // a shell of its own does not see this one's variables
     return (
-      first(scripts, (text) =>
+      first(code.length === 0 && file === undefined ? given(simple) : code, (text) =>
         walk(plain(filledIn(text, state)), { ...state, vars: new Map() }, depth + 1),
-      ) ?? ownScript(flag < 0 ? files[0] : undefined)
+      ) ?? ownScript(file)
     );
   }
   if (CODE.test(tool)) {
-    const flag = args.findIndex((arg) => /^(-\w*[cepr]|--eval|--print)$/.test(arg));
-    return first(flag < 0 ? given(simple) : [args[flag + 1] ?? ""], (code) =>
-      codeChanges(plain(code), state),
+    const { code } = interpreted(tool, args);
+    /** What it runs is judged for what it names; a target that only the code knows is not asked about. */
+    const runs = (text: string) => {
+      const deletes: Deletes = { unknown: false, reads: 0, later: [] };
+      return walk(text, { ...child(state), vars: new Map(), deletes }, depth + 1);
+    };
+    const found = first(code.length === 0 ? given(simple) : code, (text) =>
+      codeChanges(plain(text), state, runs),
     );
+    if (found !== undefined || tool !== "perl") return found;
   }
   if (DELETERS.includes(tool)) {
     const found = first(paths, wiped);
@@ -474,12 +566,12 @@ function judge(
   if (tool === "mv") {
     const into = valueOf("-t", "--target-directory");
     const sources = into === undefined ? paths.slice(0, -1) : paths.filter((file) => file !== into);
-    return first(sources, moved) ?? changed(into ?? paths.at(-1) ?? ".");
+    return first(sources, moved) ?? copied(sources, into ?? paths.at(-1) ?? ".");
   }
   if (COPIERS.includes(tool)) {
     const into =
       valueOf("-t", "--target-directory") ?? (paths.length > 1 ? paths.at(-1) : undefined);
-    return into === undefined ? undefined : changed(into);
+    return into === undefined ? undefined : copied(paths, into);
   }
   const names = Object.hasOwn(WRITES_TO, tool) ? WRITES_TO[tool]! : [];
   if (names.length > 0) {
@@ -547,7 +639,7 @@ function judge(
       judge({ ...simple, words: others, redirects: [], bodies: [] }, subs, child(state), depth)
     );
   }
-  if (tool === "git") return gitChanges(args, changed, emptied);
+  if (tool === "git") return gitChanges(args, leaves, deleted(leaves));
   return undefined;
 }
 
@@ -575,8 +667,58 @@ function gitChanges(
   return changes ? changed(folder) : undefined;
 }
 
-/** What inline code deletes or writes at a path that is written out. */
-function codeChanges(raw: string, state: State): OutsideChange | undefined {
+const joined = (left: string, right: string) =>
+  `${left.replace(/\/$/, "")}/${right.replace(/^\//, "")}`;
+
+/**
+ * Inline code with its strings taken out, and the paths it builds from written parts put together:
+ * `Path.home() / 'x'`, `process.env.HOME + '/x'` and `os.path.join('~', 'x')` are `~/x`. A `+` stays
+ * behind a string that is followed by a part that is not written out.
+ */
+function strings(raw: string): { readonly text: string; readonly values: ReadonlyArray<string> } {
+  const values: Array<string> = [];
+  const take = (value: string) => `\u0001${values.push(value) - 1}\u0001`;
+  const each = (pattern: string) => new RegExp(pattern, "g");
+  const value = (index: string) => values[Number(index)]!;
+  let text = raw
+    .replaceAll("\u0001", "")
+    .replace(each(String.raw`[$#]?\{\s*(?:${CODE_HOME})\s*\}`), "~")
+    .replaceAll("$ENV{HOME}", "~")
+    .replace(each(CODE_HOME), "'~'")
+    .replace(/(?:\b[rbfu])?(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g, (_, _quote, held: string) =>
+      take(held),
+    );
+  for (let round = 0; round < 20; round++) {
+    const next = text
+      .replace(each(String.raw`(?:${SAME_PATH}|(?<![\w.\])]))\(\s*${TAKEN}\s*\)`), (_, index) =>
+        take(value(index)),
+      )
+      .replace(each(String.raw`${TAKEN}\s*([+./])\s*${TAKEN}`), (_, left, by, right) =>
+        take(by === "/" ? joined(value(left), value(right)) : value(left) + value(right)),
+      )
+      .replace(each(String.raw`${TAKEN}\.joinpath\(\s*${TAKEN}\s*\)`), (_, left, right) =>
+        take(joined(value(left), value(right))),
+      )
+      .replace(
+        each(String.raw`(?<!\u0001\.)(?:\b\w+\.){0,3}\bjoin\(\s*${TAKEN}\s*(,\s*|\))`),
+        (_, index, end) => (end === ")" ? take(value(index)) : `${take(value(index))} / (`),
+      )
+      .replace(
+        each(String.raw`${TAKEN}\s*/\s*(?=[\w(])(?!\(\s*\u0001)`),
+        (_, index) => `${take(joined(value(index), ""))} + `,
+      );
+    if (next === text || values.length > 10_000) break;
+    text = next;
+  }
+  return { text, values };
+}
+
+/** What inline code deletes, writes or runs at a path that is written out. */
+function codeChanges(
+  raw: string,
+  state: State,
+  runs: (text: string) => OutsideChange | undefined,
+): OutsideChange | undefined {
   // `Path('x')` and `expanduser('~/x')` are the path they are given
   let code = raw
     .replace(
@@ -588,24 +730,37 @@ function codeChanges(raw: string, state: State): OutsideChange | undefined {
     /\b([A-Za-z_]\w*)\s*=\s*([rbfu]?(['"`])[^'"`\n]*\3)\s*(?=[;\n)]|$)/g,
   ))
     code = code.replace(new RegExp(String.raw`\b${name}\b(?=\s*[,)]|\.\w+\()`, "g"), () => value!);
-  const left = (match: RegExpMatchArray) => {
-    const literal = match[2]!;
-    const deletes = REMOVES.test(match[0]);
+  const left = (deletes: boolean, literal: string, more: boolean) => {
     if (!/^[/~.]/.test(literal) || (literal.startsWith(".") && state.cwd === undefined))
       return undefined;
     const path = NodePath.resolve(
       state.cwd ?? "/",
-      literal.replace(/^~(?=\/|$)/, state.where.home),
+      `${literal}${more ? "…" : ""}`.replace(/^~(?=\/|$)/, state.where.home),
     );
+    const rules = rulesGit(state.where, path, !deletes);
+    if (rules !== undefined) return rules;
     return isDevice(path) || (deletes ? deletable : inside)(state.where, path)
       ? undefined
       : { path, deletes, root: inside(state.where, path) };
   };
+  const { text, values } = strings(code);
+  const value = (index: string) => values[Number(index)]!;
+  const shellWords = (words: string) =>
+    words
+      .replaceAll(",", " ")
+      .replace(new RegExp(TAKEN, "g"), (_, index) => `'${value(index).replaceAll("'", `'\\''`)}'`);
   return (
-    first([...code.matchAll(CODE_DELETES)], left) ??
+    first(
+      CODE_DELETES.flatMap((pattern) => [...text.matchAll(pattern)]),
+      ([, index, more]) => left(true, value(index!), more !== undefined && more !== ""),
+    ) ??
     first(
       [...CODE_WRITES, PATH_WRITES].flatMap((pattern) => [...code.matchAll(pattern)]),
-      left,
+      (match) => left(REMOVES.test(match[0]), match[2]!, false),
+    ) ??
+    first([...text.matchAll(RUNS_TEXT)], ([, index]) => runs(value(index!))) ??
+    first([...text.matchAll(RUNS_WORDS)], ([, program = "", , words = ""]) =>
+      runs(shellWords(`${program} ${words}`)),
     )
   );
 }

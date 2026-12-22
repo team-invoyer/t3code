@@ -49,6 +49,7 @@ const shell = (
   } = {},
 ) => ({
   id,
+  title: `Chat ${id}`,
   issues:
     options.code === undefined
       ? []
@@ -173,6 +174,25 @@ describe("live HarnessEngine", () => {
       );
     }).pipe(Effect.provide(recorded.layer));
   });
+
+  it.effect(
+    "a notice names its chat when asked to, and goes out without a name it cannot read",
+    () => {
+      const recorded = services([shell("t1")]);
+      return Effect.gen(function* () {
+        const engine = yield* makeEngine;
+        const notices = yield* OwnerNotices.OwnerNotices;
+        const notice = { title: "Stuck", body: "Write in it.", nameChat: true };
+        yield* engine.notifyOwner({ ...notice, topic: "a", threadId: "t1" });
+        yield* engine.notifyOwner({ ...notice, topic: "b", threadId: "gone" });
+        yield* engine.notifyOwner({ ...notice, topic: "c", threadId: "t1", nameChat: false });
+        assert.deepStrictEqual(
+          (yield* notices.list()).map(({ title }) => title),
+          ["Stuck: Chat t1", "Stuck", "Stuck"],
+        );
+      }).pipe(Effect.provide(recorded.layer));
+    },
+  );
 
   it.effect("an outage is listed but alerts no phone; a session that gave up does", () => {
     const recorded = services();

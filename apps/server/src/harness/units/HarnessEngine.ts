@@ -38,6 +38,8 @@ export interface WaitingItem {
   readonly title: string;
   readonly body: string;
   readonly threadId: string | null;
+  /** Puts the chat's name behind the title: its caller knows only the thread's id. */
+  readonly nameChat?: boolean;
 }
 
 /**

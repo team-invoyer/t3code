@@ -1,5 +1,6 @@
 import {
   given,
+  interpreted,
   MARK,
   marks,
   MAX_DEPTH,
@@ -381,7 +382,7 @@ function runner(simple: Simple) {
   const at = command.findIndex(
     (word, index) =>
       (index === 0 || wrapped) &&
-      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|ruby|perl|php)$/i.test(
+      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|nodejs|bun|deno|lua|ruby|perl|php)$/i.test(
         lastSegment(plain(word)),
       ),
   );
@@ -407,20 +408,26 @@ function runs(commands: ReadonlyArray<Simple>) {
     if (program.includes("/")) files.add(lastSegment(program));
     const run = runner(simple);
     if (run === undefined) continue;
-    const { tool, args } = run;
-    const file = args.find((arg) => !startsWithDash(arg));
-    const own = args.some((arg) => (SHELLS.includes(tool) ? /^-\w*c$/ : /^-\w*[cemrp]$/).test(arg));
-    if (!own && (file === undefined || file === "/dev/stdin" || args.includes("-s")))
+    const { code, file } = interpreted(run.tool, run.args);
+    if (file !== undefined) files.add(lastSegment(file));
+    else if (code.length === 0)
       for (let from = simple.from; from !== undefined; from = from.from) {
         outputs.add(from);
         uses(from);
       }
-    else if (!own) files.add(lastSegment(file!));
     // `bash <(curl …)`
     if (simple.opens !== undefined)
       for (const inner of commands) if (inner.subshells.includes(simple.opens)) outputs.add(inner);
     uses(simple);
   }
+  // `curl … | while read line; do eval "$line"; done`
+  for (const simple of commands)
+    if (
+      split(simple.words).command.some(
+        (word, at, [tool]) => tool === "read" && at > 0 && names.has(word),
+      )
+    )
+      for (let from = simple.from; from !== undefined; from = from.from) outputs.add(from);
   // `curl -o x.sh …; sh x.sh`
   for (const simple of commands)
     if (
@@ -542,11 +549,12 @@ function run(
     const attached = args
       .filter((a) => a.startsWith("--command="))
       .map((a) => a.slice("--command=".length));
-    const hasFile = args.some((a) => !startsWithDash(a));
+    const { code, file } = interpreted(tool, args);
+    const reads = code.length === 0 && file === undefined;
     // options and their values may stand between `-c` and the script
-    for (const script of [...afterFlag.slice(0, 4), ...attached, ...(hasFile ? [] : inputs)])
+    for (const script of [...afterFlag.slice(0, 4), ...attached, ...(reads ? inputs : [])])
       again(script);
-    if (flag < 0 && hasFile && place.strict) codeReach(tool, [], assigned, again, hits);
+    if (flag < 0 && file !== undefined && place.strict) codeReach(tool, [], assigned, again, hits);
   } else if (tool === "eval") {
     again(args.join(" "));
   } else if (tool === "trap") {
@@ -623,6 +631,10 @@ function run(
     reads = web.reads;
   } else if (["nc", "ncat", "netcat", "telnet", "ftp", "lftp"].includes(tool) && place.strict) {
     hosts.push(...rawNetwork(tool, args));
+  } else if (tool === "open" && place.strict) {
+    reads = true;
+    for (const arg of args)
+      if (arg.includes("://") && carriesSecret(arg)) pushReach(hosts, webHost(arg));
   } else if ((tool === "terraform" || tool === "tofu") && place.strict) {
     const sub = args.find((a) => !startsWithDash(a));
     if (sub !== undefined && ["apply", "destroy", "import"].includes(sub)) hosts.push(null);
@@ -753,7 +765,8 @@ function codeReach(
   hits: Array<GateHit>,
 ): void {
   for (const { value } of assigned) again(value);
-  for (const code of inlineCode(tool, args)) {
+  const awk = tool === "awk" || tool === "gawk";
+  for (const code of awk ? args : interpreted(tool, args).code) {
     const named = code
       .split(/[^A-Za-z0-9_.-]/)
       .map((word) => asciiLower(word.replace(/^[.-]+|[.-]+$/g, "")));
@@ -775,35 +788,6 @@ function runsScript(tool: string, program: string): boolean {
     program.startsWith(".") ||
     program.startsWith("~")
   );
-}
-
-/** The code an interpreter is given on its command line (`python -c`, `perl -e`, `node -e`, `php -r`, awk). */
-function inlineCode(tool: string, args: ReadonlyArray<string>): Array<string> {
-  if (tool === "awk" || tool === "gawk") return [...args];
-  const letters = tool.startsWith("python")
-    ? "c"
-    : tool === "perl"
-      ? "eE"
-      : ["ruby", "lua", "osascript"].includes(tool)
-        ? "e"
-        : ["node", "nodejs", "bun", "deno"].includes(tool)
-          ? "ep"
-          : tool === "php"
-            ? "r"
-            : "";
-  const code: Array<string> = [];
-  for (let at = 0; at < args.length; at++) {
-    const arg = args[at]!;
-    const last = arg.at(-1);
-    const short = shortFlag(arg) && arg.length > 1 && last !== undefined && letters.includes(last);
-    if (short || ["--eval", "--print", "--command"].includes(arg)) {
-      const next = args[++at];
-      if (next !== undefined) code.push(next);
-    } else if (arg.startsWith("--eval=")) {
-      code.push(arg.slice("--eval=".length));
-    }
-  }
-  return code;
 }
 
 /**
@@ -873,7 +857,8 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
   } else {
     hosts.push(plainHost(repository));
   }
-  return reads;
+  // an address can carry something along
+  return reads && !carriesSecret(repository ?? "");
 }
 
 /** `docker -H ssh://…`, `--host`, `--context` and `docker context use` name another server. */
@@ -918,10 +903,25 @@ function looksLikeAddress(arg: string): boolean {
   );
 }
 
+/** An option whose value stays on this Mac: a file, a time limit, the form of the answer. */
+const KEPT_HERE =
+  /^(?:-\w*[omwcOP]|--(?:output|output-dir|output-document|directory-prefix|max-time|connect-timeout|timeout|retry[\w-]*|write-out|cookie-jar|cacert|capath|cert|key)(?:=.*)?)$/s;
+
+/** It names a variable that by its name holds a secret: `$GITHUB_TOKEN`, `${dbPassword}`. */
+const holdsSecret = (text: string) =>
+  [...text.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some(([, name]) =>
+    /token|secret|passw|passphrase|credential|(?:^|_)(?:api|access|private)?(?:key|pass)s?\d*(?:_|$)/i.test(
+      name!.replace(/([a-z])([A-Z])/g, "$1_$2"),
+    ),
+  );
+
+/** An address that carries a command's output or a secret. */
+const carriesSecret = (address: string) => address.includes(SUBSTITUTED) || holdsSecret(address);
+
 /**
  * curl, wget and HTTPie read freely from a server that is written out. A request that sends data, one
- * whose answer is run, one that carries a command's output in its address, and one whose server cannot
- * be worked out are hits.
+ * whose answer is run, one that carries a command's output or a secret in its address, and one whose
+ * server cannot be worked out are hits.
  */
 function webReach(
   tool: string,
@@ -990,11 +990,19 @@ function webReach(
   }
   if (addresses.length === 0) addresses.push(...perhaps);
   const reads = !writes && !ran;
+  // a command's output goes along in a header, a cookie or a name as well as in the address
+  const carries = args.some((arg, at) => {
+    const option = args[at - 1] ?? "";
+    return (
+      (arg.includes(SUBSTITUTED) && !KEPT_HERE.test(option) && !KEPT_HERE.test(arg)) ||
+      (arg.startsWith("@") && /^(?:-\w*H|--(?:proxy-)?header)$/.test(option))
+    );
+  });
   if (addresses.length === 0) return { hosts: unknown || writes ? [null] : [], reads };
   const hosts: Array<string | null> = [];
   for (const address of addresses) {
     const host = webHost(address);
-    if (!reads || host === null || address.includes(SUBSTITUTED)) pushReach(hosts, host);
+    if (!reads || host === null || carries || holdsSecret(address)) pushReach(hosts, host);
   }
   return { hosts, reads };
 }

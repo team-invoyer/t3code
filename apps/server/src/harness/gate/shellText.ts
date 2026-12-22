@@ -18,6 +18,8 @@ const DEVICES = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/
 export const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
 const OPENS = ["{", "if", "do"];
 const CLOSES = ["}", "fi", "done"];
+/** A block that reads its input as a whole. */
+const READS_WHOLE = ["{", "if", "while", "until", "for"];
 const KEYWORDS = [
   ...OPENS,
   ...CLOSES,
@@ -80,7 +82,7 @@ interface Token {
   readonly text: string;
 }
 
-const within = (target: string, root: string) =>
+export const within = (target: string, root: string) =>
   target === root || target.startsWith(root === "/" ? root : `${root}/`);
 const allRoots = (where: WorkRoots) => [
   ...where.roots,
@@ -295,6 +297,8 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   const waiting: Array<Simple> = [];
   let opened = 0;
   let subshells: ReadonlyArray<number> = [];
+  /** What each open subshell or block reads, and the blocks around it: `curl … | { cd x; sh; }`. */
+  const inputs: Array<{ readonly from: Simple | undefined; readonly blocks?: number }> = [];
   let blocks = 0;
   let conditional = false;
   /** How deep the function being read sits. */
@@ -315,6 +319,8 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
       current.words = current.words.slice(2);
       functionAt ??= blocks;
     }
+    if (current.from !== undefined && READS_WHOLE.includes(current.words[0] ?? ""))
+      inputs.push({ from: current.from, blocks });
     for (const word of current.words) {
       if (OPENS.includes(word)) blocks += 1;
       else if (!KEYWORDS.includes(word)) break;
@@ -326,13 +332,14 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     if (CLOSES.includes(current.words[0] ?? "")) {
       blocks -= 1;
       if (functionAt !== undefined && blocks <= functionAt) functionAt = undefined;
+      if (blocks <= (inputs.at(-1)?.blocks ?? -1)) inputs.pop();
     }
     const done = current;
     if (done.words.length + done.redirects.length > 0) {
       commands.push(done);
       conditional = ["&&", "||", "|"].includes(operator);
     }
-    current = fresh(operator === "|" ? done : undefined);
+    current = fresh(operator === "|" ? done : inputs.at(-1)?.from);
   };
   for (let at = 0; at < tokens.length; at++) {
     const token = tokens[at]!;
@@ -351,7 +358,11 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
       current = fresh();
       at += 1;
     } else {
-      if (token.text === "(") current.opens = opened + 1;
+      if (token.text === "(") {
+        current.opens = opened + 1;
+        inputs.push({ from: current.words.length === 0 ? current.from : undefined });
+      }
+      if (token.text === ")" && inputs.at(-1)?.blocks === undefined) inputs.pop();
       finish(token.text);
       if (token.text === "(") subshells = subshells.concat(++opened);
       if (token.text === ")") subshells = subshells.slice(0, -1);
@@ -374,6 +385,80 @@ export function split(words: ReadonlyArray<string>) {
     else if (!(keyword && /^-\w+$/.test(words[at]!))) break;
   }
   return { assigned, command: words.slice(at) };
+}
+
+/** The letters of an interpreter's options: those that take code, a value, or the rest of their word. */
+const INTERPRETERS: ReadonlyArray<
+  readonly [program: RegExp, code: string, value: string, rest: string]
+> = [
+  [/^python[0-9.]*$/, "cm", "WX", ""],
+  [/^(?:node|nodejs|bun|deno)$/, "ep", "rC", ""],
+  [/^ruby$/, "e", "rICE", "iFKTWx0"],
+  [/^perl$/, "eE", "I", "mMiFDCVx"],
+  [/^php$/, "rBRE", "dczSt", ""],
+  [/^(?:lua|osascript)$/, "e", "l", ""],
+];
+const LONG_CODE = /^--(?:eval|print|command)(?:=(.*))?$/s;
+const LONG_VALUE =
+  /^--(?:rcfile|init-file|require|import|loader|experimental-loader|conditions|input-type|env-file)$/;
+
+/**
+ * What a shell or an interpreter is told to run: code on its own line, or a script file. With
+ * neither it runs what it reads on its input.
+ */
+export function interpreted(
+  tool: string,
+  given: ReadonlyArray<string>,
+): { readonly code: ReadonlyArray<string>; readonly file: string | undefined } {
+  const shell = SHELLS.includes(tool);
+  const [, codes, values, rests] = INTERPRETERS.find(([program]) => program.test(tool)) ?? [
+    undefined,
+    "",
+    "",
+    "",
+  ];
+  const args = /^(?:bun|deno)$/.test(tool) && given[0] === "run" ? given.slice(1) : given;
+  const code: Array<string> = [];
+  // a shell takes its code after all its options: `bash -ce -o pipefail 'code'`
+  let commands = false;
+  let input = false;
+  let at = 0;
+  for (; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "-" || arg === "--") {
+      input ||= !shell && (arg === "-" || tool === "php");
+      at += 1;
+      break;
+    }
+    if (!/^[-+]./.test(arg)) break;
+    if (arg.startsWith("--")) {
+      const long = LONG_CODE.exec(arg);
+      if (long !== null) code.push(long[1] ?? args[++at] ?? "");
+      else if (LONG_VALUE.test(arg)) at += 1;
+      continue;
+    }
+    for (let letter = 1; letter < arg.length; letter++) {
+      const c = arg[letter]!;
+      const rest = arg.slice(letter + 1);
+      if (shell) {
+        commands ||= c === "c";
+        input ||= c === "s";
+        if (c === "o" || c === "O") at += 1;
+      } else if (codes.includes(c)) {
+        // `node -pe code`
+        if (rest !== "" && Array.from(rest).every((next) => codes.includes(next))) continue;
+        code.push(rest === "" ? (args[++at] ?? "") : rest);
+        break;
+      } else if (values.includes(c)) {
+        if (rest === "") at += 1;
+        break;
+      } else if (rests.includes(c)) break;
+    }
+  }
+  const next = args[at];
+  if (commands) code.push(next ?? "");
+  const reads = input || code.length > 0 || /^\/dev\/(?:stdin|fd\/0)$/.test(next ?? "");
+  return { code, file: reads ? undefined : next };
 }
 
 /** The text a command reads on its input, as far as it is written out. */
