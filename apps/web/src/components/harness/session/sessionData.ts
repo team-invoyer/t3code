@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
 import type { TicketComment } from "@t3tools/contracts/tickets";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -6,8 +7,14 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { useQuietThreadProjection, useQuietThreadShellSelector } from "~/state/entities";
+import {
+  useProject,
+  useQuietThreadProjection,
+  useQuietThreadShellSelector,
+  useThreadWorkspace,
+} from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "~/state/vcs";
 
 import type { PostOutcome } from "../ticket/TicketRail";
 import {
@@ -24,7 +31,7 @@ export interface HarnessSessionInfo {
   readonly environmentId: EnvironmentId;
   readonly ticketCode: string;
   readonly ticketTitle: string;
-  /** The thread's worktree branch; null before one is created. */
+  /** The worktree's branch, or the project folder's current one for a session that runs there. */
   readonly branch: string | null;
   readonly pullRequest: {
     readonly number: number;
@@ -45,15 +52,40 @@ function ticketFromThreadTitle(
   return match ? { code: match[1]!, title: match[2] ?? "" } : null;
 }
 
+/**
+ * Live git status of the project folder, for a thread that runs in it. Null for a thread with
+ * its own worktree and until the status loads.
+ */
+function useProjectFolderStatus(threadRef: ScopedThreadRef | null) {
+  const workspace = useThreadWorkspace(threadRef);
+  const project = useProject(
+    threadRef === null || workspace === null || workspace.worktreePath !== null
+      ? null
+      : scopeProjectRef(threadRef.environmentId, workspace.projectId),
+  );
+  return useAtomValue(
+    threadRef === null || project === null
+      ? NO_CHAT_GIT_STATUS_ATOM
+      : chatGitStatusAtom(
+          vcsEnvironment.status({
+            environmentId: threadRef.environmentId,
+            input: { cwd: project.workspaceRoot },
+          }),
+        ),
+  );
+}
+
 /** The Harness ticket bound to a thread, or null when the thread has no ticket. */
 export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSessionInfo | null {
   const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
-  const branch = useQuietThreadShellSelector(threadRef, (shell) => shell?.branch ?? null);
+  const recordedBranch = useQuietThreadShellSelector(threadRef, (shell) => shell?.branch ?? null);
   const links = useQuietThreadShellSelector(
     threadRef,
     (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
   );
   const ticket = ticketFromThreadTitle(title);
+  const folderStatus = useProjectFolderStatus(ticket === null ? null : threadRef);
+  const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
   if (ticket === null || threadRef === null) return null;
   const link = visibleThreadPullRequests(links).at(-1);
   return {

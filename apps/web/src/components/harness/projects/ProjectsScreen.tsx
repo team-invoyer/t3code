@@ -299,7 +299,7 @@ function ProjectRail(props: {
               </div>
             ))
           : null}
-        <p className="text-label-secondary">{gt`One unit at a time, each on its own branch.`}</p>
+        <p className="text-label-secondary">{gt`Units in their own worktree run in parallel.`}</p>
       </div>
     </aside>
   );
