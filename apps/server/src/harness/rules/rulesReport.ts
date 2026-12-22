@@ -44,6 +44,11 @@ const ruleOf = (row: CountedRow): HarnessRule | undefined => {
   return row.hosts.length === 0 ? "outside" : "servers";
 };
 
+const REFUSED = ["refused", "denied", "hook_refused"];
+const LET_THROUGH = ["allowed_once", "allowed_for_session"];
+const ASKED = [...LET_THROUGH, "denied", "closed"];
+
+/** `log`: oldest first. */
 export const rulesReport = (
   log: ReadonlyArray<CountedRow>,
   { days, now, hooksSince }: { days: number; now: number; hooksSince: number },
@@ -52,22 +57,26 @@ export const rulesReport = (
   for (const entry of log) {
     const rule = ruleOf(entry);
     if (rule === undefined || entry.at < now - days * DAY_MS) continue;
+    const refused = REFUSED.includes(entry.status);
+    const asked = ASKED.includes(entry.status);
+    if (!refused && !asked) continue;
     const row = rows.get(rule) ?? {
       rule,
       source: OWNER_HOOKS.find((hook) => hook.rule === rule)?.file ?? null,
       count: 0,
       asked: 0,
+      letThrough: 0,
       lastReason: null,
       lastAt: 0,
     };
-    const refused = ["refused", "denied", "hook_refused"].includes(entry.status);
-    const asked = !["refused", "hook_refused"].includes(entry.status);
+    const reason = refused && entry.reason !== null ? shortReason(entry.reason) : null;
     rows.set(rule, {
       ...row,
       count: row.count + (refused ? 1 : 0),
       asked: row.asked + (asked ? 1 : 0),
-      lastAt: Math.max(row.lastAt, entry.at),
-      lastReason: refused && entry.reason !== null ? shortReason(entry.reason) : row.lastReason,
+      letThrough: row.letThrough + (LET_THROUGH.includes(entry.status) ? 1 : 0),
+      lastReason: reason ?? row.lastReason,
+      lastAt: reason === null && row.lastReason !== null ? row.lastAt : entry.at,
     });
   }
   const sorted = [...rows.values()].toSorted((a, b) => b.count - a.count || b.asked - a.asked);

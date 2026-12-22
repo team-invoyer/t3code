@@ -48,6 +48,8 @@ const READERS =
 const PRINTING_READERS = "od hexdump tac nl rev fold column paste seq md5 sha256sum jq which".split(
   " ",
 );
+/** One file or program name: nothing in it could be shell text of its own. */
+const NAME = /^[\w.+@%~${}/\u0000\u0003-]+$/;
 /** `jq` and `hexdump` options that load a program from a file. */
 const LOADS_PROGRAM = /^-(\w*[fL]|-from-file|-library-path)/;
 const GIT_READS =
@@ -76,6 +78,8 @@ const NETWORK =
 const CODE_CALLS =
   /\b(subprocess|popen|pty|os\.(system|exec\w*|spawn\w*|posix_spawn\w*|chdir)|chdir|exec\w*\s*\(|spawn\w*\s*\(|system\s*\(|eval\s*\(|compile\s*\(|__import__|importlib|urllib|requests\.|socket|smtplib|ftplib|httpx?\.|aiohttp|fetch\s*\(|XMLHttpRequest|WebSocket|ctypes|environ|process\.env|expanduser|homedir|Path\.home|getenv|dirname\(|\.parents?\b)|['"](node:)?(https?|http2|net|tls|dgram|child_process|cluster)['"]/i;
 const DELETES = /\b(rm\s+-\w*[rR]|rmdir|unlink|rmtree|removedirs|os\.remove|rmSync|unlinkSync)/;
+/** What a shell reads as a space without there being one. */
+const HIDDEN_SPACE = /\$(IFS\b|\{IFS\b[^}]*\})/g;
 const HOME_TEXT = /\$\{?HOME\b|(^|[\s'"`=(:,])~(\/|$|[\s'"])/m;
 const PARENT_TEXT = /(^|[^.\w])\.\.\/|['"]\.\.['"]/;
 const ABSOLUTE = /(^|[\s'"=(:,[{<>|;`])(\/[^\s'"`;|&()<>,\]}]*)/g;
@@ -514,7 +518,7 @@ const namesFile = (word: string) => pathish(word) || /^[$\u0000\u0003]/.test(wor
 
 /** Text another program reads or runs: no network, no home, every absolute path in a root. */
 function textStays(raw: string, state: State, code: boolean): boolean {
-  const body = plain(raw);
+  const body = plain(raw).replace(HIDDEN_SPACE, " ");
   if (NETWORK.test(body) || HOME_TEXT.test(body) || PARENT_TEXT.test(body)) return false;
   if (code && CODE_CALLS.test(body)) return false;
   for (const match of body.matchAll(ABSOLUTE)) {
@@ -538,9 +542,11 @@ function onlyReads(tool: string, args: ReadonlyArray<string>, state: State): boo
   if (!PRINTING_READERS.includes(tool)) return READERS.includes(tool);
   if (/^(jq|hexdump)$/.test(tool) && args.some((arg) => LOADS_PROGRAM.test(arg))) return false;
   return args.every((arg) => {
+    // `check` looks at a path itself; only jq and seq can join bare names into a command
+    if (NAME.test(arg) && (pathish(arg) || !/^(jq|seq)$/.test(tool))) return true;
     // jq's `//` is an operator, not the root folder
     const text = tool === "jq" && !DELETES.test(arg) ? arg.replaceAll(" // ", " ") : arg;
-    return !/\s/.test(text) || textStays(text, state, false);
+    return textStays(text, state, false);
   });
 }
 

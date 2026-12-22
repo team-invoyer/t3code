@@ -6,14 +6,14 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
-import { AuthAccessReadScope } from "./auth.ts";
+import { AuthOrchestrationReadScope } from "./auth.ts";
 
 export const HARNESS_COUNCIL_WS_METHODS = {
   list: "harnessCouncil.list",
 } as const;
 
 export const HARNESS_COUNCIL_RPC_SCOPES = {
-  [HARNESS_COUNCIL_WS_METHODS.list]: AuthAccessReadScope,
+  [HARNESS_COUNCIL_WS_METHODS.list]: AuthOrchestrationReadScope,
 } as const;
 
 export const HarnessCouncilTarget = Schema.Literals(["plan", "diff"]);
