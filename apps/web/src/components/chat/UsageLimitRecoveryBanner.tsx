@@ -9,6 +9,7 @@ import {
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
@@ -27,6 +28,7 @@ import { copyAdminRequest } from "./ThreadErrorBanner";
 type RecoveryProps = {
   runId: RunId;
   errorCode: string | null;
+  stopRequested: boolean;
   resetAt: string | null;
   stoppedAt: string;
   settled: boolean;
@@ -113,6 +115,7 @@ function usageLimitRecoveryBannerItem(
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
       : resolve(msg("Reset time unavailable; retry manually"));
+  const waits = errorCode === WAITS_FOR_PROVIDER_CODE && !props.stopRequested;
   if (!chatGptLimit) {
     return {
       id: `usage-limit-recovery:${runId}`,
@@ -120,7 +123,9 @@ function usageLimitRecoveryBannerItem(
       group: "environment",
       icon: <GaugeIcon />,
       title: resolve(msg("Usage limit reached")),
-      description: resetDescription,
+      description: waits
+        ? resolve(msg("This session waits and continues by itself once an account has room."))
+        : resetDescription,
       actions: recoveryActions,
     };
   }

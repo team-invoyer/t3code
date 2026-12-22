@@ -654,6 +654,8 @@ describe("HarnessSupervisor after a usage limit", () => {
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.continued, []);
       assert.deepStrictEqual(recorded.cuts.released, ["t1-run"]);
+      // The owner did that, so nobody is told.
+      assert.strictEqual(recorded.notified.length, 1);
       assert.include(recorded.withdrawn, dry);
       assert.isFalse((yield* CutRuns).waits(cutRun));
       assert.deepStrictEqual(yield* router.waits(), {});
@@ -690,6 +692,8 @@ describe("HarnessSupervisor after a usage limit", () => {
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.chosen, ["NoEligibleAccount"]);
       assert.deepStrictEqual(recorded.cuts.continued, []);
+      // Its failure said that it waits, so the owner hears that it no longer does.
+      assert.strictEqual(recorded.notified.at(-1)?.topic, pushNoticeTopic("t1"));
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -700,6 +704,10 @@ describe("HarnessSupervisor after a usage limit", () => {
       yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
       assert.deepStrictEqual(recorded.cuts.released, ["stranger-run"]);
       assert.deepStrictEqual(recorded.cuts.continued, []);
+      assert.deepStrictEqual(
+        recorded.notified.map((notice) => notice.topic),
+        [pushNoticeTopic("stranger")],
+      );
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 

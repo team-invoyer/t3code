@@ -99,6 +99,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
@@ -328,6 +329,32 @@ it.each(["hasPendingApprovals"] as const)(
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([title, title]);
   },
 );
+
+it.each([
+  { limit: "its session waits out", code: WAITS_FOR_PROVIDER_CODE, sent: [] },
+  { limit: "that ends the session", code: "api_error", sent: ["Usage limit reached"] },
+])("a usage limit $limit notifies $sent", async ({ code, sent }) => {
+  await using app = setup();
+  const initial = shell();
+  state.shells.set("one", initial);
+  app.start();
+  state.shells.set("one", {
+    ...initial,
+    snapshot: Option.map(initial.snapshot, ({ threads }) => ({
+      threads: threads.map((entry) => ({
+        ...entry,
+        status: "failed",
+        lastErrorClass: "usage_limit",
+        lastErrorCode: code,
+      })),
+    })),
+  });
+  // A later alert shows that the limit had its turn.
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual([...sent, "Approval needed"]),
+  );
+});
 
 it.each([false])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",

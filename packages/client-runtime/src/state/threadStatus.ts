@@ -108,6 +108,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   }
   if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
+    if (thread.runtime.lastErrorClass === "usage_limit") return "limited";
     // The session lost its provider and goes on by itself, so nothing failed yet.
     if (
       thread.runtime.lastErrorCode === WAITS_FOR_PROVIDER_CODE &&
@@ -115,7 +116,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     ) {
       return "reconnecting";
     }
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+    return "failed";
   }
   return "ready";
 }

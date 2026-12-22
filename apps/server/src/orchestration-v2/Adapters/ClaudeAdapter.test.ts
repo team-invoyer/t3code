@@ -108,6 +108,7 @@ import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
   AccountRouter,
   AccountWait,
+  LIMIT_WAIT_MESSAGE,
   layer as AccountRouterLayer,
 } from "../../harness/accounts/AccountRouter.ts";
 import { ServerConfig } from "../../config.ts";
@@ -10955,7 +10956,11 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         onAuthFailure: record("onAuthFailure"),
         onPrompt: record("onPrompt"),
         onPromptClosed: record("onPromptClosed"),
-        onTurnFailed: (input) => record("onTurnFailed")(input).pipe(Effect.as(waits)),
+        // Like the real one, it holds only what it is told is a limit or an outage.
+        onTurnFailed: (input) =>
+          record("onTurnFailed")(input).pipe(
+            Effect.as(waits && (input.unreachable || input.limitRefused)),
+          ),
         onTurnSettled: record("onTurnSettled"),
         onUnitEnded: record("onUnitEnded"),
         idle: Effect.void,
@@ -11086,7 +11091,7 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 
-  it.effect("a turn refused for a usage limit keeps saying so while its thread waits", () => {
+  it.effect("a turn refused for a usage limit says that its session waits for an account", () => {
     const supervisor = recordingSupervisor(true);
     return Effect.gen(function* () {
       const h = yield* makeClaudeHarness();
@@ -11098,7 +11103,8 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       const terminal = yield* h.awaitTerminal(1);
       if (terminal.status !== "failed") return assert.fail(terminal.status);
       assert.equal(terminal.failure.class, "usage_limit");
-      assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.equal(terminal.failure.message, LIMIT_WAIT_MESSAGE);
       const failed = supervisor.calls.find((call) => call.hook === "onTurnFailed");
       assert.deepInclude(failed!.input as object, { limitRefused: true, unreachable: false });
       yield* h.harness.awaitMatchingEvent(() =>
@@ -11109,8 +11115,15 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 
-  it.effect("a turn no account has room for is refused before it starts, and may wait", () => {
-    const supervisor = recordingSupervisor(true);
+  it.effect.each([
+    { waits: true, code: WAITS_FOR_PROVIDER_CODE, message: LIMIT_WAIT_MESSAGE },
+    {
+      waits: false,
+      code: null,
+      message: "Every account that may run this session is out of usage.",
+    },
+  ])("a turn no account has room for is refused before it starts (waits: $waits)", (expected) => {
+    const supervisor = recordingSupervisor(expected.waits);
     const router = Layer.succeed(AccountRouter, {
       markAttended: () => Effect.void,
       placeThread: () => Effect.fail(new AccountWait({ until: null })),
@@ -11128,7 +11141,10 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         unreachable: false,
       });
       // Shown as the usage limit it is, not as a failure.
-      assert.equal(makeProviderFailure({ cause: error, class: "unknown" }).class, "usage_limit");
+      const failure = makeProviderFailure({ cause: error, class: "unknown" });
+      assert.equal(failure.class, "usage_limit");
+      assert.equal(failure.code, expected.code);
+      assert.equal(failure.message, expected.message);
     }).pipe(Effect.provide(Layer.mergeAll(layerAdapterTest, supervisor.layer, router)));
   });
 
@@ -11168,7 +11184,10 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       const terminal = yield* h.awaitTerminal(1);
       if (terminal.status !== "failed") return assert.fail(terminal.status);
       assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
-      assert.deepInclude(supervisor.calls[0]!.input as object, { unreachable: false });
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        unreachable: false,
+        limitRefused: false,
+      });
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 
