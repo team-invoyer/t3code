@@ -1,12 +1,19 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ServerConfig } from "../../config.ts";
-import type { CutRun } from "./CutRuns.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+import { AccountRouter, layer as accountRouterLayer } from "../accounts/AccountRouter.ts";
+import type { Choice } from "../accounts/router.ts";
+import { ClaudeReach } from "./ClaudeReach.ts";
+import type { CutReason, CutRun } from "./CutRuns.ts";
 import {
   type CutStanding,
   HarnessEngine,
@@ -15,12 +22,20 @@ import {
   type QueuedUnit,
   type WaitingItem,
 } from "./HarnessEngine.ts";
+import { layer as supervisorLayer } from "./Supervisor.ts";
+import { layer as unitBoardLayer } from "./UnitBoard.ts";
 
 /** The cut-run half of the engine: where each run stands is the test's to say. */
 const recordingCuts = () => {
   const standing = new Map<string, CutStanding>();
   const asked: Array<string> = [];
   const continued: Array<string> = [];
+  const reasons: Array<CutReason> = [];
+  /** What asking for an account answered, each time. */
+  const chosen: Array<Choice["_tag"]> = [];
+  const lastFailed = new Map<string, string | null>();
+  /** The runs whose waits are being written to disk, as each write begins. */
+  const stored: Array<string> = [];
   const continuedAt: Array<number> = [];
   const released: Array<string> = [];
   let changed = Deferred.makeUnsafe<void>();
@@ -37,6 +52,11 @@ const recordingCuts = () => {
     standing,
     asked,
     continued,
+    reasons,
+    chosen,
+    stored,
+    /** A thread's last run, when it failed; `<thread>-run` unless the test says. */
+    lastFailed,
     continuedAt,
     released,
     touch,
@@ -47,9 +67,18 @@ const recordingCuts = () => {
     engine: {
       cutStanding: (run: CutRun) =>
         record(asked, run).pipe(Effect.as(standing.get(run.runId) ?? ("ready" as const))),
-      continueCut: (run: CutRun) =>
+      lastFailedRun: (threadId: string) =>
+        Effect.sync(() =>
+          lastFailed.has(threadId) ? lastFailed.get(threadId)! : `${threadId}-run`,
+        ),
+      continueCut: (run: CutRun, reason: CutReason) =>
         Clock.currentTimeMillis.pipe(
-          Effect.tap((now) => Effect.sync(() => continuedAt.push(now))),
+          Effect.tap((now) =>
+            Effect.sync(() => {
+              continuedAt.push(now);
+              reasons.push(reason);
+            }),
+          ),
           Effect.andThen(record(continued, run)),
         ),
       releaseCut: (run: CutRun) => record(released, run),
@@ -125,6 +154,7 @@ export const recordingEngine = (
       Effect.sync(() => {
         withdrawn.push(topic);
         log.push(`withdraw ${topic}`);
+        cuts.touch();
       }),
     projectFolder: (id) =>
       Effect.sync(() => {
@@ -147,6 +177,88 @@ export const recordingEngine = (
     engine,
   };
 };
+
+/** `security` over an in-memory Keychain. */
+const keychainRunner = () => {
+  const items = new Map<string, string>();
+  const done = (code: number, stdout = "") =>
+    Effect.succeed({
+      stdout,
+      stderr: "",
+      code: ChildProcessSpawner.ExitCode(code),
+      timedOut: false,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      stdoutInvalidUtf8: false,
+      stderrInvalidUtf8: false,
+    });
+  return ProcessRunner.ProcessRunner.of({
+    run: (input) => {
+      const service = input.args[input.args.indexOf("-s") + 1] ?? "";
+      if (input.args[0] === "find-generic-password") {
+        const token = items.get(service);
+        return token === undefined ? done(44) : done(0, `${token}\n`);
+      }
+      const line = /-s "([^"]+)" -a "harness" -w "((?:[^"\\]|\\.)*)"/.exec(input.stdin ?? "");
+      if (line === null) return done(1);
+      items.set(line[1]!, line[2]!);
+      return done(0);
+    },
+  });
+};
+
+/** Claude's side of the line, up or down as the test says; a check it breaks is a defect. */
+export const line = (up: boolean | "broken" = true) => ({ up, checks: 0 });
+
+/** The real supervisor, board and accounts over an engine and a line the test holds. */
+export const supervisorLayerTest = (
+  recorded: Pick<ReturnType<typeof recordingEngine>, "cuts" | "engine">,
+  outage = line(),
+) =>
+  supervisorLayer.pipe(
+    Layer.provideMerge(
+      Layer.succeed(ClaudeReach, {
+        answers: () =>
+          Effect.suspend(() => {
+            outage.checks++;
+            recorded.cuts.touch();
+            return outage.up === "broken"
+              ? Effect.die("the check broke")
+              : Effect.succeed(outage.up);
+          }),
+      }),
+    ),
+    Layer.provideMerge(unitBoardLayer),
+    Layer.provideMerge(
+      Layer.effect(
+        AccountRouter,
+        Effect.map(AccountRouter, (router) => ({
+          ...router,
+          setWaiting: Effect.fn("AccountRouter.setWaiting")(function* (threadId, needs, cut) {
+            if (cut !== undefined) recorded.cuts.stored.push(cut.runId);
+            recorded.cuts.touch();
+            yield* router.setWaiting(threadId, needs, cut);
+          }),
+          chooseFor: Effect.fn("AccountRouter.chooseFor")(function* (needs) {
+            const choice = yield* router.chooseFor(needs);
+            recorded.cuts.chosen.push(choice._tag);
+            recorded.cuts.touch();
+            return choice;
+          }),
+        })),
+      ).pipe(Layer.provide(accountRouterLayer)),
+    ),
+    Layer.provideMerge(Layer.succeed(HarnessEngine, recorded.engine)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(ProcessRunner.ProcessRunner, keychainRunner()),
+        Layer.succeed(HostProcess.Environment, { HOME: "/home/owner" }),
+        Layer.succeed(HostProcess.HomeDirectory, "/home/owner"),
+        NodeCrypto.layer,
+      ),
+    ),
+    Layer.provideMerge(baseLayer("harness-supervisor-test-")),
+  );
 
 export const baseLayer = (prefix: string) =>
   ServerConfig.layerTest(process.cwd(), { prefix }).pipe(Layer.provideMerge(NodeServices.layer));

@@ -1,87 +1,23 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as ProcessRunner from "../../processRunner.ts";
-import {
-  AccountRouter,
-  layer as accountRouterLayer,
-  MAIN_ACCOUNT_ID,
-} from "../accounts/AccountRouter.ts";
-import { CONTINUE_AFTER_LIMIT, HANDOFF_REQUEST } from "../accounts/rollover.ts";
-import { ClaudeReach } from "./ClaudeReach.ts";
+import { AccountRouter, MAIN_ACCOUNT_ID } from "../accounts/AccountRouter.ts";
+import { HANDOFF_REQUEST } from "../accounts/rollover.ts";
 import { CutRuns } from "./CutRuns.ts";
-import { HarnessEngine, pushNoticeTopic } from "./HarnessEngine.ts";
-import { HarnessSupervisor, layer as supervisorLayer, type TurnSettled } from "./Supervisor.ts";
-import { layer as unitBoardLayer } from "./UnitBoard.ts";
-import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
+import { pushNoticeTopic } from "./HarnessEngine.ts";
+import {
+  HarnessSupervisor,
+  layer as supervisorLayer,
+  type TurnFailed,
+  type TurnSettled,
+} from "./Supervisor.ts";
+import { line, recordingEngine, supervisorLayerTest as testLayer } from "./testEngine.testkit.ts";
 
 const LATER = 4_000_000_000;
-
-/** `security` over an in-memory Keychain. */
-const keychainRunner = () => {
-  const items = new Map<string, string>();
-  const done = (code: number, stdout = "") =>
-    Effect.succeed({
-      stdout,
-      stderr: "",
-      code: ChildProcessSpawner.ExitCode(code),
-      timedOut: false,
-      stdoutTruncated: false,
-      stderrTruncated: false,
-      stdoutInvalidUtf8: false,
-      stderrInvalidUtf8: false,
-    });
-  return ProcessRunner.ProcessRunner.of({
-    run: (input) => {
-      const service = input.args[input.args.indexOf("-s") + 1] ?? "";
-      if (input.args[0] === "find-generic-password") {
-        const token = items.get(service);
-        return token === undefined ? done(44) : done(0, `${token}\n`);
-      }
-      const line = /-s "([^"]+)" -a "harness" -w "((?:[^"\\]|\\.)*)"/.exec(input.stdin ?? "");
-      if (line === null) return done(1);
-      items.set(line[1]!, line[2]!);
-      return done(0);
-    },
-  });
-};
-
-/** Claude's side of the line, up or down as the test says. */
-const line = (up = true) => {
-  const state = { up, checks: 0 };
-  return {
-    state,
-    layer: Layer.succeed(ClaudeReach, {
-      answers: () =>
-        Effect.sync(() => {
-          state.checks++;
-          return state.up;
-        }),
-    }),
-  };
-};
-
-const testLayer = (recorded: ReturnType<typeof recordingEngine>, reach = line().layer) =>
-  supervisorLayer.pipe(
-    Layer.provideMerge(reach),
-    Layer.provideMerge(unitBoardLayer),
-    Layer.provideMerge(accountRouterLayer),
-    Layer.provideMerge(Layer.succeed(HarnessEngine, recorded.engine)),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        Layer.succeed(ProcessRunner.ProcessRunner, keychainRunner()),
-        Layer.succeed(HostProcess.Environment, { HOME: "/home/owner" }),
-        Layer.succeed(HostProcess.HomeDirectory, "/home/owner"),
-        NodeCrypto.layer,
-      ),
-    ),
-    Layer.provideMerge(baseLayer("harness-supervisor-test-")),
-  );
 
 /** A unit's needs: no Chrome, so it may move to a token account. */
 const needs = { ticketCode: "INVR-1", chrome: false } as const;
@@ -97,10 +33,55 @@ const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   claudeSessionId: "claude-1",
   cwd: "/work/invr",
   authFailed: false,
-  limitRefused: false,
-  waitsForClaude: false,
+  waits: false,
   mainSession: false,
   ...patch,
+});
+
+const failed = (id: string, patch: Partial<TurnFailed> = {}): TurnFailed => ({
+  threadId: id,
+  runId: `${id}-run`,
+  needs,
+  unreachable: false,
+  limitRefused: false,
+  workedMs: 0,
+  environment: {},
+  ...patch,
+});
+
+type Recorded = ReturnType<typeof recordingEngine>;
+
+/** One look at the waiting threads; `over` tells that what the test waits for was recorded. */
+const look = (recorded: Recorded, after: Duration.Input, over: () => boolean) =>
+  TestClock.adjust(after).pipe(Effect.andThen(recorded.cuts.until(over)));
+const HALF_MINUTE = "30 seconds";
+/** How often the outage notice was taken back. */
+const outageEnds = (recorded: Recorded) =>
+  recorded.withdrawn.filter((topic) => topic === "claude_unreachable").length;
+
+/** The turn ends refused for a limit, as the adapter tells it: first the failure, then the turn. */
+const refuse = Effect.fnUntraced(function* (
+  id: string,
+  patch: Partial<TurnFailed> = {},
+  settled: Partial<TurnSettled> = {},
+) {
+  const supervisor = yield* HarnessSupervisor;
+  const waits = yield* supervisor.onTurnFailed(failed(id, { limitRefused: true, ...patch }));
+  yield* supervisor.onTurnSettled(turn({ threadId: id, isError: true, waits, ...settled }));
+  return waits;
+});
+
+/** Every account is out until `resetsAt`, in seconds since the test began. */
+const allOut = Effect.fnUntraced(function* (resetsAt: number) {
+  const router = yield* AccountRouter;
+  for (const account of yield* router.list()) {
+    yield* router.recordRateLimit(account.id, {
+      status: "rejected",
+      rateLimitType: "five_hour",
+      utilization: 1,
+      resetsAt,
+    });
+  }
 });
 
 /** Main and a second token account; t1 runs on Main. */
@@ -132,13 +113,12 @@ describe("HarnessSupervisor", () => {
           resetsAt: LATER,
         },
       });
-      yield* supervisor.onTurnSettled(turn({ isError: true, result: "You've hit your limit" }));
-      yield* supervisor.idle;
+      yield* refuse("t1", { limitRefused: false }, { result: "You've hit your limit" });
+      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
 
       assert.deepStrictEqual(recorded.reopened, ["t1"]);
-      assert.deepStrictEqual(recorded.sent, [
-        { threadId: "t1", text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" },
-      ]);
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
       const now = yield* router.placeThread({ threadId: "t1", needs });
       assert.deepStrictEqual(now, { accountId: second.id, token: "tok-2", needs });
       const main = (yield* router.list()).find((account) => account.id === MAIN_ACCOUNT_ID);
@@ -174,19 +154,21 @@ describe("HarnessSupervisor", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const { supervisor } = yield* setUp;
-      yield* supervisor.onTurnSettled(
-        turn({ isError: true, result: "The test for the rate limit middleware failed." }),
-      );
+      const ends = Effect.fnUntraced(function* (result: string, limitRefused = false) {
+        const waits = yield* supervisor.onTurnFailed(failed("t1", { limitRefused }));
+        yield* supervisor.onTurnSettled(turn({ isError: true, result, waits }));
+      });
+      yield* ends("The test for the rate limit middleware failed.");
       // Paid overage lets the turn through, so its event refuses nothing either.
       yield* supervisor.onRateLimitEvent({
         threadId: "t1",
         info: { status: "rejected", overageStatus: "allowed", rateLimitType: "five_hour" },
       });
-      yield* supervisor.onTurnSettled(turn({ isError: true, result: "Tool failed." }));
+      yield* ends("Tool failed.");
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.reopened, []);
-      yield* supervisor.onTurnSettled(turn({ isError: true, result: "x", limitRefused: true }));
-      yield* supervisor.idle;
+      yield* ends("x", true);
+      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
       assert.deepStrictEqual(recorded.reopened, ["t1"]);
     }).pipe(Effect.provide(testLayer(recorded)));
   });
@@ -214,51 +196,6 @@ describe("HarnessSupervisor", () => {
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
       assert.deepStrictEqual(recorded.rolled, []);
-    }).pipe(Effect.provide(testLayer(recorded)));
-  });
-
-  it.effect("a wait ends when its thread is archived", () => {
-    const recorded = recordingEngine();
-    return Effect.gen(function* () {
-      const router = yield* AccountRouter;
-      // Every account is out until long after the test.
-      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
-        status: "rejected",
-        rateLimitType: "five_hour",
-        utilization: 1,
-        resetsAt: LATER,
-      });
-      yield* router.setWaiting("t9", needs);
-      yield* Effect.gen(function* () {
-        const supervisor = yield* HarnessSupervisor;
-        yield* Effect.promise(() => recorded.firstNotice);
-        yield* router.dropThread("t9");
-        for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
-        yield* TestClock.adjust("61 seconds");
-        yield* supervisor.idle;
-      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
-      assert.deepStrictEqual(recorded.sent, []);
-      assert.deepStrictEqual(recorded.withdrawn, ["accounts_dry:t9"]);
-    }).pipe(Effect.provide(testLayer(recorded)));
-  });
-
-  it.effect("a wait for an account survives a restart and ends with its notice withdrawn", () => {
-    const recorded = recordingEngine();
-    return Effect.gen(function* () {
-      const router = yield* AccountRouter;
-      yield* router.setWaiting("t9", needs);
-      // A fresh supervisor over the same router stands for the server after a restart.
-      yield* Effect.gen(function* () {
-        const supervisor = yield* HarnessSupervisor;
-        yield* supervisor.idle;
-      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
-      assert.deepStrictEqual(recorded.sent, [
-        { threadId: "t9", text: CONTINUE_AFTER_LIMIT, kind: "continueAfterLimit" },
-      ]);
-      // The notice from before the restart leaves Waiting on you once the session goes on,
-      // and only after the continuation went out.
-      assert.deepStrictEqual(recorded.log, ["send continueAfterLimit", "withdraw accounts_dry:t9"]);
-      assert.deepStrictEqual(yield* router.waits(), {});
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -343,18 +280,8 @@ describe("HarnessSupervisor", () => {
 });
 
 describe("HarnessSupervisor while Claude is out of reach", () => {
-  const cut = (
-    id: string,
-    patch: { readonly runId?: string; readonly workedMs?: number } = {},
-  ) => ({
-    threadId: id,
-    runId: `${id}-run`,
-    needs,
-    workedMs: 0,
-    environment: {},
-    ...patch,
-  });
-  const HALF_MINUTE = "30 seconds";
+  const cut = (id: string, patch: Partial<TurnFailed> = {}) =>
+    failed(id, { unreachable: true, ...patch });
 
   it.effect("a session cut off by a long outage goes on once, when Claude answers again", () => {
     const recorded = recordingEngine();
@@ -362,27 +289,31 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
       const router = yield* AccountRouter;
-      assert.isTrue(yield* supervisor.onClaudeUnreachable(cut("t1")));
-      yield* supervisor.onTurnSettled(turn({ isError: true, waitsForClaude: true }));
+      assert.isTrue(yield* supervisor.onTurnFailed(cut("t1")));
+      yield* supervisor.onTurnSettled(turn({ isError: true, waits: true }));
       assert.isTrue((yield* CutRuns).waits({ threadId: "t1", runId: "t1-run" }));
-      yield* TestClock.adjust("20 minutes");
-      yield* recorded.cuts.until(() => recorded.cuts.asked.length >= 20);
+      // Every half minute for ten minutes, then every other minute.
+      for (let check = 1; check <= 25; check++) {
+        yield* look(
+          recorded,
+          check <= 20 ? HALF_MINUTE : "2 minutes",
+          () => outage.checks === check,
+        );
+      }
       assert.deepStrictEqual(recorded.cuts.continued, []);
-      // Every half minute at first, then every other minute.
-      assert.strictEqual(outage.state.checks, 25);
       // One notice for the whole outage, however long it lasts.
       assert.strictEqual(recorded.notified.length, 1);
 
-      outage.state.up = true;
-      yield* TestClock.adjust("2 minutes");
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      outage.up = true;
+      yield* look(recorded, "2 minutes", () => recorded.cuts.released.length === 1);
       yield* TestClock.adjust("1 hour");
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
-      assert.deepStrictEqual(recorded.withdrawn, ["claude_unreachable"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["unreachable"]);
+      assert.strictEqual(outageEnds(recorded), 1);
       assert.isFalse((yield* CutRuns).waits({ threadId: "t1", runId: "t1-run" }));
       assert.deepStrictEqual(yield* router.waits(), {});
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("checks the line only while a session waits for it", () => {
@@ -394,20 +325,18 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
       yield* supervisor.onTurnSettled(turn());
       yield* TestClock.adjust("1 hour");
       yield* supervisor.idle;
-      assert.strictEqual(outage.state.checks, 0);
+      assert.strictEqual(outage.checks, 0);
       // A session held by an open question cannot go on, so nothing is checked for it.
       recorded.cuts.standing.set("t1-run", "held");
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
-      yield* TestClock.adjust("5 minutes");
-      yield* recorded.cuts.until(() => recorded.cuts.asked.length >= 10);
-      assert.strictEqual(outage.state.checks, 0);
+      yield* supervisor.onTurnFailed(cut("t1"));
+      yield* look(recorded, "5 minutes", () => recorded.cuts.asked.length >= 10);
+      assert.strictEqual(outage.checks, 0);
       // Answered, it goes on like any other.
-      outage.state.up = true;
+      outage.up = true;
       recorded.cuts.standing.set("t1-run", "ready");
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.continued.length === 1);
-      assert.strictEqual(outage.state.checks, 1);
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.continued.length === 1);
+      assert.strictEqual(outage.checks, 1);
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("many waiting sessions share one check and one notice, and start one by one", () => {
@@ -416,18 +345,14 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     const ids = Array.from({ length: 12 }, (_, index) => `s${index}`);
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      for (const id of ids) yield* supervisor.onClaudeUnreachable(cut(id));
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.asked.length === ids.length);
-      assert.strictEqual(outage.state.checks, 1);
-      outage.state.up = true;
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
-      assert.strictEqual(outage.state.checks, 2);
+      for (const id of ids) yield* supervisor.onTurnFailed(cut(id));
+      yield* look(recorded, HALF_MINUTE, () => outage.checks === 1);
+      outage.up = true;
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      assert.strictEqual(outage.checks, 2);
       assert.deepStrictEqual(recorded.cuts.continued, ["s0-run"]);
       for (let started = 2; started <= ids.length; started++) {
-        yield* TestClock.adjust("3 seconds");
-        yield* recorded.cuts.until(() => recorded.cuts.released.length === started);
+        yield* look(recorded, "3 seconds", () => recorded.cuts.released.length === started);
       }
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
@@ -437,10 +362,10 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
       );
       const starts = recorded.cuts.continuedAt;
       assert.isTrue(starts.every((at, index) => index === 0 || at - starts[index - 1]! >= 3000));
-      assert.strictEqual(outage.state.checks, 2);
+      assert.strictEqual(outage.checks, 2);
       assert.strictEqual(recorded.notified.length, 1);
-      assert.deepStrictEqual(recorded.withdrawn, ["claude_unreachable"]);
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+      assert.strictEqual(outageEnds(recorded), 1);
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("a session the owner stopped, archived or wrote to is let go, never continued", () => {
@@ -448,15 +373,14 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
       const router = yield* AccountRouter;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
+      yield* supervisor.onTurnFailed(cut("t1"));
       recorded.cuts.standing.set("t1-run", "over");
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.continued, []);
       assert.deepStrictEqual(recorded.notified, []);
       // One put up before a restart would otherwise stay.
-      assert.deepStrictEqual(recorded.withdrawn, ["claude_unreachable"]);
+      assert.strictEqual(outageEnds(recorded), 1);
       assert.isFalse((yield* CutRuns).waits({ threadId: "t1", runId: "t1-run" }));
       assert.deepStrictEqual(yield* router.waits(), {});
     }).pipe(Effect.provide(testLayer(recorded)));
@@ -467,16 +391,15 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     const outage = line(false);
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
-      yield* supervisor.onClaudeUnreachable(cut("t1", { runId: "owner-run" }));
+      yield* supervisor.onTurnFailed(cut("t1"));
+      yield* supervisor.onTurnFailed(cut("t1", { runId: "owner-run" }));
       assert.isFalse((yield* CutRuns).waits({ threadId: "t1", runId: "t1-run" }));
-      outage.state.up = true;
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      outage.up = true;
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.continued, ["owner-run"]);
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("a restart during the wait resumes it with one message", () => {
@@ -484,51 +407,47 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     const outage = line(false);
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      yield* router.setWaiting("t9", needs, { runId: "t9-run", tries: 1 });
+      yield* router.setWaiting("t9", needs, { runId: "t9-run", reason: "unreachable", tries: 1 });
       yield* Effect.gen(function* () {
         const supervisor = yield* HarnessSupervisor;
         // Known before anything asks, so a coordinator recovering its units is not told it failed.
         assert.isTrue((yield* CutRuns).waits({ threadId: "t9", runId: "t9-run" }));
-        yield* TestClock.adjust("5 minutes");
-        yield* recorded.cuts.until(() => recorded.cuts.asked.length >= 10);
-        outage.state.up = true;
-        yield* TestClock.adjust(HALF_MINUTE);
-        yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+        yield* look(recorded, HALF_MINUTE, () => outage.checks === 1);
+        outage.up = true;
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
         yield* TestClock.adjust("3 seconds");
         yield* supervisor.idle;
       }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
-      // No account wait's message goes out beside it.
       assert.deepStrictEqual(recorded.sent, []);
       assert.deepStrictEqual(recorded.cuts.continued, ["t9-run"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["unreachable"]);
       assert.deepStrictEqual(yield* router.waits(), {});
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("a line that keeps dropping waits longer each time, then stops with one note", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      const waits = ["30 seconds", "2 minutes", "5 minutes", "15 minutes", "30 minutes"] as const;
-      for (const [index, wait] of waits.entries()) {
+      const holds = [0, 2, 5, 15, 30];
+      for (const [index, minutes] of holds.entries()) {
         const runId = `run-${index + 1}`;
-        assert.isTrue(yield* supervisor.onClaudeUnreachable(cut("t1", { runId })));
-        yield* supervisor.onTurnSettled(turn({ isError: true, waitsForClaude: true }));
-        if (index > 0) {
-          yield* TestClock.adjust(waits[index - 1]!);
-          yield* recorded.cuts.until(() => recorded.cuts.asked.includes(runId));
-          assert.notInclude(recorded.cuts.continued, runId);
-        }
-        yield* TestClock.adjust(wait);
-        yield* recorded.cuts.until(() => recorded.cuts.released.includes(runId));
+        assert.isTrue(yield* supervisor.onTurnFailed(cut("t1", { runId })));
+        yield* supervisor.onTurnSettled(turn({ isError: true, waits: true }));
+        // Nothing before its time; an account is asked for only once it is due.
+        const chosen = recorded.cuts.chosen.length;
+        yield* TestClock.adjust(`${Math.max(minutes * 60 - 30, 0)} seconds`);
+        assert.strictEqual(recorded.cuts.chosen.length, chosen);
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.includes(runId));
         yield* TestClock.adjust("3 seconds");
         yield* supervisor.idle;
       }
       assert.deepStrictEqual(recorded.notified, []);
-      assert.isFalse(yield* supervisor.onClaudeUnreachable(cut("t1", { runId: "run-6" })));
+      assert.isFalse(yield* supervisor.onTurnFailed(cut("t1", { runId: "run-6" })));
       yield* supervisor.onTurnSettled(turn({ isError: true }));
       yield* TestClock.adjust("2 hours");
       yield* supervisor.idle;
-      assert.strictEqual(recorded.cuts.continued.length, waits.length);
+      assert.strictEqual(recorded.cuts.continued.length, holds.length);
       // It ends with the owner's next turn in the session, as a notification of its own would.
       assert.deepStrictEqual(
         recorded.notified.map((notice) => notice.topic),
@@ -545,17 +464,10 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
         const supervisor = yield* HarnessSupervisor;
         for (let round = 1; round <= 8; round++) {
           const runId = `run-${round}`;
-          assert.isTrue(
-            yield* supervisor.onClaudeUnreachable(
-              cut("t1", {
-                runId,
-                workedMs: progress === "a long stretch of work" ? 10 * 60_000 : 0,
-              }),
-            ),
-          );
-          yield* supervisor.onTurnSettled(turn({ isError: true, waitsForClaude: true }));
-          yield* TestClock.adjust(HALF_MINUTE);
-          yield* recorded.cuts.until(() => recorded.cuts.released.includes(runId));
+          const workedMs = progress === "a long stretch of work" ? 10 * 60_000 : 0;
+          assert.isTrue(yield* supervisor.onTurnFailed(cut("t1", { runId, workedMs })));
+          yield* supervisor.onTurnSettled(turn({ isError: true, waits: true }));
+          yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.includes(runId));
           yield* TestClock.adjust("3 seconds");
           yield* supervisor.idle;
           if (progress === "a finished turn") yield* supervisor.onTurnSettled(turn());
@@ -570,12 +482,11 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const { supervisor } = yield* setUp;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
+      yield* supervisor.onTurnFailed(cut("t1"));
       yield* supervisor.onTurnSettled(
-        turn({ isError: true, waitsForClaude: true, fill: 0.9, mainSession: true }),
+        turn({ isError: true, waits: true, fill: 0.9, mainSession: true }),
       );
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.sent, []);
@@ -584,27 +495,29 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
-  it.effect("a handoff cut off fails its rollover instead of waiting for Claude", () => {
-    const recorded = recordingEngine();
-    return Effect.gen(function* () {
-      const { supervisor } = yield* setUp;
-      yield* supervisor.onTurnSettled(turn({ fill: 0.85, mainSession: true }));
-      assert.isFalse(yield* supervisor.onClaudeUnreachable(cut("t1")));
-      yield* supervisor.onTurnSettled(turn({ isError: true, fill: 0.85, mainSession: true }));
-      yield* supervisor.idle;
-      assert.deepStrictEqual(recorded.rolled, []);
-      assert.deepStrictEqual(recorded.cuts.continued, []);
-    }).pipe(Effect.provide(testLayer(recorded)));
-  });
+  it.effect.each([{ unreachable: true }, { unreachable: false, limitRefused: true }])(
+    "a handoff cut off (%o) fails its rollover instead of waiting",
+    (patch) => {
+      const recorded = recordingEngine();
+      return Effect.gen(function* () {
+        const { supervisor } = yield* setUp;
+        yield* supervisor.onTurnSettled(turn({ fill: 0.85, mainSession: true }));
+        assert.isFalse(yield* supervisor.onTurnFailed(cut("t1", patch)));
+        yield* supervisor.onTurnSettled(turn({ isError: true, fill: 0.85, mainSession: true }));
+        yield* supervisor.idle;
+        assert.deepStrictEqual(recorded.rolled, []);
+        assert.deepStrictEqual(recorded.cuts.continued, []);
+      }).pipe(Effect.provide(testLayer(recorded)));
+    },
+  );
 
   it.effect("a session moved to the other account while it waits still goes on once", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const { router, supervisor, second } = yield* setUp;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
+      yield* supervisor.onTurnFailed(cut("t1"));
       yield* router.setPin("t1", second.id);
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
@@ -612,80 +525,44 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
-  it.effect(
-    "an account wait that starts while an older cut is on file outlives its cleanup",
-    () => {
-      const recorded = recordingEngine();
-      return Effect.gen(function* () {
-        const { router, supervisor } = yield* setUp;
-        yield* supervisor.onClaudeUnreachable(cut("t1"));
-        // The owner's next message is refused for a limit, on every account.
-        for (const account of yield* router.list()) {
-          yield* router.recordRateLimit(account.id, {
-            status: "rejected",
-            rateLimitType: "five_hour",
-            utilization: 1,
-            resetsAt: LATER,
-          });
-        }
-        recorded.cuts.standing.set("t1-run", "over");
-        yield* supervisor.onTurnSettled(turn({ isError: true, limitRefused: true }));
-        yield* Effect.promise(() => recorded.firstNotice);
-        yield* TestClock.adjust(HALF_MINUTE);
-        // The router writes in turn, so this write follows whatever the cleanup wrote.
-        yield* router.setWaiting("later", needs);
-        assert.deepStrictEqual(yield* router.waits(), { t1: needs, later: needs });
-        yield* router.dropThread("t1");
-        yield* TestClock.adjust("61 seconds");
-        yield* supervisor.idle;
-      }).pipe(Effect.provide(testLayer(recorded)));
-    },
-  );
-
   it.effect("the outage notice goes when Claude answers, even with a session holding off", () => {
     const recorded = recordingEngine();
     const outage = line();
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      yield* supervisor.onClaudeUnreachable(cut("t1", { runId: "run-1" }));
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* supervisor.onTurnFailed(cut("t1", { runId: "run-1" }));
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
       // Cut again at once, t1 holds off for two minutes; t2 is cut for the first time.
-      yield* supervisor.onClaudeUnreachable(cut("t1", { runId: "run-2" }));
-      yield* supervisor.onClaudeUnreachable(cut("t2"));
-      outage.state.up = false;
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.notified.length === 1);
-      outage.state.up = true;
-      const before = recorded.withdrawn.length;
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.includes("t2-run"));
+      yield* supervisor.onTurnFailed(cut("t1", { runId: "run-2" }));
+      yield* supervisor.onTurnFailed(cut("t2"));
+      outage.up = false;
+      yield* look(recorded, HALF_MINUTE, () => recorded.notified.length === 1);
+      outage.up = true;
+      const before = outageEnds(recorded);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.includes("t2-run"));
       assert.notInclude(recorded.cuts.continued, "run-2");
-      assert.strictEqual(recorded.withdrawn.length, before + 1);
+      assert.strictEqual(outageEnds(recorded), before + 1);
       yield* TestClock.adjust("3 seconds");
-      yield* TestClock.adjust("3 minutes");
-      yield* recorded.cuts.until(() => recorded.cuts.released.includes("run-2"));
+      yield* look(recorded, "3 minutes", () => recorded.cuts.released.includes("run-2"));
       yield* TestClock.adjust("3 seconds");
       yield* supervisor.idle;
       assert.strictEqual(recorded.notified.length, 1);
-    }).pipe(Effect.provide(testLayer(recorded, outage.layer)));
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
   });
 
   it.effect("a question that opens while others start holds its session back", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
-      yield* supervisor.onClaudeUnreachable(cut("t2"));
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* supervisor.onTurnFailed(cut("t1"));
+      yield* supervisor.onTurnFailed(cut("t2"));
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       const asked = recorded.cuts.asked.length;
       recorded.cuts.standing.set("t2-run", "held");
-      yield* TestClock.adjust("3 seconds");
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.asked.length >= asked + 2);
+      yield* look(recorded, "3 seconds", () => recorded.cuts.asked.length === asked + 1);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.asked.length === asked + 2);
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
       assert.isTrue((yield* CutRuns).waits({ threadId: "t2", runId: "t2-run" }));
     }).pipe(Effect.provide(testLayer(recorded)));
@@ -693,23 +570,301 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
 
   it.effect("a check that breaks strands nobody", () => {
     const recorded = recordingEngine();
-    let broken = true;
-    const reach = Layer.succeed(ClaudeReach, {
-      answers: () =>
-        Effect.suspend(() => {
-          if (!broken) return Effect.succeed(true);
-          broken = false;
-          return Effect.die("the check broke");
-        }),
-    });
+    const outage = line("broken");
     return Effect.gen(function* () {
       const supervisor = yield* HarnessSupervisor;
-      yield* supervisor.onClaudeUnreachable(cut("t1"));
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.notified.length === 1);
-      yield* TestClock.adjust(HALF_MINUTE);
-      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      yield* supervisor.onTurnFailed(cut("t1"));
+      yield* look(recorded, HALF_MINUTE, () => recorded.notified.length === 1);
+      outage.up = true;
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
-    }).pipe(Effect.provide(testLayer(recorded, reach)));
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
+  });
+});
+
+describe("HarnessSupervisor after a usage limit", () => {
+  const cutRun = { threadId: "t1", runId: "t1-run" };
+  const dry = "accounts_dry:t1";
+
+  it.effect("holds a refused session until an account has room, then goes on once", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      const cutRuns = yield* CutRuns;
+      yield* allOut(100);
+      // Held before the failure goes out, so no coordinator hears of it.
+      const waits = yield* supervisor.onTurnFailed(failed("t1", { limitRefused: true }));
+      assert.isTrue(waits);
+      assert.isTrue(cutRuns.waits(cutRun));
+      yield* supervisor.onTurnSettled(turn({ isError: true, waits }));
+      yield* recorded.cuts.until(() => recorded.notified.length === 1);
+      assert.strictEqual(recorded.notified[0]?.topic, dry);
+      for (let asked = 1; asked <= 3; asked++) {
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.chosen.length === asked);
+      }
+      assert.deepStrictEqual(recorded.cuts.chosen, ["Wait", "Wait", "Wait"]);
+      assert.isTrue(cutRuns.waits(cutRun));
+      assert.deepStrictEqual(recorded.cuts.released, []);
+
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* TestClock.adjust("1 hour");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
+      // The next turn opens under the account it was placed on meanwhile.
+      assert.deepStrictEqual(recorded.reopened, ["t1"]);
+      assert.isFalse(cutRuns.waits(cutRun));
+      assert.strictEqual(recorded.notified.length, 1);
+      assert.include(recorded.withdrawn, dry);
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("goes on at once on another account, held until the refused turn has ended", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, second } = yield* setUp;
+      const cutRuns = yield* CutRuns;
+      recorded.cuts.standing.set("t1-run", "ending");
+      assert.isTrue(yield* refuse("t1"));
+      yield* recorded.cuts.until(() => recorded.cuts.asked.length === 1);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      assert.isTrue(cutRuns.waits(cutRun));
+      recorded.cuts.standing.set("t1-run", "ready");
+      yield* look(recorded, "1 second", () => recorded.cuts.released.length === 1);
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
+      assert.deepStrictEqual(recorded.reopened, ["t1"]);
+      assert.isFalse(cutRuns.waits(cutRun));
+      // Nobody had to wait, so nobody is told.
+      assert.deepStrictEqual(recorded.notified, []);
+      assert.strictEqual((yield* router.placements()).t1?.accountId, second.id);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("lets go of a session that was stopped, closed or written to, and says so once", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      yield* allOut(LATER);
+      yield* refuse("t1");
+      yield* recorded.cuts.until(() => recorded.notified.length === 1);
+      recorded.cuts.standing.set("t1-run", "over");
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      assert.deepStrictEqual(recorded.cuts.released, ["t1-run"]);
+      assert.include(recorded.withdrawn, dry);
+      assert.isFalse((yield* CutRuns).waits(cutRun));
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("an open question holds it, on another account too, until it is answered", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor, second } = yield* setUp;
+      yield* supervisor.onPrompt({ threadId: "t1", requestId: "q1", text: "Which list?" });
+      recorded.cuts.standing.set("t1-run", "held");
+      yield* refuse("t1");
+      yield* recorded.cuts.until(() => recorded.cuts.asked.length === 1);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.asked.length === 2);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      assert.deepStrictEqual(recorded.reopened, []);
+      yield* supervisor.onPromptClosed({ threadId: "t1", requestId: "q1" });
+      recorded.cuts.standing.set("t1-run", "ready");
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.strictEqual((yield* router.placements()).t1?.accountId, second.id);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a session no account may take any more is let go", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { supervisor } = yield* setUp;
+      yield* allOut(100);
+      // Main is no Chrome account for BRC, and no account is reserved for it.
+      yield* refuse("t1", { needs: { ticketCode: "BRC-1", chrome: true } });
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.chosen, ["NoEligibleAccount"]);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a session on no account of ours has nowhere to go on and is let go at once", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      yield* refuse("stranger");
+      yield* recorded.cuts.until(() => recorded.cuts.released.length === 1);
+      assert.deepStrictEqual(recorded.cuts.released, ["stranger-run"]);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect.each(["waiting", "cut short before the turn settled"] as const)(
+    "a restart (%s) resumes the hold and sends one message",
+    (when) => {
+      const recorded = recordingEngine();
+      return Effect.gen(function* () {
+        const { router } = yield* setUp;
+        yield* allOut(100);
+        // The server that went away: its supervisor ends with it.
+        yield* Effect.gen(function* () {
+          const supervisor = yield* HarnessSupervisor;
+          if (when === "waiting") yield* refuse("t1");
+          else yield* supervisor.onTurnFailed(failed("t1", { limitRefused: true }));
+        }).pipe(Effect.provide(Layer.fresh(supervisorLayer)), Effect.scoped);
+        assert.deepStrictEqual(Object.keys(yield* router.waits()), ["t1"]);
+
+        yield* Effect.gen(function* () {
+          const supervisor = yield* HarnessSupervisor;
+          // Known before anything asks, so a coordinator recovering its units hears nothing.
+          assert.isTrue((yield* CutRuns).waits(cutRun));
+          yield* look(recorded, HALF_MINUTE, () => recorded.cuts.chosen.at(-1) === "Wait");
+          yield* TestClock.adjust("70 seconds");
+          yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+          yield* TestClock.adjust("3 seconds");
+          yield* supervisor.idle;
+        }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+        assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+        assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
+        assert.deepStrictEqual(recorded.sent, []);
+        assert.include(recorded.withdrawn, dry);
+        assert.deepStrictEqual(yield* router.waits(), {});
+      }).pipe(Effect.provide(testLayer(recorded)));
+    },
+  );
+
+  it.effect("cleaning up after the run before never wipes the newer wait from disk", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      yield* allOut(LATER);
+      yield* refuse("t1");
+      recorded.cuts.standing.set("t1-run", "over");
+      // The owner's run is refused in the very moment the watch lets the old one go.
+      const refused = yield* supervisor
+        .onTurnFailed(failed("t1", { runId: "owner-run", limitRefused: true }))
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* recorded.cuts.until(() => recorded.cuts.stored.includes("owner-run"));
+      yield* TestClock.adjust(HALF_MINUTE);
+      assert.isTrue(yield* Fiber.join(refused));
+      // The router writes in turn, so nothing of the cleanup is still to come.
+      yield* router.setWaiting("nobody", null);
+      assert.strictEqual((yield* router.waits()).t1?.cut?.runId, "owner-run");
+      assert.isTrue((yield* CutRuns).waits({ threadId: "t1", runId: "owner-run" }));
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("an account notice from before a restart goes, whatever cut the run off", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router } = yield* setUp;
+      yield* allOut(100);
+      yield* router.setWaiting("t1", needs, { runId: "t1-run", reason: "unreachable", tries: 1 });
+      yield* TestClock.adjust("2 minutes");
+      yield* Effect.gen(function* () {
+        const supervisor = yield* HarnessSupervisor;
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+        yield* TestClock.adjust("3 seconds");
+        yield* supervisor.idle;
+      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+      // Told by the server that went away; this one never had to.
+      assert.deepStrictEqual(recorded.notified, []);
+      assert.include(recorded.withdrawn, dry);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a wait an older build left on disk goes on with the run it was for", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      // Older builds stored only what the thread needs, not which run was refused.
+      yield* router.setWaiting("t1", needs);
+      yield* router.setWaiting("moved-on", needs);
+      recorded.cuts.lastFailed.set("moved-on", null);
+      yield* Effect.gen(function* () {
+        const supervisor = yield* HarnessSupervisor;
+        yield* recorded.cuts.until(() => recorded.withdrawn.includes("accounts_dry:moved-on"));
+        // The router writes in turn, so the run it found is on file once this returns.
+        yield* router.setWaiting("nobody", null);
+        assert.isTrue((yield* CutRuns).waits(cutRun));
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+        yield* TestClock.adjust("3 seconds");
+        yield* supervisor.idle;
+      }).pipe(Effect.provide(Layer.fresh(supervisorLayer)));
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
+      assert.include(recorded.withdrawn, dry);
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("room comes back during an outage: one wait, one message once Claude answers", () => {
+    const recorded = recordingEngine();
+    const outage = line(false);
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      yield* allOut(40);
+      yield* refuse("t1");
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.chosen.at(-1) === "Wait");
+      assert.strictEqual(outage.checks, 0);
+      yield* look(recorded, HALF_MINUTE, () => outage.checks === 1);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      assert.strictEqual(Object.keys(yield* router.waits()).length, 1);
+      outage.up = true;
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* TestClock.adjust("3 seconds");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.sameMembers([...new Set(recorded.withdrawn)], [dry, "claude_unreachable"]);
+    }).pipe(Effect.provide(testLayer(recorded, outage)));
+  });
+
+  it.effect("the accounts run out during an outage: it goes on once both are back", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      yield* supervisor.onTurnFailed(failed("t1", { unreachable: true }));
+      yield* supervisor.onTurnSettled(turn({ isError: true, waits: true }));
+      yield* allOut(40);
+      yield* look(recorded, HALF_MINUTE, () => recorded.notified.length === 1);
+      assert.strictEqual(recorded.notified[0]?.topic, dry);
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* TestClock.adjust("3 seconds");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.include(recorded.withdrawn, dry);
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect.each([
+    { before: { limitRefused: true }, owner: { unreachable: true } },
+    { before: { unreachable: true }, owner: { limitRefused: true } },
+  ])("the owner's own message ($owner) replaces the wait of the run before ($before)", (cuts) => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      const cutRuns = yield* CutRuns;
+      yield* allOut(100);
+      for (const patch of [cuts.before, { ...cuts.owner, runId: "owner-run" }]) {
+        const waits = yield* supervisor.onTurnFailed(failed("t1", patch));
+        yield* supervisor.onTurnSettled(turn({ isError: true, waits }));
+      }
+      assert.isFalse(cutRuns.waits(cutRun));
+      assert.isTrue(cutRuns.waits({ ...cutRun, runId: "owner-run" }));
+      assert.strictEqual((yield* router.waits()).t1?.cut?.runId, "owner-run");
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.chosen.length === 1);
+      yield* TestClock.adjust("70 seconds");
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      yield* TestClock.adjust("3 seconds");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.cuts.continued, ["owner-run"]);
+      assert.deepStrictEqual(yield* router.waits(), {});
+    }).pipe(Effect.provide(testLayer(recorded)));
   });
 });

@@ -69,8 +69,18 @@ const PlacementSchema = Schema.Struct({
 const WaitSchema = Schema.Struct({
   ticketCode: Schema.NullOr(Schema.String),
   chrome: Schema.Boolean,
-  /** Set when the thread waits for Claude to be reachable: its cut run, and cuts in a row. */
-  cut: Schema.optionalKey(Schema.Struct({ runId: Schema.String, tries: Schema.Number })),
+  /** The cut run that waits to go on; older builds stored a wait for an account without it. */
+  cut: Schema.optionalKey(
+    Schema.Struct({
+      runId: Schema.String,
+      // Absent in the first build that stored a run, which only waited for Claude.
+      reason: Schema.Literals(["limit", "unreachable"]).pipe(
+        Schema.withDecodingDefault(Effect.succeed("unreachable" as const)),
+      ),
+      /** Times in a row Claude was lost without progress in between. */
+      tries: Schema.Number,
+    }),
+  ),
 });
 export type Wait = typeof WaitSchema.Type;
 const StateSchema = Schema.Struct({

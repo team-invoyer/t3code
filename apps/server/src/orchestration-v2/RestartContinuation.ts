@@ -154,9 +154,9 @@ const movedOn = (runs: ReadonlyArray<OrchestrationV2Run>, source: OrchestrationV
   );
 
 /**
- * Whether a run that lost its provider's API may be continued, by the rules a restart follows.
- * Unlike a restart it can wait: `held` while the user is asked something or snoozes the thread,
- * `over` once nothing may continue it.
+ * Whether a run cut off by its provider may be continued, by the rules a restart follows. Unlike
+ * a restart it can wait: `held` while the user is asked something or snoozes the thread, `over`
+ * once nothing may continue it.
  */
 export const cutRunStanding = Effect.fn("RestartContinuation.cutRunStanding")(function* <E>(
   getThreadRecords: <K extends ProjectionRecordField>(
@@ -176,8 +176,8 @@ export const cutRunStanding = Effect.fn("RestartContinuation.cutRunStanding")(fu
   if (source === undefined || movedOn(records.runs, source)) return "over";
   const reason = restartContinuationBlockReason(records, source, yield* DateTime.now, true);
   if (reason === "archived" || reason === "deleted" || reason === "settled") return "over";
-  // The adapter reports the lost API before the run's failure is written.
-  if (ThreadManagementService.isActiveRun(source)) return "held";
+  // The adapter reports the cut before the run's failure is written.
+  if (ThreadManagementService.isActiveRun(source)) return "ending";
   if (
     source.status !== "failed" ||
     records.thread.providerInstanceId !== source.providerInstanceId ||

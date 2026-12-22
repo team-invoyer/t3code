@@ -8572,7 +8572,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !(
           isRestartContinuationSource(source, projection.providerTurns) ||
           continuationFailedBeforePrompt(source, projection.providerTurns) ||
-          (yield* awaitsClaude(source).pipe(mapDispatchError(command)))
+          (yield* isOnHold(source).pipe(mapDispatchError(command)))
         ) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -17159,8 +17159,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const isPendingRestartContinuation = (effect: EffectOutbox.OrchestrationEffectV2) =>
     effect.status === "pending" || effect.status === "running";
 
-  /** The harness holds a run that lost Claude until it can go on, unless Stop reached it. */
-  const awaitsClaude = (run: OrchestrationV2Run) =>
+  /** The harness holds a run cut off by a limit or an outage until it goes on, unless Stopped. */
+  const isOnHold = (run: OrchestrationV2Run) =>
     Option.exists(cutRuns, ({ waits }) => waits({ threadId: run.threadId, runId: run.id }))
       ? projectionStore
           .hasRunInterruptRequest(run.threadId, run.id)
@@ -17169,10 +17169,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const awaitsRestartContinuation = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const continuation = yield* getRestartContinuation(run);
-    return Option.exists(continuation, isPendingRestartContinuation) || (yield* awaitsClaude(run));
+    return Option.exists(continuation, isPendingRestartContinuation) || (yield* isOnHold(run));
   });
 
   const restartBlocksAutoSettlement = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    if (yield* isOnHold(run)) return true;
     const continuation = yield* getRestartContinuation(run);
     if (Option.isSome(continuation)) return isPendingRestartContinuation(continuation.value);
     // A failed start and its retry are committed separately. Give the failure reaction
@@ -19586,7 +19587,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The failure reactor may not have acquired this lock to queue its retry yet.
           const owesContinuation = Option.isSome(continuation)
             ? isPendingRestartContinuation(continuation.value)
-            : (yield* awaitsClaude(run).pipe(mapDispatchError(command))) ||
+            : (yield* isOnHold(run).pipe(mapDispatchError(command))) ||
               (run.status === "failed" &&
                 run.restartContinuationOfRunId !== undefined &&
                 (yield* readContinuationStartRetry(command.threadId, run.id).pipe(

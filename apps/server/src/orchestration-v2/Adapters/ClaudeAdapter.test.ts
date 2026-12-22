@@ -107,6 +107,7 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
   AccountRouter,
+  AccountWait,
   layer as AccountRouterLayer,
 } from "../../harness/accounts/AccountRouter.ts";
 import { ServerConfig } from "../../config.ts";
@@ -10954,7 +10955,7 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         onAuthFailure: record("onAuthFailure"),
         onPrompt: record("onPrompt"),
         onPromptClosed: record("onPromptClosed"),
-        onClaudeUnreachable: (input) => record("onClaudeUnreachable")(input).pipe(Effect.as(waits)),
+        onTurnFailed: (input) => record("onTurnFailed")(input).pipe(Effect.as(waits)),
         onTurnSettled: record("onTurnSettled"),
         onUnitEnded: record("onUnitEnded"),
         idle: Effect.void,
@@ -11060,14 +11061,14 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       );
       assert.deepEqual(
         supervisor.calls.map((call) => call.hook),
-        ["onClaudeUnreachable", "onTurnSettled"],
+        ["onTurnFailed", "onTurnSettled"],
       );
       assert.deepInclude(supervisor.calls[0]!.input as object, {
         threadId: h.threadId,
         workedMs: 90_000,
         environment: { HTTPS_PROXY: "http://proxy.test" },
       });
-      assert.deepInclude(supervisor.calls[1]!.input as object, { waitsForClaude: true });
+      assert.deepInclude(supervisor.calls[1]!.input as object, { waits: true });
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 
@@ -11083,6 +11084,52 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       assert.equal(terminal.failure.code, "api_error");
       assert.include(terminal.failure.message, "Can't reach the API server");
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("a turn refused for a usage limit keeps saying so while its thread waits", () => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: 1791991200 }),
+        F.result({ result: "You've hit your limit", isError: true, terminalReason: "api_error" }),
+      ]);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, "usage_limit");
+      assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      const failed = supervisor.calls.find((call) => call.hook === "onTurnFailed");
+      assert.deepInclude(failed!.input as object, { limitRefused: true, unreachable: false });
+      yield* h.harness.awaitMatchingEvent(() =>
+        supervisor.calls.some((call) => call.hook === "onTurnSettled"),
+      );
+      const settled = supervisor.calls.find((call) => call.hook === "onTurnSettled");
+      assert.deepInclude(settled!.input as object, { waits: true });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("a turn no account has room for is refused before it starts, and may wait", () => {
+    const supervisor = recordingSupervisor(true);
+    const router = Layer.succeed(AccountRouter, {
+      markAttended: () => Effect.void,
+      placeThread: () => Effect.fail(new AccountWait({ until: null })),
+    } as never);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const error = yield* h.startTurn("Skip the docs.").pipe(Effect.flip);
+      assert.deepEqual(
+        supervisor.calls.map((call) => call.hook),
+        ["onTurnFailed"],
+      );
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        threadId: h.threadId,
+        limitRefused: true,
+        unreachable: false,
+      });
+      // Shown as the usage limit it is, not as a failure.
+      assert.equal(makeProviderFailure({ cause: error, class: "unknown" }).class, "usage_limit");
+    }).pipe(Effect.provide(Layer.mergeAll(layerAdapterTest, supervisor.layer, router)));
   });
 
   it.effect("counts neither the CLI's retries nor a silent API as work", () => {
@@ -11121,10 +11168,7 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       const terminal = yield* h.awaitTerminal(1);
       if (terminal.status !== "failed") return assert.fail(terminal.status);
       assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
-      assert.notInclude(
-        supervisor.calls.map((call) => call.hook),
-        "onClaudeUnreachable",
-      );
+      assert.deepInclude(supervisor.calls[0]!.input as object, { unreachable: false });
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 
@@ -11147,10 +11191,11 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         }
         const terminal = yield* h.awaitTerminal(1);
         assert.equal(terminal.status, how === "exits" ? "failed" : "interrupted");
-        assert.notInclude(
-          supervisor.calls.map((call) => call.hook),
-          "onClaudeUnreachable",
-        );
+        const failed = supervisor.calls.filter((call) => call.hook === "onTurnFailed");
+        assert.lengthOf(failed, how === "exits" ? 1 : 0);
+        if (terminal.status !== "failed") return;
+        assert.deepInclude(failed[0]!.input as object, { unreachable: false });
+        assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
       }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
     },
   );

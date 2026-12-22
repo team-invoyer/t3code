@@ -11519,16 +11519,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
 
           // Only the CLI's own report, or its silence, says Claude is out of reach; a CLI that
-          // died says nothing about it. Asked first: whoever reads the failure acts on it.
-          const waitsForClaude =
+          // died says nothing about it.
+          const unreachable =
             input.failure !== undefined &&
-            input.status === "failed" &&
             (input.result !== undefined || input.failure === retryBudgetFailure) &&
-            isClaudeUnreachable(input.failure) &&
-            (yield* HarnessHooks.onClaudeUnreachable({
+            isClaudeUnreachable(input.failure);
+          const limitRefused =
+            input.context.rejectedRateLimitTypes.size > 0 ||
+            input.context.latestAssistantRateLimit !== null;
+          // Asked before the failure goes out: whoever reads it acts on it.
+          const waits =
+            input.status === "failed" &&
+            (yield* HarnessHooks.onTurnFailed({
               threadId: input.context.input.threadId,
               runId: input.context.input.runId,
               needs: threadNeeds(input.context.input.appThread),
+              unreachable,
+              limitRefused,
               workedMs:
                 DateTime.toEpochMillis(
                   providerRetry?.startedAt ??
@@ -11538,7 +11545,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               environment: adapterOptions.environment,
             }));
           const failure =
-            input.failure !== undefined && waitsForClaude
+            input.failure !== undefined && unreachable && waits
               ? {
                   ...input.failure,
                   code: WAITS_FOR_PROVIDER_CODE,
@@ -11776,10 +11783,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             claudeSessionId: input.context.nativeThreadId,
             cwd: input.context.input.runtimePolicy.cwd ?? null,
             authFailed: input.context.authenticationFailureMessage !== undefined,
-            limitRefused:
-              input.context.rejectedRateLimitTypes.size > 0 ||
-              input.context.latestAssistantRateLimit !== null,
-            waitsForClaude,
+            waits,
             mainSession: isMainSession(input.context.input.appThread),
           });
         });
@@ -15905,7 +15909,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             t3QueryOptions,
             turnInput.appThread,
             hostEnvironment,
-          ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")));
+          ).pipe(
+            // Refused before it started: like a turn refused midway, it may wait for an account.
+            Effect.tapErrorTag("AccountWait", () =>
+              HarnessHooks.onTurnFailed({
+                threadId: turnInput.threadId,
+                runId: turnInput.runId,
+                needs: threadNeeds(turnInput.appThread),
+                unreachable: false,
+                limitRefused: true,
+                workedMs: 0,
+                environment: adapterOptions.environment,
+              }),
+            ),
+            Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")),
+          );
           const harnessGate = yield* harnessGateOrRefuse().pipe(
             Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")),
           );

@@ -16,6 +16,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import type { PushAlert } from "../push/senders.ts";
@@ -424,7 +425,7 @@ describe("live HarnessEngine, a run cut off from Claude", () => {
     {
       name: "a failure not written yet",
       records: cutThread({ runs: [run("cut", 1, { status: "running", completedAt: null })] }),
-      expected: "held",
+      expected: "ending",
     },
     {
       name: "an open question the turn did not wait for",
@@ -497,12 +498,37 @@ describe("live HarnessEngine, a run cut off from Claude", () => {
     }).pipe(Effect.provide(recorded.layer));
   });
 
+  it.effect.each([
+    {
+      name: "a refused run",
+      runs: [run("done", 1, { status: "completed" }), run("cut", 2)],
+      id: "cut",
+    },
+    {
+      name: "a refused run with a message queued behind it",
+      runs: [run("cut", 1), run("q", 2, { status: "queued" })],
+      id: "cut",
+    },
+    {
+      name: "a run that went on since",
+      runs: [run("cut", 1), run("next", 2, { status: "completed" })],
+      id: null,
+    },
+    { name: "no run", runs: [], id: null },
+  ])("a wait stored without its run finds $name", ({ runs, id }) => {
+    const recorded = services([], false, undefined, cutThread({ runs }));
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      assert.strictEqual(yield* engine.lastFailedRun("t1"), id);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
   it.effect("continues as the server's message, the same one however often it is asked", () => {
     const recorded = services();
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
-      yield* engine.continueCut(cut);
-      yield* engine.continueCut(cut);
+      yield* engine.continueCut(cut, "unreachable");
+      yield* engine.continueCut(cut, "unreachable");
       const [first, second] = recorded.dispatched as ReadonlyArray<Record<string, unknown>>;
       // The orchestrator answers a command id it has seen with its receipt, not a second run.
       assert.strictEqual(first?.commandId, second?.commandId);
@@ -518,6 +544,11 @@ describe("live HarnessEngine, a run cut off from Claude", () => {
         String(first?.text),
         /connection to Claude was lost.*confirm it did not take effect/,
       );
+      yield* engine.continueCut({ ...cut, runId: "refused" }, "limit");
+      assert.deepInclude(recorded.dispatched[2] as object, {
+        text: CONTINUE_AFTER_LIMIT,
+        restartContinuationOfRunId: "refused",
+      });
       yield* engine.releaseCut(cut);
       assert.deepStrictEqual(recorded.recovered, [["t1", { sourceRunId: "cut" }]]);
     }).pipe(Effect.provide(recorded.layer));

@@ -251,8 +251,11 @@ const layerEnginePort = Layer.effectContext(
       cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
         return yield* (yield* engine).cutStanding(cut);
       }),
-      continueCut: Effect.fn("HarnessEngine.continueCut")(function* (cut) {
-        return yield* (yield* engine).continueCut(cut);
+      lastFailedRun: Effect.fn("HarnessEngine.lastFailedRun")(function* (threadId) {
+        return yield* (yield* engine).lastFailedRun(threadId);
+      }),
+      continueCut: Effect.fn("HarnessEngine.continueCut")(function* (cut, reason) {
+        return yield* (yield* engine).continueCut(cut, reason);
       }),
       releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
         return yield* (yield* engine).releaseCut(cut);

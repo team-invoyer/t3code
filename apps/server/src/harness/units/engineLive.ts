@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
 import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,6 +29,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
@@ -306,10 +308,21 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.mapError(failWith("cutStanding")));
     }),
 
+    lastFailedRun: Effect.fn("HarnessEngine.lastFailedRun")(function* (threadId) {
+      const { runs } = yield* threads
+        .getThreadRecords(ThreadId.make(threadId), ["runs"])
+        .pipe(Effect.mapError(failWith("lastFailedRun")));
+      const latest = latestExecutedRun(runs);
+      return latest?.status === "failed" ? latest.id : null;
+    }),
+
     // Its ids come from the run, so asking again after a restart sends no second message. The
     // orchestrator refuses it once the thread was stopped, closed or moved on.
-    continueCut: Effect.fn("HarnessEngine.continueCut")(function* ({ threadId, runId }) {
-      const text = `The connection to Claude was lost and is back. ${CONTINUE_PROMPT}`;
+    continueCut: Effect.fn("HarnessEngine.continueCut")(function* ({ threadId, runId }, reason) {
+      const text =
+        reason === "limit"
+          ? CONTINUE_AFTER_LIMIT
+          : `The connection to Claude was lost and is back. ${CONTINUE_PROMPT}`;
       yield* orchestrator
         .dispatch({
           type: "message.dispatch",
@@ -320,7 +333,10 @@ export const make = Effect.gen(function* () {
           notification: {
             source: { kind: "system" },
             outcome: "updated",
-            summary: "The connection to Claude is back and this turn goes on",
+            summary:
+              reason === "limit"
+                ? "An account has room and this turn goes on"
+                : "The connection to Claude is back and this turn goes on",
             detail: text,
           },
           attachments: [],
