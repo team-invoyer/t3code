@@ -11086,6 +11086,27 @@ describe("ClaudeAdapter Resolver gate", () => {
       assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {
         hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
       });
+
+      const outside = yield* preToolUse(hooks, root, "rm -rf /opt/x", "tool-gate-5").pipe(
+        Effect.forkScoped,
+      );
+      const third = yield* h.harness.awaitRequest(
+        (r) => r.status === "pending" && r.id !== first.id && r.id !== second.id,
+      );
+      const outsideCard = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === third.id,
+      );
+      const item = outsideCard.turnItem;
+      assert.include(
+        JSON.stringify(item),
+        "It changes /opt/x, outside the project and temp folders.",
+      );
+      assert.notInclude(JSON.stringify(item), "acceptForSession");
+      yield* h.runtime.respondToRuntimeRequest({ requestId: third.id, decision: "accept" });
+      assert.deepEqual(yield* Fiber.join(outside), {
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+      });
     }).pipe(Effect.provide(withGate(root)));
   });
 

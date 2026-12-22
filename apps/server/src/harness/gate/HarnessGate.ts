@@ -16,6 +16,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
 import { confinable, confined, type WorkRoots } from "./confined.ts";
+import { changesOutside, fileOutside } from "./outside.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 import {
   OWNER_SECRET,
@@ -35,8 +36,9 @@ const WORKTREE_HANDOFF_TOOL = "mcp__t3-code__t3_worktree_handoff";
 const PULL_REQUEST_MERGE_TOOL = "mcp__t3-code__pull_request_merge";
 export const OWNER_MERGE_ONLY =
   "Only the owner merges, with the Merge button in the session. Tell the owner the pull request is ready to merge.";
+const WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 /** The tools that read or write a file by path; none may touch the owner's secrets. */
-const FILE_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
+const FILE_TOOLS = ["Read", ...WRITE_TOOLS, "Grep", "Glob"];
 export const HOOK_MATCHER = [
   "Bash",
   "Monitor",
@@ -66,6 +68,8 @@ export interface GateQuestion {
   readonly hosts: ReadonlyArray<string>;
   /** Why the command is asked even on a trusted host. */
   readonly destructive: string | undefined;
+  /** What it changes outside the project, its worktrees and temp folders. */
+  readonly outside: string | undefined;
   /** Whether "allow for this session" may be offered: every host is named and its SSH configuration is plain. */
   readonly sessionAllowed: boolean;
 }
@@ -241,6 +245,13 @@ const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
 
+const writtenFile = (toolInput: unknown): string | undefined => {
+  if (toolInput === null || typeof toolInput !== "object") return undefined;
+  const { file_path, notebook_path } = toolInput as Record<string, unknown>;
+  const file = file_path ?? notebook_path;
+  return typeof file === "string" ? file : undefined;
+};
+
 const commandOf = (toolInput: unknown): unknown =>
   toolInput !== null && typeof toolInput === "object"
     ? (toolInput as Record<string, unknown>).command
@@ -337,24 +348,21 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     });
   });
 
-  /** `undefined` when the session's folder holds the home folder: that is no project. */
-  const workRoots = (cwd: string, shellCwd = cwd): WorkRoots | undefined => {
+  const workRoots = (cwd: string, shellCwd = cwd): WorkRoots => {
     const holds = (folder: string, inner: string) => {
       const relative = path.relative(folder, inner);
       return relative !== ".." && !relative.startsWith(`..${path.sep}`);
     };
     const folder = path.resolve(cwd);
-    if (holds(folder, input.home)) return undefined;
     const worktrees = path.resolve(input.worktreesDir);
     const project =
       folder !== worktrees && holds(worktrees, folder)
         ? path.relative(worktrees, folder).split(path.sep)[0]!
         : path.basename(folder);
-    const roots = [folder, path.join(worktrees, project)];
-    const shell = path.resolve(shellCwd);
     return {
-      cwd: roots.some((root) => holds(root, shell)) ? shell : undefined,
-      roots,
+      cwd: path.resolve(shellCwd),
+      // a folder that holds the home folder is no project
+      roots: holds(folder, input.home) ? [] : [folder, path.join(worktrees, project)],
       tempDir: input.tempDir,
       home: input.home,
     };
@@ -376,6 +384,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
     }
     const hits = gateHits(command);
+    const outside = roots === undefined ? undefined : changesOutside(command, roots);
+    if (outside !== undefined) return yield* askOwner(threadId, command, hits, outside, ask);
     if (hits.length === 0) return undefined;
     // the owner's ruling: work that stays in the project, its worktrees and temp is not asked
     if (roots !== undefined && confinable(hits) && confined(command, roots)) {
@@ -396,13 +406,26 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       yield* record({ threadId, command, hosts, status: "auto_allowed", reason: null });
       return { behavior: "allow" } satisfies GateVerdict;
     }
+    return yield* askOwner(threadId, command, hits, undefined, ask);
+  });
+
+  const askOwner = Effect.fn("HarnessGate.askOwner")(function* (
+    threadId: string,
+    command: string,
+    hits: ReadonlyArray<GateHit>,
+    outside: string | undefined,
+    ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
+  ) {
+    const hosts = hostsOf(hits);
     const question: GateQuestion = {
       threadId,
       command,
       hits,
       hosts,
-      destructive: reason,
-      sessionAllowed: sessionAllowed(hits),
+      destructive: destructive(command),
+      outside,
+      // an allowance names servers, so it cannot cover a change on this Mac
+      sessionAllowed: outside === undefined && sessionAllowed(hits),
     };
     const answered = yield* ask(question).pipe(
       Effect.timeoutOption(PATIENCE_MS),
@@ -444,7 +467,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     if (answer.type === "session" && question.sessionAllowed) {
       const own = allows.get(threadId) ?? new Map<string, string>();
       const current = stamp();
-      for (const pair of pairs) own.set(pair, current);
+      for (const pair of pairsOf(hits)) own.set(pair, current);
       allows.set(threadId, own);
       yield* record({ threadId, command, hosts, status: "allowed_for_session", reason: null });
     } else {
@@ -480,7 +503,13 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       }
       if (FILE_TOOLS.includes(toolName)) {
         const secretPath = secretFilePath(toolInput, input.home, toolName === "Glob");
-        if (secretPath === undefined) return undefined;
+        if (secretPath === undefined) {
+          const file = WRITE_TOOLS.includes(toolName) ? writtenFile(toolInput) : undefined;
+          if (file === undefined || cwd === undefined) return undefined;
+          const outside = fileOutside(file, workRoots(cwd, shellCwd));
+          if (outside === undefined) return undefined;
+          return yield* askOwner(threadId, `${toolName} ${outside}`, [], outside, ask);
+        }
         yield* record({
           threadId,
           command: `${toolName} ${secretPath}`,

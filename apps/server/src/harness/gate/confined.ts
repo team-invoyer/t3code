@@ -11,8 +11,8 @@ import type { GateHit } from "./matcher.ts";
 // What a script file inside those folders does is not read.
 
 export interface WorkRoots {
-  /** Where the shell stands; `undefined` when that is outside the roots. */
-  readonly cwd: string | undefined;
+  /** Where the shell stands. */
+  readonly cwd: string;
   /** The session's folder and its project's worktrees folder. */
   readonly roots: ReadonlyArray<string>;
   /** `$TMPDIR` as the session sees it. */
@@ -23,7 +23,7 @@ export interface WorkRoots {
 const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
 const SYSTEM_BIN = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
 const DEVICES = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty"];
-const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
+export const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
 const PYTHON = /^python[0-9.]*$/;
 const DELETERS = ["rm", "rmdir"];
 const CHANGERS = [
@@ -51,7 +51,7 @@ const GIT_READS =
 const GIT_CHANGES = "add commit init mv rm restore checkout switch".split(" ");
 const OPENS = ["{", "if", "do"];
 const CLOSES = ["}", "fi", "done"];
-const KEYWORDS = [
+export const KEYWORDS = [
   ...OPENS,
   ...CLOSES,
   "then",
@@ -75,10 +75,10 @@ const PARENT_TEXT = /(^|[^.\w])\.\.\/|['"]\.\.['"]/;
 const ABSOLUTE = /(^|[\s'"=(:,[{<>|;`])(\/[^\s'"`;|&()<>,\]}]*)/g;
 // Private marks in a word: a substitution's number between NULs, a `$` that is plain text, and a
 // `$` outside quotes, whose value the shell splits at spaces.
-const MARK = /\u0000(\d+)\u0000/;
+export const MARK = /\u0000(\d+)\u0000/;
 const LITERAL_DOLLAR = "\u0002";
 const SPLIT_DOLLAR = "\u0003";
-const MAX_DEPTH = 8;
+export const MAX_DEPTH = 8;
 
 /** Hits the confined check may clear: a program the matcher could not read, never a named server. */
 export const confinable = (hits: ReadonlyArray<GateHit>) =>
@@ -89,14 +89,9 @@ export const confinable = (hits: ReadonlyArray<GateHit>) =>
 export function confined(command: string, where: WorkRoots): boolean {
   // the private marks may not come from the command itself
   if (/[\u0000-\u0003]/.test(command)) return false;
-  const state: State = {
-    where,
-    cwd: where.cwd,
-    left: where.cwd === undefined,
-    relativeInBody: false,
-    vars: new Map(),
-    functions: new Set(),
-  };
+  const state = startState(where, true);
+  state.left = !inside(where, where.cwd);
+  if (state.left) state.cwd = undefined;
   try {
     return script(command, state, 0) && !(state.left && state.relativeInBody);
   } catch {
@@ -105,11 +100,23 @@ export function confined(command: string, where: WorkRoots): boolean {
   }
 }
 
+export const startState = (where: WorkRoots, strict: boolean): State => ({
+  where,
+  strict,
+  cwd: where.cwd,
+  left: false,
+  relativeInBody: false,
+  vars: new Map(),
+  functions: new Set(),
+});
+
 /** The command uses a construct this check does not follow. */
 class Unreadable extends Schema.TaggedError<Unreadable>()("Unreadable", {}) {}
 
-interface State {
+export interface State {
   readonly where: WorkRoots;
+  /** Proving that work stays inside refuses what it cannot follow; finding what leaves reads on. */
+  readonly strict: boolean;
   cwd: string | undefined;
   /** Whether a `cd` left the roots. It never clears: a later `cd` back may fail or sit in a subshell. */
   left: boolean;
@@ -120,13 +127,15 @@ interface State {
   readonly functions: Set<string>;
 }
 
-interface Simple {
+export interface Simple {
   readonly words: Array<string>;
   readonly redirects: Array<{ readonly op: string; readonly target: string }>;
   readonly bodies: Array<string>;
   /** Runs for certain and in this shell, so what it assigns is really set afterwards. */
   sure: boolean;
   inBody: boolean;
+  /** The subshells it runs in, outermost first; each has a working folder of its own. */
+  subshells: ReadonlyArray<number>;
 }
 
 type Token =
@@ -134,29 +143,34 @@ type Token =
   | { readonly kind: "op"; readonly text: string }
   | { readonly kind: "body"; readonly text: string };
 
-const within = (target: string, root: string) => target === root || target.startsWith(`${root}/`);
+const within = (target: string, root: string) =>
+  target === root || target.startsWith(root === "/" ? root : `${root}/`);
 const allRoots = (where: WorkRoots) => [
   ...where.roots,
   NodePath.resolve(where.tempDir),
   ...TEMP_ROOTS,
 ];
-const inside = (where: WorkRoots, target: string) =>
+export const inside = (where: WorkRoots, target: string) =>
   allRoots(where).some((root) => within(target, root));
 /** What is deleted sits in a root and is neither a root nor a folder that holds one. */
-const deletable = (where: WorkRoots, target: string) =>
+export const deletable = (where: WorkRoots, target: string) =>
   inside(where, target) && !allRoots(where).some((root) => within(root, target));
-const isDevice = (target: string) => DEVICES.includes(target);
+export const isDevice = (target: string) =>
+  DEVICES.includes(target) || target.startsWith("/dev/fd/");
 const isSystemProgram = (target: string) => SYSTEM_BIN.includes(NodePath.dirname(target));
-const plain = (text: string) => text.replaceAll(LITERAL_DOLLAR, "$").replaceAll(SPLIT_DOLLAR, "$");
+export const plain = (text: string) =>
+  text.replaceAll(LITERAL_DOLLAR, "$").replaceAll(SPLIT_DOLLAR, "$");
 const quotedChar = (c: string) => (c === "$" ? LITERAL_DOLLAR : c);
 
 function script(text: string, state: State, depth: number): boolean {
   if (depth > MAX_DEPTH) return false;
   const subs: Array<string> = [];
-  return assemble(tokenize(text, subs), state).every((simple) => check(simple, subs, state, depth));
+  return assemble(tokenize(text, subs, true), state).every((simple) =>
+    check(simple, subs, state, depth),
+  );
 }
 
-function tokenize(text: string, subs: Array<string>): Array<Token> {
+export function tokenize(text: string, subs: Array<string>, strict: boolean): Array<Token> {
   const chars = Array.from(text);
   const tokens: Array<Token> = [];
   const heredocs: Array<{ delimiter: string; quoted: boolean; strip: boolean }> = [];
@@ -224,8 +238,9 @@ function tokenize(text: string, subs: Array<string>): Array<Token> {
       i += 1;
     } else if (c === "$") {
       // `$'\057etc'` spells a path in escapes
-      if (next === "'" || next === '"') throw new Unreadable();
-      add(SPLIT_DOLLAR);
+      const quotes = next === "'" || next === '"';
+      if (quotes && strict) throw new Unreadable();
+      if (!quotes) add(SPLIT_DOLLAR);
       i += 1;
       if (next === "{") {
         const end = chars.indexOf("}", i);
@@ -233,7 +248,7 @@ function tokenize(text: string, subs: Array<string>): Array<Token> {
         add(chars.slice(i, end + 1).join(""));
         i = end + 1;
       }
-    } else if (c === "{" && next !== undefined && !/\s/.test(next)) {
+    } else if (strict && c === "{" && next !== undefined && !/\s/.test(next)) {
       // `{a,/etc}` is several words
       throw new Unreadable();
     } else if (c === "#" && word === undefined) {
@@ -274,7 +289,7 @@ function tokenize(text: string, subs: Array<string>): Array<Token> {
         if (end < 0) throw new Unreadable();
         const body = lines.slice(0, end).join("\n");
         // the shell runs what an unquoted body substitutes
-        if (!doc.quoted && /\$\(|`/.test(body)) throw new Unreadable();
+        if (strict && !doc.quoted && /\$\(|`/.test(body)) throw new Unreadable();
         tokens.push({ kind: "body", text: body });
         i += Array.from(lines.slice(0, end + 1).join("\n")).length + 1;
       }
@@ -292,12 +307,20 @@ function tokenize(text: string, subs: Array<string>): Array<Token> {
   return tokens;
 }
 
-function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simple> {
+export function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simple> {
   const commands: Array<Simple> = [];
-  let subshells = 0;
+  let opened = 0;
+  let subshells: ReadonlyArray<number> = [];
   let blocks = 0;
   let conditional = false;
-  const fresh = (): Simple => ({ words: [], redirects: [], bodies: [], sure: true, inBody: false });
+  const fresh = (): Simple => ({
+    words: [],
+    redirects: [],
+    bodies: [],
+    sure: true,
+    inBody: false,
+    subshells: [],
+  });
   let current = fresh();
   const finish = (operator: string) => {
     for (const word of current.words) {
@@ -305,8 +328,9 @@ function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simple> {
       else if (!KEYWORDS.includes(word)) break;
     }
     current.sure =
-      subshells === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
+      subshells.length === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
     current.inBody = blocks > 0;
+    current.subshells = subshells;
     if (CLOSES.includes(current.words[0] ?? "")) blocks -= 1;
     if (current.words.length + current.redirects.length > 0) {
       commands.push(current);
@@ -319,20 +343,25 @@ function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simple> {
     if (token.kind === "body") current.bodies.push(token.text);
     else if (token.kind === "word") current.words.push(token.text);
     else if (/[<>]/.test(token.text)) {
-      const target = tokens[++at];
-      if (target?.kind !== "word") throw new Unreadable();
+      const target = tokens[at + 1];
+      if (target?.kind !== "word") {
+        if (state.strict) throw new Unreadable();
+        continue;
+      }
+      at += 1;
       current.redirects.push({ op: token.text, target: target.text });
     } else if (token.text === "(" && tokens[at + 1]?.text === ")" && current.words.length > 0) {
       // `name() {`: the body's commands are read where they are written
       const body = tokens.slice(at + 2).find((after) => after.text !== "\n");
-      if (current.words.length !== 1 || body?.text !== "{") throw new Unreadable();
+      if (state.strict && (current.words.length !== 1 || body?.text !== "{"))
+        throw new Unreadable();
       state.functions.add(current.words[0]!);
       current = fresh();
       at += 1;
     } else {
       finish(token.text);
-      if (token.text === "(") subshells += 1;
-      if (token.text === ")") subshells -= 1;
+      if (token.text === "(") subshells = subshells.concat(++opened);
+      if (token.text === ")") subshells = subshells.slice(0, -1);
     }
   }
   finish("");
@@ -340,7 +369,7 @@ function assemble(tokens: ReadonlyArray<Token>, state: State): Array<Simple> {
 }
 
 /** The absolute path a word names, or `undefined` when this check cannot tell. */
-function place(
+export function place(
   raw: string,
   subs: ReadonlyArray<string>,
   simple: Simple,
@@ -358,15 +387,20 @@ function place(
     head = lookup(variable[1] ?? variable[2]!, state);
     rest = word.slice(variable[0].length);
   } else if (word === "~" || word.startsWith("~/")) {
-    head = state.where.home;
+    head = lookup("HOME", state);
     rest = word.slice(1);
   } else if (word.startsWith("/")) head = "/";
   else if (!word.startsWith("~")) {
     head = state.cwd;
     if (simple.inBody) state.relativeInBody = true;
     // a `cd` before this may have failed, so `..` is counted from where the shell started
-    if (rest.split("/").includes("..") && state.cwd !== state.where.cwd) return undefined;
+    if (state.strict && rest.split("/").includes("..") && state.cwd !== state.where.cwd)
+      return undefined;
   }
+  if (!state.strict)
+    return head === undefined
+      ? undefined
+      : reaches(head, rest, mark?.index === 0 || variable !== null, state);
   if (head === undefined || rest.includes("$") || MARK.test(rest)) return undefined;
   if (mark !== null || variable !== null) {
     // the shell splits an unquoted value at its spaces
@@ -375,6 +409,17 @@ function place(
     if (rest.split("/").includes("..")) return undefined;
   }
   return NodePath.resolve(head, `./${plain(rest)}`);
+}
+
+/** Where `head` followed by `rest` lies; past an unknown part only the folder before it is known. */
+function reaches(head: string, rest: string, joined: boolean, state: State): string | undefined {
+  const unknown = rest.search(/[$\u0000]/);
+  const known = plain(unknown < 0 ? rest : rest.slice(0, rest.lastIndexOf("/", unknown) + 1));
+  const target = NodePath.resolve(joined ? `${head}${known}` : NodePath.join(head, known));
+  if (unknown < 0) return target;
+  // the unknown part may still lead into a root
+  if (allRoots(state.where).some((root) => within(root, target))) return undefined;
+  return NodePath.join(target, "…");
 }
 
 function lookup(name: string, state: State): string | undefined {
@@ -388,7 +433,7 @@ function lookup(name: string, state: State): string | undefined {
 function substituted(sub: string, simple: Simple, state: State): string | undefined {
   if (sub.trim() === "pwd") return state.cwd;
   const subs: Array<string> = [];
-  const [command, ...more] = assemble(tokenize(sub, subs), state);
+  const [command, ...more] = assemble(tokenize(sub, subs, state.strict), state);
   if (command?.words[0] !== "mktemp" || more.length > 0) return undefined;
   const [template, ...others] = command.words.slice(1).filter((word) => !/^-[dqu]+$/.test(word));
   if (template === undefined) return NodePath.resolve(state.where.tempDir, "mktemp");
@@ -419,7 +464,7 @@ function assign(
 
 const pathish = (word: string) => word.includes("/") || word.startsWith("~");
 /** A word that names a file where one is expected, an expansion included. */
-const namesFile = (word: string) => pathish(word) || /^[$\u0000\u0003]/.test(word);
+export const namesFile = (word: string) => pathish(word) || /^[$\u0000\u0003]/.test(word);
 
 /** Text another program reads or runs: no network, no home, every absolute path in a root. */
 function textStays(raw: string, state: State, code: boolean): boolean {

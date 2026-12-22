@@ -14913,9 +14913,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             prompt: question.command,
             presentation: {
               reason:
-                question.destructive === undefined
-                  ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
-                  : `Asked even on a trusted server: ${question.destructive}.`,
+                question.outside !== undefined
+                  ? `It changes ${question.outside}, outside the project and temp folders.`
+                  : question.destructive === undefined
+                    ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
+                    : `Asked even on a trusted server: ${question.destructive}.`,
               options: question.sessionAllowed
                 ? HARNESS_GATE_OPTIONS
                 : CLAUDE_NO_STANDING_GRANT_OPTIONS,

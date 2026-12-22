@@ -685,6 +685,125 @@ rm -rf "$d"`;
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
+    it.effect("asks about a change outside the roots, however readable the command is", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const outside: ReadonlyArray<readonly [command: string, named: string]> = [
+          ["rm -rf ~/Documents/x", `${HOME}/Documents/x`],
+          ["rm -rf ~", HOME],
+          [`mv ${PROJECT}/a ~/Desktop/a`, `${HOME}/Desktop/a`],
+          ["echo x > ~/.zshrc", `${HOME}/.zshrc`],
+          ["find ~/Downloads -name '*.dmg' -delete", `${HOME}/Downloads`],
+          ["find ~/Downloads -name '*.dmg' -exec rm {} \\;", `${HOME}/Downloads`],
+          ["python3 - <<'EOF'\nopen('/etc/hosts','a').write('x')\nEOF", "/etc/hosts"],
+          ["python3 - <<'EOF'\np='/etc/hosts'\nopen(p,'w').write('x')\nEOF", "/etc/hosts"],
+          [`node -e "require('fs').rmSync('${HOME}/Documents')"`, `${HOME}/Documents`],
+          ["python3 -c \"import shutil; shutil.rmtree('/opt/x')\"", "/opt/x"],
+          [`git -C ${HOME}/Code/other commit -am x`, `${HOME}/Code/other`],
+          ["cd ~/Code/other && git reset --hard", `${HOME}/Code/other`],
+          ["cd ~/Code/other && rm -rf dist", `${HOME}/Code/other/dist`],
+          ["dd if=/dev/zero of=/dev/disk4", "/dev/disk4"],
+          ["ls | tee -a ~/log.txt", `${HOME}/log.txt`],
+          ["cp a ~/Desktop", `${HOME}/Desktop`],
+          ["sed -i '' s/a/b/ ~/.zshrc", `${HOME}/.zshrc`],
+          ["tar -xf a.tar -C ~/Desktop", `${HOME}/Desktop`],
+          ["sudo rm -rf /usr/local/x", "/usr/local/x"],
+          ["bash -c 'rm -rf ~/Documents'", `${HOME}/Documents`],
+          ['for f in ~/Documents/*; do rm "$f"; done', `${HOME}/Documents/*`],
+          ['D=~/Documents; rm -rf "$D/x"', `${HOME}/Documents/x`],
+          ["rm -rf ~/{Documents,Desktop}", `${HOME}/{Documents,Desktop}`],
+          ['echo "$(rm -rf ~/Documents)"', `${HOME}/Documents`],
+          ["rm -rf .", PROJECT],
+          ['rm -rf "$TMPDIR"', "/var/folders/xy/abc/T"],
+          [`rm -rf ${HOME}/Code`, `${HOME}/Code`],
+        ];
+        for (const [command, named] of outside) {
+          const verdict = yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.strictEqual(verdict?.behavior, "deny", command);
+          assert.strictEqual(nobody.asked.at(-1)?.outside, named, command);
+          assert.isFalse(nobody.asked.at(-1)?.sessionAllowed, command);
+        }
+        assert.strictEqual(nobody.asked.length, outside.length);
+
+        yield* gate.trust([{ tool: "ssh", host: "web1" }]);
+        const besideTrusted = yield* gate.preToolUse({
+          threadId: "t1",
+          cwd: PROJECT,
+          ...bash("ssh web1 uptime > ~/Desktop/up.txt"),
+          ask: nobody.ask,
+        });
+        assert.strictEqual(besideTrusted?.behavior, "deny", "a trusted server does not cover it");
+        assert.strictEqual(nobody.asked.length, outside.length + 1);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("raises no card for reads, tools' own caches and work in the project", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        for (const command of [
+          "cat ~/Documents/x",
+          "cp ~/Documents/x .",
+          "grep -rn 'rm -rf ~/x' docs > /dev/null 2>&1",
+          "find ~/Downloads -name '*.dmg'",
+          "git -C ~/Code/other log --oneline",
+          "sed -n '/a/p' ~/.zshrc",
+          "tar -cf out.tar -C ~/Documents x",
+          "python3 -c \"print(open('/etc/hosts').read().replace('/a','/b'))\"",
+          "rm -rf node_modules",
+          "find . -name '*.log' -delete",
+          "sed -i '' '/debug/d' src/a.ts",
+          "(cd ~/Code/other && ls); rm -rf dist",
+          "npm install --prefix . && pnpm install && vp i && composer install && pip install x",
+          "git add -A && git commit -m 'rm -rf ~/x > ~/y'",
+          "docker exec web rm -rf /app/cache",
+          'rm -rf "$unknown/x"',
+        ]) {
+          const verdict = yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: PROJECT,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          assert.isUndefined(verdict, command);
+        }
+        assert.strictEqual(nobody.asked.length, 0);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect(
+      "asks about a file tool that writes outside the roots, never about one that reads",
+      () =>
+        Effect.gen(function* () {
+          const gate = yield* HarnessGate;
+          const nobody = owner({ type: "deny" });
+          const call = (toolName: string, toolInput: object) =>
+            gate.preToolUse({ threadId: "t1", cwd: PROJECT, toolName, toolInput, ask: nobody.ask });
+          for (const [toolName, toolInput] of [
+            ["Write", { file_path: "/etc/hosts" }],
+            ["Edit", { file_path: `${HOME}/.zshrc` }],
+            ["MultiEdit", { file_path: `${PROJECT}/../other/a` }],
+            ["NotebookEdit", { notebook_path: "~/a.ipynb" }],
+          ] as const) {
+            assert.strictEqual((yield* call(toolName, toolInput))?.behavior, "deny", toolName);
+          }
+          assert.strictEqual(nobody.asked.length, 4);
+          assert.isUndefined(yield* call("Read", { file_path: "/etc/hosts" }));
+          assert.isUndefined(yield* call("Write", { file_path: `${PROJECT}/a` }));
+          assert.isUndefined(yield* call("Edit", { file_path: "/private/tmp/a" }));
+          assert.isUndefined(
+            yield* call("Write", { file_path: `${HOME}/.harness/worktrees/shop/x/a` }),
+          );
+          assert.strictEqual(nobody.asked.length, 4);
+        }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
     it.effect("still refuses a worktree and an agent's merge, inside the project too", () =>
       Effect.gen(function* () {
         const gate = yield* HarnessGate;
