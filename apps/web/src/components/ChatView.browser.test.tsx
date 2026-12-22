@@ -1,12 +1,14 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  IssueTrackerKind,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
   RuntimeRequestId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
+  type ThreadIssueLink,
   type VcsStatusStreamEvent,
 } from "@t3tools/contracts";
 import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
@@ -21,6 +23,8 @@ import {
   TicketError,
   type TicketCommentsPage,
   type TicketDetail,
+  type TicketMergeResult,
+  type TicketWriteResult,
 } from "@t3tools/contracts/tickets";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -1374,6 +1378,8 @@ function fakeInvoyer(stage: number) {
   const invoyer = {
     stage,
     down: false,
+    /** The tickets asked for. */
+    codes: new Set<string>(),
     /** Requests wait here until the test lets them through; like a real one, none answers at once. */
     gate: Promise.resolve(),
     requests: 0,
@@ -1383,6 +1389,7 @@ function fakeInvoyer(stage: number) {
   const answer = answerRpc(TICKET_WS_METHODS.ticketsGet, (input: { readonly code: string }) =>
     Effect.gen(function* () {
       invoyer.requests += 1;
+      invoyer.codes.add(input.code);
       invoyer.open += 1;
       invoyer.mostOpen = Math.max(invoyer.mostOpen, invoyer.open);
       const { stage: current, down, gate } = invoyer;
@@ -1429,6 +1436,27 @@ const withTurn = (thread: FakeThread, status: "running" | "completed"): FakeThre
   };
 };
 
+const OPEN_PULL_REQUEST: FakeThread["pullRequests"] = [
+  {
+    host: "github.com",
+    repository: "team/render",
+    number: 14,
+    url: "https://github.com/team/render/pull/14",
+    source: "created",
+    linkedAt: "2026-03-17T19:12:28.000Z",
+    snapshot: {
+      state: "open",
+      title: "Buyer journey",
+      headBranch: "feature/KAS-042",
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-03-17T19:12:28.000Z",
+    },
+    stack: null,
+  },
+];
+
 const focusWindow = () => window.dispatchEvent(new Event("focus"));
 const currentStage = (screen: { readonly container: Element }) =>
   screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
@@ -1437,26 +1465,7 @@ const currentStage = (screen: { readonly container: Element }) =>
 it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-harness-stage", "KAS-101"),
-    pullRequests: [
-      {
-        host: "github.com",
-        repository: "team/render",
-        number: 14,
-        url: "https://github.com/team/render/pull/14",
-        source: "created",
-        linkedAt: "2026-03-17T19:12:28.000Z",
-        snapshot: {
-          state: "open",
-          title: "Buyer journey",
-          headBranch: "feature/KAS-042",
-          baseBranch: "main",
-          isDraft: false,
-          updatedAt: null,
-          syncedAt: "2026-03-17T19:12:28.000Z",
-        },
-        stack: null,
-      },
-    ],
+    pullRequests: OPEN_PULL_REQUEST,
   };
   using _environment = installFakeEnvironment([thread]);
   using invoyer = fakeInvoyer(5);
@@ -1589,6 +1598,134 @@ it.each([
     expect(invoyer.requests).toBe(3);
   },
 );
+
+/** The link the server gives a session for its ticket, and checks before it merges. */
+const invoyerLink = (code: string): ThreadIssueLink => ({
+  tracker: IssueTrackerKind.make("invoyer"),
+  host: "invoyer.cloud",
+  scope: "today",
+  key: code,
+  projectId: PROJECT_ID,
+  url: "https://invoyer.cloud/",
+  source: "manual",
+  linkedAt: "2026-03-17T19:12:28.000Z",
+  displayKey: code,
+  title: code,
+});
+const sessionHeader = (screen: { readonly container: Element }) => {
+  const code = screen.container.querySelector("[data-harness-session-header] h1");
+  return code === null ? null : [code.textContent, code.nextElementSibling?.textContent];
+};
+
+it.each([
+  ["named after it", "KAS-105-8", "KAS-105-8 Cart", "Cart"],
+  ["renamed", "KAS-106-8", "Cart work", "Cart work"],
+  ["named after another ticket", "KAS-107-8", "KAS-042 Cart", "KAS-042 Cart"],
+])(
+  "Resolver session linked to a subtask, %s: shows, comments on and merges that subtask",
+  async (_name, code, title, shown) => {
+    const thread: FakeThread = {
+      ...threadWithHistory(`thread-linked-${code}`, 1),
+      title,
+      issues: [invoyerLink(code)],
+      pullRequests: OPEN_PULL_REQUEST,
+    };
+    using _environment = installFakeEnvironment([thread]);
+    using invoyer = fakeInvoyer(9);
+    const comments = new Set<string>();
+    using _comments = answerRpc(
+      TICKET_WS_METHODS.ticketsComments,
+      (input: { readonly code: string }) => {
+        comments.add(input.code);
+        return Effect.succeed({
+          comments: [],
+          nextPage: null,
+          total: 0,
+        } satisfies TicketCommentsPage);
+      },
+    );
+    const posted: unknown[] = [];
+    using _post = answerRpc(TICKET_WS_METHODS.ticketsPostComment, (input: unknown) => {
+      posted.push(input);
+      return Effect.succeed({
+        outcome: "confirmed",
+        message: "",
+        code,
+      } satisfies TicketWriteResult);
+    });
+    const merged: unknown[] = [];
+    using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
+      merged.push(input);
+      return Effect.succeed({ number: 14, sha: "abc123" } satisfies TicketMergeResult);
+    });
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    using _styles = await appStyles();
+    await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await vi.waitFor(() => expect(sessionHeader(screen)).toEqual([code, shown]));
+
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Comment to the client" }),
+      "Quick question",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Post", exact: true }));
+    await vi.waitFor(() => expect(posted).toEqual([{ code, text: "Quick question" }]));
+    await userEvent.click(page.getByRole("button", { name: "Merge", exact: true }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }),
+    );
+    await vi.waitFor(() => expect(merged).toEqual([{ code, threadId: thread.id }]));
+    expect([...invoyer.codes, ...comments]).toEqual([code, code]);
+  },
+);
+
+it("Resolver session without a link: takes the ticket its title starts with, subtask number included", async () => {
+  const thread = { ...threadWithHistory("thread-unlinked", 1), title: "KAS-108-2 — Cart" };
+  using _environment = installFakeEnvironment([thread]);
+  using _invoyer = fakeInvoyer(5);
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await vi.waitFor(() => expect(sessionHeader(screen)).toEqual(["KAS-108-2", "Cart"]));
+  for (const [title, header] of [
+    ["KAS-109 - 3 items", ["KAS-109", "3 items"]],
+    ["KAS-109: 4 items", ["KAS-109", "4 items"]],
+    ["KAS-109-12", ["KAS-109-12", ""]],
+    ["Cart for KAS-109", null],
+  ] as const) {
+    updateThread({ ...thread, title });
+    await vi.waitFor(() => expect(sessionHeader(screen), title).toEqual(header));
+  }
+});
+
+it("Resolver sub-session without a link: runs under its parent's ticket, unlike Claude's own subagent", async () => {
+  const parent: FakeThread = {
+    ...threadWithHistory("thread-linked-parent", 1),
+    title: "Coordinator",
+    issues: [invoyerLink("KAS-110-2")],
+  };
+  const unit = {
+    ...threadWithHistory("thread-unit", 1),
+    title: "KAS-110 Cart API",
+    subSessionOf: parent.id,
+  };
+  const subagent = {
+    ...threadWithHistory("thread-subagent", 1),
+    title: "Explore the cart",
+    providerSubagentOf: parent.id,
+  };
+  using _environment = installFakeEnvironment([parent, unit, subagent]);
+  using invoyer = fakeInvoyer(5);
+  const location = `/${ENVIRONMENT_ID}/${unit.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await using screen = await openApp(location, router);
+  await vi.waitFor(() => expect(sessionHeader(screen)).toEqual(["KAS-110-2", "KAS-110 Cart API"]));
+  await vi.waitFor(() => expect([...invoyer.codes]).toEqual(["KAS-110-2"]));
+
+  await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${subagent.id}` }));
+  await vi.waitFor(() => expect(sessionHeader(screen)).toBeNull());
+});
 
 it.each(["closed", "beside the chat"])(
   "number keys answer no question under a maximized right panel, and one answer once it is %s",

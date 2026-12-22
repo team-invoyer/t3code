@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
 import type { TicketComment } from "@t3tools/contracts/tickets";
@@ -17,6 +17,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "~/state/vcs";
 
+import { isSubSession, ticketCodeOf } from "../shell/sidebarSessions";
 import type { PostOutcome } from "../ticket/TicketRail";
 import {
   ticketCommentsQuery,
@@ -43,16 +44,27 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-const TICKET_CODE = /^[A-Z][A-Z0-9]*-\d+\b/;
+/** `harnessTaskCode`'s pattern, at the start of a title. */
+const TITLE_CODE = /^[A-Z]+-\d+(?:-\d+)?\b/;
 const NO_PULL_REQUESTS: never[] = [];
 
-/** Reads the ticket code a Harness session puts first in its thread title. */
-function ticketFromThreadTitle(
-  title: string | null | undefined,
-): { readonly code: string; readonly title: string } | null {
-  const text = title?.trim() ?? "";
-  const code = TICKET_CODE.exec(text)?.[0];
-  return code === undefined ? null : { code, title: titleWithoutCode(text, code) };
+/**
+ * The code of the ticket a session runs under: its Invoyer link, which the server checks before a
+ * merge, else its parent session's link. The owner can rename a session, so a title counts only
+ * when there is no link.
+ */
+function useSessionTicketCode(threadRef: ScopedThreadRef | null, title: string): string | null {
+  const own = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const parentId = useQuietThreadShellSelector(threadRef, (shell) =>
+    shell && isSubSession(shell) ? shell.lineage.parentThreadId : null,
+  );
+  const parents = useQuietThreadShellSelector(
+    threadRef === null || parentId === null
+      ? null
+      : scopeThreadRef(threadRef.environmentId, parentId),
+    (shell) => shell && ticketCodeOf(shell),
+  );
+  return own ?? parents ?? TITLE_CODE.exec(title)?.[0] ?? null;
 }
 
 /**
@@ -80,21 +92,21 @@ function useProjectFolderStatus(threadRef: ScopedThreadRef | null) {
 
 /** The Harness ticket bound to a thread, or null when the thread has no ticket. */
 export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSessionInfo | null {
-  const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
+  const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title.trim() ?? "");
   const recordedBranch = useQuietThreadShellSelector(threadRef, (shell) => shell?.branch ?? null);
   const links = useQuietThreadShellSelector(
     threadRef,
     (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
   );
-  const ticket = ticketFromThreadTitle(title);
-  const folderStatus = useProjectFolderStatus(ticket === null ? null : threadRef);
+  const ticketCode = useSessionTicketCode(threadRef, title);
+  const folderStatus = useProjectFolderStatus(ticketCode === null ? null : threadRef);
   const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
-  if (ticket === null || threadRef === null) return null;
+  if (ticketCode === null || threadRef === null) return null;
   const link = visibleThreadPullRequests(links).at(-1);
   return {
     environmentId: threadRef.environmentId,
-    ticketCode: ticket.code,
-    ticketTitle: ticket.title,
+    ticketCode,
+    ticketTitle: titleWithoutCode(title, ticketCode),
     branch,
     pullRequest:
       link === undefined
