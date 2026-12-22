@@ -1,0 +1,135 @@
+import { T, useGT, Var } from "gt-react";
+import { useRef, useState } from "react";
+
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Button } from "~/components/ui/button";
+import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
+
+import { HarnessPillButton } from "./HarnessPillButton";
+import type { HeadOutcome, ThreadMerge } from "./sessionData";
+
+/** What the dialog shows, and what the owner's click approves: neither changes while it is open. */
+interface Shown {
+  readonly pullRequest: ThreadMerge["pullRequest"];
+  readonly head: HeadOutcome | null;
+}
+
+/**
+ * The owner's Merge, which asks once more before it merges. No wrap-up label or agent reaches
+ * this: a wrap-up button that reads "Merge" only sends that word.
+ */
+export function MergeButton({
+  pullRequest,
+  readHead,
+  merge,
+  tone = "primary",
+  className,
+}: ThreadMerge & {
+  readonly tone?: "primary" | "outline";
+  readonly className?: string | undefined;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<Shown>({ pullRequest, head: null });
+  const [state, setState] = useState<"ready" | "merging" | "merged">("ready");
+  // Two clicks can arrive before the button is drawn disabled.
+  const inFlight = useRef(false);
+  const busy = state === "merging";
+  const { head } = shown;
+  const { number, headBranch, baseBranch } = shown.pullRequest;
+  const ask = () => {
+    const asked: Shown = { pullRequest, head: null };
+    setShown(asked);
+    setOpen(true);
+    void readHead(pullRequest.number).then((answer) =>
+      // An answer for a dialog that was closed since says nothing about this one.
+      setShown((current) => (current === asked ? { ...asked, head: answer } : current)),
+    );
+  };
+  const confirm = () => {
+    if (inFlight.current || !head?.ok) return;
+    inFlight.current = true;
+    setState("merging");
+    void merge({ number, headSha: head.headSha }).then((outcome) => {
+      setState(outcome.ok ? "merged" : "ready");
+      setOpen(false);
+      if (!outcome.ok) {
+        inFlight.current = false;
+        toastManager.add({
+          type: "error",
+          title: gt`Could not merge PR #${{ number }}`,
+          description: outcome.message,
+        });
+      } else if (!outcome.told) {
+        toastManager.add({
+          type: "warning",
+          title: gt`PR #${{ number }} is merged, but its chat does not know`,
+          description: gt`Write to the chat, so that it goes on with shipping.`,
+        });
+      }
+    });
+  };
+  return (
+    <>
+      <HarnessPillButton
+        tone={tone}
+        className={className}
+        disabled={state !== "ready"}
+        onClick={ask}
+      >
+        {state === "merged" ? gt`Merged` : gt`Merge`}
+      </HarnessPillButton>
+      <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{gt`Merge PR #${{ number }}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                <span className="font-mono">
+                  <Var>{headBranch ?? "?"}</Var>
+                </span>{" "}
+                into{" "}
+                <span className="font-mono">
+                  <Var>{baseBranch ?? "?"}</Var>
+                </span>
+                . Merging also approves the pull request, and may deploy production on some
+                projects.
+              </T>
+            </AlertDialogDescription>
+            <p
+              className={cn(
+                "text-xs",
+                head?.ok === false ? "text-destructive" : "text-label-secondary",
+              )}
+              role="status"
+              data-harness-merge-head=""
+            >
+              {head === null
+                ? gt`Reading the latest commit…`
+                : head.ok
+                  ? gt`Latest commit ${{ commit: head.headSha.slice(0, 8) }}`
+                  : head.message}
+            </p>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />} disabled={busy}>
+              {gt`Cancel`}
+            </AlertDialogClose>
+            <Button onClick={confirm} disabled={busy || !head?.ok}>
+              {gt`Merge`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
+  );
+}

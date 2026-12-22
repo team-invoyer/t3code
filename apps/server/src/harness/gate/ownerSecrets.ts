@@ -1,6 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a tool call's input; no IO.
 import * as NodePath from "node:path";
 
+import { braces } from "./outside.ts";
+
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and the native host's secret and socket, which hand
 // out plaintext fills. An agent's tools are refused them outright, never asked about.
@@ -82,41 +84,36 @@ const shellWords = (command: string) => {
   return words;
 };
 
-/** A glob as a whole-path regex; a plain word matches only itself. */
-const globRegex = (word: string) => {
-  let source = "";
-  for (let i = 0; i < word.length; i++) {
-    const char = word[i]!;
-    if (char === "*") {
-      if (word[i + 1] === "*") {
-        source += ".*";
-        i++;
-      } else source += "[^/]*";
-    } else if (char === "?") source += "[^/]";
-    else if (char === "[") {
-      const end = word.indexOf("]", i + 1);
-      if (end === -1) source += "\\[";
-      else {
-        source += `[${word
-          .slice(i + 1, end)
-          .replace(/^!/u, "^")
-          .replace(/\\/gu, "\\\\")}]`;
-        i = end;
-      }
-    } else if (char === "{") {
-      const end = word.indexOf("}", i + 1);
-      if (end === -1) source += "\\{";
-      else {
-        source += `(?:${word
-          .slice(i + 1, end)
-          .split(",")
-          .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-          .join("|")})`;
-        i = end;
-      }
-    } else source += char.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
+// The parts of a glob: `**/`, stars, `?`, a `[class]`, or a character of its own.
+const GLOB_PART = /\*{2,}\/|\*+|\?|\[[!^]?\]?[^\]]*\]|[\s\S]/gu;
+
+/**
+ * Whether a glob can name `path`, which is in lower case. It is walked, not made into a regular
+ * expression: any text is a glob, and one with many stars must not take minutes. A `[class]` counts
+ * as any one character.
+ */
+const globNames = (glob: string, path: string): boolean => {
+  let reached = new Set([0]);
+  for (const [part] of glob.replace(/\[([:.=])\w*\1\]/gu, "a").matchAll(GLOB_PART)) {
+    const next = new Set<number>();
+    for (const at of reached) {
+      if (part.startsWith("*")) {
+        const folders = part.endsWith("/");
+        for (let end = at; end <= path.length; end++) {
+          next.add(end);
+          if (!folders && path[end] === "/") break;
+        }
+      } else if (
+        part === "?" || part.length > 1
+          ? at < path.length && path[at] !== "/"
+          : path[at] === part.toLowerCase()
+      )
+        next.add(at + 1);
+    }
+    if (next.size === 0) return false;
+    reached = next;
   }
-  return new RegExp(`^${source}/?$`, "iu");
+  return reached.has(path.length);
 };
 
 /**
@@ -133,9 +130,11 @@ export function unsandboxedSecretRefusal(command: string, home: string): string 
       .replace(/^~(?=\/|$)/u, home)
       .replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home);
     if (!word.includes("/")) continue;
-    const path = word.replace(/\/{2,}/gu, "/");
-    const pattern = globRegex(path.length > 1 ? path.replace(/\/$/u, "") : path);
-    if (targets.some((target) => pattern.test(target))) return OWNER_SECRET;
+    for (const path of braces(word.replace(/\/{2,}/gu, "/"))) {
+      // `**/` ends in the slash that makes it reach into folders
+      const glob = path.length > 1 ? path.replace(/(?<!\*\*)\/$/u, "") : path;
+      if (targets.some((target) => globNames(glob, target))) return OWNER_SECRET;
+    }
   }
   return undefined;
 }

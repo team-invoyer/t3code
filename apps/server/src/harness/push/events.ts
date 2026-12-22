@@ -3,6 +3,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -43,6 +44,8 @@ export const alertFor = (
     if (event.payload.status !== "failed" || event.payload.delegatedTaskId !== undefined) {
       return null;
     }
+    // It goes on by itself; the outage and the empty accounts have notices of their own.
+    if (shell.lastErrorCode === WAITS_FOR_PROVIDER_CODE) return null;
     return ticketedAlert("sessionFailed", shell);
   }
   return null;

@@ -6,6 +6,12 @@ import type {
 import * as DateTime from "effect/DateTime";
 
 type ErrorTurnItem = Extract<OrchestrationV2TurnItem, { type: "error" }>;
+/**
+ * The failure code of a run that lost its provider's API, or was refused for a usage limit, and
+ * goes on by itself: the thread waits, it did not fail.
+ */
+export const WAITS_FOR_PROVIDER_CODE = "waits_for_provider";
+
 /** Only error items are read, so callers may pass items stripped of other fields. */
 type FailureScanTurnItem =
   | ErrorTurnItem

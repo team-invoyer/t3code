@@ -30,6 +30,8 @@ import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
 import { LEDGER_ITEM as SEAL_LEDGER_ITEM, SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
+import * as NextSteps from "./steps/NextSteps.ts";
+import * as ClaudeReach from "./units/ClaudeReach.ts";
 import { layerUnitEnds } from "./units/delegation.ts";
 import * as EngineLive from "./units/engineLive.ts";
 import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
@@ -247,6 +249,18 @@ const layerEnginePort = Layer.effectContext(
       withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
         return yield* (yield* engine).withdrawOwnerNotice(topic);
       }),
+      cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
+        return yield* (yield* engine).cutStanding(cut);
+      }),
+      lastFailedRun: Effect.fn("HarnessEngine.lastFailedRun")(function* (threadId) {
+        return yield* (yield* engine).lastFailedRun(threadId);
+      }),
+      continueCut: Effect.fn("HarnessEngine.continueCut")(function* (cut, reason) {
+        return yield* (yield* engine).continueCut(cut, reason);
+      }),
+      releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
+        return yield* (yield* engine).releaseCut(cut);
+      }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);
       }),
@@ -261,6 +275,7 @@ const layerEnginePort = Layer.effectContext(
  */
 export const layerSupervision = Supervisor.layer.pipe(
   Layer.provideMerge(UnitBoard.layer),
+  Layer.provide(ClaudeReach.layer),
   Layer.provideMerge(layerEnginePort),
   Layer.merge(HarnessGate.layer),
   Layer.merge(SealCheck.layer),
@@ -277,8 +292,8 @@ export const layerSupervision = Supervisor.layer.pipe(
 
 /**
  * Inside the runtime: binds the engine, watches seals and unit ends, keeps the night queue, and
- * links Invoyer projects to folders (T3 projects rooted there), and owns Run & preview's
- * processes. Its services serve the RPCs too.
+ * links Invoyer projects to folders (T3 projects rooted there), owns Run & preview's processes,
+ * and keeps every chat's next step. Its services serve the RPCs too.
  */
 export const layerRuntime = Layer.mergeAll(
   Layer.effectDiscard(
@@ -293,4 +308,5 @@ export const layerRuntime = Layer.mergeAll(
   HarnessRuns.layer,
   UnitMerges.layer,
   PushEvents.layer,
+  NextSteps.layer,
 ).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));

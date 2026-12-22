@@ -5,7 +5,9 @@ import type { ReactNode } from "react";
 import "~/index.css";
 
 import { render } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { NewSessionScreen } from "../new-session/NewSessionScreen";
+import { NewTaskScreen } from "../new-session/NewTaskScreen";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
 import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
 import { ClientDraftsScreen } from "./ClientDraftsScreen";
@@ -42,6 +44,32 @@ describe("Resolver tool screens", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Start", exact: true }));
     await vi.waitFor(() => expect(continueSession).toHaveBeenCalledWith("KAS-042"));
+  });
+
+  it("says it reads the projects and the plan, and counts neither before they are there", async () => {
+    const answer = Promise.withResolvers<void>();
+    const plan = Promise.withResolvers<void>();
+    const projects = () => answer.promise.then(mockHarnessSource.projects);
+    const today = (date: string) => plan.promise.then(() => mockHarnessSource.today(date));
+    await using screen = await render(withSource({ projects, today }, <ProjectsScreen />));
+    await expect.element(page.getByText("Reading projects…")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/\d+ (not )?linked/u);
+
+    answer.resolve();
+    await expect.element(page.getByText(/^[1-9]\d* linked/u)).toBeInTheDocument();
+    await expect.element(page.getByText("Reading projects…")).not.toBeInTheDocument();
+    expect(screen.container.textContent).not.toMatch(/none planned|No tasks planned/u);
+
+    plan.resolve();
+    await expect.element(page.getByText(/^(none|\d+) planned$/u).first()).toBeVisible();
+  });
+
+  it("counts no projects when they could not be read", async () => {
+    const projects = () =>
+      Promise.reject(new HarnessSourceError("unexpected", "Invoyer did not answer."));
+    await using screen = await render(withSource({ projects }, <ProjectsScreen />));
+    await expect.element(page.getByText("Invoyer did not answer.")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/\d+ (not )?linked/u);
   });
 
   it("asks before unlinking a project and stops its sessions only on confirm", async () => {
@@ -197,14 +225,87 @@ describe("Resolver tool screens", () => {
     );
   });
 
-  it("groups archived sessions by task with no group for sessions without one", async () => {
+  it("never makes a subtask under a parent the field no longer names", async () => {
+    const createSubtask = vi.fn(mockHarnessSource.createSubtask);
+    const ticket = async (code: string) => ({
+      ...(await mockHarnessSource.ticket("KAS-042")),
+      code,
+      title: `Parent ${code}`,
+    });
+    await using _screen = await render(withSource({ createSubtask, ticket }, <NewTaskScreen />));
+    await userEvent.fill(page.getByLabelText("Title"), "Cart totals");
+    const parent = page.getByLabelText("Parent task code (optional)");
+    await userEvent.fill(parent, "KAS-1");
+    await userEvent.tab();
+    await expect.element(page.getByText(/^Parent KAS-1 ·/)).toBeVisible();
+
+    // Enter sends the form before the field loses focus and the new code is looked up.
+    await userEvent.fill(parent, "KAS-2");
+    await expect.element(page.getByText(/^Parent KAS-1 ·/)).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Check the parent task code first.")).toBeVisible();
+    expect(createSubtask).not.toHaveBeenCalled();
+
+    await userEvent.tab();
+    await expect.element(page.getByText(/^Parent KAS-2 ·/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Create in Invoyer" }));
+    await vi.waitFor(() => expect(createSubtask).toHaveBeenCalledOnce());
+    expect(createSubtask.mock.calls[0]![0]).toMatchObject({ parentCode: "KAS-2" });
+  });
+
+  it("groups archived sessions by task, and lists those without one after them", async () => {
     const groups = groupArchivedByTicket(await mockHarnessSource.archived());
     expect(groups.map((group) => group.ticketCode)).toEqual(["BRC-2497", "NORD-118"]);
 
-    await using screen = await render(<ArchivedScreen />);
-    await expect.element(page.getByRole("region", { name: "BRC-2497" })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("No task");
-    expect(screen.container.textContent).not.toContain("Scratch notes");
+    const unarchive = vi.fn(async () => {});
+    await using screen = await render(withSource({ unarchive }, <ArchivedScreen />));
+    const section = page.getByRole("region", { name: "No ticket" });
+    await expect.element(section.getByText("Scratch notes")).toBeVisible();
+    expect(
+      [...screen.container.querySelectorAll("section")].map((group) =>
+        group.getAttribute("aria-label"),
+      ),
+    ).toEqual(["BRC-2497", "NORD-118", "No ticket", "Old Harness"]);
+    // They share no task, so one click must not bring all of them back.
+    expect(section.getByRole("button", { name: "Unarchive task" }).elements()).toHaveLength(0);
+    await expect.element(page.getByText("2 tasks · 4 sessions")).toBeVisible();
+
+    await userEvent.click(section.getByRole("button", { name: "Unarchive" }));
+    expect(unarchive).toHaveBeenCalledExactlyOnceWith(["a4"]);
+  });
+
+  it("has no group for sessions without a ticket when every archived one has a ticket", async () => {
+    const archived = async () =>
+      (await mockHarnessSource.archived()).filter((thread) => thread.ticketCode !== null);
+    await using screen = await render(withSource({ archived }, <ArchivedScreen />));
+    await expect.element(page.getByText("2 tasks · 3 sessions")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No ticket");
+  });
+
+  it("shows archived sessions without a ticket newest first, fifty at a time", async () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 8, n)).toISOString();
+    const archived = async () =>
+      Array.from({ length: 60 }, (_, n) => ({
+        threadId: `t${n}`,
+        title: `Chat ${n}`,
+        ticketCode: null,
+        ticketTitle: null,
+        archivedAt: day(n + 1),
+      }));
+    await using _screen = await render(withSource({ archived }, <ArchivedScreen />));
+    const section = page.getByRole("region", { name: "No ticket" });
+    await expect.element(section.getByText("Chat 59", { exact: true })).toBeVisible();
+    const rows = () => section.getByRole("button", { name: "Unarchive" }).elements();
+    expect(rows()).toHaveLength(50);
+    await expect.element(section.getByText("60 sessions")).toBeVisible();
+    expect(section.getByText("Chat 9", { exact: true }).elements()).toHaveLength(0);
+
+    await userEvent.click(section.getByRole("button", { name: "Show more" }));
+    await expect.element(section.getByText("Chat 0", { exact: true })).toBeVisible();
+    expect(rows()).toHaveLength(60);
+    await expect
+      .element(section.getByRole("button", { name: "Show more" }))
+      .not.toBeInTheDocument();
   });
 
   it("lists old Harness sessions read-only, a page at a time", async () => {
@@ -283,4 +384,19 @@ describe("Resolver tool screens", () => {
     await userEvent.click(page.getByRole("button", { name: "Start" }));
     await vi.waitFor(() => expect(startRun).toHaveBeenCalledWith("c3"));
   });
+
+  it("shows the next run of a scheduled task in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using screen = await render(withSource({}, <ScheduledScreen />));
+      await expect.element(page.getByText("Weekly testing of checkout")).toBeVisible();
+      return screen.container.querySelector("[data-scheduled-next-run]")?.textContent;
+    }));
+
+  it("says since when a command runs in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using _screen = await render(withSource({}, <RunPreviewScreen />));
+      const since = page.getByText(/running since/).first();
+      await expect.element(since).toBeVisible();
+      return since.element().textContent;
+    }));
 });

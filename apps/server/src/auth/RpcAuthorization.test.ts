@@ -1027,6 +1027,8 @@ it.effect(
         yield* reader[TICKET_WS_METHODS.ticketsMergePullRequest]({
           code: "INVR-595",
           threadId: "thread-1",
+          number: 1,
+          headSha: "abc123",
         }).pipe(Effect.flip),
       ).toMatchObject({
         _tag: "EnvironmentAuthorizationError",

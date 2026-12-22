@@ -128,7 +128,7 @@ export class HarnessToolsError extends Schema.TaggedError<HarnessToolsError>()(
   { operation: Schema.String, reason: HarnessToolsErrorReason, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Resolver ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 

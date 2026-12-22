@@ -1,4 +1,5 @@
-import { ClientSettingsSchema } from "@t3tools/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
+import * as Electron from "electron";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -9,13 +10,27 @@ import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
+/**
+ * Electron asks macOS for permission when it first touches notifications, which would otherwise be
+ * the first notice. `isSupported` makes it ask without showing one; asking again does nothing.
+ */
+const askToNotify = (settings: ClientSettings) =>
+  Effect.sync(() => {
+    const wanted =
+      settings.notificationMode === "notifications" ||
+      settings.notificationMode === "notifications-and-sound";
+    if (wanted && settings.onboardingCompletedAt !== null) Electron.Notification.isSupported();
+  });
+
 export const getClientSettings = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_CLIENT_SETTINGS_CHANNEL,
   payload: Schema.Void,
   result: Schema.NullOr(ClientSettingsSchema),
   handler: Effect.fn("desktop.ipc.clientSettings.get")(function* () {
     const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
-    return Option.getOrNull(yield* clientSettings.get);
+    const saved = Option.getOrNull(yield* clientSettings.get);
+    if (saved !== null) yield* askToNotify(saved);
+    return saved;
   }),
 });
 
@@ -29,5 +44,6 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
     yield* clientSettings.set(settings);
     yield* snapShot.configure(settings);
     yield* applyLanguage(settings.language);
+    yield* askToNotify(settings);
   }),
 });

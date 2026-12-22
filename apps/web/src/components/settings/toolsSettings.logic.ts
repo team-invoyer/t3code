@@ -159,24 +159,16 @@ export function groupMcpServers(servers: ReadonlyArray<McpGatewayServer>): {
   return { groups, showGroupHeaders };
 }
 
-/** Which OAuth-backed servers are affected while the Labs MCP gateway switch is off. */
-export function gatewayOffImpact(
+/** Whether a listed server has or offers a sign-in that does nothing while the MCP gateway is off. */
+export const gatewayOffBlocksSignIn = (
   enabled: boolean,
   servers: ReadonlyArray<McpGatewayServer>,
-): "sign-in-and-use" | "sign-in" | "use" | null {
-  if (enabled) return null;
-  let hasSignedIn = false;
-  let hasSignedOut = false;
-  for (const server of servers) {
-    if (server.unavailable !== "labs-off") continue;
-    if (server.signIn === "signed-in") hasSignedIn = true;
-    else if (server.signIn === "signed-out") hasSignedOut = true;
-  }
-  if (hasSignedIn && hasSignedOut) return "sign-in-and-use";
-  if (hasSignedOut) return "sign-in";
-  if (hasSignedIn) return "use";
-  return null;
-}
+): boolean =>
+  !enabled &&
+  servers.some(
+    ({ unavailable, signIn }) =>
+      unavailable === "labs-off" && (signIn === "signed-in" || signIn === "signed-out"),
+  );
 
 const variablesOf = (transport: McpServerTransport) =>
   transport.type === "stdio" ? transport.env : transport.headers;

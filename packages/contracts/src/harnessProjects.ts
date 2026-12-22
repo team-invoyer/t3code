@@ -65,7 +65,7 @@ export class HarnessProjectError extends Schema.TaggedError<HarnessProjectError>
   { operation: Schema.String, reason: HarnessProjectErrorReason, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Project ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 

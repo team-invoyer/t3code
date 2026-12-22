@@ -199,14 +199,26 @@ describe("InvoyerIssueTracker", () => {
     }),
   );
 
-  it.effect("a comment off the confirmed shape is failed", () =>
+  it.effect("a comment that cannot be read is named as such, the rest still load", () =>
     Effect.gen(function* () {
       const tracker = yield* fakeInvoyer({
         "/api/tasks/INVR-595/comments": () =>
-          Response.json({ ...COMMENTS, data: [{ ...COMMENTS.data[0], author: null }] }),
+          Response.json({
+            ...COMMENTS,
+            data: [
+              { ...COMMENTS.data[0], author: null },
+              { ...COMMENTS.data[1], body: 5 },
+            ],
+          }),
       }).tracker;
-      const error = yield* Effect.flip(tracker.getComments({ ...target, cursor: "1" }));
-      assert.strictEqual(error.reason, "failed");
+      const { comments } = yield* tracker.getComments({ ...target, cursor: "1" });
+      assert.deepStrictEqual(
+        comments.map((comment) => [comment.id, comment.author, comment.body]),
+        [
+          ["9101", null, "<p>Pricing looks right on staging, thanks.</p>"],
+          ["9102", null, "This comment can't be shown. Open it in Invoyer."],
+        ],
+      );
     }),
   );
 

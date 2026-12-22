@@ -1,10 +1,19 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
-import type { ReactNode } from "react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
+import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
+import {
+  SESSION_TONE_DOT,
+  sessionStatusTone,
+  useSessionStatusLabels,
+} from "../sessions/SessionsView";
+import { stepCopy } from "../steps/stepCopy";
 import { harnessNavIcons } from "./HarnessNavIcons";
 import {
   HARNESS_FOOTER_NAV,
@@ -16,6 +25,7 @@ import {
   type HarnessDotKey,
   type HarnessNavItem,
 } from "./harnessNav";
+import type { SidebarCoordinator, SidebarSession } from "./sidebarSessions";
 
 export type HarnessTone = "success" | "warning" | "destructive";
 
@@ -37,6 +47,8 @@ export interface HarnessSidebarProps {
   readonly badges?: Partial<Record<HarnessBadgeKey, number>>;
   readonly dots?: Partial<Record<HarnessDotKey, HarnessTone>>;
   readonly status?: HarnessSidebarStatus;
+  /** Open coordinators with their sub-sessions; the section is left out when there are none. */
+  readonly sessions?: ReadonlyArray<SidebarCoordinator>;
   /** Second brand line, e.g. "karolis · MacBook Pro". */
   readonly hostLabel?: string;
   readonly userName?: string;
@@ -50,6 +62,10 @@ const DOT_TONE: Record<HarnessTone, string> = {
   destructive: "bg-destructive",
 };
 
+export function HarnessDot({ tone }: { readonly tone: HarnessTone }) {
+  return <span className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])} />;
+}
+
 const PART_TONE: Record<NonNullable<HarnessNavItem["partTone"]>, string> = {
   info: "bg-info",
   primary: "bg-primary",
@@ -58,6 +74,19 @@ const PART_TONE: Record<NonNullable<HarnessNavItem["partTone"]>, string> = {
 };
 
 const METER_WARNING_PERCENT = 80;
+
+const ROW =
+  "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-harness-nav outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+const ROW_ACTIVE = "bg-accent-subtle font-medium text-accent-text";
+const ROW_IDLE = "text-label-primary hover:bg-secondary";
+
+function WaitingCount({ count }: { readonly count: number }) {
+  return (
+    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-lg bg-primary px-1.25 text-2xs font-semibold text-card">
+      {count}
+    </span>
+  );
+}
 
 function NavRow({
   item,
@@ -87,22 +116,15 @@ function NavRow({
       <span className="min-w-0 grow truncate">{m(item.label)}</span>
       {count !== undefined && count > 0 ? (
         item.badgeEmphasis ? (
-          <span className="flex h-4 min-w-4 items-center justify-center rounded-lg bg-primary px-1.25 text-2xs font-semibold text-card">
-            {count}
-          </span>
+          <WaitingCount count={count} />
         ) : (
           <span className="text-2xs text-label-secondary">{count}</span>
         )
       ) : null}
-      {dot ? <span className={cn("size-2 shrink-0 rounded-full", DOT_TONE[dot])} /> : null}
+      {dot ? <HarnessDot tone={dot} /> : null}
     </>
   );
-  const className = cn(
-    "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-harness-nav outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-    active
-      ? "bg-accent-subtle font-medium text-accent-text"
-      : "text-label-primary hover:bg-secondary",
-  );
+  const className = cn(ROW, active ? ROW_ACTIVE : ROW_IDLE);
   const ariaCurrent = active ? ("page" as const) : undefined;
   return (
     <Link
@@ -144,6 +166,175 @@ function NavGroup({
           dots={dots}
         />
       ))}
+    </div>
+  );
+}
+
+function SessionRow({
+  session,
+  ticketCode = null,
+  nested = false,
+  hiddenWaiting = 0,
+}: {
+  readonly session: SidebarSession;
+  readonly ticketCode?: string | null;
+  readonly nested?: boolean;
+  /** Folded sub-sessions that wait on the owner. */
+  readonly hiddenWaiting?: number;
+}) {
+  const gt = useGT();
+  const state = useSessionStatusLabels()[session.state];
+  const { chat, waiting } = session;
+  const copy = chat === null || chat.asideUntil !== null ? null : stepCopy(chat.step, gt);
+  const working = chat !== null && ["working", "held", "units"].includes(chat.step.kind);
+  // A sub-session's name is all that tells it apart, so only its own wait replaces it.
+  const text = copy !== null && (waiting || (working && !nested)) ? copy.short : session.title;
+  const name = [
+    [ticketCode, session.title].filter(Boolean).join(" "),
+    copy === null || chat?.step.kind === "none" ? state : copy.title,
+    ...(waiting ? [gt`waits on you`] : []),
+    ...(hiddenWaiting > 0 ? [gt`${{ count: hiddenWaiting }} waiting on you in sub-sessions`] : []),
+  ].join(" · ");
+  return (
+    <Link
+      to="/$environmentId/$threadId"
+      params={buildThreadRouteParams(session.threadRef)}
+      aria-label={name}
+      title={name}
+      className={cn(ROW, "min-w-0 shrink grow", nested && "ps-6")}
+      activeProps={{ className: ROW_ACTIVE }}
+      inactiveProps={{ className: ROW_IDLE }}
+      data-harness-sidebar-session={session.threadRef.threadId}
+    >
+      <span className="flex w-4 shrink-0 justify-center">
+        <span
+          className={cn(
+            "size-2 rounded-sm",
+            waiting
+              ? "bg-warning"
+              : // On hold it goes on by itself: nothing failed.
+                SESSION_TONE_DOT[
+                  chat?.step.kind === "held" ? "muted" : sessionStatusTone(session.state)
+                ],
+          )}
+        />
+      </span>
+      {ticketCode ? (
+        <span className="w-18 shrink-0 truncate font-mono text-2xs font-medium text-accent-text">
+          {ticketCode}
+        </span>
+      ) : null}
+      <span
+        className={cn(
+          "min-w-0 grow truncate text-xs",
+          waiting ? "font-medium text-label-primary" : "text-label-secondary",
+        )}
+      >
+        {text}
+      </span>
+      {hiddenWaiting > 0 ? <WaitingCount count={hiddenWaiting} /> : null}
+    </Link>
+  );
+}
+
+function CoordinatorRows({
+  coordinator,
+  open,
+  onToggle,
+}: {
+  readonly coordinator: SidebarCoordinator;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const { children, ticketCode } = coordinator;
+  const hiddenWaiting = open ? 0 : children.filter((child) => child.waiting).length;
+  const name = ticketCode ?? coordinator.title;
+  return (
+    <li className="flex flex-col">
+      <div className="flex items-center">
+        <SessionRow session={coordinator} ticketCode={ticketCode} hiddenWaiting={hiddenWaiting} />
+        {children.length > 0 ? (
+          <Button
+            size="icon-tiny"
+            variant="ghost"
+            aria-expanded={open}
+            aria-label={gt`Sub-sessions of ${{ name }}`}
+            onClick={onToggle}
+          >
+            <ChevronRightIcon className={cn(open && "rotate-90")} />
+          </Button>
+        ) : null}
+      </div>
+      {open && children.length > 0 ? (
+        <ul className="flex flex-col">
+          {children.map((child) => (
+            <li key={child.threadRef.threadId} className="flex">
+              <SessionRow session={child} nested />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** As many rows of the session list stay in a low window before the whole menu scrolls. */
+const SESSION_ROWS_KEPT = 8;
+const ROW_REM = 1.625;
+
+const keyOfCoordinator = ({ ticketCode, threadRef }: SidebarCoordinator) =>
+  ticketCode ?? threadRef.threadId;
+
+function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCoordinator> }) {
+  const gt = useGT();
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  if (sessions.length === 0) return null;
+  const rows = sessions.reduce(
+    (sum, coordinator) =>
+      sum + 1 + (folded.has(keyOfCoordinator(coordinator)) ? 0 : coordinator.children.length),
+    0,
+  );
+  const label = gt`Open sessions`;
+  const waiting = sessions.reduce(
+    (sum, { waiting: own, children }) =>
+      sum + Number(own) + children.filter((child) => child.waiting).length,
+    0,
+  );
+  return (
+    // Its parts are the menu's own flex items, so the list alone gives way when height is short.
+    <div className="contents" role="group" aria-label={label}>
+      <p className="flex shrink-0 gap-2 px-2 pt-2.5 text-2xs font-medium text-label-secondary">
+        <span className="grow">{label}</span>
+        {waiting === 0 ? null : (
+          <span className="text-warning">
+            {gt`${plural({ count: waiting }, { one: part`${{ count: waiting }} waits on you`, other: part`${{ count: waiting }} wait on you` })}`}
+          </span>
+        )}
+      </p>
+      <ul
+        className="flex flex-col overflow-y-auto"
+        style={{ minHeight: `${Math.min(rows, SESSION_ROWS_KEPT) * ROW_REM}rem` }}
+        data-harness-sidebar-sessions=""
+      >
+        {sessions.map((coordinator) => {
+          const key = keyOfCoordinator(coordinator);
+          return (
+            <CoordinatorRows
+              key={key}
+              coordinator={coordinator}
+              open={!folded.has(key)}
+              onToggle={() =>
+                setFolded((current) => {
+                  const next = new Set(current);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+            />
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -231,6 +422,7 @@ export function HarnessSidebar({
   badges,
   dots,
   status,
+  sessions = [],
   hostLabel,
   userName,
   titlebarInset = false,
@@ -258,6 +450,7 @@ export function HarnessSidebar({
           {hostLabel ? <p className="truncate text-2xs text-label-secondary">{hostLabel}</p> : null}
         </div>
         <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
+        <SessionGroup sessions={sessions} />
         <NavGroup
           label={gt`Parts`}
           items={HARNESS_PARTS_NAV}

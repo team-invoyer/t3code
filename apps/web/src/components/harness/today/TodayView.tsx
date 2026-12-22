@@ -1,6 +1,11 @@
+import {
+  type HarnessChatStep,
+  type HarnessNextStep,
+  waitsOnOwner,
+} from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { Link } from "@tanstack/react-router";
-import { part, plural, T, useGT } from "gt-react";
+import { part, plural, T, useGT, useLocale } from "gt-react";
 import type { ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
@@ -10,6 +15,9 @@ import { cn } from "~/lib/utils";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
+import { ChatStepRows } from "../steps/ChatStepRows";
+import type { ChatAtStep, StepsAnswer } from "../steps/nextSteps";
+import { type StepCopy, stepCopy } from "../steps/stepCopy";
 import { StagePill } from "../tickets/StagePill";
 import {
   TicketSessionButton,
@@ -17,31 +25,42 @@ import {
   type TicketCoordinators,
 } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { ConfirmationHint } from "./ConfirmationHint";
-import { groupByPart, type TicketPart, type TodaySession, type TodayWait } from "./todayModel";
+import { answerNote, ChatsWaiting } from "../waiting/WaitingView";
+import { ConfirmationHint, UnplannedHint } from "./ConfirmationHint";
+import { groupByPart, type TicketPart, type TodaySession } from "./todayModel";
 
-export type TodayState = "waiting" | "clear" | "broke";
+export type TodayState = "waiting" | "clear" | "broke" | "unknown";
 
 export interface TodayViewProps {
   /** The long date for the top bar, e.g. "Monday, December 14". */
   readonly dayLabel: string;
-  readonly waits: ReadonlyArray<TodayWait>;
+  /** Whether the server told which chats wait; an empty list is an answer only then. */
+  readonly answer: StepsAnswer;
+  readonly chats: ReadonlyArray<ChatAtStep>;
+  /** What comes next in each ticket's chat, by ticket code. */
+  readonly steps: ReadonlyMap<string, HarnessChatStep>;
   readonly sessions: ReadonlyArray<TodaySession>;
   readonly tickets: ReadonlyArray<TicketSummary> | null;
   readonly ticketsFailure: TicketsFailure | null;
   readonly onRetryTickets: () => void;
 }
 
-function todayState(props: Pick<TodayViewProps, "waits" | "ticketsFailure">): TodayState {
+function todayState(
+  props: Pick<TodayViewProps, "answer" | "chats" | "ticketsFailure">,
+): TodayState {
   if (props.ticketsFailure !== null) return "broke";
-  return props.waits.length === 0 ? "clear" : "waiting";
+  if (props.chats.length > 0) return "waiting";
+  return props.answer === "told" ? "clear" : "unknown";
 }
 
 export function TodayView(props: TodayViewProps) {
   const gt = useGT();
   const state = todayState(props);
-  const count = props.waits.length;
-  const ticketsSection = <TicketsByPart tickets={props.tickets ?? []} />;
+  const count = props.chats.length;
+  const note = answerNote(props.answer, count, gt);
+  const ticketsSection = (
+    <TicketsByPart tickets={props.tickets ?? []} steps={props.steps} answer={props.answer} />
+  );
   const sessionsSection = <LiveSessions sessions={props.sessions} />;
   return (
     <SidebarInset className="h-dvh">
@@ -53,20 +72,26 @@ export function TodayView(props: TodayViewProps) {
               <InvoyerBanner failure={props.ticketsFailure} onRetry={props.onRetryTickets} />
             </div>
           ) : null}
-          <h2 className="pb-3 text-lg leading-6 font-semibold text-label-primary">
-            {count === 0
-              ? gt`Nothing waits on you`
-              : gt`${plural({ count }, { one: part`${{ count }} thing waits on you`, other: part`${{ count }} things wait on you` })}`}
-          </h2>
+          <div className="flex flex-col gap-0.5 pb-3">
+            <h2 className="text-lg leading-6 font-semibold text-label-primary">
+              <ChatsWaiting count={count} answer={props.answer} />
+            </h2>
+            {note === null ? null : <p className="text-xs text-label-secondary">{note}</p>}
+          </div>
           {count === 0 ? (
             <>
-              <AllClear />
+              {props.answer === "told" ? <AllClear /> : null}
               {sessionsSection}
               {ticketsSection}
             </>
           ) : (
             <>
-              <WaitsList waits={props.waits} />
+              <div
+                className="flex flex-col rounded-harness-card border border-border"
+                data-harness-waits=""
+              >
+                <ChatStepRows chats={props.chats} />
+              </div>
               {ticketsSection}
               {sessionsSection}
             </>
@@ -144,102 +169,6 @@ function AllClear() {
   );
 }
 
-function WaitIcon({ kind }: { readonly kind: TodayWait["kind"] }) {
-  const path =
-    kind === "approval" ? (
-      <>
-        <path d="M9 2L15 4.5V8.5C15 12 12.5 14.8 9 16C5.5 14.8 3 12 3 8.5V4.5L9 2Z" />
-        <path d="M6.5 9L8.3 10.8L11.5 7.3" />
-      </>
-    ) : kind === "action" ? (
-      <path d="M6 4.5V13.5L13.5 9L6 4.5Z" />
-    ) : (
-      <>
-        <circle cx="9" cy="9" r="6.5" />
-        <path d="M7.2 7.2C7.2 6.2 8 5.5 9 5.5C10 5.5 10.8 6.2 10.8 7.1C10.8 8.3 9 8.4 9 9.8" />
-        <circle cx="9" cy="12.2" r="0.8" fill="currentColor" stroke="none" />
-      </>
-    );
-  return (
-    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent-subtle">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 18 18"
-        className="size-3.5 text-primary"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {path}
-      </svg>
-    </span>
-  );
-}
-
-function useWaitKindLabel(kind: TodayWait["kind"]) {
-  const gt = useGT();
-  switch (kind) {
-    case "approval":
-      return gt`Approval needed`;
-    case "input":
-      return gt`Question waiting`;
-    case "action":
-      return gt`Action needed`;
-    case "request":
-      return gt`Guest message waiting`;
-  }
-}
-
-function WaitsList({ waits }: { readonly waits: ReadonlyArray<TodayWait> }) {
-  return (
-    <div
-      className="flex flex-col rounded-harness-card border border-border px-3"
-      data-harness-waits=""
-    >
-      {waits.map((wait) => (
-        <WaitRow key={`${wait.environmentId}:${wait.threadId}`} wait={wait} />
-      ))}
-    </div>
-  );
-}
-
-function WaitRow({ wait }: { readonly wait: TodayWait }) {
-  const gt = useGT();
-  const kindLabel = useWaitKindLabel(wait.kind);
-  return (
-    <div className="flex h-9 shrink-0 items-center gap-3 border-b border-border last:border-b-0">
-      <WaitIcon kind={wait.kind} />
-      <div className="flex min-w-0 grow items-baseline gap-2">
-        <p className="min-w-0 shrink-0 truncate text-harness-nav font-semibold text-label-primary">
-          {wait.title}
-        </p>
-        <p className="min-w-0 truncate text-xs text-label-secondary">
-          {wait.branch ? gt`${{ kind: kindLabel }} · ${{ branch: wait.branch }}` : kindLabel}
-        </p>
-      </div>
-      <p className="w-20 shrink-0 text-right text-xs text-label-secondary">
-        <RelativeTime timestamp={wait.since} />
-      </p>
-      <div className="flex w-32.5 shrink-0 justify-end">
-        <Button
-          size="xs"
-          variant="outline"
-          render={
-            <Link
-              to="/$environmentId/$threadId"
-              params={{ environmentId: wait.environmentId, threadId: wait.threadId }}
-            />
-          }
-        >
-          <T>Open</T>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function SectionHeader({ title, note }: { readonly title: ReactNode; readonly note?: ReactNode }) {
   return (
     <div className="flex items-center gap-2">
@@ -270,7 +199,15 @@ export function usePartCopy(ticketPart: TicketPart) {
   }
 }
 
-function TicketsByPart({ tickets }: { readonly tickets: ReadonlyArray<TicketSummary> }) {
+function TicketsByPart({
+  tickets,
+  steps,
+  answer,
+}: {
+  readonly tickets: ReadonlyArray<TicketSummary>;
+  readonly steps: TodayViewProps["steps"];
+  readonly answer: StepsAnswer;
+}) {
   const gt = useGT();
   const coordinators = useTicketCoordinators();
   const groups = groupByPart(tickets);
@@ -285,6 +222,8 @@ function TicketsByPart({ tickets }: { readonly tickets: ReadonlyArray<TicketSumm
             ticketPart={group.part}
             tickets={group.tickets}
             coordinators={coordinators}
+            steps={steps}
+            answer={answer}
           />
         ))}
       </div>
@@ -296,10 +235,14 @@ function PartGroupRows({
   ticketPart,
   tickets,
   coordinators,
+  steps,
+  answer,
 }: {
   readonly ticketPart: TicketPart;
   readonly tickets: ReadonlyArray<TicketSummary>;
   readonly coordinators: TicketCoordinators;
+  readonly steps: TodayViewProps["steps"];
+  readonly answer: StepsAnswer;
 }) {
   const gt = useGT();
   const copy = usePartCopy(ticketPart);
@@ -327,18 +270,20 @@ function PartGroupRows({
             <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
               {ticket.code}
             </span>
-            <span className="flex min-w-0 grow items-baseline gap-2">
-              <span className="min-w-0 shrink-0 truncate text-harness-nav font-medium text-label-primary">
+            <span className="flex min-w-0 grow items-baseline gap-2 overflow-hidden">
+              <span className="min-w-0 truncate text-harness-nav font-medium text-label-primary">
                 {ticket.title}
               </span>
               <ConfirmationHint ticket={ticket} />
+              <UnplannedHint ticket={ticket} />
               {ticket.project ? (
-                <span className="min-w-0 truncate text-xs text-label-tertiary">
+                <span className="min-w-0 flex-1 truncate text-xs text-label-tertiary">
                   {ticket.project.name}
                 </span>
               ) : null}
             </span>
-            <span className="flex w-32.5 shrink-0 justify-end">
+            <TicketStep chat={steps.get(ticket.code) ?? null} answer={answer} />
+            <span className="flex w-32.5 shrink-0 justify-end max-lg:hidden">
               <StagePill ticket={ticket} className="rounded-md px-1.5 py-0" />
             </span>
           </Link>
@@ -355,6 +300,49 @@ function PartGroupRows({
   );
 }
 
+/** What comes next in a ticket's chat, in the words of its bar. */
+function TicketStep({
+  chat,
+  answer,
+}: {
+  readonly chat: HarnessChatStep | null;
+  readonly answer: StepsAnswer;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const waits = chat !== null && waitsOnOwner(chat);
+  return (
+    <span
+      className={cn(
+        "w-65 shrink-0 truncate text-xs max-lg:w-40",
+        waits ? "font-medium text-warning" : "text-label-secondary",
+      )}
+      data-harness-ticket-step={chat?.step.kind ?? ""}
+    >
+      {chat === null
+        ? // Without the server's answer nobody knows; the heading says so.
+          answer === "told" || answer === "partial"
+          ? gt`No chat yet`
+          : null
+        : chat.asideUntil !== null
+          ? gt`Put aside`
+          : waits
+            ? gt`You: ${{ step: withinSentence(chat.step, stepCopy(chat.step, gt), locale) }}`
+            : chat.step.kind === "working" && chat.step.plan !== null
+              ? gt`Working · step ${{ step: chat.step.plan.step }} of ${{ of: chat.step.plan.of }}`
+              : stepCopy(chat.step, gt).title}
+    </span>
+  );
+}
+
+/** English goes on in lower case after "You:"; other languages keep their own capitals. */
+function withinSentence(step: HarnessNextStep, { title, short }: StepCopy, locale: string) {
+  const text = step.kind === "ask" ? short : title;
+  return locale.startsWith("en") && /^[A-Z][a-z]/u.test(text)
+    ? text[0]!.toLowerCase() + text.slice(1)
+    : text;
+}
+
 function LiveSessions({ sessions }: { readonly sessions: ReadonlyArray<TodaySession> }) {
   const gt = useGT();
   const head = "text-2xs leading-3.5 font-medium text-label-secondary";
@@ -369,6 +357,9 @@ function LiveSessions({ sessions }: { readonly sessions: ReadonlyArray<TodaySess
           </span>
           <span className={cn(head, "w-57.5 shrink-0")}>
             <T>Branch</T>
+          </span>
+          <span className={cn(head, "w-46 shrink-0 max-lg:hidden")}>
+            <T>Doing now</T>
           </span>
           <span className={cn(head, "w-16 shrink-0 text-right")}>
             <T>Active</T>
@@ -396,6 +387,9 @@ function LiveSessions({ sessions }: { readonly sessions: ReadonlyArray<TodaySess
               </Link>
               <span className="w-57.5 shrink-0 truncate font-mono text-2xs text-label-secondary">
                 {session.branch}
+              </span>
+              <span className="w-46 shrink-0 truncate text-xs text-label-primary max-lg:hidden">
+                {session.step === null ? gt`Working` : stepCopy(session.step, gt).title}
               </span>
               <span className="w-16 shrink-0 text-right text-xs text-label-secondary">
                 <RelativeTime timestamp={session.activeAt} />

@@ -1,4 +1,7 @@
 import type { HarnessAccountView, HarnessUsageWindow } from "@t3tools/contracts/harnessAccounts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+
+import { formatShortTimestamp } from "~/timestampFormat";
 
 /** From here a 5 h window reads "near limit"; the move itself happens at `switchAt`. */
 const NEAR_LIMIT_AT = 0.9;
@@ -76,10 +79,15 @@ export function percent(share: number): number {
 }
 
 /** "17:40" when the reset is within a day, else the short weekday ("Thu"). */
-export function resetLabel(resetsAt: number, nowSeconds: number, locale: string): string {
+export function resetLabel(
+  resetsAt: number,
+  nowSeconds: number,
+  timestampFormat: TimestampFormat,
+  locale: string,
+): string {
   const date = new Date(resetsAt * 1000);
   return resetsAt - nowSeconds < 24 * 3600
-    ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date)
+    ? formatShortTimestamp(date.toISOString(), timestampFormat)
     : new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
 }
 

@@ -1325,6 +1325,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "council-record": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Recorded ${{ count }} council review`,
+                other: part`Recorded ${{ count }} council reviews`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to record ${{ count }} council review`,
+                other: part`Tried to record ${{ count }} council reviews`,
+              },
+            )}`,
+          );
+      break;
+    }
     // Only a fill the extension confirmed says "Filled"; other statuses stopped before the page.
     case "credentials-fill": {
       const filled = selected.filter((call) => call.output?.status === "filled");

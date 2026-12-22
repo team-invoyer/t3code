@@ -3495,6 +3495,7 @@
   "7d916906b652735a": "Demande copiée. Envoyez-la à l’administrateur de votre espace de travail.",
   "f67e08a6379e5113": "Vous avez atteint la limite de votre espace de travail pour l’utilisation de votre forfait ChatGPT dans d’autres apps. Copiez une demande pour solliciter une hausse des limites d’utilisation auprès de l’administrateur de votre espace de travail.",
   "b152a7ea4ea18e5b": "Vérifiez vos paramètres d’utilisation dans ChatGPT.",
+  "abe2479ed3befa0b": "Usage limit reached. This session waits and continues by itself once an account has room.",
   "b67b773912cc66c3": ["Limite d’utilisation atteinte. Reprise le ", ["date"], "."],
   "848872c6a6fcce86": ["Limite d’utilisation atteinte. Réinitialisé le ", ["date"], "."],
   "e071a7d8652e5d25": ["Limite d’utilisation atteinte. Réinitialisation le ", ["date"], "."],
@@ -13961,6 +13962,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

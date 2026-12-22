@@ -19,6 +19,7 @@ import {
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
 } from "@t3tools/contracts";
+import { CCD_TOOL_NAMES, type CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -87,6 +88,49 @@ describe("orchestration V2 wire projection", () => {
     expect(JSON.stringify(projectDomainEventForWire(event))).not.toContain(item.summary);
     expect(item.summary).toBe("PRIVATE_HANDOFF_TRANSCRIPT");
   });
+
+  it.each<{ readonly toolName: string; readonly event: CcdTurnEvent }>([
+    {
+      toolName: CCD_TOOL_NAMES.updatePlan,
+      event: { type: "turn.plan", items: [{ content: "Write the card", status: "in_progress" }] },
+    },
+    {
+      toolName: CCD_TOOL_NAMES.wrapUp,
+      event: {
+        type: "turn.wrapUp",
+        recap: "The card is built.",
+        ask: "Merge it?",
+        actions: [{ label: "Merge" }, { label: "Not now" }],
+      },
+    },
+    { toolName: CCD_TOOL_NAMES.markChapter, event: { type: "turn.chapter", title: "Testing" } },
+    { toolName: CCD_TOOL_NAMES.pushNotification, event: { type: "owner.notify", message: "Done" } },
+  ])(
+    "$toolName reaches the client with its event, live and in snapshots",
+    ({ toolName, event }) => {
+      const answer = { ok: true, event };
+      const item = {
+        ...base,
+        toolName,
+        output: { content: JSON.stringify(answer), _meta: {}, structuredContent: answer },
+      };
+      const live = projectDomainEventForWire({
+        id: EventId.make("event:display-tool"),
+        type: "turn-item.updated",
+        threadId: base.threadId,
+        occurredAt: base.updatedAt,
+        payload: item,
+      });
+      for (const sent of [
+        projectTurnItemForWire(item),
+        projectTurnItemForWire(item, { compactItemBodies: true }),
+        live.payload as OrchestrationV2TurnItem,
+      ]) {
+        const received = decodeTurnItemJson(JSON.parse(JSON.stringify(encodeTurnItemJson(sent))));
+        expect(received).toMatchObject({ output: answer, outputOmitted: true });
+      }
+    },
+  );
 
   it("keeps transcript bodies out of shell rows", () => {
     const now = DateTime.makeUnsafe("2026-08-13T00:00:00.000Z");

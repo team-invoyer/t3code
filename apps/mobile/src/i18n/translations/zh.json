@@ -3283,6 +3283,7 @@
   "7d916906b652735a": "请求已复制。请将其发送给你的工作区管理员。",
   "f67e08a6379e5113": "你已达到工作区允许在其他应用中使用 ChatGPT 套餐的上限。复制一份申请，请工作区管理员提高用量限制。",
   "b152a7ea4ea18e5b": "在 ChatGPT 中查看你的用量设置。",
+  "abe2479ed3befa0b": "Usage limit reached. This session waits and continues by itself once an account has room.",
   "b67b773912cc66c3": ["已达到用量限制。", ["date"], " 继续。"],
   "848872c6a6fcce86": ["已达到用量限制。已于 ", ["date"], " 重置。"],
   "e071a7d8652e5d25": ["已达到用量限制。", ["date"], " 重置。"],
@@ -12786,6 +12787,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

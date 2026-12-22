@@ -82,84 +82,96 @@ export function ProjectsScreen() {
       <div className="flex min-w-0 grow flex-col gap-4 px-6 py-5">
         <PageHeading
           title={gt`Projects`}
-          description={gt`${{ linked: linkedCount }} linked · ${{ notLinked: projects.length - linkedCount }} not linked · each Invoyer project gets one folder`}
+          description={
+            list.status === "ready"
+              ? gt`${{ linked: linkedCount }} linked · ${{ notLinked: projects.length - linkedCount }} not linked · each Invoyer project gets one folder`
+              : undefined
+          }
         />
         {list.status === "failed" ? <ErrorLine>{list.error.message}</ErrorLine> : null}
-        <ListBox>
-          <div className={HEAD_ROW}>
-            <span className="w-40 shrink-0">{gt`Invoyer project`}</span>
-            <span className="grow">{gt`Folder`}</span>
-            <span className="w-27.5 shrink-0">{gt`Today`}</span>
-            <span className="w-18 shrink-0 text-right">{gt`Sessions`}</span>
-          </div>
-          {projects.map((row) => {
-            const isSelected = selected?.invoyerProjectId === row.invoyerProjectId;
-            const count = planned(row).length;
-            return (
-              <div
-                key={row.invoyerProjectId}
-                className={cn(
-                  ROW,
-                  isSelected && "-mx-2 rounded-md border-b-0 bg-accent-subtle px-2",
-                )}
-              >
-                <button
-                  type="button"
+        {list.status === "loading" ? <Muted>{gt`Reading projects…`}</Muted> : null}
+        {today.status === "failed" ? <ErrorLine>{today.error.message}</ErrorLine> : null}
+        {list.status === "ready" ? (
+          <ListBox>
+            <div className={HEAD_ROW}>
+              <span className="w-40 shrink-0">{gt`Invoyer project`}</span>
+              <span className="grow">{gt`Folder`}</span>
+              <span className="w-27.5 shrink-0">{gt`Today`}</span>
+              <span className="w-18 shrink-0 text-right">{gt`Sessions`}</span>
+            </div>
+            {projects.map((row) => {
+              const isSelected = selected?.invoyerProjectId === row.invoyerProjectId;
+              const count = planned(row).length;
+              return (
+                <div
+                  key={row.invoyerProjectId}
                   className={cn(
-                    "w-40 shrink-0 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
-                    isSelected
-                      ? "font-semibold text-accent-text"
-                      : row.linked
-                        ? "text-label-primary"
-                        : "text-label-secondary",
+                    ROW,
+                    isSelected && "-mx-2 rounded-md border-b-0 bg-accent-subtle px-2",
                   )}
-                  onClick={() => setSelectedId(row.invoyerProjectId)}
                 >
-                  {row.name}
-                </button>
-                {row.linked ? (
-                  <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
-                ) : (
-                  <span className="grow text-xs text-label-tertiary">
-                    <span className="font-mono">{row.folder}</span>
-                    {row.choices.length > 0 ? (
-                      <>
-                        {" · "}
-                        <span>
-                          {row.choices[0]?.existing
-                            ? gt({ context: "folder already on disk" })`existing`
-                            : gt({ context: "folder made on Link" })`new`}
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-                )}
-                <span className="w-27.5 shrink-0 text-xs text-label-secondary">
-                  {count === 0 ? gt`none planned` : gt`${{ count }} planned`}
-                </span>
-                {row.linked ? (
-                  <span className="w-18 shrink-0 text-right font-mono text-2xs text-label-secondary">
-                    {row.runningSessions}
-                  </span>
-                ) : (
                   <button
                     type="button"
-                    className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
-                    disabled={row.choices.length === 0}
-                    onClick={() =>
-                      setLinkRequest((last) => ({
-                        id: row.invoyerProjectId,
-                        opened: (last?.opened ?? 0) + 1,
-                      }))
-                    }
+                    className={cn(
+                      "w-40 shrink-0 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
+                      isSelected
+                        ? "font-semibold text-accent-text"
+                        : row.linked
+                          ? "text-label-primary"
+                          : "text-label-secondary",
+                    )}
+                    onClick={() => setSelectedId(row.invoyerProjectId)}
                   >
-                    {gt({ context: "verb, links a project to its folder" })`Link`}
+                    {row.name}
                   </button>
-                )}
-              </div>
-            );
-          })}
-        </ListBox>
+                  {row.linked ? (
+                    <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
+                  ) : (
+                    <span className="grow text-xs text-label-tertiary">
+                      <span className="font-mono">{row.folder}</span>
+                      {row.choices.length > 0 ? (
+                        <>
+                          {" · "}
+                          <span>
+                            {row.choices[0]?.existing
+                              ? gt({ context: "folder already on disk" })`existing`
+                              : gt({ context: "folder made on Link" })`new`}
+                          </span>
+                        </>
+                      ) : null}
+                    </span>
+                  )}
+                  <span className="w-27.5 shrink-0 text-xs text-label-secondary">
+                    {today.status !== "ready"
+                      ? null
+                      : count === 0
+                        ? gt`none planned`
+                        : gt`${{ count }} planned`}
+                  </span>
+                  {row.linked ? (
+                    <span className="w-18 shrink-0 text-right font-mono text-2xs text-label-secondary">
+                      {row.runningSessions}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
+                      disabled={row.choices.length === 0}
+                      onClick={() =>
+                        setLinkRequest((last) => ({
+                          id: row.invoyerProjectId,
+                          opened: (last?.opened ?? 0) + 1,
+                        }))
+                      }
+                    >
+                      {gt({ context: "verb, links a project to its folder" })`Link`}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </ListBox>
+        ) : null}
         {selected ? (
           <div className="flex flex-col gap-2">
             <SectionHeading
@@ -174,7 +186,7 @@ export function ProjectsScreen() {
                 </button>
               }
             />
-            {planned(selected).length === 0 ? (
+            {today.status !== "ready" ? null : planned(selected).length === 0 ? (
               <Muted>{gt`No tasks planned today.`}</Muted>
             ) : (
               <ListBox>

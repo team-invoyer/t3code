@@ -31,6 +31,10 @@ export function repeatsAttachmentPrompt(
   );
 }
 
+// Sent as a message, these are the owner's sign-off for a push, so the app must never write them
+// for the owner. The first follows the rule the push gate reads approvals by.
+const OWNER_SIGN_OFF = /^\s*approve\s+[0-9a-f]{8,40}\b|smoke-pass|push-confirm/im;
+
 /** The trimmed suggestion to offer after `turn`, or null when it is not worth offering. */
 export function offerablePromptSuggestion(
   turn: Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
@@ -46,6 +50,7 @@ export function offerablePromptSuggestion(
     !/[\p{L}\p{N}]/u.test(text) ||
     isDelegatedAppThread(turn.appThread) ||
     text.startsWith("Delegated task") ||
+    OWNER_SIGN_OFF.test(text) ||
     /^Update on pull request #\d+(?: \(|[,:])/i.test(text) ||
     repeatsAttachmentPrompt(turn, text)
   ) {

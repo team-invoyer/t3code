@@ -1,4 +1,4 @@
-import { use, useEffect, useRef } from "react";
+import { use, useEffect, useRef, type RefObject } from "react";
 
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -8,6 +8,8 @@ import { shouldRedirectInputToComposer } from "../components/chat/composerFocusR
 /** The focused editor handles its own keys, including Enter in a mention menu. */
 export function useDictationSubmissionShortcut(input: {
   enabled: boolean;
+  /** The composer while it holds a question; under a maximized right panel Enter must not answer it. */
+  questionRef?: RefObject<HTMLElement | null> | undefined;
   onKeyDown(event: KeyboardEvent): void;
 }) {
   const view = useOwnerWindow();
@@ -23,6 +25,7 @@ export function useDictationSubmissionShortcut(input: {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isCommandPaletteOpen()) return;
+      if (latest.current.questionRef?.current?.closest("[inert]")) return;
       const target = event.target;
       if (!isElementOfAnyWindow(target)) return;
       if (

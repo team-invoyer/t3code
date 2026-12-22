@@ -1,11 +1,10 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  resolveThreadListStatus,
-  resolveThreadRequest,
-} from "@t3tools/client-runtime/state/thread-status";
+import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 
+import { ownListStatus, type SidebarCoordinator } from "../shell/sidebarSessions";
+import { type ChatSteps, keyOf } from "../steps/nextSteps";
 import { ticketDayState } from "../tickets/ticketGroups";
 
 export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
@@ -39,45 +38,40 @@ export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] 
   })).filter((group) => group.tickets.length > 0);
 }
 
-export type WaitKind = NonNullable<ReturnType<typeof resolveThreadRequest>>;
-
-export interface TodayWait {
-  readonly environmentId: EnvironmentThreadShell["environmentId"];
-  readonly threadId: EnvironmentThreadShell["id"];
-  readonly title: string;
-  readonly branch: string | null;
-  readonly kind: WaitKind;
-  readonly since: string;
-}
-
 export interface TodaySession {
   readonly environmentId: EnvironmentThreadShell["environmentId"];
   readonly threadId: EnvironmentThreadShell["id"];
   readonly title: string;
   readonly branch: string | null;
   readonly activeAt: string;
+  readonly step: HarnessNextStep | null;
 }
 
-/** Threads that wait on the owner (oldest first) and threads at work (latest first). */
-export function todayThreads(shells: ReadonlyArray<EnvironmentThreadShell>) {
-  const waits: TodayWait[] = [];
-  const sessions: TodaySession[] = [];
-  for (const shell of shells) {
-    const base = {
+/** The sessions at work, the one that started last first. */
+export const todaySessions = (
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  steps: ChatSteps,
+): ReadonlyArray<TodaySession> =>
+  shells
+    .filter((shell) => ownListStatus(shell) === "working")
+    .map((shell) => ({
       environmentId: shell.environmentId,
       threadId: shell.id,
       title: shell.title,
       branch: shell.branch,
-    };
-    const kind = resolveThreadRequest(shell);
-    if (kind !== null) {
-      waits.push({ ...base, kind, since: shell.pendingUserInputAt ?? shell.updatedAt });
-    } else if (resolveThreadListStatus(shell) === "working") {
-      sessions.push({ ...base, activeAt: shell.updatedAt });
-    }
+      activeAt: shell.updatedAt,
+      step: steps.get(keyOf(shell))?.step ?? null,
+    }))
+    .toSorted((a, b) => b.activeAt.localeCompare(a.activeAt));
+
+/** Each ticket's chat: the one of its sessions that waits on the owner, else its coordinator. */
+export function ticketSteps(
+  groups: ReadonlyArray<SidebarCoordinator>,
+): ReadonlyMap<string, HarnessChatStep> {
+  const found = new Map<string, HarnessChatStep>();
+  for (const { ticketCode, children, ...head } of groups) {
+    const chat = [head, ...children].find((row) => row.waiting)?.chat ?? head.chat;
+    if (ticketCode !== null && chat !== null) found.set(ticketCode, chat);
   }
-  return {
-    waits: waits.toSorted((a, b) => a.since.localeCompare(b.since)),
-    sessions: sessions.toSorted((a, b) => b.activeAt.localeCompare(a.activeAt)),
-  };
+  return found;
 }

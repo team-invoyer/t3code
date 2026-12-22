@@ -1,21 +1,48 @@
-import { T, useGT, useLocale, Var } from "gt-react";
+import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
+import { T, useGT, Var } from "gt-react";
 
-import { StepRow } from "../smoke/SessionSmokeTab";
-import type { TestingRun } from "./testingRun";
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatShortTimestamp } from "~/timestampFormat";
 
-/** The session's Testing tab, read-only: the owner answers each step in Chat. */
-export function SessionTestingRun({ run }: { readonly run: TestingRun }) {
+import { StepRow } from "./StepRow";
+import { testingRuns, type TestingRun } from "./testingRun";
+
+/** The session's Testing tab, read-only: the owner answers each step in Chat or Interview. */
+export function SessionTestingRuns({ list }: { readonly list: HarnessQuestionsList }) {
+  const runs = testingRuns(list.rows, list.truncated);
+  if (runs.length === 0) {
+    return (
+      <p className="m-auto text-xs text-label-secondary">
+        {list.truncated ? (
+          <T>No complete testing run among this session's latest questions.</T>
+        ) : (
+          <T>No testing run for this session yet.</T>
+        )}
+      </p>
+    );
+  }
+  return (
+    <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-6 py-5">
+      {runs.map((run) => (
+        <SessionTestingRun key={run.id} run={run} />
+      ))}
+      {list.truncated ? (
+        <p className="text-xs text-label-secondary">
+          <T>Older runs aren't listed.</T>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function SessionTestingRun({ run }: { readonly run: TestingRun }) {
   const gt = useGT();
-  const locale = useLocale();
-  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const passed = run.steps.filter((step) => step.state === "pass").length;
   const total = run.steps.length;
-  const signOff = run.signOff;
+  const { signOff, production } = run;
   return (
-    <div
-      className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-6 py-5"
-      data-harness-testing-run={run.id}
-    >
+    <div className="flex shrink-0 flex-col gap-3" data-harness-testing-run={run.id}>
       <div className="flex w-full max-w-xl shrink-0 flex-col rounded-harness-card border border-border px-3">
         <div className="flex h-9 shrink-0 items-center border-b border-border">
           <p className="grow font-mono text-2xs leading-3.5 font-medium text-label-primary">
@@ -34,7 +61,9 @@ export function SessionTestingRun({ run }: { readonly run: TestingRun }) {
             <li key={step.n} className="contents">
               <StepRow
                 step={{ ...step, title: step.title === "" ? gt`Not asked yet` : step.title }}
-                {...(step.at === null ? {} : { at: time.format(step.at) })}
+                {...(step.at === null
+                  ? {}
+                  : { at: formatShortTimestamp(new Date(step.at).toISOString(), timestampFormat) })}
               />
             </li>
           ))}
@@ -49,6 +78,20 @@ export function SessionTestingRun({ run }: { readonly run: TestingRun }) {
             <T>You did not confirm the PASS.</T>
           ) : (
             <T>Waiting for your confirmation in Chat.</T>
+          )}
+        </p>
+      )}
+      {production === null ? null : (
+        <p
+          className="text-xs text-label-secondary"
+          data-harness-testing-production={production.state}
+        >
+          {production.state === "confirmed" ? (
+            <T>You confirmed the production check.</T>
+          ) : production.state === "declined" ? (
+            <T>You did not confirm the production check.</T>
+          ) : (
+            <T>The production check is waiting for your confirmation in Chat.</T>
           )}
         </p>
       )}

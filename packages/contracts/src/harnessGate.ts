@@ -13,12 +13,14 @@ export const HARNESS_GATE_WS_METHODS = {
   snapshot: "harnessGate.snapshot",
   distrust: "harnessGate.distrust",
   revokeSession: "harnessGate.revokeSession",
+  report: "harnessGate.report",
 } as const;
 
 export const HARNESS_GATE_RPC_SCOPES = {
   [HARNESS_GATE_WS_METHODS.snapshot]: AuthOrchestrationReadScope,
   [HARNESS_GATE_WS_METHODS.distrust]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.revokeSession]: AuthAccessWriteScope,
+  [HARNESS_GATE_WS_METHODS.report]: AuthOrchestrationReadScope,
 } as const;
 
 export const HarnessGateLogRow = Schema.Struct({
@@ -52,6 +54,49 @@ export const HarnessGateSnapshot = Schema.Struct({
 });
 export type HarnessGateSnapshot = typeof HarnessGateSnapshot.Type;
 
+/** The gate's own rules, then the owner's Claude hooks. */
+export const HarnessRule = Schema.Literals([
+  "servers",
+  "outside",
+  "worktree",
+  "merge",
+  "secrets",
+  "noCommand",
+  "signOff",
+  "pushGuard",
+  "prGuard",
+  "productionSmoke",
+  "smokeTest",
+  "pestCap",
+]);
+export type HarnessRule = typeof HarnessRule.Type;
+
+/** What was refused, by rule. It never carries a command: only counts and masked reasons. */
+export const HarnessRulesReport = Schema.Struct({
+  days: Schema.Int,
+  refusals: Schema.Int,
+  /** Since when the owner's hooks are counted, epoch milliseconds. */
+  hooksSince: Schema.Number,
+  /** Rules that refused or asked in these days, most refusals first. */
+  rows: Schema.Array(
+    Schema.Struct({
+      rule: HarnessRule,
+      /** The owner's hook file, or null for the app's own gate. */
+      source: Schema.NullOr(Schema.String),
+      /** Refused by the rule or declined by the owner. */
+      count: Schema.Int,
+      /** Questions the rule put to the owner, answered or not. */
+      asked: Schema.Int,
+      /** Questions the owner answered with yes. What the gate lets through on its own is not here. */
+      letThrough: Schema.Int,
+      lastReason: Schema.NullOr(Schema.String),
+      /** When the last reason was given; without a reason, when the rule last refused or asked. */
+      lastAt: Schema.Number,
+    }),
+  ),
+});
+export type HarnessRulesReport = typeof HarnessRulesReport.Type;
+
 export class HarnessGateRpcError extends Schema.TaggedError<HarnessGateRpcError>()(
   "HarnessGateRpcError",
   { operation: Schema.String, detail: Schema.String },
@@ -76,5 +121,12 @@ export const HarnessGateRpcs = RpcGroup.make(
   Rpc.make(HARNESS_GATE_WS_METHODS.revokeSession, {
     payload: Schema.Struct({ threadId: Schema.String }),
     success: Schema.Void,
+  }),
+  /** The gate log keeps 30 days. */
+  Rpc.make(HARNESS_GATE_WS_METHODS.report, {
+    payload: Schema.Struct({
+      days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
+    }),
+    success: HarnessRulesReport,
   }),
 );

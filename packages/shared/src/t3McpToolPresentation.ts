@@ -103,6 +103,7 @@ export type T3McpToolSummaryAction =
   | "time-propose"
   | "client-draft"
   | "task-propose"
+  | "council-record"
   | "credentials-fill"
   | "tool-search";
 
@@ -207,6 +208,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   propose_time_entry: tool(["Propose", "Proposing", "Proposed", "a time entry"], "time-propose"),
   draft_client_text: tool(["Draft", "Drafting", "Drafted", "a client reply"], "client-draft"),
   propose_task: tool(["Propose", "Proposing", "Proposed", "a task"], "task-propose"),
+  record_council_review: tool(
+    ["Record", "Recording", "Recorded", "a council review"],
+    "council-record",
+  ),
   harness_credentials_fill: tool(
     ["Fill", "Filling", "Filled", "a sign-in form"],
     "credentials-fill",

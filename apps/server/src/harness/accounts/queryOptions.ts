@@ -22,7 +22,11 @@ export const SESSION_RULES =
   "If the folder holds changes that are not yours, stop and ask the owner. " +
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
   "(pushed, pull request opened, merged, deployed), so the app shows where the change stands. " +
-  "PushNotification is mcp__ccd_session__PushNotification here; SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message.";
+  "PushNotification is mcp__ccd_session__PushNotification here; SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message. " +
+  "Send the whole plan with mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite, in the same message as the first tool call of every request that edits files or runs more than one command, and advance it with the next call as each step finishes.";
+
+/** A sub-session ends with its report, which the coordinator reads; only the owner reads the card. */
+const MAIN_SESSION_RULES = `${SESSION_RULES} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up.`;
 
 const DISALLOWED_TOOLS: ReadonlyArray<string> = [
   "EnterWorktree",
@@ -92,24 +96,28 @@ export type HarnessQueryFields = Pick<
   | "sandbox"
   | "mcpServers"
   | "allowedTools"
+  | "hooks"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
-const appendRules = (systemPrompt: Options["systemPrompt"]): Options["systemPrompt"] => {
+const appendRules = (
+  systemPrompt: Options["systemPrompt"],
+  rules: string,
+): Options["systemPrompt"] => {
   if (systemPrompt === undefined) {
-    return { type: "preset", preset: "claude_code", append: SESSION_RULES };
+    return { type: "preset", preset: "claude_code", append: rules };
   }
-  if (typeof systemPrompt === "string") return `${systemPrompt}\n\n${SESSION_RULES}`;
-  if (Array.isArray(systemPrompt)) return [...systemPrompt, SESSION_RULES];
+  if (typeof systemPrompt === "string") return `${systemPrompt}\n\n${rules}`;
+  if (Array.isArray(systemPrompt)) return [...systemPrompt, rules];
   if (systemPrompt.type === "custom") {
     const prompt = Array.isArray(systemPrompt.prompt) ? systemPrompt.prompt : [systemPrompt.prompt];
-    return { ...systemPrompt, prompt: [...prompt, SESSION_RULES] };
+    return { ...systemPrompt, prompt: [...prompt, rules] };
   }
   return {
     ...systemPrompt,
     append:
       systemPrompt.append === undefined || systemPrompt.append.length === 0
-        ? SESSION_RULES
-        : `${systemPrompt.append}\n\n${SESSION_RULES}`,
+        ? rules
+        : `${systemPrompt.append}\n\n${rules}`,
   };
 };
 
@@ -124,7 +132,9 @@ const withCcdMcpServers = (servers: Options["mcpServers"]): Options["mcpServers"
     ...Object.fromEntries(
       CCD_MCP_SERVERS.map((name) => {
         url.pathname = `${CCD_MCP_HTTP_PATH}/${name}`;
-        return [name, { ...t3, url: url.toString() }];
+        // The rules name both its tools for every turn, so they must not wait behind tool search.
+        const alwaysLoad = name === "ccd_turn" ? { alwaysLoad: true } : {};
+        return [name, { ...t3, url: url.toString(), ...alwaysLoad }];
       }),
     ),
   };
@@ -168,7 +178,10 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
     extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
-    systemPrompt: appendRules(base.systemPrompt),
+    systemPrompt: appendRules(
+      base.systemPrompt,
+      input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES,
+    ),
     ...(base.mcpServers === undefined ? {} : { mcpServers: withCcdMcpServers(base.mcpServers) }),
     ...(base.allowedTools === undefined
       ? {}

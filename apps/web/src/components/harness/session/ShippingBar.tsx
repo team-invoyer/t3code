@@ -1,88 +1,9 @@
-import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { useGT } from "gt-react";
 
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
-import { Button } from "~/components/ui/button";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
-import { HarnessPillButton } from "./HarnessPillButton";
-import type { HarnessSessionInfo, MergeOutcome } from "./sessionData";
-
-type SessionPullRequest = NonNullable<HarnessSessionInfo["pullRequest"]>;
-
-/** Merge is offered only on an open PR at 9 Accepted or 10 Ready for shipping. */
-const mergeOffered = (stage: number, pullRequest: SessionPullRequest) =>
-  (stage === 9 || stage === 10) && pullRequest.state === "open";
-
-function MergeButton({
-  pullRequest,
-  merge,
-}: {
-  readonly pullRequest: SessionPullRequest;
-  readonly merge: () => Promise<MergeOutcome>;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const confirm = () => {
-    if (busy) return;
-    setBusy(true);
-    void merge().then((outcome) => {
-      setBusy(false);
-      setOpen(false);
-      if (!outcome.ok) {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not merge PR #${{ number: pullRequest.number }}`,
-          description: outcome.message,
-        });
-      }
-    });
-  };
-  return (
-    <>
-      <HarnessPillButton tone="primary" className="ms-auto" onClick={() => setOpen(true)}>
-        <T>Merge</T>
-      </HarnessPillButton>
-      <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{gt`Merge PR #${{ number: pullRequest.number }}?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>
-                <span className="font-mono">
-                  <Var>{pullRequest.headBranch ?? "?"}</Var>
-                </span>{" "}
-                into{" "}
-                <span className="font-mono">
-                  <Var>{pullRequest.baseBranch ?? "?"}</Var>
-                </span>
-                . Merging may deploy production on some projects.
-              </T>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />} disabled={busy}>
-              {gt`Cancel`}
-            </AlertDialogClose>
-            <Button onClick={confirm} disabled={busy}>
-              {gt`Merge`}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-    </>
-  );
-}
+import { MergeButton } from "./MergeButton";
+import type { HarnessSessionInfo, ThreadMerge } from "./sessionData";
 
 /** Part 3 gates from the Invoyer stage and the thread's pull request; shown only with a PR. */
 export function ShippingBar({
@@ -91,16 +12,15 @@ export function ShippingBar({
   merge,
 }: {
   readonly stage: number;
-  readonly pullRequest: SessionPullRequest;
-  readonly merge: (() => Promise<MergeOutcome>) | null;
+  readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
+  /** Set while the chat's question holds the next-step bar and the pull request can be merged. */
+  readonly merge: ThreadMerge | null;
 }) {
   const gt = useGT();
-  const [mergedHere, setMergedHere] = useState(false);
-  const merged = mergedHere || pullRequest.state === "merged";
   const gates = [
     { label: gt`Testing confirmed`, done: stage >= 9 && stage <= 12 },
     { label: gt`PR #${{ number: pullRequest.number }}`, done: true },
-    { label: gt`Merged`, done: merged },
+    { label: gt`Merged`, done: pullRequest.state === "merged" },
     { label: gt`Deployed`, done: stage === 11 || stage === 12 },
     { label: gt`Verified live`, done: stage === 12 },
   ];
@@ -120,21 +40,7 @@ export function ShippingBar({
           </li>
         ))}
       </ul>
-      {merge !== null && !merged && mergeOffered(stage, pullRequest) ? (
-        <MergeButton
-          pullRequest={pullRequest}
-          merge={async () => {
-            const outcome = await merge();
-            if (outcome.ok) setMergedHere(true);
-            return outcome;
-          }}
-        />
-      ) : null}
-      {mergedHere ? (
-        <p className="ms-auto font-medium text-success" data-harness-merged="">
-          <T>Merged</T>
-        </p>
-      ) : null}
+      {merge === null ? null : <MergeButton {...merge} className="ms-auto" />}
     </div>
   );
 }

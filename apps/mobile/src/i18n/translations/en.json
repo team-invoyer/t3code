@@ -3432,6 +3432,7 @@
   "7d916906b652735a": "Request copied. Send it to your workspace admin.",
   "f67e08a6379e5113": "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.",
   "b152a7ea4ea18e5b": "Review your usage settings in ChatGPT.",
+  "abe2479ed3befa0b": "Usage limit reached. This session waits and continues by itself once an account has room.",
   "b67b773912cc66c3": ["Usage limit reached. Resumes ", ["date"], "."],
   "848872c6a6fcce86": ["Usage limit reached. Reset ", ["date"], "."],
   "e071a7d8652e5d25": ["Usage limit reached. Resets ", ["date"], "."],
@@ -13700,6 +13701,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

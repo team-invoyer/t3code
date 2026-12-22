@@ -5,7 +5,9 @@ import { Plural, T, useGT, useLocale, Var } from "gt-react";
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
@@ -53,10 +55,8 @@ function useDayLabel(date: string) {
 }
 
 function useClockLabel(ms: number | null) {
-  const locale = useLocale();
-  return ms === null
-    ? null
-    : new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(ms);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  return ms === null ? null : formatShortTimestamp(new Date(ms).toISOString(), timestampFormat);
 }
 
 export function TicketsView(props: TicketsViewProps) {

@@ -2,20 +2,21 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
+import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../../ui/toast";
+import { chatStepsAtom } from "../steps/nextSteps";
 import type { HarnessWaitingServerData } from "./waitingModel";
-import { threadsWithRequests } from "./waitingSources";
 
 const cardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:cards",
@@ -23,10 +24,24 @@ const cardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   staleTimeMs: 15_000,
 });
 
+/** Changes when a session of the environment fails, as one held by unapproved settings does. */
+const failedSessionsSignal = (environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    get(environmentThreadShells.quietThreadShellsAtom)
+      .flatMap((shell) =>
+        shell.environmentId === environmentId && shell.runtime?.status === "failed"
+          ? [`${shell.id}:${shell.latestRun?.runId ?? ""}`]
+          : [],
+      )
+      .toSorted()
+      .join(),
+  ).pipe(Atom.withLabel("environment-data:harness-waiting:failed-sessions-signal"));
+
 const settingsCardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:settings-cards",
   tag: HARNESS_WAITING_WS_METHODS.settingsCards,
   staleTimeMs: 15_000,
+  refreshTrigger: ({ environmentId }) => failedSessionsSignal(environmentId),
 });
 
 const itemsRevision = Atom.make(0).pipe(
@@ -34,11 +49,23 @@ const itemsRevision = Atom.make(0).pipe(
   Atom.withLabel("environment-data:harness-waiting:items-revision"),
 );
 
+/** Changes when a chat starts or ends a turn, which can end what its notice said. */
+const workingChatsSignal = Atom.make((get) =>
+  [...get(chatStepsAtom)]
+    .flatMap(([key, chat]) => (chat.step.kind === "working" ? [key] : []))
+    .toSorted()
+    .join(),
+).pipe(Atom.withLabel("environment-data:harness-waiting:working-chats-signal"));
+
+const itemsSignal = Atom.make((get) => `${get(itemsRevision)} ${get(workingChatsSignal)}`).pipe(
+  Atom.withLabel("environment-data:harness-waiting:items-signal"),
+);
+
 const itemsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:items",
   tag: HARNESS_WAITING_WS_METHODS.items,
   staleTimeMs: 15_000,
-  refreshTrigger: () => itemsRevision,
+  refreshTrigger: () => itemsSignal,
 });
 
 /** Fetches every Waiting items list again, e.g. once the Invoyer token changed. */
@@ -61,13 +88,9 @@ const dismissNoticeCommand = createEnvironmentRpcCommand(connectionAtomRuntime, 
   tag: HARNESS_WAITING_WS_METHODS.dismissNotice,
 });
 
-/** Owner cards, settings cards and the board, sign-off and connection items. */
+/** Owner cards, settings cards and the board, notice and connection items. */
 export function useHarnessWaitingServerData(): HarnessWaitingServerData {
   const environmentId = usePrimaryEnvironmentId();
-  const shells = useQuietThreadShells();
-  // Joined so the query key changes only when the set of waiting threads does.
-  const waitingThreads =
-    environmentId === null ? "" : threadsWithRequests(shells, environmentId).join(",");
   const cards = useEnvironmentQuery(
     environmentId === null ? null : cardsQuery({ environmentId, input: {} }),
   );
@@ -75,12 +98,7 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
     environmentId === null ? null : settingsCardsQuery({ environmentId, input: {} }),
   );
   const items = useEnvironmentQuery(
-    environmentId === null
-      ? null
-      : itemsQuery({
-          environmentId,
-          input: { threadIds: waitingThreads === "" ? [] : waitingThreads.split(",") },
-        }),
+    environmentId === null ? null : itemsQuery({ environmentId, input: {} }),
   );
   const actOnCard = useAtomCommand(actOnCardCommand);
   const approveSettings = useAtomCommand(approveSettingsCommand);
@@ -118,7 +136,7 @@ export function useHarnessConnectionProblem(): string | undefined {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const items = useEnvironmentQuery(
-    environmentId === null ? null : itemsQuery({ environmentId, input: { threadIds: [] } }),
+    environmentId === null ? null : itemsQuery({ environmentId, input: {} }),
   );
   const kinds = new Set((items.data ?? []).map((item) => item.kind));
   if (kinds.has("invoyerDisconnected")) return gt`Invoyer is not connected`;

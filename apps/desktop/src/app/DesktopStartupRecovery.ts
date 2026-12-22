@@ -20,7 +20,6 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopState from "./DesktopState.ts";
 
-const RELEASES_URL = "https://github.com/pingdotgg/t3code/releases";
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
 
@@ -32,10 +31,10 @@ export type StartupRecoveryOffer =
   | { readonly _tag: "Checking" }
   | { readonly _tag: "Update"; readonly version: string }
   | { readonly _tag: "Downloading"; readonly version: string; readonly percent: number | null }
-  | { readonly _tag: "Releases" }
+  | { readonly _tag: "NoUpdate" }
   | { readonly _tag: "ManagedPolicy" };
 
-const STARTUP_RECOVERY_ACTIONS = ["update", "releases", "copy", "quit"] as const;
+const STARTUP_RECOVERY_ACTIONS = ["update", "copy", "quit"] as const;
 type StartupRecoveryAction = (typeof STARTUP_RECOVERY_ACTIONS)[number];
 
 // Even a build that failed before readiness may have migrated the database past the last good version.
@@ -66,12 +65,12 @@ export function resolveStartupRecoveryOffer(
   if (updateVersion !== null && isRecoveryUpdate(update, updateVersion)) {
     return { _tag: "Update", version: updateVersion };
   }
-  // A newer release can know a key this one refuses; an older one or the releases page cannot help.
+  // A newer release can know a key this one refuses; an older one cannot help.
   if (kind === "managed-policy") return { _tag: "ManagedPolicy" };
   if (update.enabled && (update.status === "idle" || update.status === "checking")) {
     return { _tag: "Checking" };
   }
-  return { _tag: "Releases" };
+  return { _tag: "NoUpdate" };
 }
 
 const escapeHtml = (value: string) =>
@@ -103,11 +102,8 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
               ),
         action: "",
       };
-    case "Releases":
-      return {
-        text: m(msg("Check the releases page for updates.")),
-        action: actionLink("releases", m(msg("Open releases")), true),
-      };
+    case "NoUpdate":
+      return { text: m(msg("No update is ready to install.")), action: "" };
     case "ManagedPolicy":
       return {
         text: m(
@@ -225,9 +221,6 @@ export const listen: Effect.Effect<
         }
         return;
       }
-      case "releases":
-        yield* electronShell.openExternal(RELEASES_URL);
-        return;
       case "copy": {
         const failure = yield* Ref.get(failureRef);
         if (Option.isNone(failure)) return;

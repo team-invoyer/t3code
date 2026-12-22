@@ -1,24 +1,24 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts";
 
+import { isSession, ticketCodeOf, ticketLinkOf } from "../shell/sidebarSessions";
 import type { HarnessArchivedThread, HarnessSearchHit } from "./harnessSource";
 
-type Shell = Pick<EnvironmentThreadShell, "id" | "title" | "archivedAt"> & {
-  readonly issues?: ReadonlyArray<{ readonly displayKey: string; readonly title: string }>;
-};
+type Shell = Pick<EnvironmentThreadShell, "id" | "title" | "archivedAt" | "issues">;
 
-const ticketOf = (shell: Shell) => shell.issues?.[0] ?? null;
-
-export function archivedThreads(shells: ReadonlyArray<Shell>): Array<HarnessArchivedThread> {
+/** Without a ticket only sessions count: a side chat comes back with the session it belongs to. */
+export function archivedThreads(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+): Array<HarnessArchivedThread> {
   return shells.flatMap((shell) =>
-    shell.archivedAt === null
+    shell.archivedAt === null || (ticketCodeOf(shell) === null && !isSession(shell))
       ? []
       : [
           {
             threadId: shell.id,
             title: shell.title,
-            ticketCode: ticketOf(shell)?.displayKey ?? null,
-            ticketTitle: ticketOf(shell)?.title ?? null,
+            ticketCode: ticketCodeOf(shell),
+            ticketTitle: ticketLinkOf(shell)?.title ?? null,
             archivedAt: shell.archivedAt,
           },
         ],
@@ -40,9 +40,9 @@ export function excerptOf(
 }
 
 /**
- * Message matches first, then sessions whose task matches by code or Invoyer title. `ticketCodes`
- * are the codes Invoyer matched; a session matches when its linked task carries one of them, or
- * its code or task title contains the query.
+ * Message matches first, then sessions whose linked issues match. `ticketCodes` are the codes
+ * Invoyer matched; a session matches when its task carries one of them, or when the key or title
+ * of any issue linked to it, also another tracker's, contains the query.
  */
 export function searchHits(input: {
   readonly query: string;
@@ -60,7 +60,7 @@ export function searchHits(input: {
     hits.set(match.threadId, {
       threadId: match.threadId,
       title: shell.title,
-      ticketCode: ticketOf(shell)?.displayKey ?? "",
+      ticketCode: ticketCodeOf(shell) ?? "",
       archived: shell.archivedAt !== null,
       matches: match.hits ?? 1,
       excerpt: excerptOf(match.snippet, query),
@@ -68,17 +68,20 @@ export function searchHits(input: {
   }
   const codes = new Set(input.ticketCodes);
   for (const shell of input.shells) {
-    const ticket = ticketOf(shell);
-    if (ticket === null || hits.has(shell.id)) continue;
+    if (hits.has(shell.id)) continue;
+    const code = ticketCodeOf(shell);
     if (
-      codes.has(ticket.displayKey) ||
-      ticket.displayKey.toLowerCase().includes(lower) ||
-      ticket.title.toLowerCase().includes(lower)
+      (code !== null && codes.has(code)) ||
+      shell.issues?.some(
+        (issue) =>
+          issue.displayKey.toLowerCase().includes(lower) ||
+          issue.title.toLowerCase().includes(lower),
+      ) === true
     ) {
       hits.set(shell.id, {
         threadId: shell.id,
         title: shell.title,
-        ticketCode: ticket.displayKey,
+        ticketCode: code ?? "",
         archived: shell.archivedAt !== null,
         matches: 1,
         excerpt: null,

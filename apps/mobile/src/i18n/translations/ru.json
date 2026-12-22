@@ -3572,6 +3572,7 @@
   "7d916906b652735a": "Запрос скопирован. Отправьте его администратору рабочего пространства.",
   "f67e08a6379e5113": "Вы достигли лимита рабочего пространства на использование тарифа ChatGPT в других приложениях. Скопируйте запрос, чтобы попросить администратора увеличить лимиты.",
   "b152a7ea4ea18e5b": "Проверьте настройки использования в ChatGPT.",
+  "abe2479ed3befa0b": "Usage limit reached. This session waits and continues by itself once an account has room.",
   "b67b773912cc66c3": ["Достигнут лимит использования. Возобновится ", ["date"], "."],
   "848872c6a6fcce86": ["Достигнут лимит использования. Сброшен ", ["date"], "."],
   "e071a7d8652e5d25": ["Достигнут лимит использования. Сброс ", ["date"], "."],
@@ -14760,6 +14761,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

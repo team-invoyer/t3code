@@ -8,6 +8,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
+import type { ThreadPullRequestLink } from "./threadPullRequest.ts";
 
 export const TICKET_WS_METHODS = {
   ticketsToday: "tickets.today",
@@ -19,6 +20,7 @@ export const TICKET_WS_METHODS = {
   ticketsCreateSubtask: "tickets.createSubtask",
   ticketsAddTimeEntry: "tickets.addTimeEntry",
   ticketsSetStage: "tickets.setStage",
+  ticketsPullRequestHead: "tickets.pullRequestHead",
   ticketsMergePullRequest: "tickets.mergePullRequest",
 } as const;
 
@@ -32,6 +34,7 @@ export const TICKET_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsPullRequestHead]: AuthOrchestrationReadScope,
   [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
 } as const;
 
@@ -39,10 +42,14 @@ export const TICKET_RPC_SCOPES = {
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
 export const TICKET_STAGE_READY_FOR_TESTING = 7;
-export const TICKET_STAGE_ACCEPTED = 9;
-export const TICKET_STAGE_READY_FOR_SHIPPING = 10;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
+
+/**
+ * 8 In testing, 9 Accepted and 10 Ready for shipping: the owner may merge from testing on, which
+ * also approves the pull request.
+ */
+export const mergeStage = (stage: number): boolean => stage >= 8 && stage <= 10;
 
 export const TicketProject = Schema.Struct({ id: Schema.Number, name: Schema.String });
 export type TicketProject = typeof TicketProject.Type;
@@ -59,6 +66,8 @@ export const TicketSummary = Schema.Struct({
   finished: Schema.Boolean,
   /** Stages 5–8: the handoff records the coding-start confirmation. Absent from older servers. */
   authorizationConfirmed: Schema.optional(Schema.Boolean),
+  /** `false`: not on the day's plan, listed for its open session. Absent means planned. */
+  planned: Schema.optional(Schema.Boolean),
 });
 export type TicketSummary = typeof TicketSummary.Type;
 
@@ -105,6 +114,8 @@ export const TicketComment = Schema.Struct({
   authorName: Schema.String,
   createdAt: Schema.String,
   internal: Schema.Boolean,
+  /** The comment exists in Invoyer but cannot be shown here: text and author are blank. */
+  unreadable: Schema.optional(Schema.Boolean),
 });
 export type TicketComment = typeof TicketComment.Type;
 
@@ -138,20 +149,24 @@ export const TicketErrorReason = Schema.Literals([
 ]);
 export type TicketErrorReason = typeof TicketErrorReason.Type;
 
-/** Nothing was written (or, for reads, nothing could be read). */
+/** Nothing was written (or, for reads, nothing could be read). `detail` is what the owner reads. */
 export class TicketError extends Schema.TaggedError<TicketError>()("TicketError", {
   operation: Schema.String,
   reason: TicketErrorReason,
   detail: Schema.String,
 }) {
   override get message(): string {
-    return `Ticket ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 
 const TicketCodeInput = Schema.Struct({ code: Schema.String });
 
-export const TicketsTodayInput = Schema.Struct({ date: Schema.String });
+export const TicketsTodayInput = Schema.Struct({
+  date: Schema.String,
+  /** Adds the tickets that have an open session and are not on the day's plan. */
+  withOpen: Schema.optional(Schema.Boolean),
+});
 export const TicketsCommentsInput = Schema.Struct({
   code: Schema.String,
   page: Schema.optional(Schema.Int),
@@ -184,14 +199,56 @@ export const TicketsSetStageInput = Schema.Struct({
   blockedReason: Schema.optional(Schema.String),
 });
 
-/** The owner's Merge click on a session's open PR; only at stage 9 or 10. */
-export const TicketsMergePullRequestInput = Schema.Struct({
+/** The pull request a session's Merge shows; refused once the session has a newer one. */
+export const TicketsPullRequestInput = Schema.Struct({
   code: Schema.String,
   threadId: Schema.String,
+  number: Schema.Number,
+});
+/**
+ * A session's own pull request: the newest one it made or the owner linked, else the newest its
+ * agent linked or watches. One it has only because the host stacks the two is another session's.
+ * Of its own that build on each other the lowest open one comes first.
+ */
+export function ownPullRequest(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): ThreadPullRequestLink | undefined {
+  const made = links.filter(({ source }) => source === "created" || source === "manual");
+  const own = made.length > 0 ? made : links.filter(({ source }) => source === "agent");
+  let first = own.at(-1);
+  // As many steps down as there are links, so that two that name each other end.
+  for (const _ of own) {
+    const { host, repository, snapshot } = first!;
+    const below = own.find(
+      (link) =>
+        link !== first &&
+        link.host === host &&
+        link.repository === repository &&
+        link.snapshot?.state === "open" &&
+        link.snapshot.headBranch === snapshot?.baseBranch,
+    );
+    if (below === undefined) break;
+    first = below;
+  }
+  return first;
+}
+
+export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
+export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
+
+/**
+ * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the commit
+ * the dialog showed: that is what they approved.
+ */
+export const TicketsMergePullRequestInput = Schema.Struct({
+  ...TicketsPullRequestInput.fields,
+  headSha: Schema.String,
 });
 export const TicketMergeResult = Schema.Struct({
   number: Schema.Number,
   sha: Schema.NullOr(Schema.String),
+  /** Whether the ticket's chat got the note that it was merged. */
+  told: Schema.Boolean,
 });
 export type TicketMergeResult = typeof TicketMergeResult.Type;
 
@@ -239,6 +296,11 @@ export const TicketRpcs = RpcGroup.make(
   Rpc.make(TICKET_WS_METHODS.ticketsSetStage, {
     payload: TicketsSetStageInput,
     success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsPullRequestHead, {
+    payload: TicketsPullRequestInput,
+    success: TicketPullRequestHead,
     error: TicketError,
   }),
   Rpc.make(TICKET_WS_METHODS.ticketsMergePullRequest, {

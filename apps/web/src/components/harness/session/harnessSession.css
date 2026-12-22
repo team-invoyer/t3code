@@ -33,3 +33,21 @@
 [data-harness-session] [data-pending-user-input-toggle] {
   border-color: var(--color-primary);
 }
+
+/* Interview keeps only the composer, with the open question's answer box, and its error banners. */
+[data-harness-session-tab="interview"] [data-harness-session-chat] > * {
+  flex: none;
+}
+
+[data-harness-session-tab="interview"] [data-workspace-area="terminal"],
+[data-harness-session-tab="interview"] [data-chat-column] ~ *,
+[data-harness-session-tab="interview"]
+  [data-chat-canvas]
+  > :not([aria-hidden], .chat-banner-lane, [data-chat-composer-overlay]) {
+  display: none;
+}
+
+[data-harness-session-tab="interview"] [data-chat-canvas] > .chat-banner-lane,
+[data-harness-session-tab="interview"] [data-chat-canvas] > [data-chat-composer-overlay] {
+  position: relative;
+}

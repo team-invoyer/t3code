@@ -84,6 +84,7 @@ import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as HarnessLayers from "./harness/serverLayers.ts";
+import * as CouncilStore from "./harness/council/CouncilStore.ts";
 import * as HarnessCards from "./harness/mcp/HarnessCards.ts";
 import * as OwnerNotices from "./harness/waiting/OwnerNotices.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
@@ -1519,6 +1520,7 @@ const layerMakeServer = Layer.unwrap(
           HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
           // One card store for agents' tools and the owner's screens.
           HarnessCards.layer,
+          CouncilStore.layer,
           // What the owner is told: the engine writes notices, Waiting on you reads them, and
           // the owner's registered phones get an alert.
           HarnessLayers.layerPush.pipe(

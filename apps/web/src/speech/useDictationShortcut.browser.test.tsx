@@ -18,14 +18,17 @@ function Probe({
   targetRef,
   subscribeKeys,
   onSubmitKey,
+  questionRef,
 }: {
   speech: ShortcutInput["speech"];
   targetRef?: RefObject<HTMLElement | null>;
   subscribeKeys?: ShortcutInput["subscribeKeys"];
   onSubmitKey?: (event: KeyboardEvent) => void;
+  questionRef?: RefObject<HTMLElement | null>;
 }) {
   useDictationSubmissionShortcut({
     enabled: !!onSubmitKey,
+    questionRef,
     onKeyDown: (event) => onSubmitKey?.(event),
   });
   useDictationShortcut({
@@ -291,4 +294,23 @@ it("routes pop-out Escape to dictation and leaves Enter to the focused editor", 
   const cancel = new Key("keydown", { key: "Escape", bubbles: true, cancelable: true });
   expect(field.dispatchEvent(cancel)).toBe(false);
   expect(speech.cancel).toHaveBeenCalledOnce();
+});
+
+it("Enter sends no dictated answer while its question is covered", async () => {
+  const question = createRef<HTMLFormElement>();
+  const submit = vi.fn();
+  const view = (covered: boolean) => (
+    <div inert={covered}>
+      <form ref={question} />
+      <Probe speech={actions(true)} questionRef={question} onSubmitKey={submit} />
+    </div>
+  );
+  const enter = () =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await using screen = await render(view(true));
+  enter();
+  expect(submit).not.toHaveBeenCalled();
+  await screen.rerender(view(false));
+  enter();
+  expect(submit).toHaveBeenCalledOnce();
 });

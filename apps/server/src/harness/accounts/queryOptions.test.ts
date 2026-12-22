@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
+import { CcdTurnToolkit } from "../ccd/tools.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
@@ -150,6 +151,34 @@ it.effect("adds the session rules when T3 set no system prompt", () =>
     });
   }),
 );
+
+it.effect("only a main session is told to end its turns with the wrap-up card", () =>
+  Effect.gen(function* () {
+    for (const mainSession of [true, false]) {
+      const { systemPrompt } = yield* harnessQueryOptions(t3Options, {
+        token: "tok-a",
+        mainSession,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+      });
+      const append =
+        typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
+      assert.include(append, "mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite");
+      assert.strictEqual(append?.includes("mcp__ccd_turn__wrap_up"), mainSession);
+    }
+  }),
+);
+
+it("the session rules and the tool itself ask for the plan with a request's first tool call", () => {
+  // Without the moment to send it, sessions worked for minutes and never drew a plan (AKR-052).
+  for (const text of [SESSION_RULES, CcdTurnToolkit.tools.update_plan.description ?? ""]) {
+    assert.include(
+      text,
+      "the first tool call of every request that edits files or runs more than one command",
+    );
+  }
+});
 
 it.effect("a blank token never reaches query()", () =>
   Effect.gen(function* () {
@@ -338,6 +367,7 @@ it.effect("adds the ccd_* servers after the user's, on T3's address and sign-in"
       assert.deepStrictEqual(servers[name], {
         ...t3,
         url: `http://127.0.0.1:3773/mcp/ccd/${name}`,
+        ...(name === "ccd_turn" ? { alwaysLoad: true } : {}),
       });
       assert.include(options.allowedTools ?? [], `mcp__${name}__*`);
     }
@@ -366,5 +396,162 @@ it.effect("a start_session child may use headless Playwright but never Chrome", 
     assert.notInclude(options.disallowedTools ?? [], "mcp__playwright__*");
     assert.isNull(options.extraArgs?.["no-chrome"]);
     assert.isUndefined(options.extraArgs?.["chrome"]);
+  }),
+);
+
+const accountRouter = Layer.succeed(AccountRouter, {
+  agentShell: shell,
+  placeThread: ({ needs }: { readonly needs: object }) =>
+    Effect.succeed({ accountId: "a", token: "tok-a", needs }),
+} as never);
+const withT3Server: HarnessQueryFields = {
+  ...t3Options,
+  mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1:3773/mcp" } },
+};
+
+/** What the app's own PreToolUse hooks add to each of these tool calls of one session. */
+const remindersOf = Effect.fn(function* (
+  calls: ReadonlyArray<{ readonly tool: string; readonly turn?: string; readonly agent?: string }>,
+  session: Parameters<typeof harnessThreadQueryOptions>[1] = thread,
+  base: HarnessQueryFields = withT3Server,
+) {
+  const options = yield* harnessThreadQueryOptions(base, session, host).pipe(
+    Effect.provide(accountRouter),
+  );
+  const added: Array<string | null> = [];
+  for (const { tool, turn = "turn-1", agent } of calls) {
+    const input = {
+      hook_event_name: "PreToolUse",
+      tool_name: tool,
+      tool_input: {},
+      tool_use_id: "use",
+      session_id: "s",
+      transcript_path: "",
+      cwd: "/work",
+      prompt_id: turn,
+      ...(agent === undefined ? {} : { agent_id: agent }),
+    } as const;
+    let context: string | null = null;
+    for (const hook of (options.hooks?.PreToolUse ?? []).flatMap(({ hooks }) => hooks)) {
+      const output = yield* Effect.promise(() =>
+        hook(input, "use", { signal: new AbortController().signal }),
+      );
+      if (Object.keys(output).length === 0) continue;
+      const specific = "hookSpecificOutput" in output ? output.hookSpecificOutput : undefined;
+      assert(specific?.hookEventName === "PreToolUse");
+      // Only words: no decision and no changed input.
+      assert.deepStrictEqual(Object.keys(output), ["hookSpecificOutput"]);
+      assert.deepStrictEqual(Object.keys(specific), ["hookEventName", "additionalContext"]);
+      context = specific.additionalContext ?? null;
+    }
+    added.push(context);
+  }
+  return added;
+});
+const PLAN = "mcp__ccd_turn__update_plan";
+const tools = (...names: ReadonlyArray<string>) => names.map((tool) => ({ tool }));
+/** Which calls, counted from 1, were reminded. */
+const remindedAt = (added: ReadonlyArray<string | null>) =>
+  added.flatMap((context, index) => (context === null ? [] : [index + 1]));
+
+it.effect("a session at work without a plan is reminded once per turn, at its second call", () =>
+  Effect.gen(function* () {
+    const added = yield* remindersOf(tools("Bash", "Edit", "Write", "Bash"));
+    assert.deepStrictEqual(remindedAt(added), [2]);
+    assert.include(added[1], PLAN);
+    assert.include(added[1], "whole plan");
+    // MCP tools that do something count; each message starts a new turn.
+    assert.deepStrictEqual(
+      remindedAt(
+        yield* remindersOf([
+          { tool: "mcp__claude-in-chrome__navigate" },
+          { tool: "mcp__t3-code__update_ticket" },
+          { tool: "Bash", turn: "turn-2" },
+          { tool: "Bash", turn: "turn-2" },
+          { tool: "Bash", turn: "turn-2" },
+        ]),
+      ),
+      [2, 4],
+    );
+  }),
+);
+
+it.effect("reading, the app's own session tools and a sent plan call for no reminder", () =>
+  Effect.gen(function* () {
+    const quiet = yield* remindersOf(
+      tools(
+        "Read",
+        "Grep",
+        "Glob",
+        "ToolSearch",
+        "Skill",
+        "TodoWrite",
+        "AskUserQuestion",
+        "mcp__t3-code__get_ticket",
+        "mcp__ccd_session__mark_chapter",
+        "mcp__ccd_session_mgmt__list_sessions",
+        "mcp__ccd_turn__wrap_up",
+        "Bash",
+      ),
+    );
+    assert.deepStrictEqual(remindedAt(quiet), []);
+    assert.deepStrictEqual(remindedAt(yield* remindersOf(tools("Bash", PLAN, "Bash", "Edit"))), []);
+    // The plan of an earlier turn is not this turn's.
+    const nextTurn = tools("Bash", "Bash").map((call) => ({ ...call, turn: "turn-2" }));
+    assert.deepStrictEqual(
+      remindedAt(yield* remindersOf([...tools(PLAN, "Bash"), ...nextTurn])),
+      [4],
+    );
+  }),
+);
+
+it.effect("a plan left as it is for ten working calls is reminded once per turn", () =>
+  Effect.gen(function* () {
+    const bash = (count: number) => Array.from({ length: count }, () => ({ tool: "Bash" }));
+    const stale = yield* remindersOf([{ tool: PLAN }, ...bash(30)]);
+    assert.deepStrictEqual(remindedAt(stale), [11]);
+    assert.include(stale[10], PLAN);
+    assert.notInclude(stale[10], "whole plan");
+    // An update starts the count again.
+    assert.deepStrictEqual(
+      remindedAt(yield* remindersOf([{ tool: PLAN }, ...bash(9), { tool: PLAN }, ...bash(9)])),
+      [],
+    );
+  }),
+);
+
+it.effect("reminds every chat that pins a plan, never Claude's own subagents", () =>
+  Effect.gen(function* () {
+    const work = tools("Bash", "Bash");
+    const lineage = (over: object) => ({ ...thread, lineage: { ...thread.lineage, ...over } });
+    const parentThreadId = ThreadId.make("coordinator");
+    const at = (session: typeof thread) => Effect.map(remindersOf(work, session), remindedAt);
+    assert.deepStrictEqual(
+      yield* at(lineage({ parentThreadId, relationshipToParent: "subagent" })),
+      [2],
+    );
+    // Side chats and workflow steps open in a panel that shows no plan.
+    assert.deepStrictEqual(yield* at(lineage({ parentThreadId, sideChat: true })), []);
+    assert.deepStrictEqual(yield* at(lineage({ parentThreadId, workflowStep: true })), []);
+    assert.deepStrictEqual(yield* at({ ...thread, workflowRun: {} as never }), []);
+    const subagent = work.map((call) => ({ ...call, agent: "reviewer" }));
+    assert.deepStrictEqual(remindedAt(yield* remindersOf([...subagent, { tool: "Bash" }])), []);
+    // Without T3's server the plan tool does not exist.
+    assert.deepStrictEqual(remindedAt(yield* remindersOf(work, thread, t3Options)), []);
+  }),
+);
+
+it.effect("the hooks a session already has stay, before the reminder", () =>
+  Effect.gen(function* () {
+    const own = { matcher: "Bash", hooks: [] };
+    const SubagentStart = [{ hooks: [] }];
+    const { hooks } = yield* harnessThreadQueryOptions(
+      { ...withT3Server, hooks: { PreToolUse: [own], SubagentStart } },
+      thread,
+      host,
+    ).pipe(Effect.provide(accountRouter));
+    assert.strictEqual(hooks?.SubagentStart, SubagentStart);
+    assert.strictEqual(hooks?.PreToolUse?.[0], own);
+    assert.lengthOf(hooks?.PreToolUse ?? [], 2);
   }),
 );

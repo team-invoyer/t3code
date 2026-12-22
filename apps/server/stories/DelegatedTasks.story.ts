@@ -1,7 +1,50 @@
 import { assert, describe, it } from "@effect/vitest";
+import type { ThreadId } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
+import {
+  AccountRouter,
+  AccountWait,
+  MAIN_ACCOUNT_ID,
+} from "../src/harness/accounts/AccountRouter.ts";
+import { ProjectFolders } from "../src/harness/projects/ProjectFolders.ts";
+import { make as makeEngine } from "../src/harness/units/engineLive.ts";
+import { HarnessEngine } from "../src/harness/units/HarnessEngine.ts";
+import { HarnessSupervisor } from "../src/harness/units/Supervisor.ts";
+import {
+  line,
+  recordingEngine,
+  supervisorLayerTest,
+} from "../src/harness/units/testEngine.testkit.ts";
+import { OwnerNotices } from "../src/harness/waiting/OwnerNotices.ts";
+import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import { ProviderSessionManagerV2 } from "../src/orchestration-v2/ProviderSessionManager.ts";
+import { ThreadLaunchService } from "../src/orchestration-v2/ThreadLaunchService.ts";
+import { ThreadManagementService } from "../src/orchestration-v2/ThreadManagementService.ts";
+import { ProjectService } from "../src/project/ProjectService.ts";
+import { ServerSettingsService } from "../src/serverSettings.ts";
+import { StepFailed } from "../testkit/story/Report.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
+
+/** Settlement by age or a merged pull request, which must not close a thread that goes on. */
+const rejectedAutoSettle = (threadId: ThreadId): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: "thread.auto-settle",
+  threadId,
+  build: Effect.fnUntraced(function* (ctx, id) {
+    return {
+      type: "thread.auto-settle" as const,
+      commandId: ctx.nextCommandId("auto-settle"),
+      threadId: id,
+      snapshotAt: yield* DateTime.now,
+    };
+  }),
+});
 
 describe("Spec: Delegated Completion Delivery", () => {
   const story = Story.make({ name: "delegated-completion" });
@@ -430,5 +473,414 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
         );
       }),
     );
+  });
+});
+
+describe("Regressions: sub-sessions cut off by a usage limit or an outage", () => {
+  const story = Story.make({ name: "delegated-cut-off", continueThreadsAfterServerUpdate: true });
+  const needs = { ticketCode: "INVR-1", chrome: false };
+  type Reason = "limit" | "unreachable";
+
+  /** The real supervisor and engine over the story's orchestrator; accounts and line are ours. */
+  const makeKit = () => {
+    const recorded = recordingEngine();
+    const outage = line();
+    const bound = Deferred.makeUnsafe<Orchestrator.OrchestratorV2["Service"]>();
+    const live = Deferred.await(bound).pipe(
+      Effect.flatMap((orchestrator) =>
+        makeEngine.pipe(
+          Effect.provideService(Orchestrator.OrchestratorV2, orchestrator),
+          Effect.provideService(ThreadManagementService, {
+            getThreadRecords: orchestrator.getThreadRecords,
+          } as never),
+          Effect.provideService(ThreadLaunchService, {} as never),
+          Effect.provideService(ProviderSessionManagerV2, {} as never),
+          Effect.provideService(ProjectService, {} as never),
+          Effect.provideService(ServerSettingsService, {} as never),
+          Effect.provideService(ProjectFolders, {} as never),
+          Effect.provideService(OwnerNotices, {} as never),
+        ),
+      ),
+    );
+    const layer = supervisorLayerTest(
+      {
+        cuts: recorded.cuts,
+        engine: HarnessEngine.of({
+          ...recorded.engine,
+          cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
+            return yield* (yield* live).cutStanding(cut);
+          }),
+          continueCut: Effect.fn("HarnessEngine.continueCut")(function* (cut, reason) {
+            yield* (yield* live).continueCut(cut, reason);
+            yield* recorded.engine.continueCut(cut, reason);
+          }),
+          releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
+            yield* (yield* live).releaseCut(cut);
+            yield* recorded.engine.releaseCut(cut);
+          }),
+        }),
+      },
+      outage,
+    );
+
+    const steps = Effect.gen(function* () {
+      const supervisor = yield* HarnessSupervisor;
+      const router = yield* AccountRouter;
+      const runs = new Map<ThreadId, string>();
+      /** Something the supervisor does or is told, as a step on `threadId`. */
+      const act = (
+        label: string,
+        threadId: ThreadId,
+        run: (id: ThreadId, runId: string) => Effect.Effect<void, { readonly message: string }>,
+      ): CommandBuilder => ({
+        _tag: "CommandBuilder",
+        label,
+        threadId,
+        build: Effect.fnUntraced(function* (ctx, id) {
+          yield* Deferred.succeed(bound, ctx.orchestrator);
+          const failed = (cause: { readonly message: string }) =>
+            new StepFailed({ message: cause.message });
+          if (!runs.has(id)) {
+            const projection = yield* ctx.orchestrator
+              .getThreadProjection(id)
+              .pipe(Effect.mapError(failed));
+            runs.set(id, projection.runs.at(-1)!.id);
+          }
+          yield* run(id, runs.get(id)!).pipe(Effect.mapError(failed));
+          return {
+            type: "thread.visit",
+            commandId: ctx.nextCommandId("visit"),
+            threadId: id,
+            visitedAt: DateTime.formatIso(yield* DateTime.now),
+          };
+        }),
+      });
+      /** No account has room, or Claude does not answer, until `back`. */
+      const gone = (reason: Reason) =>
+        reason === "unreachable"
+          ? Effect.sync(() => void (outage.up = false))
+          : router
+              .recordRateLimit(MAIN_ACCOUNT_ID, {
+                status: "rejected",
+                rateLimitType: "five_hour",
+                utilization: 1,
+                resetsAt: 300,
+              })
+              .pipe(Effect.orDie);
+      /** The turn ends cut off, in the adapter's order: asked first, then told, then settled. */
+      const cutOff = (threadId: ThreadId, reason: Reason, blocked = true) => [
+        Story.when(
+          act(`asks about its ${reason}`, threadId, (id, runId) =>
+            Effect.gen(function* () {
+              if (blocked) yield* gone(reason);
+              const waits = yield* supervisor.onTurnFailed({
+                threadId: id,
+                runId,
+                needs,
+                unreachable: reason === "unreachable",
+                limitRefused: reason === "limit",
+                workedMs: 0,
+                environment: {},
+              });
+              assert.isTrue(waits);
+            }),
+          ),
+        ),
+        Story.emit(
+          Provider.turnFailed(
+            threadId,
+            reason === "limit"
+              ? { message: "Usage limit reached", class: "usage_limit", code: "usage_limit" }
+              : { message: "No connection", class: "transport_error" },
+          ),
+        ),
+        Story.when(
+          act("settles", threadId, (id) =>
+            supervisor.onTurnSettled({
+              threadId: id,
+              needs,
+              isError: true,
+              result: "cut off",
+              fill: null,
+              backgroundWork: false,
+              claudeSessionId: null,
+              cwd: null,
+              authFailed: false,
+              waits: true,
+              mainSession: false,
+            }),
+          ),
+        ),
+      ];
+      /** The unit's turn starts, placed on an account as its query would be. */
+      const starts = (threadId: ThreadId, text: RegExp) => [
+        ...Story.turnStarts(threadId, text),
+        Story.when(
+          act("runs on Main", threadId, (id) =>
+            Effect.gen(function* () {
+              const { runs: all } = yield* (yield* Deferred.await(bound)).getThreadProjection(id);
+              runs.set(id, all.at(-1)!.id);
+              yield* router.placeThread({ threadId: id, needs });
+            }),
+          ),
+        ),
+      ];
+      const signals = () =>
+        recorded.cuts.chosen.length + recorded.cuts.released.length + outage.checks;
+      /** The supervisor's looks at the waiting sessions until it is done with this one. */
+      const untilReleased = (label: string, threadId: ThreadId, before = Effect.void) =>
+        Story.when(
+          act(label, threadId, (_id, runId) =>
+            Effect.gen(function* () {
+              yield* before;
+              while (!recorded.cuts.released.includes(runId)) {
+                const seen = signals();
+                yield* TestClock.adjust("30 seconds");
+                yield* recorded.cuts.until(() => signals() > seen);
+              }
+            }),
+          ),
+        );
+      const back = (reason: Reason) =>
+        reason === "unreachable"
+          ? Effect.sync(() => void (outage.up = true))
+          : TestClock.adjust("5 minutes");
+      /** The turn never starts: no account has room for it, and the adapter says so first. */
+      const refusedStart = (threadId: ThreadId, text: string) => [
+        Story.call(Provider.startTurn, { threadId, text }),
+        Story.when(
+          act("is refused a start", threadId, (id) =>
+            Effect.gen(function* () {
+              const { runs: all } = yield* (yield* Deferred.await(bound)).getThreadProjection(id);
+              const runId = all.at(-1)!.id;
+              runs.set(id, runId);
+              const waits = yield* supervisor.onTurnFailed({
+                threadId: id,
+                runId,
+                needs,
+                unreachable: false,
+                limitRefused: true,
+                workedMs: 0,
+                environment: {},
+              });
+              assert.isTrue(waits);
+            }),
+          ),
+        ),
+        Story.fail(
+          Provider.startTurn,
+          Provider.startError(new AccountWait({ until: 300, onHold: true })),
+        ),
+      ];
+      return { router, starts, cutOff, refusedStart, untilReleased, back };
+    });
+    return { recorded, layer, steps };
+  };
+
+  it.effect.each(["limit", "unreachable"] as const)(
+    "a coordinator hears of neither unit (%s) until one finishes and the other is stopped",
+    (reason) => {
+      const parent = Thread.ref(`cut-parent-${reason}`);
+      const first = Thread.ref(`cut-first-${reason}`);
+      const second = Thread.ref(`cut-second-${reason}`);
+      const kit = makeKit();
+      const parentStillWaits = Story.projection(parent, (p) => {
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          ["running", "running"],
+        );
+        assert.equal(p.runs.length, 1);
+      });
+      return Effect.gen(function* () {
+        const { starts, cutOff, untilReleased, back } = yield* kit.steps;
+        yield* story(
+          Story.runningTurn(parent, "delegate two units"),
+          Story.when(Thread.delegate(parent, "unit one", { as: first, completionWake: "always" })),
+          ...starts(first, /unit one/),
+          Story.when(Thread.delegate(parent, "unit two", { as: second, completionWake: "always" })),
+          ...starts(second, /unit two/),
+          Story.emit(Provider.turnCompleted(parent)),
+
+          ...cutOff(first, reason),
+          ...cutOff(second, reason),
+          parentStillWaits,
+          // A restart meanwhile neither reports them nor continues them by itself.
+          Story.reconcile("startup"),
+          Story.runs(first, ["failed"]),
+          parentStillWaits,
+          Story.when(rejectedAutoSettle(first)),
+          Story.rejected("OrchestratorDispatchError", /waiting/),
+
+          Story.when(Thread.stop(second)),
+          untilReleased("is let go", second),
+          Story.turnStarts(parent),
+          Story.emit(Provider.turnCompleted(parent)),
+          Story.projection(parent, (p) => {
+            assert.deepEqual(
+              p.subagents.map((task) => task.status),
+              ["running", "failed"],
+            );
+          }),
+
+          untilReleased("goes on", first, back(reason)),
+          Story.turnStarts(first, reason === "limit" ? /usage limit/ : /connection to Claude/),
+          Story.emit(Provider.assistantMessage(first, "UNIT_ONE_DONE")),
+          Story.emit(Provider.turnCompleted(first)),
+          Story.turnStarts(parent, /UNIT_ONE_DONE/),
+          Story.emit(Provider.turnCompleted(parent)),
+          Story.runs(first, ["failed", "completed"]),
+          Story.runs(parent, ["completed", "completed", "completed"]),
+        );
+        assert.lengthOf(kit.recorded.cuts.continued, 1);
+        assert.deepEqual(kit.recorded.cuts.reasons, [reason]);
+        assert.deepEqual(kit.recorded.sent, []);
+      }).pipe(Effect.provide(kit.layer));
+    },
+  );
+
+  it.effect("a unit that moves to another account at once is never reported as failed", () => {
+    const parent = Thread.ref("moved-parent");
+    const child = Thread.ref("moved-child");
+    const kit = makeKit();
+    return Effect.gen(function* () {
+      const { router, starts, cutOff, untilReleased } = yield* kit.steps;
+      yield* router.addTokenAccount({ label: "Second", reservedFor: null, token: "tok-2" });
+      yield* story(
+        Story.runningTurn(parent, "delegate a unit"),
+        Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+        ...starts(child, /the unit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        ...cutOff(child, "limit", false),
+        untilReleased("goes on", child),
+        Story.turnStarts(child, /usage limit/),
+        Story.projection(parent, (p) => {
+          assert.equal(p.subagents[0]?.status, "running");
+          assert.equal(p.runs.length, 1);
+        }),
+        Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /UNIT_DONE/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.runs(parent, ["completed", "completed"]),
+      );
+      assert.lengthOf(kit.recorded.reopened, 1);
+      assert.deepEqual(kit.recorded.notified, []);
+    }).pipe(Effect.provide(kit.layer));
+  });
+
+  it.effect.each(["limit", "unreachable"] as const)(
+    "a unit the owner wrote to while it waited (%s) goes on with that message alone",
+    (reason) => {
+      const parent = Thread.ref(`cut-owner-parent-${reason}`);
+      const child = Thread.ref(`cut-owner-child-${reason}`);
+      const kit = makeKit();
+      return Effect.gen(function* () {
+        const { starts, cutOff, untilReleased } = yield* kit.steps;
+        yield* story(
+          Story.runningTurn(parent, "delegate a unit"),
+          Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+          ...starts(child, /the unit/),
+          Story.emit(Provider.turnCompleted(parent)),
+          ...cutOff(child, reason),
+          Story.when(Thread.send(child, "Skip the docs")),
+          Story.turnStarts(child, "Skip the docs"),
+          untilReleased("is let go", child),
+          Story.runs(child, ["failed", "running"]),
+          Story.runs(parent, ["completed"]),
+          Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+          Story.emit(Provider.turnCompleted(child)),
+          Story.turnStarts(parent, /UNIT_DONE/),
+          Story.emit(Provider.turnCompleted(parent)),
+        );
+        assert.deepEqual(kit.recorded.cuts.continued, []);
+      }).pipe(Effect.provide(kit.layer));
+    },
+  );
+
+  it.effect("the owner's message goes on hold too when no account has room to start it", () => {
+    const parent = Thread.ref("refused-start-parent");
+    const child = Thread.ref("refused-start-child");
+    const kit = makeKit();
+    return Effect.gen(function* () {
+      const { starts, cutOff, refusedStart, untilReleased, back } = yield* kit.steps;
+      yield* story(
+        Story.runningTurn(parent, "delegate a unit"),
+        Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+        ...starts(child, /the unit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        ...cutOff(child, "limit"),
+        Story.when(Thread.send(child, "Skip the docs")),
+        ...refusedStart(child, "Skip the docs"),
+        Story.runs(child, ["failed", "failed"]),
+        Story.shell(child, (shell) => {
+          assert.equal(shell.lastErrorClass, "usage_limit");
+          assert.equal(shell.lastErrorCode, WAITS_FOR_PROVIDER_CODE);
+        }),
+        Story.projection(parent, (p) => assert.equal(p.subagents[0]?.status, "running")),
+
+        untilReleased("goes on", child, back("limit")),
+        // Claude never saw the owner's words, so the continuation carries them.
+        Story.turnStarts(child, /Skip the docs[\s\S]*usage limit/),
+        Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /UNIT_DONE/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.runs(parent, ["completed", "completed"]),
+      );
+      assert.lengthOf(kit.recorded.cuts.continued, 1);
+    }).pipe(Effect.provide(kit.layer));
+  });
+
+  it.effect("a waiting follow-up the owner writes over still tells its outcome, once", () => {
+    const parent = Thread.ref("replaced-parent");
+    const child = Thread.ref("replaced-child");
+    const kit = makeKit();
+    const statuses = (expected: ReadonlyArray<string>) =>
+      Story.projection(parent, (p) =>
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          expected,
+        ),
+      );
+    return Effect.gen(function* () {
+      const { starts, cutOff, refusedStart, untilReleased, back } = yield* kit.steps;
+      yield* story(
+        Story.runningTurn(parent, "delegate a unit"),
+        Story.when(Thread.delegate(parent, "the unit", { as: child, completionWake: "always" })),
+        ...starts(child, /the unit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.emit(Provider.assistantMessage(child, "UNIT_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /UNIT_DONE/),
+        Story.when(
+          Thread.send(child, "Now the tests", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: parent,
+          }),
+        ),
+        ...starts(child, /Now the tests/),
+        Story.emit(Provider.turnCompleted(parent)),
+        ...cutOff(child, "limit"),
+        statuses(["completed", "running"]),
+
+        // The new wait takes the old one's place, and nothing releases the old run by name.
+        Story.when(Thread.send(child, "Skip the docs")),
+        ...refusedStart(child, "Skip the docs"),
+        Story.turnStarts(parent, /failed/),
+        Story.emit(Provider.turnCompleted(parent)),
+        statuses(["completed", "failed", "running"]),
+
+        untilReleased("goes on", child, back("limit")),
+        Story.turnStarts(child, /Skip the docs/),
+        Story.emit(Provider.assistantMessage(child, "SKIPPED")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /SKIPPED/),
+        Story.emit(Provider.turnCompleted(parent)),
+        statuses(["completed", "failed", "completed"]),
+        Story.runs(parent, ["completed", "completed", "completed", "completed"]),
+      );
+      assert.lengthOf(kit.recorded.cuts.released, 1);
+    }).pipe(Effect.provide(kit.layer));
   });
 });

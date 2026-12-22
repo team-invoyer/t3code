@@ -19,10 +19,11 @@ export interface ArchivedGroup {
   readonly threads: ReadonlyArray<HarnessArchivedThread>;
 }
 
-/**
- * Groups by task code, newest archive first. Sessions without a code get no group: Harness
- * never shows a "No task" group, every session belongs to a task.
- */
+/** Newest archive first. */
+const newestFirst = (threads: ReadonlyArray<HarnessArchivedThread>) =>
+  threads.toSorted((a, b) => b.archivedAt.localeCompare(a.archivedAt));
+
+/** Groups by task code, newest archive first; sessions without a code are not in a group. */
 export function groupArchivedByTicket(
   threads: ReadonlyArray<HarnessArchivedThread>,
 ): ReadonlyArray<ArchivedGroup> {
@@ -39,7 +40,7 @@ export function groupArchivedByTicket(
     .map(([ticketCode, list]) => ({
       ticketCode,
       ticketTitle: list.find((thread) => thread.ticketTitle !== null)?.ticketTitle ?? null,
-      threads: list.toSorted((a, b) => b.archivedAt.localeCompare(a.archivedAt)),
+      threads: newestFirst(list),
     }))
     .toSorted((a, b) => latest(b.threads).localeCompare(latest(a.threads)));
 }
@@ -51,7 +52,11 @@ export function ArchivedScreen() {
   const [archived, reload] = useHarnessRead("archived", (read) => read.archived());
   const [error, setError] = useState<string | null>(null);
   const groups = archived.status === "ready" ? groupArchivedByTicket(archived.data) : [];
-  const sessions = groups.reduce((sum, group) => sum + group.threads.length, 0);
+  const unticketed =
+    archived.status === "ready"
+      ? newestFirst(archived.data.filter((thread) => thread.ticketCode === null))
+      : [];
+  const sessions = groups.reduce((sum, group) => sum + group.threads.length, unticketed.length);
 
   const unarchive = (threadIds: ReadonlyArray<string>) => {
     setError(null);
@@ -68,7 +73,7 @@ export function ArchivedScreen() {
       </p>
       {archived.status === "failed" ? <ErrorLine>{archived.error.message}</ErrorLine> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
-      {archived.status === "ready" && groups.length === 0 ? (
+      {archived.status === "ready" && sessions === 0 ? (
         <Muted>{gt`Nothing is archived.`}</Muted>
       ) : null}
       {groups.map((group) => (
@@ -91,29 +96,68 @@ export function ArchivedScreen() {
               {gt`Unarchive task`}
             </PillButton>
           </div>
-          <ListBox>
-            {group.threads.map((thread) => (
-              <div key={thread.threadId} className={ROW}>
-                <span className="grow truncate text-harness-nav text-label-primary">
-                  {thread.title}
-                </span>
-                <span className="w-21 shrink-0 font-mono text-2xs leading-3.5 text-label-tertiary">
-                  {thread.archivedAt.slice(0, 10)}
-                </span>
-                <button
-                  type="button"
-                  className="w-18 shrink-0 cursor-pointer text-right text-xs text-label-secondary"
-                  onClick={() => unarchive([thread.threadId])}
-                >
-                  {gt`Unarchive`}
-                </button>
-              </div>
-            ))}
-          </ListBox>
+          <ArchivedRows threads={group.threads} onUnarchive={unarchive} />
         </section>
       ))}
+      {unticketed.length > 0 ? (
+        <UnticketedSection threads={unticketed} onUnarchive={unarchive} />
+      ) : null}
       <OldHarnessSection />
     </HarnessPage>
+  );
+}
+
+function ArchivedRows(props: {
+  readonly threads: ReadonlyArray<HarnessArchivedThread>;
+  readonly onUnarchive: (threadIds: ReadonlyArray<string>) => void;
+}) {
+  const gt = useGT();
+  return (
+    <ListBox>
+      {props.threads.map((thread) => (
+        <div key={thread.threadId} className={ROW}>
+          <span className="grow truncate text-harness-nav text-label-primary">{thread.title}</span>
+          <span className="w-21 shrink-0 font-mono text-2xs leading-3.5 text-label-tertiary">
+            {thread.archivedAt.slice(0, 10)}
+          </span>
+          <button
+            type="button"
+            className="w-18 shrink-0 cursor-pointer text-right text-xs text-label-secondary"
+            onClick={() => props.onUnarchive([thread.threadId])}
+          >
+            {gt`Unarchive`}
+          </button>
+        </div>
+      ))}
+    </ListBox>
+  );
+}
+
+const UNTICKETED_PAGE = 50;
+
+/**
+ * Sessions without a ticket. The server archives every one it finds on start, so an old chat
+ * history can make this long. They share no task, so there is no button for all of them.
+ */
+function UnticketedSection(props: {
+  readonly threads: ReadonlyArray<HarnessArchivedThread>;
+  readonly onUnarchive: (threadIds: ReadonlyArray<string>) => void;
+}) {
+  const gt = useGT();
+  const [shown, setShown] = useState(UNTICKETED_PAGE);
+  return (
+    <section aria-label={gt`No ticket`} className="flex flex-col gap-2">
+      <div className="flex h-6 items-center gap-2">
+        <span className="text-xs font-medium text-label-secondary">{gt`No ticket`}</span>
+        <span className="grow text-xs text-label-tertiary">{gt`${{ count: props.threads.length }} sessions`}</span>
+      </div>
+      <ArchivedRows threads={props.threads.slice(0, shown)} onUnarchive={props.onUnarchive} />
+      {props.threads.length > shown ? (
+        <div>
+          <PillButton onClick={() => setShown(shown + UNTICKETED_PAGE)}>{gt`Show more`}</PillButton>
+        </div>
+      ) : null}
+    </section>
   );
 }
 

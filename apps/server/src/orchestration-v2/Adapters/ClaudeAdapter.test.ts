@@ -66,6 +66,7 @@ import { Tool } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -106,6 +107,8 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
   AccountRouter,
+  AccountWait,
+  LIMIT_WAIT_MESSAGE,
   layer as AccountRouterLayer,
 } from "../../harness/accounts/AccountRouter.ts";
 import { ServerConfig } from "../../config.ts";
@@ -126,6 +129,7 @@ import {
 } from "./claudePreparedCompaction.ts";
 import {
   HarnessGate,
+  type GateQuestion,
   HarnessSettingsPending,
   makeGate,
   memoryLedgerLayer,
@@ -10938,7 +10942,7 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
 });
 
 describe("ClaudeAdapter Resolver supervisor hooks", () => {
-  const recordingSupervisor = () => {
+  const recordingSupervisor = (waits = false) => {
     const calls: Array<{ readonly hook: string; readonly input: unknown }> = [];
     const record = (hook: string) => (input: unknown) =>
       Effect.sync(() => {
@@ -10952,6 +10956,11 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         onAuthFailure: record("onAuthFailure"),
         onPrompt: record("onPrompt"),
         onPromptClosed: record("onPromptClosed"),
+        // Like the real one, it holds only what it is told is a limit or an outage.
+        onTurnFailed: (input) =>
+          record("onTurnFailed")(input).pipe(
+            Effect.as(waits && (input.unreachable || input.limitRefused)),
+          ),
         onTurnSettled: record("onTurnSettled"),
         onUnitEnded: record("onUnitEnded"),
         idle: Effect.void,
@@ -10989,6 +10998,226 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
       });
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
+
+  // The frames Claude Code 2.1.353 ends a turn with once its own retries run out offline.
+  const offline = [
+    F.apiRetry({ attempt: 10, errorStatus: null, error: "unknown" }),
+    F.result({
+      result: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+      isError: true,
+      apiError: "connection_failed",
+      terminalReason: "api_error",
+    }),
+  ];
+
+  it.effect.each([
+    { name: "no connection", frames: offline, class: "transport_error" },
+    {
+      name: "a reply cut off midway",
+      frames: [
+        F.assistantText("Hello there"),
+        F.result({
+          result: "API Error: Connection to the API was lost (ECONNRESET).",
+          isError: true,
+          apiError: "connection_failed",
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "transport_error",
+    },
+    {
+      name: "requests that time out",
+      frames: [
+        F.result({
+          result: "Request timed out.",
+          isError: true,
+          apiError: "request_timeout",
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "transport_error",
+    },
+    {
+      name: "an overloaded API",
+      frames: [
+        F.result({
+          result: "API Error: 529 Overloaded",
+          isError: true,
+          apiErrorStatus: 529,
+          terminalReason: "api_error",
+        }),
+      ],
+      class: "provider_error",
+    },
+  ])("a turn that ends on $name waits for Claude when the supervisor takes it", (row) => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ environment: { HTTPS_PROXY: "http://proxy.test" } });
+      yield* h.startTurn("Continue.");
+      yield* TestClock.adjust("90 seconds");
+      yield* h.claude.emitAll(row.frames);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, row.class);
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.include(terminal.failure.message, "continues by itself");
+      yield* h.harness.awaitMatchingEvent(() =>
+        supervisor.calls.some((call) => call.hook === "onTurnSettled"),
+      );
+      assert.deepEqual(
+        supervisor.calls.map((call) => call.hook),
+        ["onTurnFailed", "onTurnSettled"],
+      );
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        threadId: h.threadId,
+        workedMs: 90_000,
+        environment: { HTTPS_PROXY: "http://proxy.test" },
+      });
+      assert.deepInclude(supervisor.calls[1]!.input as object, { waits: true });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("ends as a plain failure when the supervisor lets it go", () => {
+    const supervisor = recordingSupervisor(false);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll(offline);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, "transport_error");
+      assert.equal(terminal.failure.code, "api_error");
+      assert.include(terminal.failure.message, "Can't reach the API server");
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("a turn refused for a usage limit says that its session waits for an account", () => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: 1791991200 }),
+        F.result({ result: "You've hit your limit", isError: true, terminalReason: "api_error" }),
+      ]);
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.class, "usage_limit");
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.equal(terminal.failure.message, LIMIT_WAIT_MESSAGE);
+      const failed = supervisor.calls.find((call) => call.hook === "onTurnFailed");
+      assert.deepInclude(failed!.input as object, { limitRefused: true, unreachable: false });
+      yield* h.harness.awaitMatchingEvent(() =>
+        supervisor.calls.some((call) => call.hook === "onTurnSettled"),
+      );
+      const settled = supervisor.calls.find((call) => call.hook === "onTurnSettled");
+      assert.deepInclude(settled!.input as object, { waits: true });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect.each([
+    { waits: true, code: WAITS_FOR_PROVIDER_CODE, message: LIMIT_WAIT_MESSAGE },
+    {
+      waits: false,
+      code: null,
+      message: "Every account that may run this session is out of usage.",
+    },
+  ])("a turn no account has room for is refused before it starts (waits: $waits)", (expected) => {
+    const supervisor = recordingSupervisor(expected.waits);
+    const router = Layer.succeed(AccountRouter, {
+      markAttended: () => Effect.void,
+      placeThread: () => Effect.fail(new AccountWait({ until: null })),
+    } as never);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const error = yield* h.startTurn("Skip the docs.").pipe(Effect.flip);
+      assert.deepEqual(
+        supervisor.calls.map((call) => call.hook),
+        ["onTurnFailed"],
+      );
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        threadId: h.threadId,
+        limitRefused: true,
+        unreachable: false,
+      });
+      // Shown as the usage limit it is, not as a failure.
+      const failure = makeProviderFailure({ cause: error, class: "unknown" });
+      assert.equal(failure.class, "usage_limit");
+      assert.equal(failure.code, expected.code);
+      assert.equal(failure.message, expected.message);
+    }).pipe(Effect.provide(Layer.mergeAll(layerAdapterTest, supervisor.layer, router)));
+  });
+
+  it.effect("counts neither the CLI's retries nor a silent API as work", () => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Summarize the repo.");
+      yield* TestClock.adjust("1 minute");
+      yield* h.claude.emit(F.apiRetry({ attempt: 1, errorStatus: null, error: "unknown" }));
+      yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "error" && e.turnItem.status === "running",
+      );
+      // Nothing more comes: the adapter's own budget ends the turn.
+      yield* TestClock.adjust("10 minutes");
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.equal(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.deepInclude(supervisor.calls[0]!.input as object, { workedMs: 60_000 });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect.each([
+    {
+      name: "a refused request",
+      result: { result: "API Error: 400 Bad request", apiErrorStatus: 400 },
+    },
+    { name: "a usage limit", result: { result: "API Error: 429 Slow down", apiErrorStatus: 429 } },
+    { name: "a reply too long", result: { result: "API Error: too long", apiError: "max_output" } },
+  ])("$name keeps its own path", ({ result }) => {
+    const supervisor = recordingSupervisor(true);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emit(F.result({ ...result, isError: true, terminalReason: "api_error" }));
+      const terminal = yield* h.awaitTerminal(1);
+      if (terminal.status !== "failed") return assert.fail(terminal.status);
+      assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      assert.deepInclude(supervisor.calls[0]!.input as object, {
+        unreachable: false,
+        limitRefused: false,
+      });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect.each(["exits", "is stopped"] as const)(
+    "a CLI that %s while it retries does not wait for Claude",
+    (how) => {
+      const supervisor = recordingSupervisor(true);
+      return Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const turn = yield* h.startTurn("Continue.");
+        yield* h.claude.emitAndWait(
+          F.apiRetry({ attempt: 1, errorStatus: null, error: "unknown" }),
+        );
+        if (how === "exits") yield* h.claude.endStream;
+        else {
+          yield* h.runtime.interruptTurn({
+            providerThread: turn.providerThread,
+            providerTurnId: h.harness.eventsOf("provider_turn.updated")[0]!.providerTurn.id,
+          });
+        }
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, how === "exits" ? "failed" : "interrupted");
+        const failed = supervisor.calls.filter((call) => call.hook === "onTurnFailed");
+        assert.lengthOf(failed, how === "exits" ? 1 : 0);
+        if (terminal.status !== "failed") return;
+        assert.deepInclude(failed[0]!.input as object, { unreachable: false });
+        assert.notEqual(terminal.failure.code, WAITS_FOR_PROVIDER_CODE);
+      }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+    },
+  );
 });
 
 describe("ClaudeAdapter Resolver gate", () => {
@@ -11051,6 +11280,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         card.turnItem.type === "approval_request" ? card.turnItem.prompt : undefined,
         "ssh web1 uptime",
       );
+      assert.include(JSON.stringify(card.turnItem), "It contacts web1, which you haven't trusted.");
       assert.deepEqual(
         card.turnItem.type === "approval_request"
           ? card.turnItem.options?.map((option) => option.decision)
@@ -11082,10 +11312,8 @@ describe("ClaudeAdapter Resolver gate", () => {
       });
 
       assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
-      // The gate is told the session's folder, so work inside it raises no card.
-      assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {
-        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
-      });
+      // A program that cannot be read raises no card.
+      assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {});
 
       const outside = yield* preToolUse(hooks, root, "rm -rf /opt/x", "tool-gate-5").pipe(
         Effect.forkScoped,
@@ -11098,10 +11326,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === third.id,
       );
       const item = outsideCard.turnItem;
-      assert.include(
-        JSON.stringify(item),
-        "It changes /opt/x, outside the project and temp folders.",
-      );
+      assert.include(JSON.stringify(item), "It deletes /opt/x, outside the project.");
       assert.notInclude(JSON.stringify(item), "acceptForSession");
       yield* h.runtime.respondToRuntimeRequest({ requestId: third.id, decision: "accept" });
       assert.deepEqual(yield* Fiber.join(outside), {
@@ -11119,6 +11344,70 @@ describe("ClaudeAdapter Resolver gate", () => {
       assert.include(
         JSON.stringify(unknownCard.turnItem),
         "It deletes something, and the target can't be worked out.",
+      );
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
+  it("tells the owner the real reason a command is asked about", () => {
+    const reason = (question: Partial<GateQuestion>) =>
+      ClaudeAdapter.harnessGateReason({
+        threadId: "t1",
+        command: "x",
+        hits: [],
+        hosts: [],
+        strangers: [],
+        destructive: undefined,
+        outside: undefined,
+        sessionAllowed: false,
+        ...question,
+      });
+    const web1 = { tool: "ssh", host: "web1" };
+    assert.deepEqual(
+      [
+        reason({
+          strangers: [web1, { tool: "scp", host: "web2" }],
+          destructive: "it can change files",
+        }),
+        reason({ strangers: [{ tool: "curl", host: null }] }),
+        reason({ hosts: ["web1"], destructive: "it can change files" }),
+        reason({ outside: { path: "/opt/x", deletes: false }, strangers: [web1] }),
+        reason({ outside: { path: "/work/shop", deletes: true, root: true } }),
+        reason({ outside: { path: undefined, deletes: false, says: "It erases a disk." } }),
+      ],
+      [
+        "It contacts web1, web2, which you haven't trusted.",
+        "It uses curl, and the server can't be worked out.",
+        "You trust web1 for reading only, and it can change files.",
+        "It changes /opt/x, outside the project. It contacts web1, which you haven't trusted.",
+        "It deletes the whole folder /work/shop.",
+        "It erases a disk.",
+      ],
+    );
+  });
+
+  it.effect("counts a call the owner's own hook refused, by how its failed result starts", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Push it.");
+      const refusal = "PreToolUse:Bash hook error: PUSH GUARD: push blocked (TOKEN=hunter2).";
+      const results = [
+        { id: "hook-text", isError: true, content: refusal },
+        { id: "hook-blocks", isError: true, content: [{ type: "text" as const, text: refusal }] },
+        { id: "only-shown", isError: true, content: `Exit code 1\n${refusal}` },
+        { id: "worked", isError: false, content: refusal },
+      ];
+      for (const { id, isError, content } of results) {
+        yield* h.claude.emitAndWait(
+          F.assistantToolUse({ id, name: "Bash", input: { command: "git push --force" } }),
+        );
+        yield* h.claude.emitAndWait(F.toolResult({ toolUseId: id, isError, content }));
+      }
+      yield* h.finishTurn("Blocked.");
+      const { rows } = yield* (yield* HarnessGate).report(7);
+      assert.deepEqual(
+        rows.map(({ rule, count, lastReason }) => [rule, count, lastReason]),
+        [["pushGuard", 2, "push blocked (TOKEN=•••"]],
       );
     }).pipe(Effect.provide(withGate(root)));
   });

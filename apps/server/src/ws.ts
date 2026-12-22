@@ -329,6 +329,8 @@ import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
 import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_PUSH_WS_METHODS } from "@t3tools/contracts/harnessPush";
 import { HARNESS_ARCHIVE_WS_METHODS } from "@t3tools/contracts/harnessArchive";
+import { HARNESS_COUNCIL_WS_METHODS } from "@t3tools/contracts/harnessCouncil";
+import { HARNESS_QUESTIONS_WS_METHODS } from "@t3tools/contracts/harnessQuestions";
 import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import { harnessAccountRpcHandlers } from "./harness/accounts/rpcHandlers.ts";
@@ -339,11 +341,14 @@ import { harnessToolsRpcHandlers } from "./harness/tools/rpcHandlers.ts";
 import { harnessChromeRpcHandlers } from "./harness/chrome/rpcHandlers.ts";
 import { harnessPushRpcHandlers } from "./harness/push/rpcHandlers.ts";
 import { harnessArchiveRpcHandlers } from "./harness/migrate/archiveList.ts";
+import { harnessCouncilRpcHandlers } from "./harness/council/rpcHandlers.ts";
+import { harnessQuestionsRpcHandlers } from "./harness/questions/askedQuestions.ts";
 import { layerHarnessUnitRpcs } from "./harness/units/ownerMessage.ts";
 import { harnessWaitingRpcHandlers } from "./harness/waiting/rpcHandlers.ts";
 import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
 import type { NightQueue } from "./harness/scheduled/NightQueue.ts";
 import type { SealedTasks } from "./harness/scheduled/SealedTasks.ts";
+import type { NextSteps } from "./harness/steps/NextSteps.ts";
 import type { TicketService } from "./harness/tickets/TicketService.ts";
 import type { HarnessRuns } from "./harness/runs/HarnessRuns.ts";
 import type { UnitMerges } from "./harness/units/UnitMerges.ts";
@@ -1330,6 +1335,8 @@ const HARNESS_WS_RPC_TAGS = [
   ...Object.values(HARNESS_CHROME_WS_METHODS),
   ...Object.values(HARNESS_PUSH_WS_METHODS),
   ...Object.values(HARNESS_ARCHIVE_WS_METHODS),
+  ...Object.values(HARNESS_COUNCIL_WS_METHODS),
+  ...Object.values(HARNESS_QUESTIONS_WS_METHODS),
 ];
 
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
@@ -3428,6 +3435,8 @@ const layerWsRpc = (
     harnessChromeRpcHandlers,
     harnessPushRpcHandlers,
     harnessArchiveRpcHandlers,
+    harnessCouncilRpcHandlers,
+    harnessQuestionsRpcHandlers,
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
@@ -5248,7 +5257,13 @@ export const layer = Layer.unwrap(
     const sql = yield* SqlClient.SqlClient;
     // Harness services built with the routes, not server-wide; handlers read them per connection.
     const harnessServices = yield* Effect.context<
-      TicketService | ProjectFolders | NightQueue | SealedTasks | HarnessRuns | UnitMerges
+      | TicketService
+      | ProjectFolders
+      | NightQueue
+      | SealedTasks
+      | HarnessRuns
+      | UnitMerges
+      | NextSteps
     >();
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(

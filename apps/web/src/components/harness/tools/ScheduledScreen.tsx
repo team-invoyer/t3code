@@ -3,7 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import {
   ErrorLine,
@@ -80,6 +82,7 @@ function ScheduledTaskRow(props: {
 }) {
   const gt = useGT();
   const source = useHarnessSource();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { row } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,8 +123,8 @@ function ScheduledTaskRow(props: {
 
   const status =
     row.state === "on" ? (
-      <span className="text-2xs text-label-secondary">
-        {row.nextRunAt ? new Date(row.nextRunAt).toLocaleString() : null}
+      <span className="text-2xs text-label-secondary" data-scheduled-next-run="">
+        {row.nextRunAt ? formatDateTimeTimestamp(row.nextRunAt, timestampFormat) : null}
       </span>
     ) : row.state === "switchedOff" ? (
       <Pill tone="warning">{gt`Switched off: text changed`}</Pill>

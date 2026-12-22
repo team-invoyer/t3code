@@ -11,6 +11,8 @@ import type {
   HarnessSessionPlacement,
 } from "@t3tools/contracts/harnessSessions";
 
+import { ticketCodeOf } from "../shell/sidebarSessions";
+
 /** The signed-in account; threads with no placement run on it. */
 const MAIN_ACCOUNT_ID = "main";
 
@@ -45,11 +47,10 @@ export function buildSessionGroups(
     if (status === "ready") continue;
     const placement = placed.get(shell.id);
     const accountId = placement !== undefined && known.has(placement) ? placement : MAIN_ACCOUNT_ID;
-    const issue = shell.issues?.[0];
     const row: SessionRow = {
       key: `${shell.environmentId}:${shell.id}`,
       thread: scopeThreadRef(shell.environmentId, shell.id),
-      ticket: issue?.displayKey ?? null,
+      ticket: ticketCodeOf(shell),
       title: shell.title,
       unit: shell.lineage.parentThreadId !== null,
       status,

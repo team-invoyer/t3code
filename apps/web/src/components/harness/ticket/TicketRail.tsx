@@ -1,6 +1,8 @@
+import { useAtom } from "@effect/atom-react";
 import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
+import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
@@ -28,7 +30,12 @@ export interface TicketRailProps {
   readonly accounts?: { readonly coordinator: string; readonly units: string } | undefined;
 }
 
+/** Keyed by the ticket, so its open tab and description never carry over to the next one. */
 export function TicketRail(props: TicketRailProps) {
+  return <Rail key={props.ticket.code} {...props} />;
+}
+
+function Rail(props: TicketRailProps) {
   const gt = useGT();
   const [tab, setTab] = useState<"ticket" | "status">("ticket");
   const blocked = props.ticket.stage === 13;
@@ -159,27 +166,52 @@ type PostState =
   | { readonly kind: "not-confirmed"; readonly message: string }
   | { readonly kind: "failed"; readonly message: string };
 
+interface CommentDraft {
+  readonly text: string;
+  readonly post: PostState;
+}
+
+/**
+ * A comment goes to the client of one ticket, so what the owner typed and how its post ended
+ * belong to that ticket's code, not to the box that happens to be on screen.
+ */
+const commentDraftAtom = Atom.family((code: string) =>
+  Atom.make<CommentDraft>({ text: "", post: { kind: "idle" } }).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`harness-comment-draft:${code}`),
+  ),
+);
+
 function Comments(props: TicketRailProps) {
   const gt = useGT();
-  const [draft, setDraft] = useState("");
-  const [post, setPost] = useState<PostState>({ kind: "idle" });
+  // `setDraft` keeps writing to this ticket's draft, also after the owner opened another one.
+  const [{ text: draft, post }, setDraft] = useAtom(commentDraftAtom(props.ticket.code));
   const posting = post.kind === "posting";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- "just now · Posted" is only true while the owner stays; the draft outlives this view
+  useEffect(
+    () => () =>
+      setDraft((current) =>
+        current.post.kind === "posted" ? { ...current, post: { kind: "idle" } } : current,
+      ),
+    [setDraft],
+  );
   const send = () => {
     const text = draft.trim();
     if (text === "" || posting) return;
-    setPost({ kind: "posting" });
+    setDraft({ text: draft, post: { kind: "posting" } });
     void props.onPost(text).then((outcome) => {
       if (outcome.kind === "failed") {
-        setPost({ kind: "failed", message: outcome.message });
+        setDraft({ text: draft, post: { kind: "failed", message: outcome.message } });
         return;
       }
       // Invoyer may have it either way: the draft goes so a second click cannot post it twice.
-      setDraft("");
-      setPost(
-        outcome.kind === "confirmed"
-          ? { kind: "posted" }
-          : { kind: "not-confirmed", message: outcome.message },
-      );
+      setDraft({
+        text: "",
+        post:
+          outcome.kind === "confirmed"
+            ? { kind: "posted" }
+            : { kind: "not-confirmed", message: outcome.message },
+      });
     });
   };
   const comments = props.comments ?? [];
@@ -203,37 +235,45 @@ function Comments(props: TicketRailProps) {
         </T>
       ) : null}
       <ol className="flex flex-col gap-2.5">
-        {comments.map((comment) => (
-          <li
-            key={comment.id}
-            className={cn(
-              "flex flex-col gap-1",
-              comment.internal && "border-l-2 border-warning/45 pl-2.5",
-            )}
-            data-comment-id={comment.id}
-          >
-            <div className="flex items-center gap-1.5">
-              <p className="font-semibold text-label-primary">{comment.authorName}</p>
-              {comment.internal ? (
-                <span className="flex h-4 items-center rounded-lg bg-warning-subtle px-1.5 text-3xs font-medium text-warning">
-                  {gt({ context: "comment not visible to the client" })`Internal`}
-                </span>
-              ) : null}
-              <p className="grow text-right font-mono text-2xs text-label-tertiary">
-                <RelativeTime timestamp={comment.createdAt} />
-              </p>
-            </div>
-            <p
+        {comments.map((comment) =>
+          comment.unreadable === true ? (
+            <li key={comment.id} className="text-label-tertiary" data-comment-id={comment.id}>
+              {gt`This comment can't be shown. Open it in Invoyer.`}
+            </li>
+          ) : (
+            <li
+              key={comment.id}
               className={cn(
-                "leading-4.25 whitespace-pre-line",
-                comment.internal ? "text-label-secondary" : "text-label-primary",
+                "flex flex-col gap-1",
+                comment.internal && "border-l-2 border-warning/45 pl-2.5",
               )}
-              data-comment-body=""
+              data-comment-id={comment.id}
             >
-              {commentText(comment.body)}
-            </p>
-          </li>
-        ))}
+              <div className="flex items-center gap-1.5">
+                <p className="font-semibold text-label-primary">
+                  {comment.authorName === "" ? gt`Unknown author` : comment.authorName}
+                </p>
+                {comment.internal ? (
+                  <span className="flex h-4 items-center rounded-lg bg-warning-subtle px-1.5 text-3xs font-medium text-warning">
+                    {gt({ context: "comment not visible to the client" })`Internal`}
+                  </span>
+                ) : null}
+                <p className="grow text-right font-mono text-2xs text-label-tertiary">
+                  <RelativeTime timestamp={comment.createdAt} />
+                </p>
+              </div>
+              <p
+                className={cn(
+                  "leading-4.25 whitespace-pre-line",
+                  comment.internal ? "text-label-secondary" : "text-label-primary",
+                )}
+                data-comment-body=""
+              >
+                {commentText(comment.body)}
+              </p>
+            </li>
+          ),
+        )}
       </ol>
       <div className="flex flex-col gap-1.5 pt-0.5">
         <textarea
@@ -245,10 +285,7 @@ function Comments(props: TicketRailProps) {
           placeholder={gt`Write to the client…`}
           value={draft}
           disabled={posting}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            if (post.kind !== "posting") setPost({ kind: "idle" });
-          }}
+          onChange={(event) => setDraft({ text: event.target.value, post: { kind: "idle" } })}
         />
         <div className="flex items-center gap-2">
           <p className="flex grow items-center gap-1.25 text-2xs leading-3.5 font-medium text-warning">

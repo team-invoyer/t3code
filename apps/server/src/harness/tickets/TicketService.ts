@@ -32,6 +32,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { parseHandoff } from "./handoff.ts";
@@ -81,6 +83,14 @@ export interface UpdateTicketInput {
   readonly internalDescription?: string | undefined;
 }
 
+/** Where Invoyer last said a ticket stands. */
+export interface TicketReading {
+  readonly code: string;
+  readonly stage: number;
+  readonly stageLabel: string | null;
+  readonly blockedReason: string | null;
+}
+
 type Read<A> = Effect.Effect<A, TicketError>;
 type Write = Effect.Effect<TicketWriteResult, TicketError>;
 
@@ -106,6 +116,8 @@ export class TicketService extends Context.Service<
     readonly updateTicket: (input: UpdateTicketInput) => Write;
     /** Whether an Invoyer token is stored; no request is made. */
     readonly connected: () => Effect.Effect<boolean>;
+    /** Where each ticket stands, every time anything here reads or writes one, from now on. */
+    readonly readings: Stream.Stream<TicketReading>;
   }
 >()("t3/harness/tickets/TicketService") {}
 
@@ -138,6 +150,18 @@ const hours = (value: number | string | null | undefined) => {
   const parsed = typeof value === "string" ? Number(value.replace(",", ".")) : value;
   return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : null;
 };
+
+const readingOf = (task: {
+  readonly ticket_id: string;
+  readonly internal_stage: number;
+  readonly internal_stage_label?: string | null | undefined;
+  readonly internal_stage_blocked_reason?: string | null | undefined;
+}): TicketReading => ({
+  code: task.ticket_id,
+  stage: task.internal_stage,
+  stageLabel: text(task.internal_stage_label),
+  blockedReason: text(task.internal_stage_blocked_reason),
+});
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -193,6 +217,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const api = yield* InvoyerApi.InvoyerApi;
+  const readings = yield* PubSub.unbounded<TicketReading>();
 
   const validCode = (operation: string, raw: string) => {
     const code = taskCode(raw);
@@ -256,6 +281,7 @@ export const make = Effect.gen(function* () {
     const decoded = yield* decodeTask(answer.json).pipe(
       Effect.mapError(() => fail(operation, "unexpected", "Invoyer returned an unexpected task.")),
     );
+    yield* PubSub.publish(readings, readingOf(decoded.data));
     return decoded.data;
   });
 
@@ -376,6 +402,7 @@ export const make = Effect.gen(function* () {
   });
 
   return TicketService.of({
+    readings: Stream.fromPubSub(readings),
     connected: Effect.fn("TicketService.connected")(function* () {
       return yield* token("connected").pipe(
         Effect.as(true),
@@ -388,6 +415,10 @@ export const make = Effect.gen(function* () {
         const code = taskCode(row.ticket.ticket_id ?? "");
         return code === null ? [] : [{ code, row }];
       });
+      yield* PubSub.publishAll(
+        readings,
+        planned.map(({ code, row }) => readingOf({ ...row.ticket, ticket_id: code })),
+      );
       // Only stages 5–8 route by the coding-start confirmation, so only those handoffs are read.
       return yield* Effect.forEach(
         planned,
@@ -419,12 +450,13 @@ export const make = Effect.gen(function* () {
       const code = yield* validCode("comments", raw);
       const answer = yield* api.getComments(code, page).pipe(Effect.mapError(fromTracker));
       return {
-        comments: answer.comments.map((comment) => ({
-          id: comment.id,
-          body: comment.body,
-          authorName: comment.author.name,
-          createdAt: comment.created_at,
-          internal: comment.is_internal,
+        comments: answer.comments.map(({ id, createdAt, content }) => ({
+          id,
+          createdAt,
+          body: content?.body ?? "",
+          authorName: content?.authorName ?? "",
+          internal: content?.internal ?? false,
+          ...(content === null ? { unreadable: true } : {}),
         })),
         nextPage: answer.nextPage,
         total: answer.total,
@@ -442,14 +474,16 @@ export const make = Effect.gen(function* () {
         body: html,
       });
       if (isResult(written)) return { ...written, code };
-      const id = written.data?.id;
-      if (typeof id !== "number") return notConfirmed("Invoyer's answer names no comment.", code);
+      const id = InvoyerApi.commentId(written.data?.id);
+      if (id === null) return notConfirmed("Invoyer's answer names no comment.", code);
       let page: number | null = 1;
       for (let read = 0; page !== null && read < MAX_COMMENT_PAGES; read++) {
         const answer: Option.Option<InvoyerCommentsPage> = yield* api
           .getComments(code, page)
           .pipe(Effect.option);
-        if (Option.isNone(answer)) break;
+        if (Option.isNone(answer)) {
+          return notConfirmed("The ticket's comments could not be read back.", code);
+        }
         if (answer.value.comments.some((comment) => comment.id === id)) {
           return confirmed("Invoyer kept the comment.", code);
         }

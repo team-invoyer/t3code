@@ -1,18 +1,40 @@
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseStepToken, sessionTestingRun, type AnsweredRequest } from "./testingRun";
+import { parseStepToken, testingRuns, type TestingRun } from "./testingRun";
 
-const ask = (requestId: string, askedAt: number, question: string) => ({
-  requestId,
-  askedAt,
-  questions: [{ id: question, question }],
-});
-const answered = (id: string, question: string, answer: string, at: number): AnsweredRequest => ({
-  id,
-  status: "resolved",
-  resolvedAt: at,
-  answers: { [question]: answer },
-});
+const TREE = "8c41e02ab9d0";
+const at = (minute: number) => Date.UTC(2026, 11, 22, 10, minute);
+const iso = (minute: number) => new Date(at(minute)).toISOString();
+
+/** One request; an answer of null was dismissed, undefined is still open. */
+const ask = (
+  minute: number,
+  question: string | ReadonlyArray<string>,
+  answer: string | null | undefined,
+  thread = "a",
+): HarnessAskedQuestions => {
+  const questions = typeof question === "string" ? [question] : question;
+  return {
+    threadId: ThreadId.make(thread),
+    threadTitle: `INVR-595 ${thread}`,
+    ticketCode: "INVR-595",
+    requestId: RuntimeRequestId.make(`${thread}:${minute}`),
+    status: answer === undefined ? "pending" : answer === null ? "closed" : "answered",
+    askedAt: iso(minute),
+    questions: questions.map((text) => ({ id: text, header: "Step", question: text, options: [] })),
+    answers:
+      typeof answer === "string" ? Object.fromEntries(questions.map((q) => [q, answer])) : null,
+    answeredAt: typeof answer === "string" ? iso(minute + 1) : null,
+  };
+};
+const step = (n: number, total: number, title = `Step ${n}`, run = "3f9a2c1e") =>
+  `smoke-step ${run} ${n}/${total} ${title}`;
+/** The server lists newest first. */
+const newestFirst = (...rows: HarnessAskedQuestions[]) =>
+  rows.toSorted((a, b) => b.askedAt.localeCompare(a.askedAt));
+const states = (run: TestingRun) => run.steps.map((s) => s.state);
 
 describe("parseStepToken", () => {
   it("reads run, step and total, and rejects malformed tokens", () => {
@@ -26,70 +48,154 @@ describe("parseStepToken", () => {
     expect(parseStepToken("smoke-step 3f9a2c1e 6/5")).toBeNull();
     expect(parseStepToken("smoke-step 3f9a2c1e 0/5")).toBeNull();
     expect(parseStepToken("smoke-step 3f9a2c1e two/5")).toBeNull();
+    expect(parseStepToken("old-smoke-step 3f9a2c1e 1/5")).toBeNull();
   });
 });
 
-describe("sessionTestingRun", () => {
-  it("is null without a testing question", () => {
-    expect(sessionTestingRun([ask("r1", 1, "Start coding?")], [])).toBeNull();
-  });
-
-  it("keeps the latest run, the latest answer per step and the sign-off", () => {
-    const old = "smoke-step aaaaaaaa 1/1 Old step";
-    const s1 = "smoke-step 3f9a2c1e 1/3 Cart opens";
-    const s2 = "smoke-step 3f9a2c1e 2/3 VAT line";
-    const s2again = "smoke-step 3f9a2c1e 2/3 VAT line, rerun";
-    const s3 = "smoke-step 3f9a2c1e 3/3 Invoice PDF";
-    const passQ = "smoke-pass 8c41e02ab · 3/3 Pass";
-    const run = sessionTestingRun(
-      [
-        ask("r0", 1, old),
-        ask("r1", 2, s1),
-        ask("r2", 3, s2),
-        ask("r3", 5, s3),
-        ask("r4", 4, s2again),
-        ask("r5", 6, passQ),
-      ],
-      [
-        answered("r0", old, "Pass", 1),
-        answered("r1", s1, "Pass", 10),
-        answered("r2", s2, "Pass", 11),
-        answered("r4", s2again, "VAT cut off at 375 px", 12),
-        { id: "r3", status: "pending", resolvedAt: null },
-        answered("r5", passQ, "Yes, PASS", 14),
-      ],
+describe("testingRuns", () => {
+  it("lists every run of every session, newest first", () => {
+    const runs = testingRuns(
+      newestFirst(
+        ask(1, step(1, 1, "Old", "aaaaaaaa"), "Pass"),
+        ask(3, step(1, 2, "New", "bbbbbbbb"), "Pass"),
+        // Another session of the same ticket, here even with the same run id.
+        ask(5, step(1, 1, "Other", "aaaaaaaa"), undefined, "b"),
+        ask(7, "Start coding?", "Yes", "c"),
+      ),
     );
-    expect(run?.id).toBe("3f9a2c1e");
-    expect(run?.steps).toEqual([
-      { n: 1, title: "Cart opens", state: "pass", at: 10 },
-      { n: 2, title: "VAT line, rerun", state: "feedback", note: "VAT cut off at 375 px", at: 12 },
-      { n: 3, title: "Invoice PDF", state: "asking", at: null },
+    expect(runs.map((run) => [run.threadId, run.id, run.askedAt])).toEqual([
+      ["b", "aaaaaaaa", at(5)],
+      ["a", "bbbbbbbb", at(3)],
+      ["a", "aaaaaaaa", at(1)],
     ]);
-    expect(run?.signOff).toEqual({ tree: "8c41e02ab", state: "confirmed", at: 14 });
+    expect(runs[0]).toMatchObject({ threadTitle: "INVR-595 b", ticketCode: "INVR-595" });
+    expect(states(runs[1]!)).toEqual(["pass", "pending"]);
   });
 
-  it("keeps the run confirmed when a production check is answered after it", () => {
-    const step = "smoke-step 3f9a2c1e 1/1 Cart opens";
-    const passQ = "smoke-pass 8c41e02ab · 1/1 Pass";
-    const prodQ = "prod-smoke-pass 5d7e9f1a · home and checkout load";
-    const run = sessionTestingRun(
-      [ask("r1", 1, step), ask("r2", 2, passQ), ask("r3", 3, prodQ)],
-      [
-        answered("r1", step, "Pass", 10),
-        answered("r2", passQ, "Yes, PASS", 11),
-        answered("r3", prodQ, "Yes, prod PASS", 12),
-      ],
+  it.each(["—", "–", "-", ":", "·"])(
+    "starts a step's title after the %s that follows its token",
+    (mark) => {
+      const [run] = testingRuns([
+        ask(1, `smoke-step d4942fa2 1/3 ${mark} Action: ran ./check-greet.sh`, "Pass"),
+      ]);
+      expect(run!.steps[0]!.title).toBe("Action: ran ./check-greet.sh");
+    },
+  );
+
+  it("keeps the last answer of a step that was asked again", () => {
+    const [run] = testingRuns(
+      newestFirst(
+        ask(1, step(1, 3), "Feedback"),
+        ask(3, step(2, 3), "Pass"),
+        ask(5, step(3, 3), "Pass"),
+        ask(7, step(1, 3, "Rerun"), "Pass"),
+        ask(9, step(2, 3, "Rerun"), "Total is off"),
+        // Dismissed: the owner gave no new answer, so the last one stands.
+        ask(11, step(3, 3, "Rerun"), null),
+      ),
     );
-    expect(run?.signOff).toEqual({ tree: "8c41e02ab", state: "confirmed", at: 11 });
+    expect(run!.steps).toEqual([
+      { n: 1, title: "Rerun", state: "pass", at: at(8) },
+      { n: 2, title: "Rerun", state: "feedback", note: "Total is off", at: at(10) },
+      { n: 3, title: "Step 3", state: "pass", at: at(6) },
+    ]);
   });
 
-  it("lists steps not asked yet as pending", () => {
-    const s1 = "smoke-step 3f9a2c1e 1/2 Cart opens";
-    const run = sessionTestingRun([ask("r1", 1, s1)], [answered("r1", s1, "Feedback", 2)]);
-    expect(run?.steps).toEqual([
-      { n: 1, title: "Cart opens", state: "feedback", at: 2 },
-      { n: 2, title: "", state: "pending", at: null },
+  it("takes only the exact Pass as a pass, like the owner's gate", () => {
+    const answers = ["Pass", "Pass, but slow", "pass", "Did not Pass", "Feedback", "", null];
+    const total = answers.length + 1;
+    const [run] = testingRuns(
+      newestFirst(
+        ...answers.map((answer, index) => ask(index * 2 + 1, step(index + 1, total), answer)),
+        ask(40, step(total, total), undefined),
+      ),
+    );
+    expect(run!.steps.map((s) => [s.state, s.note])).toEqual([
+      ["pass", undefined],
+      ["feedback", "Pass, but slow"],
+      ["feedback", "pass"],
+      ["feedback", "Did not Pass"],
+      ["feedback", undefined],
+      ["pending", undefined],
+      ["pending", undefined],
+      ["asking", undefined],
     ]);
-    expect(run?.signOff).toBeNull();
+  });
+
+  it("does not count a request that holds several steps", () => {
+    expect(testingRuns([ask(1, [step(1, 2), step(2, 2)], "Pass")])).toEqual([]);
+    expect(testingRuns([ask(1, `${step(1, 2)} and ${step(2, 2)}`, "Pass")])).toEqual([]);
+    const [run] = testingRuns(
+      newestFirst(ask(1, step(1, 2), "Feedback"), ask(3, [step(1, 2), step(2, 2)], "Pass")),
+    );
+    expect(states(run!)).toEqual(["feedback", "pending"]);
+  });
+
+  it("reads the sign-off from the exact answer, and drops it when a step is asked again", () => {
+    const signOff = (...rows: HarnessAskedQuestions[]) =>
+      testingRuns(newestFirst(ask(1, step(1, 1), "Pass"), ...rows))[0]!.signOff;
+    const passQ = `smoke-pass ${TREE} · 1/1 Pass`;
+    expect(signOff()).toBeNull();
+    expect(signOff(ask(3, passQ, undefined))).toEqual({ tree: TREE, state: "asking", at: null });
+    expect(signOff(ask(3, passQ, "Yes, PASS"))).toEqual({
+      tree: TREE,
+      state: "confirmed",
+      at: at(4),
+    });
+    expect(signOff(ask(3, passQ, "Yes, PASS later"))?.state).toBe("declined");
+    expect(signOff(ask(3, passQ, null))).toBeNull();
+    expect(signOff(ask(3, passQ, "Yes, PASS"), ask(5, step(1, 1), "Pass"))).toBeNull();
+    // Another tree was asked and dismissed: the old confirmation is not for that one.
+    expect(
+      signOff(ask(3, passQ, "Yes, PASS"), ask(5, "smoke-pass 111111111111 again", null)),
+    ).toBeNull();
+  });
+
+  it("marks a production run and never takes its answer as a testing sign-off", () => {
+    const passQ = `smoke-pass ${TREE} · 1/1 Pass`;
+    const prodQ = "prod-smoke-pass 5d7e9f1a2b3c · home and checkout load";
+    const [production, local] = testingRuns(
+      newestFirst(
+        ask(1, step(1, 1), "Pass"),
+        ask(3, passQ, "Yes, PASS"),
+        ask(5, step(1, 1, "Live", "bbbbbbbb"), "Pass"),
+        ask(7, prodQ, "Yes, prod PASS"),
+      ),
+    );
+    expect(local).toMatchObject({
+      id: "3f9a2c1e",
+      signOff: { tree: TREE, state: "confirmed", at: at(4) },
+      production: null,
+    });
+    expect(production).toMatchObject({
+      id: "bbbbbbbb",
+      signOff: null,
+      production: { state: "confirmed", at: at(8) },
+    });
+    // A production question with no steps of its own does not turn the testing run into one.
+    const [only] = testingRuns(
+      newestFirst(
+        ask(1, step(1, 1), "Pass"),
+        ask(3, passQ, "Yes, PASS"),
+        ask(5, prodQ, "Yes, prod PASS"),
+      ),
+    );
+    expect(only).toMatchObject({ signOff: { state: "confirmed" }, production: null });
+  });
+
+  it("leaves out a run whose older steps are cut off", () => {
+    const rows = newestFirst(
+      ask(1, step(3, 4, "Cut", "aaaaaaaa"), "Pass"),
+      ask(3, step(1, 3, "Going", "bbbbbbbb"), "Pass"),
+      ask(5, step(2, 3, "Going", "bbbbbbbb"), undefined),
+      ask(7, step(2, 2, "Whole", "cccccccc"), "Pass", "b"),
+      ask(9, step(1, 2, "Whole", "cccccccc"), "Pass", "b"),
+    );
+    expect(testingRuns(rows, true).map((run) => run.id)).toEqual(["cccccccc", "bbbbbbbb"]);
+    expect(testingRuns(rows, false).map((run) => run.id)).toEqual([
+      "cccccccc",
+      "bbbbbbbb",
+      "aaaaaaaa",
+    ]);
   });
 });

@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";
+import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import {
   EnvironmentId,
   EventId,
@@ -6341,6 +6342,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         { toolName: "mcp__t3-code__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
         { toolName: "execute", output: JSON.stringify({ sentMessage: "Draft" }) },
+        { toolName: CCD_TOOL_NAMES.wrapUp },
+        { toolName: CCD_TOOL_NAMES.updatePlan },
+        { toolName: CCD_TOOL_NAMES.markChapter },
       ]) {
         yield* writeSecondItem({
           ...secondItem,

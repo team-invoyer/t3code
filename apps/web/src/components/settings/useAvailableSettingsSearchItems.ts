@@ -29,7 +29,7 @@ export function useHasSecretProvidersEnvironment() {
 }
 
 /** Keep Tools reachable after removal so the user can turn an agent's server back on. */
-export function useHasMcpGatewayEnvironment() {
+function useHasMcpGatewayEnvironment() {
   const { environments } = useEnvironments();
   const hasFailures = useAtomValue(hasMcpFailuresAtom);
   return (

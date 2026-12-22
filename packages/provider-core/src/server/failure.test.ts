@@ -158,6 +158,15 @@ it("names the unapproved Claude settings, not a generic start failure", () => {
   assert.equal(failure.code, HARNESS_SETTINGS_PENDING_ERROR_CODE);
 });
 
+it("shows a start no account has room for as the usage limit it is", () => {
+  const failure = makeProviderFailure({
+    cause: { _tag: "AccountWait", message: "Every account is out of usage." },
+    class: "unknown",
+  });
+  assert.equal(failure.message, "Every account is out of usage.");
+  assert.equal(failure.class, "usage_limit");
+});
+
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {
   const providerSessionId = ProviderSessionId.make("provider-session:private-id");
   const sessionOpenFailure = (code: number) => ({

@@ -6557,8 +6557,12 @@
   "730483f0d07d3c11": "Inmatningsfältet är upptaget; försök igen när det är redo.",
   "271a3606de81e9f3": "Meddelanden från appar kräver en startad tråd.",
   "94dd8557c6472b2a": "Kunde inte skicka appens meddelande.",
-  "37e021b5def3d6d9": "Replies need a started thread.",
   "a0a2ac3bcd886b66": "Could not send the reply.",
+  "95025ac8f65eb35f": "Could not put the chat aside",
+  "d35a3969b95eac9a": "Could not bring the chat back",
+  "805922f84025a949": "Bring back",
+  "0c74d1bfbb308dbd": "Answer",
+  "ffcfc3d5389fdadb": "Open chat",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
   "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
@@ -10376,6 +10380,11 @@
   "f7a70ef48552c98f": "Öppna fråga",
   "b20f71e18cde1269": "Task list",
   "aeb981d8559be27f": "Next step",
+  "a8123cea81cc37dd": "Done",
+  "cbcfd72bdce7a462": "Nothing for you",
+  "d4c6366b6eee76bc": "Put aside",
+  "eb97e7346d9483ce": ["Put aside, ", ["remaining"], " left"],
+  "dc8ef2ee2adfe4b2": "Your next step",
   "9ac6bebc42b426de": "Återuppta",
   "426354e32729bb5a": "Rensa",
   "0e3886b02fb92ae3": "Agenten svarar inte på Stoppa",
@@ -11083,6 +11092,7 @@
   "d476966d0432c477": ["Återställdes ", ["time"]],
   "48ccf4190b671dc7": ["Återställs ", ["time"]],
   "80dfbd830cae1af9": "Återställningstiden är inte tillgänglig; försök igen manuellt",
+  "4f0bca2bc7b5ad06": "This session waits and continues by itself once an account has room.",
   "79a3055f03746fc2": "Användningsgränsen för ChatGPT har nåtts",
   "17c5901350cb0438": "Du har nått arbetsytans gräns för att använda ditt ChatGPT-abonnemang i andra appar.",
   "c91d9833437dbf90": "Återställningstiden har passerat. Försök med tråden igen manuellt.",
@@ -19345,6 +19355,7 @@
   "9576ed9e37ba8a78": "Rensa sökningen i inställningar",
   "df39fd80b3b9e7e7": "Sökresultat i inställningar",
   "be82bbfef472ab44": "Inga inställningar hittades",
+  "e4ea1a0c044c3fff": "Resolver Settings",
   "6dc60d2bf74253b3": "Visa alla navigeringsposter",
   "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
   "e164e8883d084536": "Välj länkarna i sidofältet. Inställningar visas alltid. Sparas på den här enheten.",
@@ -20577,16 +20588,6 @@
   "ca1bdac0c5379462": ["Kontrollera ", ["server"], " igen"],
   "a5dc3bcbefc63d3f": ["Slå på ", ["server"], " igen för agenter i Resolver"],
   "68175de4e6df4d1d": ["Ta bort ", ["server"], "?"],
-  "88159ef0732ea254": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " MCP-server kräver åtgärd"],
-        "other": [["count"], " MCP-servrar kräver åtgärd"]
-      }
-    ]
-  ],
   "7acaee18e3a7470e": ["Inloggning krävs för ", ["provider"]],
   "30a9a76e5bc07697": ["Kunde inte starta i ", ["provider"]],
   "ed16b7112186fcee": "Hittade i dina agenter",
@@ -20615,12 +20616,9 @@
   "91024f68f8908901": "Inga MCP-servrar",
   "cdbde8a55afbeccc": "Lägg till en här, eller från servrarna dina agenter använder nedan.",
   "dd2e77252c30ab9d": "Inga MCP-servrar är konfigurerade i den här miljön.",
+  "462fd3ab3e79d627": "MCP-gatewayen är avstängd, så inloggningar fungerar inte här.",
   "d2186474e9a34805": "Server",
   "e0f1789c4964d62c": "Adress eller kommando",
-  "27e7ad8e58037a82": "MCP-gatewayen är avstängd, så du kan inte logga in här.",
-  "19eb5d33bba23381": "MCP-gatewayen är avstängd, så agenter använder inte de här inloggningarna.",
-  "412211be51fc42c1": "MCP-gatewayen är avstängd. Slå på den i Labs för att använda inloggningar här.",
-  "96a93da2b0cbb58c": "Öppna Labs",
   "1513719fec2eab1c": "Inloggad",
   "09699211838572a5": "Kräver inloggning",
   "4cfc9c05b5b568d7": "Andra servrar",
@@ -21046,7 +21044,6 @@
   "b9bb3d505fb6423f": "Versioner och ärenden",
   "b5833e5aa46f8faa": "Delning och åtkomst",
   "aba29d437ae25c42": "Inställningar",
-  "6eefc4a4a2fea182": "Kod",
   "b35682794f0edef1": "Anslutningar",
   "b9ffed6cd6a28aed": [["label"], "-konton och token"],
   "867dca6444e71536": ["Autentiseringsuppgifter för ", ["label"]],
@@ -22757,7 +22754,6 @@
   "ef91a7f8b7226a7e": ["resets ", ["time"]],
   "954512fdb436a517": ["moves to ", ["account"], " at ", ["share"], "%"],
   "8ad964049a246cec": [["prefix"], " stays on ", ["account"]],
-  "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
   "dd6aa1c651d245b2": "Scoping",
   "d87e7a2bb3c542f4": "Testing",
   "6b5a66379d2600cf": "Verified live",
@@ -22765,10 +22761,87 @@
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
   "2d5f779b9b253e2e": ["PR #", ["number"], " · ", ["state"]],
   "d08274d07f35a253": "Session view",
+  "ef5edd2b47698b04": "Waiting for your answer",
+  "6d0df33dcb93e8ec": "Left empty",
+  "f985159383f9e9c9": "Not answered",
+  "a7e70733f70efb8d": "This session hasn't asked you anything yet.",
+  "1945aafe3250e8b9": "Older questions aren't listed.",
+  "b71bb9b1a4052d14": "Loading the questions…",
   "47236cd982637ec6": "Ticket",
+  "adfba55b6d8cb422": "not recorded",
   "acb77832fd1e64ab": "Testing confirmed",
   "2fb651f723c4aabd": "Open",
   "7babc2cceaf32bd5": "Parts",
+  "aecb90e10997b4cd": "This chat is stuck waiting",
+  "89293ce038daf8fc": "Stuck waiting",
+  "55790c84fe8dd36f": "Waiting for an account with room",
+  "fb8c7c267fcd5255": "Waiting for the connection to Claude",
+  "ddc20e0c5fb66f9f": "Waiting",
+  "3684c7670048dbbf": ["Working on step ", ["step"], " of ", ["of"]],
+  "97f9a8911bc571a8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Waiting for ", ["count"], " coding session"],
+        "other": ["Waiting for ", ["count"], " coding sessions"]
+      }
+    ]
+  ],
+  "e6dee595eb02869b": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " file"],
+        "other": [["files"], " files"]
+      }
+    ],
+    ", ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ],
+    "."
+  ],
+  "f3b71e3b426a3d96": ["Merge pull request ", ["number"]],
+  "2299ce21ad205423": "Tested and confirmed.",
+  "a03cda2e99db5b8f": "Merging also approves it.",
+  "af39c5981a89e45c": ["Pull request ", ["number"], " can’t be merged yet"],
+  "1289572e98c72dc0": ["Merge PR #", ["number"], " first"],
+  "c04c8592e54ed1ff": ["It builds on pull request ", ["number"], ", which must be merged first."],
+  "c3c0adc26eef8464": "Fix the pull request",
+  "9b9e883f42ba96e4": "It has conflicts with the branch it goes into.",
+  "0d29ece38c8883de": "Its checks failed.",
+  "0afabc836b073f8f": "Its base is a branch that is already merged.",
+  "6bebd7f0c028fae7": "Unblock this ticket",
+  "b3fef69da25d3d36": "Unblock",
+  "4727092366758c2e": ["Its last turn failed. Taken from the ticket, which is at ", ["stage"], "."],
+  "b99d77bd4831a34c": ["Taken from the ticket, which is at ", ["stage"], "."],
+  "5a86a7bfcbd9d028": "Nothing is left to do here.",
+  "aaf5ad5c92bef2b1": [["ticket"], " could not be read"],
+  "72d339d91822556e": "Ticket not read",
+  "b1d66a1b99511438": "Its next step shows once Invoyer answers.",
+  "7b45899d54c7e588": "Nothing to do here",
+  "9e022a92a4681abf": ["Reports to ", ["coordinator"]],
+  "02c826f1ce7cdd6b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Answer ", ["count"], " question"],
+        "other": ["Answer ", ["count"], " questions"]
+      }
+    ]
+  ],
+  "846551ffa4d49487": "Answer",
+  "7eecc4d87ed32ada": "The chat can’t go on without you.",
+  "6d362449eeddde1e": "Allow a command",
+  "0cddf1b0cb1fa519": "Enter a secret",
   "ebe797dbcd5c90ad": {
     "t": "span",
     "i": 1,
@@ -22779,7 +22852,7 @@
   "26ea1bc60a71e117": "Waiting on you",
   "10341f538c324db4": "No session",
   "b3c6c5fb14afaccf": "Loading today's tickets…",
-  "5a62d85297881f9c": "No ticket of today's plan is in this part.",
+  "16d27e83909dce13": "No ticket planned today or with an open session is in this part.",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
   "7f2ffeb1c5881331": "existing",
@@ -22809,6 +22882,42 @@
   "55b4cd1468eeff88": ["It works in the existing folder ", ["folder"], "."],
   "e8edd23c6a8ebce7": ["A new folder ", ["folder"], " is made for it."],
   "6e5a9f37b20607ca": "Folders",
+  "7be87aff474af3a5": "Server commands",
+  "70c7f28c8c6f2966": "Commands on a server, until you allow them",
+  "6177e2f079a67875": "Answer the question in the session, or trust the host for reading.",
+  "af5fa5a64b724221": "Outside the project",
+  "033c11a5c892a5d3": "Deletes and writes outside the project and its worktrees",
+  "47d3745c2b660d10": "Answer the question in the session.",
+  "d75e92927aa9a5f7": "Second worktree",
+  "d2cc2c5277307b86": "A session moving to a worktree of its own",
+  "521c3620d0366fab": "Nothing. Sessions work in the folder Resolver gave them.",
+  "3015c55ca330220d": "Merge by an agent",
+  "6181484249cacf50": "An agent merging a pull request",
+  "6733f1350d3e06b7": "Merge it yourself.",
+  "e3ac7878375cbea8": "Your keys and sign-ins",
+  "30e754aaf692b5ef": "Reading your keys, tokens and sign-in files",
+  "3fddcec07c087f2e": "Nothing. Agents do not need them.",
+  "a05974480875f9d6": "No command",
+  "b581f56b5cebcceb": "A shell call without a command to check",
+  "370507f833b665af": "Nothing. The agent sends it again.",
+  "74796d6808232472": "Sign-off gate",
+  "9eea086be15e98e9": "Commits, pushes and pull requests without a testing PASS you confirmed",
+  "92a4e1d4c5852dc6": "Run the testing steps and confirm the PASS.",
+  "4a39925e92233cda": "Push guard",
+  "d6ec418ca805a8a9": "Force pushes, deletions, and protected branches without your click",
+  "3039d6966d71f52f": "Click Yes, push, or push it yourself.",
+  "aa2e8625a994dc9f": "Pull request guard",
+  "a28d399f95813ddf": "Pull requests whose repository or branch it cannot check",
+  "42327ecca321cac5": "Nothing. The agent runs the command on its own.",
+  "b271698c10eaf103": "Production testing gate",
+  "48717326d60b3851": "Work after a failed or blocked production test",
+  "863f9119052210f3": "Tell the session how to go on.",
+  "42e0ced44cb15e63": "Testing gate script",
+  "faa8fcd704aae2b5": "Commands while the gate's own script fails to run",
+  "d359052661f3c7f5": "Repair the hook. The reason has its error.",
+  "989e3f974daa990c": "Pest cap",
+  "552c3f8a882e73ec": "Parallel test runs without the cap and the shared lock",
+  "003fcef4afbd9ba1": "Nothing. The agent adds both and runs it again.",
   "c8bb682a364903a1": [
     ["live"],
     " live on ",
@@ -22851,6 +22960,7 @@
   ],
   "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
   "f0dc0d19571be225": "Ticket sessions and night runs start on this model.",
+  "2c70e4c2e499cc82": "See which MCP servers failed, and turn off or remove one.",
   "310e0f718d9f195f": "Invoyer",
   "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
   "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",
@@ -22862,7 +22972,7 @@
   "e26ba4befb33c649": "Token refused",
   "dbfd23b409ea801b": "Writes to Invoyer",
   "0ec10820d395d1ab": "Comments, stages, flowcharts and time entries wait for your click. This cannot be switched off.",
-  "19f08e443df08b3f": "Every Invoyer project gets one folder in the root folder. You never pick a project folder by hand.",
+  "99091cafaa3399f4": "Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.",
   "954aa27a46a70cce": "Projects root folder",
   "75313737ce3a2563": "New project folders are created here. Changing it does not move existing folders.",
   "a573fa488e1631b2": "Folder names",
@@ -22885,6 +22995,8 @@
   "6ea9c6ae2c1d172d": "Play a sound with each push on this Mac.",
   "f357773641e7523a": "Phone alerts",
   "d22cf556364c0877": "This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.",
+  "63bbf85eec3ad6a2": "Phones and computers",
+  "502767fc3c6d66f5": "Pair a phone or another computer with this Mac, and see what is connected.",
   "4c195addc6b580a5": "APNs key id",
   "2f88555de00cad83": "The 10-character id of the APNs key.",
   "b8e64a297ba09eac": "Apple team id",
@@ -22900,64 +23012,76 @@
   "4631624c22c4565f": "Not served by this server yet",
   "13277a5de01bf04c": "Save to Keychain",
   "a1da9e8a8c382d1f": "Accounts & usage →",
+  "7034bb3b9018f589": "MCP servers →",
   "b7088cd1c566d9c9": "Replace",
   "a94c3119d2abd775": "Always ask",
   "facfa23082bc2bd2": "Change…",
   "65994c9b6c8c1ae0": "Garden booking → garden-booking",
   "814aeb3be245e800": "Locked",
   "d66acc85dbaf648c": "Lock now",
+  "74c3ee4c648df5c9": "Allow notifications",
+  "170d79d14830c59c": "Notifications are blocked in this browser. Allow them in its settings for this site.",
+  "430afc91869d7b75": "Environments →",
   "fdd81c55ee7946f3": "Light",
   "cd8ccd4b937873e1": "Dark",
   "5ae7fd1fc9c3f5a9": "System",
   "2d72e348cd7dadaf": "24-hour",
   "b75edcf79be6e81d": "12-hour",
+  "ffc2957424ad927e": "Connection lost",
+  "466ab36cd6943b28": "No answer about your chats",
+  "aee46d287cd4fd66": [["count"], " waiting on you in sub-sessions"],
+  "c39baaebdbed8fc4": ["Sub-sessions of ", ["name"]],
+  "61a446f3ad06be3b": "Open sessions",
+  "4a94331f5bd26dc4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " waits on you"],
+        "other": [["count"], " wait on you"]
+      }
+    ]
+  ],
   "be2737f38221fad0": "Council",
+  "2f2f11a5799a2f0e": "Read-only · you answer rejected findings in the ticket's session",
   "b8a476b047eed214": "High",
   "1385dbf1d12edecf": "Medium",
   "864a3c4e018e6a72": "Low",
+  "faf1f5dc52f38214": "place not recorded",
+  "72014d1fb335f337": "Fixed · commit not recorded",
   "f2a6727a3a6fe025": ["Fixed · ", ["commit"]],
-  "8a6ffd7ab8906951": "Rejected · you agreed",
-  "3d351df57c2cb22f": "Reopened",
+  "3d46d53f379f077a": "Reviewer's claim",
+  "5b526d6dd6abe5d6": "Why it was rejected",
+  "e861546c2df47d46": "Reason",
+  "2e3955a178811f9b": "No council review is recorded yet. Sessions could not record one before this version, so earlier reviews are only in their chats.",
+  "6ae082e1825c554b": "Reading council reviews…",
+  "c7adffa0b05f561d": "Scores per lens and round",
+  "f1177c80d2b7f651": "Lens",
+  "0dd86c25aba00456": "This round recorded no findings.",
   "2658694e4e3791d5": "Rejected",
-  "c98fda3ccbfd9f45": ["round ", ["round"], "/", ["rounds"]],
   "a67ff7ecad63957e": "Part 1 · spec and plan",
   "18ed4f190240dc72": "Part 2 · ticket diff",
-  "2695a7d77fa100ca": "Fixed inside the plan",
-  "4dd5dcd1c15b1857": "Parked, outside the plan",
-  "c855f0378b0180fd": "Rejected, reason logged",
-  "e81ee963dac986f2": ["Lens ", ["index"], " of ", ["count"], " · Fable · read-only"],
-  "5efecd0a7d1dee95": ["Round ", ["round"], " · meets target"],
   "c0632754a7f9a225": ["Round ", ["round"]],
-  "ae61c5dc38c095bf": "Reviewed diff",
-  "7b3f68d28f6fc3d4": "Ticket branch",
-  "cc180e46c6db51cb": "Base → HEAD",
-  "3621b68bdaed7854": "Skipped",
-  "3c166b3246d7d552": "Fable usage",
-  "93b89b62b671b9d8": ["tokens · ", ["estimate"]],
-  "7654383fc2b46fa3": "Into the review packet",
-  "2f5aecc8994456dd": "Scores per lens and round",
-  "69ea44cef424204c": "Fixes, deviation log",
-  "01b217fb5015c0c3": "Parked questions, one batch",
-  "6deb5c4b55d294bf": "Rejected, with Opus's reason",
-  "07893dcc89e7dc42": [["lens"], " stayed at ", ["score"], "/10"],
-  "504e40be73745ef8": "Parked · not in plan",
-  "afcd4b660800c057": "Fable council",
-  "5c10ea72bab58899": "findings, each checked by Opus",
-  "dc4be1bc113db7c2": "Severity",
-  "6607d0536fcf93c2": "Fable found",
-  "e1670daa8cb5a48a": "Opus verdict",
-  "2e3ba5e1f6628a13": "Fable",
-  "259f59ab95209ac7": "Opus, why not",
-  "db4240b0fc67bf81": "Was Opus right to reject this?",
-  "64b87bf76a82ce96": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Reopen makes it a Part 3 question."
+  "8796a4d349ef7058": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " finding"],
+        "other": [["count"], " findings"]
+      }
+    ]
   ],
-  "182049c015041be2": "Reopen",
-  "480ac999b9db4434": "Agree",
+  "6e77338ffe4d9024": "Scores",
+  "19fdefffbf191155": "Findings",
+  "d0a5089248fb101f": ["Findings of round ", ["round"]],
+  "5ddc396ce23b87da": "This round",
+  "a41c418d590a3712": "Recorded",
+  "7141e118c080abe4": "Lines",
+  "bb800976640202ce": "Reviewer tokens",
+  "95a476f1cf3ec3b1": "Verdicts",
+  "91215876656ee036": "Fixed",
+  "ac3e7940398962e8": "Parked",
   "672e3da59baf745c": "Every session belongs to one Invoyer task",
   "8c96555f48a5d230": "Which task?",
   "63cc7f604e1d625c": "Type a task code. Resolver reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
@@ -23043,6 +23167,7 @@
     ["notLinked"],
     " not linked · each Invoyer project gets one folder"
   ],
+  "3f168a89001e0627": "Reading projects…",
   "78cf6da4466c441e": "Accounts & usage",
   "42bc3cae6f8ab6dd": [["count"], " Claude subscriptions on this Mac"],
   "9b8cb359d2026cd5": ["Remove ", ["account"], "?"],
@@ -23113,17 +23238,36 @@
   "1c7369dcc388381f": "Rules & gates",
   "5c2bcf1027fcc5da": ["Read-only · last ", ["days"], " days · Resolver never edits your hooks"],
   "383b0aefea629d48": "Read-only · Resolver never edits your hooks",
-  "e96a7de0f31d3980": ["refusals, ", ["days"], " days"],
-  "c7e43bbfea0fd611": [["days"], " days"],
-  "dbfb7d9c1aafe0ac": "not your hooks",
+  "a56bfd8de838c784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "refusal",
+        "other": "refusals"
+      }
+    ],
+    ", ",
+    ["days"],
+    " days"
+  ],
+  "3c2b9c03ea9fbb61": ["Nothing was refused or asked in the last ", ["days"], " days."],
+  "9eac783b7429843f": "Resolver's own gate",
+  "8436d7a4de5c0a63": [
+    "Resolver has counted your own hooks since ",
+    ["date"],
+    "; what they refused before is not here."
+  ],
   "aed99b7e2a2d8e9b": "What got refused, and why",
-  "a4bdf1e7a245f82d": "gates passed without you",
-  "3512292ff5f81c28": "This server does not report hook refusals yet.",
-  "773997d87ddb9b56": "Reading hook refusals…",
+  "d6c2280e7a6adbc0": "Reading what was refused…",
   "3e9ac26310c6dfdc": "Rule",
   "cb1e93127d6b258e": "Refuses",
-  "b4024c6b4545abab": "Most common reason",
+  "fa94240acdc13887": "Refused",
+  "707615019ea219c1": "Asked you",
+  "b805872cebc54b70": "Let through",
+  "068ae50798a4352a": "Last reason",
   "0f44d6b9fe62e141": "What would help",
+  "fc2377b6bc539868": "none given",
   "851171c15c8222b6": "allowed once",
   "85eb4c23bd6decb3": "allowed for session",
   "12ab54ae39ef4fc5": "denied",
@@ -23185,14 +23329,27 @@
   "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
   "2942975ef8da6e08": "No live view",
   "5f863311fd29cf1e": "The Resolver extension in your Chrome is not connected.",
+  "9d5e6f45c77959d4": "Every step you were asked, and what you answered",
+  "856da5faefa0816e": "Loading the testing runs…",
+  "fc966d501ba91c59": "Waits for your sign-off",
+  "fb2f2c074ff1e79c": "Production waits on you",
+  "c09c81e5a19c08c1": ["Step ", ["step"], " waits on you"],
+  "76f8d13d24b45532": "Not finished",
+  "050a2fd7c5d98e23": "Not confirmed yet",
+  "b990c60797d2f30a": "You confirmed production",
+  "f17acad47ad65898": "You confirmed",
+  "d301c66ed3893dcf": "You did not confirm production",
+  "a2e69d897ea0facc": "You did not confirm",
+  "3f988449740463cd": "No ticket",
+  "a1a649d4ccc2fbc1": [["passed"], " of ", ["total"]],
+  "f1aa20a46fbacd5c": "Older runs aren't listed.",
+  "752fd92810052c31": "No session has run a test with you yet.",
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
   "2212f7fe47f2f169": "Testing steps",
   "29575eeb6cfb8126": "Not asked yet",
-  "e4518ce077bd1741": "What is wrong?",
-  "ccc1ac6411a26eee": "Current step",
-  "532d011dbc0844f5": "Running in your Chrome…",
+  "b16730f3bf01ada9": "No complete testing run among this session's latest questions.",
   "fe0ab0d3afbe9a02": [
     {
       "i": 1,
@@ -23208,259 +23365,16 @@
   "469e7a1c49c6ff8e": "You confirmed the PASS.",
   "cb1cbdd9cfe67bd7": "You did not confirm the PASS.",
   "fd8fea5dd839eb83": "Waiting for your confirmation in Chat.",
+  "044533055ba26473": "You confirmed the production check.",
+  "50c6e5a23e25b3f7": "You did not confirm the production check.",
+  "40ef9a46a8791389": "The production check is waiting for your confirmation in Chat.",
   "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
+  "b2828507d8136865": ["PR #", ["number"], " is merged, but its chat does not know"],
+  "27442ebe5e02cc77": "Write to the chat, so that it goes on with shipping.",
   "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
-  "af5fa1f1026c6064": [
-    "Browser ·",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": "your Chrome (Claude in Chrome), never headless"
-    }
-  ],
-  "b70487644350f3c1": "What is wrong?",
-  "63fca2b5001c46c8": "Final confirmation: your click counts the pass",
-  "fb2b7f680ba47a1d": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "smoke-pass ",
-        {
-          "i": 2,
-          "v": "v"
-        }
-      ]
-    },
-    " ",
-    "· ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " Pass, review packet ready"
-  ],
-  "e4327bff994b8fa4": "Yes, PASS",
-  "216cb13e51775c2c": "Not yet",
-  "fc76e892203d6835": "Your answer: PASS.",
-  "fc065097388217a3": "Your answer: not yet.",
-  "ef72aa560b77e35a": "Action",
-  "6c61c984988dc823": "Expected",
-  "00501db0d04cf5b0": "Actual",
-  "15a20c2f855e9597": "Claude runs this step in your Chrome next.",
-  "5b0c6475d0758cfe": "Pass",
-  "a1dc7fedbdc7d0e6": "Feedback",
-  "7d612c304551caa1": "rerun",
-  "3f225cccb28ff1cd": "paused",
-  "8656cf13e035256d": "Testing run",
-  "c5b97797cf85cbf8": "Actual · not run",
-  "ac783948a1e5c605": "Actual · matches",
-  "7234ead4687fa950": "Actual · differs",
-  "8f5cee957a0e46b2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": "·"
-    },
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    " clean ",
-    {
-      "t": "span",
-      "i": 4,
-      "c": "· tree"
-    },
-    " ",
-    {
-      "i": 5,
-      "v": "v"
-    }
-  ],
-  "2c2d9a70d84b53b5": [
-    "Tests ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6942389ccb629e84": [
-    "Testing steps ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "74e3b98e9fa28f72": [
-    "Testing ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "/",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " · blocked"
-  ],
-  "3665ed1638fca5bb": "smoke-pass",
-  "08dde65568e81716": "Push + PR",
-  "b6b438c2b0358898": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " fix this run"
-  ],
-  "ff81e9783fa55d1f": "blocked: Chrome not connected",
-  "6fd1c8f7c224b187": [
-    "Plan · ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " steps"
-  ],
-  "e6b348c200214abd": "Your Chrome isn't connected. Testing steps only run in your real Chrome.",
-  "48520532eb831593": [
-    "Run ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is blocked at step",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Nothing was skipped or passed."
-  ],
-  "626288439eb06380": "Reconnect Chrome",
-  "7cea0eef9412bbc4": "How to connect",
-  "2cf2fa0714c43f6f": "Open your Chrome, signed in to the Claude in Chrome extension on Main or the BRC login, then press Reconnect Chrome.",
-  "fe22e4beaa284bc1": [
-    "Step ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " · paused, waiting for your Chrome"
-  ],
-  "2957710c62ffc1e2": [
-    "Step ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " · acceptance criterion",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "06061088ebfd8216": [
-    "Step ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "e436aad90b6eda4a": "Waits for your Chrome. No result until the step runs there.",
-  "11595410c0340e9f": "Running in your Chrome…",
-  "24155a76671033a6": [
-    "Step ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is paused"
-  ],
-  "e75df307e14873bf": "Starts in your Chrome when it reconnects.",
-  "cfd9b6444f82d865": [
-    "Does step ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pass?"
-  ],
-  "3f349d33296e6519": "Your click is the answer.",
-  "b318bf0572074de5": [
-    ["running"],
-    " running · ",
-    ["signOff"],
-    " waits for sign-off · ",
-    ["unfinished"],
-    " left unfinished"
-  ],
-  "c13042cda0599bb7": "Local · Chrome",
-  "d2ece42e39996712": "Production",
-  "d5dbd93227aec821": "Operational",
-  "cd8319aca11eebf1": [["step"], " waits on you"],
-  "b1b6f997d6beafc5": "Needs prod-smoke-pass",
-  "aedad50ca49e1bef": "Unfinished · stale tree",
-  "31f9046be68367dc": ["Blocked · ", ["reason"]],
-  "30d352c8ab5ecfd8": "PASS · you confirmed",
-  "1c9b7e94746b8384": "Open step",
-  "e4a8231595b1df3b": "Evidence",
-  "95fa44cf8a008296": "Packet",
-  "708fc486a8cae8c3": "Open in chat",
-  "4e87e902dffe3485": "Run",
-  "8a4135435259f85f": {
-    "t": "p",
-    "i": 1,
-    "c": "Connecting…"
-  },
-  "f3f4a279c92b932c": {
-    "t": "p",
-    "i": 1,
-    "c": "Loading the ticket…"
-  },
-  "a5b002d6d0b2185f": "Coding",
-  "88e57540fa5032df": ["Subtask of ", ["parent"]],
-  "8ff24541a0c1c3aa": "13 Blocked",
-  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
-  "f644984768bc72fc": ["Next: ", ["next"]],
-  "a20913e5862301dd": "Parked questions",
-  "669650bc2aa7bfc9": "Shipping gates",
-  "6b76aed521a09798": "Merge",
-  "21e96e2dbf166c84": [
+  "e1e9944044368316": "Reading the latest commit…",
+  "5a9cbb5723917d8c": ["Latest commit ", ["commit"]],
+  "01b6862dda9e3628": [
     {
       "t": "span",
       "i": 1,
@@ -23480,9 +23394,27 @@
         "v": "v"
       }
     },
-    ". Merging may deploy production on some projects."
+    ". Merging also approves the pull request, and may deploy production on some projects."
   ],
-  "a76a071c564dd82b": "Merged",
+  "4e87e902dffe3485": "Run",
+  "c6ec044485c9d091": "Steps passed",
+  "8a4135435259f85f": {
+    "t": "p",
+    "i": 1,
+    "c": "Connecting…"
+  },
+  "f3f4a279c92b932c": {
+    "t": "p",
+    "i": 1,
+    "c": "Loading the ticket…"
+  },
+  "a5b002d6d0b2185f": "Coding",
+  "88e57540fa5032df": ["Subtask of ", ["parent"]],
+  "8ff24541a0c1c3aa": "13 Blocked",
+  "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
+  "f644984768bc72fc": ["Next: ", ["next"]],
+  "a20913e5862301dd": "Parked questions",
+  "669650bc2aa7bfc9": "Shipping gates",
   "51d18c7c64700295": [
     ["position"],
     " of ",
@@ -23511,6 +23443,8 @@
   "a50770c38e454091": "Status",
   "0111ef4d061a94d9": "Open in Invoyer ↗",
   "09711d7c9781e8e6": ["Comments · ", ["count"]],
+  "0c7af84fc0e295bd": "This comment can't be shown. Open it in Invoyer.",
+  "dba9c00ab2c89e1a": "Unknown author",
   "2d6755d3d9ef4457": "Internal",
   "bf1dad624c1aa432": "Comment to the client",
   "00be3924e675c1be": "Write to the client…",
@@ -23611,6 +23545,7 @@
     "i": 1,
     "c": "No units have run for this ticket yet."
   },
+  "4a34b04ceede4e38": "No usable answer came back.",
   "7cc69d17975f5220": ["Could not open ", ["code"]],
   "b72e8f72cbb9e9b3": "Start",
   "bc8fe7bd9e8e2366": [["action"], " ", ["code"]],
@@ -23705,11 +23640,10 @@
   "8a23b4350e2052a2": "Night queue →",
   "d929dbb28d48fd23": "Projects →",
   "7bf6a1c8ed5f61fd": "Ticket",
-  "35dfd187a3f73c68": "Kind",
-  "1626883d1d042969": "Your answers",
   "d3e8bb7d23e4f51a": "State",
   "54bf205fe01f6253": "Tree",
-  "2ff275483f2aa51d": "A run passes only when you answered Pass on every planned step of the current tree. Runs left half-way stay listed here instead of getting lost.",
+  "e0801d24fced3ab9": "Last asked",
+  "43092066c15f3d4e": "Open session",
   "3ac8ed47fe50bd34": "Title",
   "5692b3d251f7d53a": "Stage",
   "6e72b92e66f4b7a5": "Coordinator",
@@ -23742,23 +23676,30 @@
     }
   },
   "99ec64e6f176e9c3": "unconfirmed?",
+  "8b74c51d69e378c7": "Not planned today",
   "2c2b24a14425fd39": "Nothing waits on you",
-  "ac4841a5b75928fb": [
+  "2226694c3dd84ed7": "Not every ticket could be read",
+  "c339798b548e1c46": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " thing waits on you"],
-        "other": [["count"], " things wait on you"]
+        "one": [["count"], " chat waits on you"],
+        "other": [["count"], " chats wait on you"]
       }
     ]
   ],
   "5430530a26ce1a0d": "Invoyer can't be reached",
   "2d6bbcedecd67ac9": "showing last values · retrying every minute",
-  "1e87bda69b6f79d8": "Question waiting",
   "23f23c55a721fd00": "Action needed",
-  "82ac10d9f24b6361": "Guest message waiting",
-  "31e0a8e400993631": [["kind"], " · ", ["branch"]],
+  "be059e7699c06236": "The chat waits for something only you can do.",
+  "122d0a847c63b668": "Send it on or dismiss it in the chat.",
+  "f32d71eb31812ab9": "Continue the brainstorm",
+  "63259a833ae1d1b0": "Continue coding",
+  "50fe55e3e093f34f": "Start the test",
+  "8cef33041b2e341b": "Continue the test",
+  "054aa8630ad1ef5a": "Continue shipping",
+  "23e40043bfef9eba": "Test the live version",
   "f8509a157e78fd4f": "you present",
   "ced5a9e4b722c052": "runs without you",
   "8fb49a3349de6d96": "waits on you",
@@ -23774,8 +23715,18 @@
       }
     ]
   ],
+  "099b14876c4581fb": "No chat yet",
+  "dd0965676ab2e147": ["You: ", ["step"]],
+  "193718599a7bfe7e": ["Working · step ", ["step"], " of ", ["of"]],
   "99d66bb16d62a1e1": "Live sessions",
+  "c5b27cd8c5ffa7e8": "Reading the chats…",
+  "7e05c245f67baff1": "Invoyer did not give some chats' tickets, so more may wait.",
+  "5732674eed5f2e36": "Resolver did not say what waits on you.",
+  "b0638a1ee16d225f": "Resolver did not say it for every chat, so more may wait.",
+  "63ab5966d23ca2e8": "What waits on you shows again once it is back.",
+  "be3df42ba8779ea8": "The connection is lost; this is what waited before.",
   "a46e8c8722669f88": "All clear",
+  "74761f6fd5ef6749": "Doing now",
   "8951fc74cc2eb122": "Session",
   "2543655df54b5176": "Active",
   "688a485eee0c4d91": "No sessions are running.",
@@ -23822,7 +23773,19 @@
   "ae0c51d5246138f4": "30 days",
   "a786c6189a41619f": "Reading usage…",
   "876287577a7f10a6": "This server does not report usage by ticket and session yet.",
-  "e970908c2dd95ed7": "sorted by what each one holds up",
+  "723de7a38d8147b4": "every chat with its next step",
+  "ca2432740689807d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " parked question"],
+        "other": [["count"], " parked questions"]
+      }
+    ]
+  ],
+  "c4e8a88982e29031": ["Chats ", ["count"]],
+  "c9b92048cab4ade4": ["Bookkeeping ", ["count"]],
   "d0ce484f794ecea0": ["All ", ["count"]],
   "ed51a237ef0973cf": "No units are running.",
   "6001bf18284e077e": ["Working · ", ["count"]],
@@ -23833,20 +23796,34 @@
   "0446614fefccb013": "Nothing to merge",
   "3c103fe63c14cd25": "Nothing merged yet",
   "607ebc3bd4e7b31c": "Answer in Waiting on you",
-  "68a2a6aa3c1472b9": ["Gates ", ["count"]],
-  "9e42f39599b3323e": ["Questions ", ["count"]],
-  "e44abe3a803d97ed": ["Hours ", ["count"]],
   "0de0777384776205": ["Setup ", ["count"]],
-  "b442f72973694d2f": "Holds up coding",
-  "391d55fd810b74b9": "sessions sit idle",
-  "a09c76e81edb8a71": "Holds up shipping",
-  "be5aaac6ae7fc28a": "done, needs your sign-off",
+  "6b5e05e3b2061860": [
+    [
+      "smaller",
+      "plural",
+      {
+        "one": [["smaller"], " smaller thing can wait"],
+        "other": [["smaller"], " smaller things can wait"]
+      }
+    ]
+  ],
+  "763281f0e14ac70c": [
+    [
+      "smaller",
+      "plural",
+      {
+        "one": ["and ", ["smaller"], " smaller thing"],
+        "other": ["and ", ["smaller"], " smaller things"]
+      }
+    ]
+  ],
+  "1e71a49cde6dd565": ["oldest ", ["age"]],
+  "ecec45222810eeec": "Your next step",
+  "5ea22ae73585eea8": "these chats stand still until you act",
   "be0c6f1bfbaf838b": "Bookkeeping",
-  "9a31686290d784ca": "nothing waits on it",
+  "327f8e5f1cfed224": "can wait",
   "f8e9b67072062868": "Setup needs a hand",
-  "5f9a28c662242255": "not decisions · not in the badge",
-  "1705afe34eca17a7": [["decisions"], " decisions · ", ["setup"], " setup"],
-  "3484f2d2fbbb88a5": [["decisions"], " decisions · ", ["setup"], " setup · oldest ", ["age"]],
+  "df6d9b06a5d36d49": [["count"], " put aside"],
   "ce8ef3cc53633d19": ["Reply to the client on ", ["code"]],
   "f907ddc252eca980": ["New task from ", ["code"]],
   "c8c97c2d3caf791c": ["Time entry on ", ["code"]],
@@ -23935,14 +23912,7 @@
   "d37a6664c9fdf5fc": "Which tickets",
   "15c09c2beda4ce5c": ["Active ", ["count"]],
   "e3043822ccf7462f": ["Book ", ["hours"], "h"],
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "9e0409cdf1478ca6": "Nothing waits on you.",
+  "623b864c6d3073ee": "Nothing here.",
   "2731d8f2378e7ac7": "Claude settings in this folder",
   "cbec244c53b0cd99": [
     "Sessions in ",
@@ -23953,28 +23923,36 @@
     " wait until you approve these hooks and permissions as they are now."
   ],
   "0136f00271789dd2": "Approve settings",
-  "903c7ce626fac0c7": "Review PR",
-  "8b8640b43b840db8": "Approve a command",
-  "f3e83d6ae3b9c2a4": "Answer a question",
-  "9a199db0085aec8a": [["count"], " parked questions"],
   "624d9c2b83b25f74": "Push waits for your click",
   "1589c02f35652312": "Production testing passed · confirm it",
   "7a9a043fe7c9e2b8": "Testing passed · confirm to unlock push",
-  "c6b0c532ad93a84b": "Open to confirm",
   "bbd9404bf6df210e": "Invoyer is not connected",
   "874ddbd699c6c635": "Chrome not connected",
   "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
   "f6d5479f10859612": "Testing runs and 1Password fills wait for the Resolver extension",
-  "acb88a0c04310e74": "Merged branch can be deleted",
+  "5c893340b52ec0b5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " merged branch can be deleted"],
+        "other": [["count"], " merged branches can be deleted"]
+      }
+    ]
+  ],
+  "8611a04b2f485185": "deleting asks you first",
   "c4c50756a5b9deda": "Ask in chat",
-  "e597cb4cef5b6f48": "Pull request waits for your review",
   "d762b086f3afefd2": "Time entry proposed",
   "2089cdf912027098": "Client reply drafted",
   "bf58cf57ddb2d650": "Review draft",
-  "fc770d82c8d75dac": "Task proposed",
+  "0b94b161ac1e1f07": "New task proposed",
   "454f0bcff9a60feb": "Review task",
   "d6cb0bdffa8840f8": "Approve the folder's hooks and permissions",
+  "1b96dcc8a9286258": "Approve the folder",
+  "8c54abe390857250": "The chat can’t start before that.",
   "27dff6e058f1ea46": "Review settings",
+  "39c5b4f5c9cc02b5": "See the changes",
+  "8779e6f16d0c806d": "See them",
   "54be3592ceac7c09": [
     [
       "total",
@@ -24775,6 +24753,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

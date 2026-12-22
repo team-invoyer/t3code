@@ -3371,6 +3371,7 @@
   "7d916906b652735a": "요청을 복사했습니다. 작업 공간 관리자에게 보내세요.",
   "f67e08a6379e5113": "다른 앱에서 ChatGPT 요금제를 사용할 수 있는 작업 공간 한도에 도달했습니다. 요청을 복사하여 작업 공간 관리자에게 사용량 한도 상향을 요청하세요.",
   "b152a7ea4ea18e5b": "ChatGPT에서 사용량 설정을 확인하세요.",
+  "abe2479ed3befa0b": "Usage limit reached. This session waits and continues by itself once an account has room.",
   "b67b773912cc66c3": ["사용량 한도에 도달했습니다. ", ["date"], "에 재개됩니다."],
   "848872c6a6fcce86": ["사용량 한도에 도달했습니다. ", ["date"], "에 초기화되었습니다."],
   "e071a7d8652e5d25": ["사용량 한도에 도달했습니다. ", ["date"], "에 초기화됩니다."],
@@ -13085,6 +13086,26 @@
       {
         "one": ["Tried to propose ", ["count"], " task"],
         "other": ["Tried to propose ", ["count"], " tasks"]
+      }
+    ]
+  ],
+  "69f0e2b3d49018c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " council review"],
+        "other": ["Recorded ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "5b2f6934bffad99e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " council review"],
+        "other": ["Tried to record ", ["count"], " council reviews"]
       }
     ]
   ],

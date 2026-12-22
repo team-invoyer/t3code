@@ -11,6 +11,8 @@ import * as Option from "effect/Option";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import { isMainSession } from "../accounts/threadQueryOptions.ts";
+import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { siteOrigin } from "../credentials/match.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
@@ -64,6 +66,7 @@ const make = Effect.gen(function* () {
   const tickets = yield* TicketService;
   const engine = yield* HarnessEngine;
   const cards = yield* HarnessCards;
+  const council = yield* CouncilStore;
   const credentials = yield* CredentialsService;
   const push = yield* Effect.serviceOption(HarnessPush);
 
@@ -289,6 +292,17 @@ const make = Effect.gen(function* () {
           project,
           note: "The owner sees a card and decides. Nothing is created until they click Create in Invoyer.",
         };
+      }),
+    ),
+    record_council_review: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread, code } = yield* caller();
+        if (!isMainSession(thread)) {
+          return yield* invalid(
+            "Only the ticket's coordinator records council reviews; a sub-session does not. Put the findings in your final report.",
+          );
+        }
+        return { ticketCode: code, ...(yield* council.record({ ...input, ticketCode: code })) };
       }),
     ),
     harness_credentials_fill: McpToolAccess.actsAsCaller((input) =>

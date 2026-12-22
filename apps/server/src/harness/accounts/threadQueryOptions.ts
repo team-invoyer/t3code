@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import { HarnessGate, HarnessGateError } from "../gate/HarnessGate.ts";
 import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
+import { withPlanReminder } from "./planReminder.ts";
 import { harnessQueryOptions } from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
@@ -26,6 +27,12 @@ export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues">): boole
   thread.lineage.workflowStep !== true &&
   // MCP-launched threads store `delegatedFrom: null` at runtime.
   thread.delegatedFrom == null &&
+  thread.workflowRun == null;
+
+/** Whether the thread's chat shows its plan: a side chat's or workflow step's panel does not. */
+const pinsPlan = (thread: Pick<ThreadFacts, "lineage" | "workflowRun">): boolean =>
+  thread.lineage.sideChat !== true &&
+  thread.lineage.workflowStep !== true &&
   thread.workflowRun == null;
 
 /** What the thread's shell says; the router fills in the inherited ticket and unattended runs. */
@@ -76,13 +83,14 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
     parents: threadParents(thread),
   });
   yield* onQueryPlaced({ threadId: thread.id, accountId: placement.accountId });
-  return yield* harnessQueryOptions(base, {
+  const options = yield* harnessQueryOptions(base, {
     token: placement.token,
     mainSession: isMainSession(thread),
     chrome: placement.needs.chrome,
     shell: router.value.agentShell,
     hostEnvironment,
   });
+  return pinsPlan(thread) ? withPlanReminder(options) : options;
 });
 
 /** The gate; in Harness mode a session without it is refused instead of running ungated. */

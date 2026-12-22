@@ -92,8 +92,18 @@ export const HarnessGateLogRow = Schema.Struct({
 });
 export type HarnessGateLogRow = typeof HarnessGateLogRow.Type;
 
+/** The notice of a thread that waits for an account to have room; the thread's id follows. */
+export const ACCOUNTS_DRY_TOPIC = "accounts_dry:";
+/** The one notice for every session that lost Claude in an outage. */
+export const CLAUDE_UNREACHABLE_TOPIC = "claude_unreachable";
+
+/** Whether a notice only informs: its sessions wait and go on without the owner. */
+export const isNoticeWithoutDecision = (noticeId: string) =>
+  noticeId === CLAUDE_UNREACHABLE_TOPIC || noticeId.startsWith(ACCOUNTS_DRY_TOPIC);
+
 /**
- * What else waits on the owner, read from the unit board, thread requests and connections.
+ * What else waits on the owner, read from the unit board, notices and connections; what a chat
+ * itself waits for is its next step (`harnessSessions.ts`).
  * Each opens its chat; nothing here acts.
  */
 export const HarnessWaitingServerItem = Schema.Union([
@@ -104,14 +114,6 @@ export const HarnessWaitingServerItem = Schema.Union([
     questions: Schema.Number,
     units: Schema.Array(Schema.String),
     threadId: Schema.String,
-  }),
-  /** A pending question or approval that asks for a sign-off token. */
-  Schema.Struct({
-    kind: Schema.Literal("signoff"),
-    signoff: Schema.Literals(["smoke-pass", "prod-smoke-pass", "push-confirm"]),
-    token: Schema.String,
-    threadId: Schema.String,
-    since: Schema.String,
   }),
   Schema.Struct({ kind: Schema.Literal("invoyerDisconnected") }),
   /** The Harness extension's native host is not connected: no smoke mirror, no 1Password fills. */
@@ -126,7 +128,7 @@ export const HarnessWaitingServerItem = Schema.Union([
   /**
    * Something Harness or an agent tells the owner (an agent's notify_user, every account out of
    * room). Agent-written text: clients render it as plain text. It stays until dismissed or
-   * withdrawn.
+   * withdrawn, one about a chat until the owner writes there or it starts a new turn.
    */
   Schema.Struct({
     kind: Schema.Literal("notice"),
@@ -152,7 +154,7 @@ export class HarnessWaitingError extends Schema.TaggedError<HarnessWaitingError>
   { operation: Schema.String, reason: HarnessWaitingErrorReason, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Waiting ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 
@@ -187,11 +189,8 @@ export const HarnessWaitingRpcs = RpcGroup.make(
     success: Schema.Array(HarnessGateLogRow),
     error: HarnessWaitingError,
   }),
-  /** `threadIds`: threads whose shell shows a pending request; only those are read. */
   Rpc.make(HARNESS_WAITING_WS_METHODS.items, {
-    payload: Schema.Struct({
-      threadIds: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
-    }),
+    payload: Schema.Struct({}),
     success: Schema.Array(HarnessWaitingServerItem),
     error: HarnessWaitingError,
   }),

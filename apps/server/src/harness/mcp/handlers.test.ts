@@ -21,6 +21,7 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import * as CouncilStore from "../council/CouncilStore.ts";
 import * as CredentialsService from "../credentials/CredentialsService.ts";
 import * as ExtensionBridge from "../credentials/extensionBridge.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
@@ -219,7 +220,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
       Layer.provide(InvoyerApi.layer.pipe(Layer.provideMerge(Layer.merge(http, host)))),
     ),
     Layer.succeed(HarnessEngine, engine.engine),
-    HarnessCards.layer.pipe(
+    Layer.merge(HarnessCards.layer, CouncilStore.layer).pipe(
       Layer.provideMerge(Layer.merge(baseLayer("t3-harness-mcp-"), NodeCrypto.layer)),
     ),
     credentials,
@@ -244,7 +245,8 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
       Effect.provideContext(context),
     );
   const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
-  return { call, requests, engine, cards };
+  const council = yield* CouncilStore.CouncilStore.pipe(Effect.provideContext(context));
+  return { call, requests, engine, cards, council };
 });
 
 const writes = (requests: ReadonlyArray<Seen>) => requests.filter((seen) => seen.method !== "GET");
@@ -494,4 +496,74 @@ describe("Resolver MCP tools", () => {
       }),
     );
   });
+
+  const COUNCIL_ROUND = {
+    target: "diff",
+    round: 1,
+    scores: [{ lens: "Security and data", score: 5 }],
+    findings: [
+      {
+        id: "F1",
+        severity: "High",
+        title: "Replayed webhook pays twice",
+        location: "PayoutService.php:88",
+        verdict: "rejected",
+        claim: "No idempotency key.",
+        reason: "The unique index on event_id refuses the second row.",
+      },
+    ],
+    diff: { files: 12, added: 640, removed: 80 },
+    tokens: 210_000,
+  } as const;
+
+  it.effect(
+    "record_council_review keeps one record per target and round of the caller's task",
+    () =>
+      Effect.gen(function* () {
+        const { call, council, requests } = yield* makeHarness();
+        const first = yield* call("record_council_review", COUNCIL_ROUND);
+        assert.deepStrictEqual(first, { ticketCode: "INVR-595", replaced: false, textsCut: 0 });
+        yield* call("record_council_review", { ...COUNCIL_ROUND, target: "plan" });
+        const again = yield* call("record_council_review", {
+          ...COUNCIL_ROUND,
+          scores: [{ lens: "Security and data", score: 8 }],
+        });
+        assert.isTrue(again.replaced);
+        const [latest, plan, ...rest] = yield* council.list;
+        assert.deepStrictEqual(rest, []);
+        assert.strictEqual(plan!.target, "plan");
+        const { recordedAt: _recordedAt, ...kept } = latest!;
+        assert.deepStrictEqual(kept, {
+          ...COUNCIL_ROUND,
+          ticketCode: "INVR-595",
+          scores: [{ lens: "Security and data", score: 8 }],
+          findings: [{ ...COUNCIL_ROUND.findings[0], commit: null }],
+        });
+        // It is the app's own record: Invoyer hears nothing.
+        assert.deepStrictEqual(requests, []);
+      }),
+  );
+
+  it.effect(
+    "record_council_review refuses a sub-session, a session without a task and bad input",
+    () =>
+      Effect.gen(function* () {
+        const { call, council } = yield* makeHarness();
+        const child = yield* call("record_council_review", COUNCIL_ROUND, CHILD);
+        assert.strictEqual(child._tag, "OrchestratorMcpFailure");
+        assert.match(String(child.message), /coordinator/);
+        const free = yield* call("record_council_review", COUNCIL_ROUND, FREE);
+        assert.match(String(free.message), /no Invoyer task code/);
+        const finding = COUNCIL_ROUND.findings[0];
+        for (const wrong of [
+          { scores: [{ lens: "Correctness", score: 11 }] },
+          { round: 0 },
+          { findings: Array.from({ length: 101 }, () => finding) },
+        ]) {
+          const refused = yield* call("record_council_review", { ...COUNCIL_ROUND, ...wrong });
+          assert.isUndefined(refused.ticketCode);
+        }
+        assert.deepStrictEqual(yield* council.list, []);
+      }),
+  );
 });

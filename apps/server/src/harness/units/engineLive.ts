@@ -7,24 +7,29 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   MessageId,
+  RunId,
   ThreadId,
   isListedThreadLineage,
   ProviderDriverKind,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
+import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import { CONTINUE_PROMPT, cutRunStanding } from "../../orchestration-v2/RestartContinuation.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
@@ -178,7 +183,8 @@ export const make = Effect.gen(function* () {
 
   return HarnessEngine.of({
     sendMessage: Effect.fn("HarnessEngine.sendMessage")(function* (input) {
-      yield* send(input.threadId, input.text, input.kind);
+      // An agent's message can't carry this label (`withMessageSenderNote`).
+      yield* send(input.threadId, `[Resolver: app note] ${input.text}`, input.kind);
     }),
 
     reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {
@@ -275,9 +281,17 @@ export const make = Effect.gen(function* () {
       );
     }),
 
-    notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (item) {
+    notifyOwner: Effect.fn("HarnessEngine.notifyOwner")(function* (input) {
+      const chat =
+        input.nameChat === true && input.threadId !== null
+          ? yield* threads
+              .getThreadShell(ThreadId.make(input.threadId))
+              .pipe(Effect.orElseSucceed(() => null))
+          : null;
+      const item = chat === null ? input : { ...input, title: `${input.title}: ${chat.title}` };
       yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
-      if (Option.isSome(push)) {
+      // Sessions an outage cut off go on by themselves, and offline no alert leaves this Mac.
+      if (Option.isSome(push) && item.topic !== CLAUDE_UNREACHABLE_TOPIC) {
         yield* push.value.alert(
           pushAlert("waiting", {
             title: item.title,
@@ -292,6 +306,60 @@ export const make = Effect.gen(function* () {
 
     withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {
       yield* notices.withdraw(topic).pipe(Effect.mapError(failWith("withdrawOwnerNotice")));
+    }),
+
+    cutStanding: Effect.fn("HarnessEngine.cutStanding")(function* (cut) {
+      return yield* cutRunStanding(
+        threads.getThreadRecords,
+        ThreadId.make(cut.threadId),
+        RunId.make(cut.runId),
+      ).pipe(Effect.mapError(failWith("cutStanding")));
+    }),
+
+    lastFailedRun: Effect.fn("HarnessEngine.lastFailedRun")(function* (threadId) {
+      const { runs } = yield* threads
+        .getThreadRecords(ThreadId.make(threadId), ["runs"])
+        .pipe(Effect.mapError(failWith("lastFailedRun")));
+      const latest = latestExecutedRun(runs);
+      return latest?.status === "failed" ? latest.id : null;
+    }),
+
+    // Its ids come from the run, so asking again after a restart sends no second message. The
+    // orchestrator refuses it once the thread was stopped, closed or moved on.
+    continueCut: Effect.fn("HarnessEngine.continueCut")(function* ({ threadId, runId }, reason) {
+      const text =
+        reason === "limit"
+          ? CONTINUE_AFTER_LIMIT
+          : `The connection to Claude was lost and is back. ${CONTINUE_PROMPT}`;
+      yield* orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`harness:cut:${runId}`),
+          threadId: ThreadId.make(threadId),
+          messageId: MessageId.make(`message:harness:cut:${runId}`),
+          text,
+          notification: {
+            source: { kind: "system" },
+            outcome: "updated",
+            summary:
+              reason === "limit"
+                ? "An account has room and this turn goes on"
+                : "The connection to Claude is back and this turn goes on",
+            detail: text,
+          },
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+          restartContinuationOfRunId: RunId.make(runId),
+        })
+        .pipe(Effect.asVoid, Effect.mapError(failWith("continueCut")));
+    }),
+
+    releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* ({ threadId, runId }) {
+      yield* orchestrator
+        .recoverDelegatedTask(ThreadId.make(threadId), { sourceRunId: RunId.make(runId) })
+        .pipe(Effect.mapError(failWith("releaseCut")));
     }),
 
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {

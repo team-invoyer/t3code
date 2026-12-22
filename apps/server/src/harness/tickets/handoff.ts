@@ -5,6 +5,8 @@
  */
 import type { TicketHandoff, TicketHandoffBlock } from "@t3tools/contracts/tickets";
 
+import { parksNothing } from "../units/board.ts";
+
 const MAX_INPUT = 300_000;
 const MAX_BLOCKS = 600;
 const MAX_BLOCK_CHARS = 2_000;
@@ -49,16 +51,17 @@ export function parseHandoff(html: string | null): TicketHandoff {
   const next = valueAfter(state, "NEXT ACTION");
   return {
     blocks: all,
-    parked: listAfter("Parked Questions"),
+    parked: listAfter("Parked Questions").filter((entry) => !parksNothing(entry)),
     deviations: listAfter("Deviation Log"),
     nextAction: next === null || isNone(next) ? null : next,
     authorizationConfirmed: CONFIRMED.test(valueAfter(state, "Authorization") ?? ""),
   };
 }
 
-// "Confirmed …", "Coding-start confirmed …" or "Coding-start confirmation: Confirmed …"; never the
-// template's "[Coding-start confirmation: Confirmed / Pending / Unknown]".
-const CONFIRMED = /^(?:coding-start\s+(?:confirmation\s*:\s*)?)?confirmed\b/iu;
+// "Confirmed …", "Coding-start confirmed …" or "Coding-start confirmation[:] Confirmed …"; never the
+// template's "Coding-start confirmation: Confirmed / Pending / Unknown".
+const CONFIRMED =
+  /^(?:coding-start\s+(?:confirmation\s*[:\u2013\u2014-]?\s*)?)?confirmed\b(?!\s*\/)/iu;
 
 function valueAfter(blocks: ReadonlyArray<TicketHandoffBlock>, label: string): string | null {
   for (const block of blocks) {

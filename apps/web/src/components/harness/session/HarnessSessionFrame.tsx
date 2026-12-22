@@ -1,27 +1,28 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useSearch } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { use, useState, type ReactNode } from "react";
 
 import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
 import { cn } from "~/lib/utils";
 
+import { useChatStep } from "../steps/nextSteps";
 import { TicketRail } from "../ticket/TicketRail";
 import "./harnessSession.css";
 import { SessionHeader, type SessionTab } from "./SessionHeader";
-import { SessionTestingRun } from "./SessionTestingRun";
+import { SessionQuestionsTab, type SessionQuestionsTabId } from "./SessionQuestionsTab";
 import { ShippingBar } from "./ShippingBar";
 import {
   deliveryStage,
+  useAnswerBox,
   useHarnessSession,
-  useSessionMerge,
-  useSessionTestingRun,
+  useThreadMerge,
   useSessionTicket,
   type HarnessSessionInfo,
-  type MergeOutcome,
   type SessionTicket,
+  type ThreadMerge,
 } from "./sessionData";
-import type { TestingRun } from "./testingRun";
 
 /**
  * Paper G4: Harness chrome around T3's thread view. `children` (the ChatView) keeps one tree
@@ -35,16 +36,24 @@ export function HarnessSessionFrame({
   readonly children: ReactNode;
 }) {
   const session = useHarnessSession(threadRef);
-  const ticket = useSessionTicket(session);
-  const testingRun = useSessionTestingRun(threadRef, session);
-  const merge = useSessionMerge(threadRef, session);
+  const background = use(BackgroundThreadContext);
+  const hidden = use(HiddenThreadContext);
+  const ticket = useSessionTicket(threadRef, session, !background && !hidden);
+  const answerBox = useAnswerBox(threadRef, session);
+  const step = useChatStep(session === null ? null : threadRef)?.step;
+  const merge = useThreadMerge(session === null ? null : threadRef);
+  const startTab = useSearch({ strict: false, select: (search) => search.sessionTab });
   return (
     <HarnessSessionView
       viewKey={threadRef === null ? null : scopedThreadKey(threadRef)}
       session={session}
       ticket={ticket}
-      testingRun={testingRun}
-      merge={merge}
+      answerBox={answerBox}
+      startTab={startTab}
+      renderQuestions={(tab) =>
+        threadRef === null ? null : <SessionQuestionsTab threadRef={threadRef} tab={tab} />
+      }
+      merge={step?.kind === "ask" && step.canMerge ? merge : null}
     >
       {children}
     </HarnessSessionView>
@@ -55,27 +64,31 @@ export function HarnessSessionView({
   viewKey: key,
   session,
   ticket,
-  testingRun,
+  answerBox,
+  startTab,
+  renderQuestions,
   merge,
   children,
 }: {
   readonly viewKey: string | null;
   readonly session: HarnessSessionInfo | null;
   readonly ticket: SessionTicket;
-  readonly testingRun: TestingRun | null;
-  readonly merge: (() => Promise<MergeOutcome>) | null;
+  /** The composer holds an open question, so Interview keeps it on screen. */
+  readonly answerBox: boolean;
+  /** The tab a link opened the session on; it applies once. */
+  readonly startTab: SessionTab | undefined;
+  readonly renderQuestions: (tab: SessionQuestionsTabId) => ReactNode;
+  readonly merge: ThreadMerge | null;
   readonly children: ReactNode;
 }) {
   const detail = ticket.ticket;
-  const [view, setView] = useState<{ key: string | null; tab: SessionTab; rail: boolean }>({
-    key,
-    tab: "chat",
-    rail: true,
-  });
-  const current = view.key === key ? view : { key, tab: "chat" as const, rail: true };
+  const opened = { key, startTab, tab: startTab ?? ("chat" as SessionTab), rail: true };
+  const [view, setView] = useState(opened);
+  const current =
+    view.key === key && (startTab === undefined || startTab === view.startTab) ? view : opened;
   const tab = session ? current.tab : "chat";
   // The chat stays mounted under another tab, so its keys must not answer or send unseen.
-  const chatHidden = tab !== "chat";
+  const chatHidden = tab === "smoke" || (tab === "interview" && !answerBox);
   const background = use(BackgroundThreadContext) || chatHidden;
   const hidden = use(HiddenThreadContext) || chatHidden;
   const railShown = session !== null && current.rail && tab !== "smoke";
@@ -102,27 +115,33 @@ export function HarnessSessionView({
           session && "overflow-hidden rounded-xl bg-card",
         )}
       >
-        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", chatHidden && "hidden")}>
-          {session?.pullRequest && detail !== null ? (
-            <ShippingBar stage={detail.stage} pullRequest={session.pullRequest} merge={merge} />
-          ) : null}
-          <BackgroundThreadContext value={background}>
-            <HiddenThreadContext value={hidden}>{children}</HiddenThreadContext>
-          </BackgroundThreadContext>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className={tab === "chat" ? "contents" : "hidden"}>
+            {session?.pullRequest && detail !== null ? (
+              <ShippingBar
+                key={`${key} ${session.pullRequest.number}`}
+                stage={detail.stage}
+                pullRequest={session.pullRequest}
+                merge={merge}
+              />
+            ) : null}
+          </div>
+          {tab === "chat" ? null : renderQuestions(tab)}
+          <div
+            className={cn(
+              "flex min-w-0 flex-col",
+              tab === "interview"
+                ? "max-h-[70%] shrink-0 overflow-y-auto border-t border-border"
+                : "min-h-0 flex-1",
+              chatHidden && "hidden",
+            )}
+            data-harness-session-chat=""
+          >
+            <BackgroundThreadContext value={background}>
+              <HiddenThreadContext value={hidden}>{children}</HiddenThreadContext>
+            </BackgroundThreadContext>
+          </div>
         </div>
-        {session && tab === "smoke" && testingRun !== null ? (
-          <SessionTestingRun run={testingRun} />
-        ) : null}
-        {session && tab === "smoke" && testingRun === null ? (
-          <p className="m-auto text-xs text-label-secondary">
-            <T>No testing run for this session yet.</T>
-          </p>
-        ) : null}
-        {session && tab === "interview" ? (
-          <p className="m-auto text-xs text-label-secondary" data-harness-interview="">
-            <T>The interview view arrives in a later update. Questions still show in Chat.</T>
-          </p>
-        ) : null}
         {railShown ? (
           detail === null || ticket.onPost === null ? (
             <aside className="flex w-80 shrink-0 flex-col border-l border-border p-4 text-xs">

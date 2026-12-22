@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import { AuthAccessWriteScope } from "@t3tools/contracts";
 import { HARNESS_PUSH_WS_METHODS, type HarnessPushDevice } from "@t3tools/contracts/harnessPush";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -298,5 +299,10 @@ describe("alertFor", () => {
     assert.isNull(alertFor(run("failed", "node-1"), shell()));
     assert.isNull(alertFor(run("completed"), shell()));
     assert.isNull(alertFor(run("failed"), shell({ archivedAt: "2026-12-19T00:00:00Z" })));
+    // Cut off from Claude, it goes on by itself; the outage has one notice of its own.
+    assert.isNull(alertFor(run("failed"), shell({ lastErrorCode: WAITS_FOR_PROVIDER_CODE })));
+    // Refused for a limit with nothing waiting, it ended.
+    const limited = shell({ lastErrorClass: "usage_limit", lastErrorCode: "api_error" });
+    assert.strictEqual(alertFor(run("failed"), limited)?.kind, "sessionFailed");
   });
 });

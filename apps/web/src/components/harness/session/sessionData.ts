@@ -1,12 +1,17 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
-import type { TicketComment } from "@t3tools/contracts/tickets";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import type {
+  EnvironmentId,
+  PullRequestState,
+  ScopedThreadRef,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
+import { ownPullRequest, type TicketComment } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import {
   useProject,
   useQuietThreadProjection,
@@ -16,14 +21,17 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "~/state/vcs";
 
+import { isSubSession, ticketCodeOf } from "../shell/sidebarSessions";
 import type { PostOutcome } from "../ticket/TicketRail";
 import {
   ticketCommentsQuery,
   ticketDetailQuery,
   ticketMergePullRequest,
+  ticketPullRequestHead,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
-import { sessionTestingRun, type AskedQuestions, type TestingRun } from "./testingRun";
+import { followedTicketAtom } from "./followedTicket";
+import { codeInTitle, titleWithoutCode } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -31,7 +39,10 @@ export interface HarnessSessionInfo {
   readonly environmentId: EnvironmentId;
   readonly ticketCode: string;
   readonly ticketTitle: string;
-  /** The worktree's branch, or the project folder's current one for a session that runs there. */
+  /**
+   * The worktree's branch; for a session in the project folder its open pull request's, else the
+   * folder's current one.
+   */
   readonly branch: string | null;
   readonly pullRequest: {
     readonly number: number;
@@ -41,15 +52,39 @@ export interface HarnessSessionInfo {
   } | null;
 }
 
-const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
 const NO_PULL_REQUESTS: never[] = [];
 
-/** Reads the ticket code a Harness session puts first in its thread title. */
-function ticketFromThreadTitle(
-  title: string | null | undefined,
-): { readonly code: string; readonly title: string } | null {
-  const match = title ? TICKET_TITLE.exec(title.trim()) : null;
-  return match ? { code: match[1]!, title: match[2] ?? "" } : null;
+function shownPullRequest(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): HarnessSessionInfo["pullRequest"] {
+  const link = ownPullRequest(links);
+  return link === undefined
+    ? null
+    : {
+        number: link.number,
+        state: link.snapshot?.state ?? null,
+        headBranch: link.snapshot?.headBranch ?? null,
+        baseBranch: link.snapshot?.baseBranch ?? null,
+      };
+}
+
+/**
+ * The code of the ticket a session runs under: its Invoyer link, which the server checks before a
+ * merge, else its parent session's link. The owner can rename a session, so a title counts only
+ * when there is no link.
+ */
+function useSessionTicketCode(threadRef: ScopedThreadRef | null, title: string): string | null {
+  const own = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const parentId = useQuietThreadShellSelector(threadRef, (shell) =>
+    shell && isSubSession(shell) ? shell.lineage.parentThreadId : null,
+  );
+  const parents = useQuietThreadShellSelector(
+    threadRef === null || parentId === null
+      ? null
+      : scopeThreadRef(threadRef.environmentId, parentId),
+    (shell) => shell && ticketCodeOf(shell),
+  );
+  return own ?? parents ?? codeInTitle(title);
 }
 
 /**
@@ -77,31 +112,25 @@ function useProjectFolderStatus(threadRef: ScopedThreadRef | null) {
 
 /** The Harness ticket bound to a thread, or null when the thread has no ticket. */
 export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSessionInfo | null {
-  const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
+  const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title.trim() ?? "");
   const recordedBranch = useQuietThreadShellSelector(threadRef, (shell) => shell?.branch ?? null);
   const links = useQuietThreadShellSelector(
     threadRef,
     (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
   );
-  const ticket = ticketFromThreadTitle(title);
-  const folderStatus = useProjectFolderStatus(ticket === null ? null : threadRef);
-  const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
-  if (ticket === null || threadRef === null) return null;
-  const link = visibleThreadPullRequests(links).at(-1);
+  const ticketCode = useSessionTicketCode(threadRef, title);
+  const folderStatus = useProjectFolderStatus(ticketCode === null ? null : threadRef);
+  const pullRequest = shownPullRequest(links);
+  // Chats that share the folder switch it under each other; an open pull request's branch is its own.
+  const ownBranch = pullRequest?.state === "open" ? pullRequest.headBranch : null;
+  const branch = folderStatus === null ? recordedBranch : (ownBranch ?? folderStatus.refName);
+  if (ticketCode === null || threadRef === null) return null;
   return {
     environmentId: threadRef.environmentId,
-    ticketCode: ticket.code,
-    ticketTitle: ticket.title,
+    ticketCode,
+    ticketTitle: titleWithoutCode(title, ticketCode),
     branch,
-    pullRequest:
-      link === undefined
-        ? null
-        : {
-            number: link.number,
-            state: link.snapshot?.state ?? null,
-            headBranch: link.snapshot?.headBranch ?? null,
-            baseBranch: link.snapshot?.baseBranch ?? null,
-          },
+    pullRequest,
   };
 }
 
@@ -124,12 +153,22 @@ const IDLE = Atom.make(AsyncResult.initial<never, never>()).pipe(
  * The session's ticket from Invoyer, through the same queries as the ticket detail page.
  * Takes null outside a Harness session so the frame keeps one shape and ChatView never remounts.
  */
-export function useSessionTicket(session: HarnessSessionInfo | null) {
+export function useSessionTicket(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+  onScreen: boolean,
+) {
   const query =
     session === null
       ? null
       : { environmentId: session.environmentId, input: { code: session.ticketCode } };
-  const detail = useAtomValue(query === null ? IDLE : ticketDetailQuery(query));
+  const detail = useAtomValue(
+    query === null || threadRef === null
+      ? IDLE
+      : onScreen
+        ? followedTicketAtom(threadRef, query.input.code)
+        : ticketDetailQuery(query),
+  );
   const commentsAtom = query === null ? IDLE : ticketCommentsQuery(query);
   const comments = useAtomValue(commentsAtom);
   const refreshComments = useAtomRefresh(commentsAtom);
@@ -147,7 +186,8 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
             : { kind: "not-confirmed", message: result.value.message };
         };
   return {
-    ticket: detail._tag === "Success" ? detail.value : null,
+    // A failed request keeps the last ticket it read.
+    ticket: AsyncResult.getOrElse(detail, () => null),
     ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
     comments:
       comments._tag === "Success"
@@ -162,58 +202,76 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
 
 export type SessionTicket = ReturnType<typeof useSessionTicket>;
 
-/** The thread's latest testing run, from the AskUserQuestion items the thread already carries. */
-export function useSessionTestingRun(
+/**
+ * True while the thread's composer holds a question the owner can answer. Under a maximized right
+ * panel the composer is out of sight and takes no clicks.
+ */
+export function useAnswerBox(
   threadRef: ScopedThreadRef | null,
   session: HarnessSessionInfo | null,
-): TestingRun | null {
+): boolean {
   const detail = useQuietThreadProjection(session === null ? null : threadRef);
-  if (detail === null) return null;
-  const { turnItems, runtimeRequests } = detail.projection;
-  const asked = turnItems.flatMap((item): AskedQuestions[] =>
-    item.type === "user_input_request"
-      ? [
-          {
-            requestId: item.requestId,
-            askedAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
-            questions: item.questions,
-          },
-        ]
-      : [],
-  );
-  if (asked.length === 0) return null;
-  return sessionTestingRun(
-    asked,
-    runtimeRequests.map((request) => ({
-      id: request.id,
-      status: request.status,
-      resolvedAt: request.resolvedAt === null ? null : DateTime.toEpochMillis(request.resolvedAt),
-      answers: request.answers,
-    })),
+  const covered = useRightPanelStore((state) => {
+    const panel = selectThreadRightPanelState(state.byThreadKey, threadRef);
+    return panel.isOpen && panel.maximized === true;
+  });
+  return (
+    detail !== null &&
+    !covered &&
+    derivePendingThreadRequests(detail.projection).userInputs.length > 0
   );
 }
 
-export type MergeOutcome =
-  | { readonly ok: true; readonly sha: string | null }
-  | { readonly ok: false; readonly message: string };
+interface Refused {
+  readonly ok: false;
+  readonly message: string;
+}
+export type HeadOutcome = { readonly ok: true; readonly headSha: string } | Refused;
+/** `told` is whether the chat got its note, without which it does not go on by itself. */
+export type MergeOutcome = { readonly ok: true; readonly told: boolean } | Refused;
 
-/** The owner's Merge click; null where this connection may not merge or the thread has no ticket. */
-export function useSessionMerge(
-  threadRef: ScopedThreadRef | null,
-  session: HarnessSessionInfo | null,
-): (() => Promise<MergeOutcome>) | null {
+export interface ThreadMerge {
+  readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
+  /** The commit this pull request stands at now. */
+  readonly readHead: (number: number) => Promise<HeadOutcome>;
+  /** Merges what the owner was shown; the server refuses anything else. */
+  readonly merge: (shown: {
+    readonly number: number;
+    readonly headSha: string;
+  }) => Promise<MergeOutcome>;
+}
+
+/**
+ * The owner's Merge click on a chat's pull request; null where this connection may not merge, or
+ * the chat has no pull request or no Invoyer link of its own, without which the server refuses.
+ */
+export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge | null {
   const allowed = useAtomValue(
-    ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
+    ticketMergePullRequest.permissionAtom(threadRef?.environmentId ?? null),
   );
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
-  if (!allowed || session === null || threadRef === null) return null;
-  return async () => {
-    const result = await merge({
-      environmentId: session.environmentId,
-      input: { code: session.ticketCode, threadId: threadRef.threadId },
-    });
-    return result._tag === "Success"
-      ? { ok: true, sha: result.value.sha }
-      : { ok: false, message: causeMessage(result.cause) };
+  const readHead = useAtomCommand(ticketPullRequestHead, { reportFailure: false });
+  const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const links = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
+  );
+  const pullRequest = shownPullRequest(links);
+  if (!allowed || code === null || pullRequest === null || threadRef === null) return null;
+  const { environmentId, threadId } = threadRef;
+  return {
+    pullRequest,
+    readHead: async (number) => {
+      const result = await readHead({ environmentId, input: { code, threadId, number } });
+      return result._tag === "Success"
+        ? { ok: true, headSha: result.value.headSha }
+        : { ok: false, message: causeMessage(result.cause) };
+    },
+    merge: async (shown) => {
+      const result = await merge({ environmentId, input: { code, threadId, ...shown } });
+      return result._tag === "Success"
+        ? { ok: true, told: result.value.told }
+        : { ok: false, message: causeMessage(result.cause) };
+    },
   };
 }

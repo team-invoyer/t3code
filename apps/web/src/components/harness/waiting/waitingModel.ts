@@ -6,11 +6,11 @@ import type {
   HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
 
-/** Ordered by what each item holds up: idle sessions first, setup last and outside the badge. */
-const WAITING_GROUPS = ["coding", "shipping", "bookkeeping", "setup"] as const;
+/** What waits beside the chats; none of it holds a chat up, so none is in the badge. */
+export const WAITING_GROUPS = ["bookkeeping", "setup"] as const;
 export type WaitingGroup = (typeof WAITING_GROUPS)[number];
 
-export const WAITING_FILTERS = ["all", "gates", "questions", "hours", "setup"] as const;
+export const WAITING_FILTERS = ["all", "chats", "bookkeeping", "setup"] as const;
 export type WaitingFilter = (typeof WAITING_FILTERS)[number];
 
 export type WaitingIcon =
@@ -38,46 +38,18 @@ export type WaitingAction =
 export interface WaitingItem {
   readonly id: string;
   readonly group: WaitingGroup;
-  readonly filter: Exclude<WaitingFilter, "all"> | null;
   readonly icon: WaitingIcon;
   readonly ticket: string | null;
   readonly title: string;
   readonly detail: string | null;
   /** ISO time it started waiting; null when the source does not say. */
   readonly since: string | null;
-  /** Sessions idle behind it: the age shows in warning colour. */
-  readonly urgent: boolean;
   readonly action: WaitingAction;
   /** A notice whose main action opens its chat: its own Dismiss button removes it. */
   readonly dismissNotice?: string;
 }
 
-export function visibleWaitingItems(
-  items: ReadonlyArray<WaitingItem>,
-  filter: WaitingFilter,
-): ReadonlyArray<WaitingItem> {
-  const sorted = WAITING_GROUPS.flatMap((group) => items.filter((item) => item.group === group));
-  return filter === "all" ? sorted : sorted.filter((item) => item.filter === filter);
-}
-
-export function waitingCounts(items: ReadonlyArray<WaitingItem>) {
-  const counts: Record<WaitingFilter, number> = {
-    all: items.length,
-    gates: 0,
-    questions: 0,
-    hours: 0,
-    setup: 0,
-  };
-  for (const item of items) if (item.filter !== null) counts[item.filter] += 1;
-  const setup = items.filter((item) => item.group === "setup").length;
-  const oldest = items.reduce<string | null>(
-    (min, item) => (item.since !== null && (min === null || item.since < min) ? item.since : min),
-    null,
-  );
-  return { counts, decisions: items.length - setup, setup, oldest };
-}
-
-/** What the server holds for this screen; thread requests and pull requests come from shells. */
+/** What the server holds for this screen beside the chats' next steps. */
 export interface HarnessWaitingServerData {
   readonly cards: ReadonlyArray<HarnessOwnerCard>;
   readonly settings: ReadonlyArray<HarnessSettingsCard>;

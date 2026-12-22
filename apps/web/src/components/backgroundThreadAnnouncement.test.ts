@@ -1,10 +1,12 @@
 import { RunId } from "@t3tools/contracts";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
   nextBackgroundThreadAnnouncement,
+  resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
 
 const firstRun = RunId.make("run-1");
@@ -99,4 +101,15 @@ describe("nextBackgroundThreadAnnouncement", () => {
       ]),
     ).toEqual([]);
   });
+});
+
+it("a failed run has no ending to announce while its session waits", () => {
+  const status = (lastErrorCode: string) =>
+    resolveBackgroundThreadRunStatus({
+      latestRun: { status: "failed" },
+      pendingBackgroundTasks: [],
+      source: { lastErrorCode },
+    });
+  expect(status("api_error")).toBe("failed");
+  expect(status(WAITS_FOR_PROVIDER_CODE)).toBeNull();
 });

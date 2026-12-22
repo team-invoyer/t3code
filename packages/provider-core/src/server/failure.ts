@@ -116,6 +116,7 @@ function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
   readonly category: string | undefined;
   readonly code?: string;
+  readonly class?: OrchestrationV2ProviderFailureClass;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
@@ -150,6 +151,16 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
             code: HARNESS_SETTINGS_PENDING_ERROR_CODE,
           };
+        // Raised by Resolver's account router: every account is at its usage limit.
+        case "AccountWait": {
+          const code = stringField(cause, "code");
+          return {
+            known: stringField(cause, "message"),
+            category: categoryMessage(),
+            class: "usage_limit",
+            ...(code === undefined ? {} : { code }),
+          };
+        }
         case "AcpModelSelectionError":
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
         case "ClaudeAppendSystemPromptFileError":
@@ -373,7 +384,7 @@ export function makeProviderFailure(input: {
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
-    class: input.class ?? "unknown",
+    class: curated.class ?? input.class ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),

@@ -1,3 +1,4 @@
+import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -58,6 +59,37 @@ describe("compactDynamicToolOutput", () => {
     const toolName = "mcp__t3-code__t3_widget_set";
     const wire = compactDynamicToolOutput({ content }, toolName);
     expect(homeWidgetIdFromToolItem({ toolName, output: wire })).toBe("home-widget:1");
+  });
+
+  it("keeps the event of a display tool, as stored and compacted again, up to its size limit", () => {
+    const event = {
+      type: "turn.wrapUp",
+      recap: "The card is built.",
+      ask: "Merge it?",
+      actions: [{ label: "Merge" }, { label: "Not now" }],
+    };
+    const stored = (value: object) => ({
+      content: JSON.stringify(value),
+      _meta: { "anthropic/tool": true },
+      structuredContent: value,
+    });
+    const { wrapUp } = CCD_TOOL_NAMES;
+    const wire = compactDynamicToolOutput(stored({ ok: true, event }), wrapUp);
+    expect(wire).toEqual({ ok: true, event });
+    expect(compactDynamicToolOutput(wire, wrapUp)).toEqual(wire);
+    const text = [{ type: "text", text: JSON.stringify({ ok: true, event }) }];
+    expect(compactDynamicToolOutput(text, wrapUp)).toEqual(wire);
+
+    expect(compactDynamicToolOutput(stored({ ok: false, event }), wrapUp)).toBeUndefined();
+    expect(compactDynamicToolOutput(stored({ ok: true, event: { type: "x" } }), wrapUp)).toBe(
+      undefined,
+    );
+    const huge = { ...event, recap: "界".repeat(6_000) };
+    expect(compactDynamicToolOutput(stored({ ok: true, event: huge }), wrapUp)).toBeUndefined();
+    // Any other tool may answer the same shape; it draws nothing, so it stays off the wire.
+    expect(
+      compactDynamicToolOutput(stored({ ok: true, event }), "mcp__docs__wrap_up"),
+    ).toBeUndefined();
   });
 
   it("keeps explicit envelope failure while dropping error text and arbitrary output", () => {
