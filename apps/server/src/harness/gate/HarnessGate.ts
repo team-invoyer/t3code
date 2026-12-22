@@ -15,6 +15,7 @@ import { ServerConfig } from "../../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
+import { confinable, confined, type WorkRoots } from "./confined.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 import {
   OWNER_SECRET,
@@ -51,6 +52,7 @@ export const HOOK_SECONDS = 3600;
 const PATIENCE_MS = 3590_000;
 const NO_ANSWER = "The owner did not answer in time, so the command was not run.";
 const LOG_ROWS = 200;
+const CONFINED = "It stays in the project, its worktrees and temp folders.";
 
 export type GateVerdict =
   | { readonly behavior: "allow" }
@@ -193,6 +195,10 @@ export class HarnessGate extends Context.Service<
       readonly threadId: string;
       readonly toolName: string;
       readonly toolInput: unknown;
+      /** The session's folder; work confined to it, its project's worktrees and temp is not asked. */
+      readonly cwd?: string | undefined;
+      /** Where its shell stands now, when that is not `cwd`. */
+      readonly shellCwd?: string | undefined;
       readonly ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>;
     }) => Effect.Effect<GateVerdict | undefined>;
     /** A new process of the session starts with no allowances. */
@@ -246,6 +252,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   readonly home: string;
   /** Append-only gate log file; none keeps it in memory. */
   readonly logFile?: string;
+  /** Where sessions' worktrees live, one folder per project. */
+  readonly worktreesDir: string;
+  /** `$TMPDIR` as sessions see it. */
+  readonly tempDir: string;
 }) {
   const ledger = yield* GateLedger;
   // one read-modify-write of a ledger at a time, so no owner's mark is lost
@@ -327,9 +337,33 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     });
   });
 
+  /** `undefined` when the session's folder holds the home folder: that is no project. */
+  const workRoots = (cwd: string, shellCwd = cwd): WorkRoots | undefined => {
+    const holds = (folder: string, inner: string) => {
+      const relative = path.relative(folder, inner);
+      return relative !== ".." && !relative.startsWith(`..${path.sep}`);
+    };
+    const folder = path.resolve(cwd);
+    if (holds(folder, input.home)) return undefined;
+    const worktrees = path.resolve(input.worktreesDir);
+    const project =
+      folder !== worktrees && holds(worktrees, folder)
+        ? path.relative(worktrees, folder).split(path.sep)[0]!
+        : path.basename(folder);
+    const roots = [folder, path.join(worktrees, project)];
+    const shell = path.resolve(shellCwd);
+    return {
+      cwd: roots.some((root) => holds(root, shell)) ? shell : undefined,
+      roots,
+      tempDir: input.tempDir,
+      home: input.home,
+    };
+  };
+
   const request = Effect.fn("HarnessGate.request")(function* (
     threadId: string,
     command: string,
+    roots: WorkRoots | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
     const secret = secretCommandRefusal(command);
@@ -343,6 +377,11 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     }
     const hits = gateHits(command);
     if (hits.length === 0) return undefined;
+    // the owner's ruling: work that stays in the project, its worktrees and temp is not asked
+    if (roots !== undefined && confinable(hits) && confined(command, roots)) {
+      yield* record({ threadId, command, hosts: [], status: "auto_allowed", reason: CONFINED });
+      return { behavior: "allow" } satisfies GateVerdict;
+    }
     const pairs = pairsOf(hits);
     const reason = destructive(command);
     let allowed = readsGitOnly(command, hits);
@@ -418,6 +457,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     threadId,
     toolName,
     toolInput,
+    cwd,
+    shellCwd,
     ask,
   }: Parameters<HarnessGate["Service"]["preToolUse"]>[0]) {
     {
@@ -467,7 +508,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         yield* record({ threadId, command, hosts: [], status: "refused", reason: secret });
         return { behavior: "deny", reason: secret } as const;
       }
-      return yield* request(threadId, command, ask);
+      return yield* request(
+        threadId,
+        command,
+        cwd === undefined ? undefined : workRoots(cwd, shellCwd),
+        ask,
+      );
     }
   });
 
@@ -560,6 +606,8 @@ export const layer = Layer.effect(
       sshSystem: "/etc/ssh",
       home,
       logFile: path.join(config.stateDir, "harness-gate-log.jsonl"),
+      worktreesDir: config.worktreesDir,
+      tempDir: (yield* HostProcess.Environment).TMPDIR ?? "/tmp",
     });
   }),
 ).pipe(Layer.provide(keychainLedgerLayer));

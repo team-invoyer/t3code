@@ -14965,7 +14965,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
 
         const harnessGateHook =
-          (gate: HarnessGate["Service"], threadId: string): HookCallback =>
+          (gate: HarnessGate["Service"], threadId: string, cwd: string | undefined): HookCallback =>
           (hookInput, toolUseId, { signal }) =>
             hookInput.hook_event_name !== "PreToolUse"
               ? Promise.resolve({})
@@ -14975,6 +14975,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       threadId,
                       toolName: hookInput.tool_name,
                       toolInput: hookInput.tool_input,
+                      cwd,
+                      shellCwd: hookInput.cwd,
                       ask: (question) =>
                         askGateOwner(question, toolUseId ?? hookInput.tool_use_id, signal).pipe(
                           Effect.catchCause(() =>
@@ -15827,7 +15829,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ...(accountQueryOptions.hooks?.PreToolUse ?? []),
                     {
                       matcher: HARNESS_GATE_MATCHER,
-                      hooks: [harnessGateHook(harnessGate.value, turnInput.threadId)],
+                      hooks: [
+                        harnessGateHook(
+                          harnessGate.value,
+                          turnInput.threadId,
+                          turnInput.runtimePolicy.cwd ?? undefined,
+                        ),
+                      ],
                       timeout: HARNESS_GATE_HOOK_SECONDS,
                     },
                   ],

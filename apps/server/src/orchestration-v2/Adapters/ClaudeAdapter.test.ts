@@ -1132,6 +1132,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             sshUser: NodePath.join(root, "ssh"),
             sshSystem: NodePath.join(root, "etc-ssh"),
             home: root,
+            worktreesDir: "/nowhere/worktrees",
+            tempDir: "/tmp",
           }),
         ),
       ),
@@ -11000,7 +11002,9 @@ describe("ClaudeAdapter Resolver gate", () => {
         makeGate({
           sshUser: NodePath.join(root, "ssh"),
           sshSystem: NodePath.join(root, "etc-ssh"),
-          home: root,
+          home: "/nowhere/home",
+          worktreesDir: "/nowhere/worktrees",
+          tempDir: "/tmp",
         }),
       ).pipe(Layer.provide(Layer.merge(memoryLedgerLayer, NodeServices.layer))),
     );
@@ -11078,6 +11082,10 @@ describe("ClaudeAdapter Resolver gate", () => {
       });
 
       assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
+      // The gate is told the session's folder, so work inside it raises no card.
+      assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+      });
     }).pipe(Effect.provide(withGate(root)));
   });
 
