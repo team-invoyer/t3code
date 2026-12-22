@@ -40,6 +40,12 @@ export interface OutsideChange {
   readonly says?: string;
 }
 
+const SENDS_ELSEWHERE = "It changes where git sends this project's code.";
+/** The values of git's own options, which stand before its command: `git -c a.b=c remote …`. */
+const GIT_VALUES = String.raw`(?:\S*[=/.]\S* )*`;
+/** The settings that say where a push goes. */
+const GIT_ADDRESS = String.raw`(?:(?:remote|url|include|includeif)\.|core\.(?:sshcommand|gitproxy)\b)`;
+
 /**
  * What plainly changes something that is no file: the program, what it is told, and the card's words.
  * What it is told reads as its words first, then its options: `gh pr merge 3 --squash`.
@@ -81,6 +87,15 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   ],
   [/^security$/, /^(add|create|delete|import|remove|set)\b/, "It changes your keychain."],
   [/^osascript$/, /^/, "It controls other apps on this Mac."],
+  [/^git$/, new RegExp(String.raw`^${GIT_VALUES}remote (add|set-url|rename)\b`), SENDS_ELSEWHERE],
+  [
+    /^git$/,
+    new RegExp(
+      String.raw`^${GIT_VALUES}config (?!(get|list)\b)(?!.* --get)(.* )?${GIT_ADDRESS}\S* ([^-]|.*--(unset|remove))`,
+      "is",
+    ),
+    SENDS_ELSEWHERE,
+  ],
 ];
 /** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
 const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
