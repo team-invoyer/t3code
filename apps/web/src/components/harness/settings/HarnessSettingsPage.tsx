@@ -1,6 +1,7 @@
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import type { HarnessPushSettings } from "@t3tools/contracts/settings";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -15,12 +16,15 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import {
+  getClientSettings,
   updateClientSettings,
   usePrimarySettings,
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
 import { HarnessPage } from "../accounts/HarnessParts";
@@ -426,7 +430,8 @@ function TextSettingRow(props: {
 
 function OnePasswordSection() {
   const gt = useGT();
-  const locale = useLocale();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const client = useHarnessSettingsClient();
   const [error, setError] = useState<string | null>(null);
   const opPath = usePrimarySettings((settings) => settings.harnessOpPath);
@@ -452,11 +457,13 @@ function OnePasswordSection() {
               <>
                 <StatusDot tone="success">
                   {gt`Unlocked until ${{
-                    time: new Intl.DateTimeFormat(locale, {
-                      weekday: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }).format(new Date(status.unlockedUntil)),
+                    time: formatUpcomingTimestamp(
+                      status.unlockedUntil,
+                      timestampFormat,
+                      undefined,
+                      undefined,
+                      m,
+                    ),
                   }}`}
                 </StatusDot>
                 <Button
@@ -502,18 +509,34 @@ function OnePasswordSection() {
 function NotificationsSection() {
   const gt = useGT();
   const mode = usePrimarySettings((settings) => settings.notificationMode);
-  const notify = mode === "notifications" || mode === "notifications-and-sound";
-  const sound = mode === "sound" || mode === "notifications-and-sound";
-  const set = (next: { notify: boolean; sound: boolean }) =>
+  const [refused, setRefused] = useState(false);
+  const save = (change: { notify?: boolean; sound?: boolean }) => {
+    // Read now, not at render: Sound can change while the browser's question is open.
+    const current = getClientSettings().notificationMode;
+    const notify = change.notify ?? hasDesktopNotifications(current);
+    const sound = change.sound ?? hasNotificationSound(current);
     void updateClientSettings({
-      notificationMode: next.notify
-        ? next.sound
+      notificationMode: notify
+        ? sound
           ? "notifications-and-sound"
           : "notifications"
-        : next.sound
+        : sound
           ? "sound"
           : "off",
     });
+  };
+  const switchPush = async (notify: boolean) => {
+    setRefused(false);
+    if (notify) {
+      // Browsers let a page ask only from a click. Some have no notifications, or refuse by throwing.
+      const permission = await settlePromise(() => Notification.requestPermission());
+      if (permission._tag === "Failure" || permission.value !== "granted") {
+        setRefused(true);
+        return;
+      }
+    }
+    save({ notify });
+  };
   return (
     <Section
       id="notifications"
@@ -526,17 +549,25 @@ function NotificationsSection() {
       >
         <Switch
           aria-label={gt`Push when something waits on you`}
-          checked={notify}
-          onCheckedChange={(checked) => set({ notify: checked, sound })}
+          checked={hasDesktopNotifications(mode)}
+          onCheckedChange={(checked) => void switchPush(checked)}
         />
       </Row>
       <Row label={gt`Sound`} note={gt`Play a sound with each push on this Mac.`}>
         <Switch
           aria-label={gt`Sound`}
-          checked={sound}
-          onCheckedChange={(checked) => set({ notify, sound: checked })}
+          checked={hasNotificationSound(mode)}
+          onCheckedChange={(checked) => save({ sound: checked })}
         />
       </Row>
+      {refused ? (
+        <p role="alert" className="py-2 text-destructive">
+          <T>
+            Notifications are blocked here. Allow them in your browser or system settings, then turn
+            this on again.
+          </T>
+        </p>
+      ) : null}
     </Section>
   );
 }

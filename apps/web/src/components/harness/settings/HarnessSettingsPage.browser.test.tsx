@@ -1,9 +1,12 @@
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 
-import { render } from "../../../../test/render";
+import { render, stubGlobal } from "../../../../test/render";
+import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { refreshProjects } from "../HarnessDataProviders";
 import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import { refreshWaitingItems } from "../waiting/harnessWaitingData";
@@ -126,5 +129,51 @@ describe("Resolver settings", () => {
     const result = await connectThenRefresh(async () => ({ _tag: "Success" }), refreshers);
     expect(result._tag).toBe("Success");
     expect(refreshed).toEqual(["projects", "waiting"]);
+  });
+
+  it("says how long 1Password stays unlocked in the chosen time format", () =>
+    expectTimeFormatFollowed(async () => {
+      await using _screen = await render(
+        <HarnessSettingsClientContext.Provider value={fakeClient()}>
+          <HarnessSettingsPage />
+        </HarnessSettingsClientContext.Provider>,
+      );
+      const unlocked = page.getByText(/Unlocked until/);
+      await expect.element(unlocked).toBeVisible();
+      return unlocked.element().textContent;
+    }));
+
+  // Browsers let a page ask only from a click, and no other reachable page asks.
+  it("turning on notifications asks the browser first and stays off when it refuses", async () => {
+    const off: ClientSettings = { ...DEFAULT_CLIENT_SETTINGS, notificationMode: "off" };
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    __setClientSettingsForTests(off);
+    let answer = Promise.withResolvers<NotificationPermission>();
+    const requestPermission = vi.fn(() => answer.promise);
+    using _notification = stubGlobal("Notification", { requestPermission });
+    await using _screen = await render(
+      <HarnessSettingsClientContext.Provider value={fakeClient()}>
+        <HarnessSettingsPage />
+      </HarnessSettingsClientContext.Provider>,
+    );
+    const push = page.getByRole("switch", { name: "Push when something waits on you" });
+
+    await userEvent.click(push);
+    answer.resolve("denied");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(push).not.toBeChecked();
+    expect(getClientSettings().notificationMode).toBe("off");
+
+    answer = Promise.withResolvers();
+    await userEvent.click(push);
+    // Sound switched while the browser's question is still open is kept.
+    await userEvent.click(page.getByRole("switch", { name: "Sound" }));
+    answer.resolve("granted");
+    await expect.element(push).toBeChecked();
+    expect(getClientSettings().notificationMode).toBe("notifications-and-sound");
+    expect(page.getByRole("alert").query()).toBeNull();
+    expect(requestPermission).toHaveBeenCalledTimes(2);
   });
 });
