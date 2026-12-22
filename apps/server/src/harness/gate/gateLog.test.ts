@@ -185,6 +185,25 @@ describe("openGateLog", () => {
     }).pipe(Effect.provide(memoryFiles(files, { readFileString: () => denied })));
   });
 
+  it.effect("a fault in reading or writing never fails the caller", () =>
+    Effect.gen(function* () {
+      const log = yield* openGateLog(FILE);
+      yield* log.append(row("ls"));
+      assert.deepStrictEqual(
+        log.recent().map(({ command }) => command),
+        ["ls"],
+      );
+      yield* log.trim;
+    }).pipe(
+      Effect.provide(
+        memoryFiles(new Map(), {
+          readFileString: () => Effect.die(new Error("read")),
+          writeFileString: () => Effect.die(new Error("write")),
+        }),
+      ),
+    ),
+  );
+
   it.effect("remembers since when hook refusals are counted, past 30 days and a restart", () => {
     const files = new Map<string, string>();
     return Effect.gen(function* () {

@@ -118,7 +118,7 @@ export const openGateLog = Effect.fn("GateLog.open")(function* (file: string | u
       counted = counted.filter((row) => row.at >= oldest);
       return file === undefined ? [] : yield* trimFile(file, oldest);
     }).pipe(
-      Effect.catch((cause) =>
+      Effect.catchCause((cause) =>
         Effect.logWarning("Gate log trim failed", { cause }).pipe(
           Effect.map((): Array<StoredRow> => []),
         ),
@@ -133,10 +133,13 @@ export const openGateLog = Effect.fn("GateLog.open")(function* (file: string | u
     if (file === undefined) return;
     yield* encodeLine(row).pipe(
       Effect.flatMap((line) => fileSystem.writeFileString(file, `${line}\n`, { flag: "a" })),
-      Effect.catch((cause) => Effect.logWarning("Gate log write failed", { cause })),
     );
   });
-  const append = (entry: GateLogEntry) => lock.withPermits(1)(write(entry));
+  /** Never fails: the gate appends before it answers, and a fault here must not become its answer. */
+  const append = (entry: GateLogEntry) =>
+    lock
+      .withPermits(1)(write(entry))
+      .pipe(Effect.catchCause((cause) => Effect.logWarning("Gate log write failed", { cause })));
 
   for (const row of yield* trimRows) remember(row);
   if (hooksSince === undefined)
