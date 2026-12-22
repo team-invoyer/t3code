@@ -12,12 +12,15 @@ import { SmokeRunsView } from "./SmokeRunsView";
 const TREE = "8c41e02d5b7f";
 let requests = 0;
 
+/** What a session is called when not "KAS-042 — <session>". */
+const TITLES: Record<string, string> = { loose: "KAS-042 loose", going: "KAS-042-3 going" };
+
 /** One request of a session; no answer leaves it open. Later calls are later in time. */
 const ask = (session: string, question: string, answer?: string): HarnessAskedQuestions => {
   requests += 1;
   return {
     threadId: ThreadId.make(session),
-    threadTitle: session === "loose" ? "KAS-042 loose" : `KAS-042 — ${session}`,
+    threadTitle: TITLES[session] ?? `KAS-042 — ${session}`,
     ticketCode: session === "loose" ? null : "KAS-042",
     requestId: RuntimeRequestId.make(`request-${requests}`),
     status: answer === undefined ? "pending" : "answered",
@@ -67,7 +70,7 @@ describe("Testing runs", () => {
       ["aaaaaaaa", "KAS-042waiting", "1 of 2", "Step 2 waits on you"],
       ["11111111", "No ticketKAS-042 loose", "1 of 1", "You confirmed production"],
       ["ffffffff", "KAS-042unsigned", "1 of 1", "Not confirmed yet"],
-      ["eeeeeeee", "KAS-042going", "1 of 3", "Not finished"],
+      ["eeeeeeee", "KAS-042KAS-042-3 going", "1 of 3", "Not finished"],
       ["dddddddd", "KAS-042broken", "1 of 2", "Feedback"],
       ["cccccccc", "KAS-042declined", "1 of 1", "You did not confirm"],
       ["bbbbbbbb", "KAS-042signed", "1 of 1", "You confirmed"],

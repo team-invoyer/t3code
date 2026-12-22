@@ -25,7 +25,7 @@ import {
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
-import { LEADING_SEPARATOR } from "./testingRun";
+import { titleWithoutCode } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -52,9 +52,7 @@ function ticketFromThreadTitle(
 ): { readonly code: string; readonly title: string } | null {
   const text = title?.trim() ?? "";
   const code = TICKET_CODE.exec(text)?.[0];
-  return code === undefined
-    ? null
-    : { code, title: text.slice(code.length).replace(LEADING_SEPARATOR, "") };
+  return code === undefined ? null : { code, title: titleWithoutCode(text, code) };
 }
 
 /**

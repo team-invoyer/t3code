@@ -51,7 +51,14 @@ export function parseStepToken(
 }
 
 /** What agents put between a token or ticket code and the text after it. */
-export const LEADING_SEPARATOR = /^[\s·:—–-]+/;
+const LEADING_SEPARATOR = /^[\s·:—–-]+/;
+
+/** A session title without the ticket code it starts with; INVR-1 starts neither INVR-12 nor INVR-1-3. */
+export function titleWithoutCode(title: string, code: string | null): string {
+  if (code === null || !title.startsWith(code)) return title;
+  const rest = title.slice(code.length);
+  return /^(?:\w|-\d)/.test(rest) ? title : rest.replace(LEADING_SEPARATOR, "");
+}
 
 const stepTitle = (question: string) =>
   question.replace(STEP_TOKEN, "").replace(LEADING_SEPARATOR, "").split("\n")[0]!.trim();

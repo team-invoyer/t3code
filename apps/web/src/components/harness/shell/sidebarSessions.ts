@@ -14,6 +14,8 @@ import {
 } from "@t3tools/contracts";
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 
+import { titleWithoutCode } from "../session/testingRun";
+
 type Shell = EnvironmentThreadShell;
 type Shells = ReadonlyArray<Shell>;
 export type OwnerRequest = NonNullable<ReturnType<typeof resolveThreadRequest>>;
@@ -144,10 +146,8 @@ export function sidebarSessions(shells: Shells): ReadonlyArray<SidebarCoordinato
       if (head === undefined) return [];
       const row = (shell: Shell): SidebarSession => ({
         threadRef: scopeThreadRef(shell.environmentId, shell.id),
-        title:
-          code !== null && shell.title.startsWith(`${code} `)
-            ? shell.title.slice(code.length + 1)
-            : shell.title,
+        // Only the head's row shows the code, so a sub-session named by it alone keeps its name.
+        title: titleWithoutCode(shell.title, code) || (shell === head ? "" : shell.title),
         state: stateOf(shell),
         waiting: waits.has(shell),
       });
