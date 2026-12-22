@@ -152,12 +152,15 @@ function curatedCauseMessages(cause: unknown): {
             code: HARNESS_SETTINGS_PENDING_ERROR_CODE,
           };
         // Raised by Resolver's account router: every account is at its usage limit.
-        case "AccountWait":
+        case "AccountWait": {
+          const code = stringField(cause, "code");
           return {
             known: stringField(cause, "message"),
             category: categoryMessage(),
             class: "usage_limit",
+            ...(code === undefined ? {} : { code }),
           };
+        }
         case "AcpModelSelectionError":
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
         case "ClaudeAppendSystemPromptFileError":

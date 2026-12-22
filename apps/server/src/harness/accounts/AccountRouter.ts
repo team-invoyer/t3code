@@ -12,6 +12,7 @@ import * as Semaphore from "effect/Semaphore";
 import { ServerConfig } from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import * as Keychain from "./keychain.ts";
 import { writeAgentShell, type AgentShell } from "./queryOptions.ts";
@@ -120,12 +121,23 @@ const MAIN: Account = {
 };
 const initialState: State = { accounts: [MAIN], placements: {}, unattended: [], waits: {} };
 
+/** What the chat says of a turn refused for a limit while its session waits. */
+export const LIMIT_WAIT_MESSAGE =
+  "Claude usage limit reached. This session waits and continues by itself once an account has room.";
+
 export class AccountWait extends Schema.TaggedError<AccountWait>()("AccountWait", {
   /** Epoch seconds when an account might take the session again; null when unknown. */
   until: Schema.NullOr(Schema.Number),
+  /** The refused run is on hold and goes on by itself. */
+  onHold: Schema.optional(Schema.Boolean),
 }) {
   override get message(): string {
-    return "Every account that may run this session is out of usage.";
+    return this.onHold === true
+      ? LIMIT_WAIT_MESSAGE
+      : "Every account that may run this session is out of usage.";
+  }
+  get code(): string | undefined {
+    return this.onHold === true ? WAITS_FOR_PROVIDER_CODE : undefined;
   }
 }
 

@@ -4,6 +4,7 @@ import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,6 +56,37 @@ function failedThread(
 }
 
 describe("UsageLimitRecoveryCard", () => {
+  it.each([
+    [
+      "waits",
+      false,
+      "Usage limit reached. This session waits and continues by itself once an account has room.",
+    ],
+    [
+      "was stopped while it waited",
+      true,
+      "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+    ],
+  ])("says how a session that %s goes on", (_, latestRunStopRequested, text) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={
+            {
+              ...failedThread(null, WAITS_FOR_PROVIDER_CODE),
+              source: { latestRunStopRequested },
+            } as EnvironmentThreadShell
+          }
+          environmentId={"env-1" as EnvironmentId}
+        />,
+      ),
+    );
+    expect(container.textContent).toBe(text);
+  });
+
   // Older servers report ChatGPT sharing limits as provider errors and may store a reset.
   it.each([
     [CHATGPT_USAGE_LIMIT_CODE, "usage_limit", null, ["Manage usage"]],

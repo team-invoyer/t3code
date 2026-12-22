@@ -44,7 +44,7 @@ export const alertFor = (
     if (event.payload.status !== "failed" || event.payload.delegatedTaskId !== undefined) {
       return null;
     }
-    // It goes on by itself; the outage has one notice for every session it cut off.
+    // It goes on by itself; the outage and the empty accounts have notices of their own.
     if (shell.lastErrorCode === WAITS_FOR_PROVIDER_CODE) return null;
     return ticketedAlert("sessionFailed", shell);
   }

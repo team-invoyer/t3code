@@ -553,7 +553,12 @@ describe("v2 thread shell lists", () => {
   });
 
   it("shows a thread cut off from its provider as reconnecting, not as failed", () => {
-    const cutOff = (patch: { readonly latestRunStopRequested?: true } = {}) =>
+    const cutOff = (
+      patch: {
+        readonly latestRunStopRequested?: true;
+        readonly lastErrorClass?: "usage_limit";
+      } = {},
+    ) =>
       resolveThreadListStatus(
         presentThreadShell(environmentId, {
           ...v2ThreadShell,
@@ -568,6 +573,8 @@ describe("v2 thread shell lists", () => {
     expect(cutOff()).toBe("reconnecting");
     // Stopped, it no longer goes on by itself.
     expect(cutOff({ latestRunStopRequested: true })).toBe("failed");
+    // Claude answered, with a refusal: a limit stays a limit while its session waits.
+    expect(cutOff({ lastErrorClass: "usage_limit" })).toBe("limited");
   });
 
   it("asks for input while the agent waits on work only the user can finish", () => {
