@@ -303,15 +303,10 @@ export function gateHits(command: string): Array<GateHit> {
     values: new Map(),
     hits: [],
     reads: 0,
-    runsFetched: RUNS_FETCHED.test(command),
   };
   scan(command, 0, reading);
   return reading.hits;
 }
-
-/** A shell, or an interpreter without a program of its own, which may run what was fetched. */
-const RUNS_FETCHED =
-  /(?:^|[\s;|&(/])(?:(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?=[\s;|&)]|$)|(?:python[0-9.]*|node|ruby|perl|php)\s*(?:-\s*)?(?:[;|&\n)]|$))|(?:^|[;|&(\n])\s*\.\s/;
 
 /** What each variable is given in the command's own text; one that holds `$` is not known. */
 type Values = Map<string, Set<string>>;
@@ -319,7 +314,6 @@ type Values = Map<string, Set<string>>;
 interface Reading {
   readonly values: Values;
   readonly hits: Array<GateHit>;
-  readonly runsFetched: boolean;
   reads: number;
 }
 
@@ -536,7 +530,7 @@ function run(
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
-    hosts.push(...webReach(tool, args, reading.runsFetched));
+    hosts.push(...webReach(tool, args));
   } else if (["nc", "ncat", "netcat", "telnet", "ftp", "lftp"].includes(tool) && place.strict) {
     hosts.push(...rawNetwork(tool, args));
   } else if ((tool === "terraform" || tool === "tofu") && place.strict) {
@@ -812,6 +806,8 @@ function dockerReach(args: ReadonlyArray<string>, hosts: Array<string | null>): 
 function webHost(arg: string): Reach {
   const rest = splitOnce(arg, "://")?.[1] ?? arg;
   const authority = rest.split(/[/?#]/)[0] ?? "";
+  // `http :3000` is this Mac
+  if (authority.startsWith(":")) return undefined;
   const host = remoteHost(authority, true);
   return host !== null && isLocal(host) ? undefined : host;
 }
@@ -827,75 +823,29 @@ function looksLikeAddress(arg: string): boolean {
   );
 }
 
-/**
- * curl, wget and HTTPie read freely from a server that is written out. A request that sends data, one
- * whose answer a shell may run, and one whose server cannot be worked out are hits.
- */
-function webReach(
-  tool: string,
-  args: ReadonlyArray<string>,
-  runsFetched: boolean,
-): Array<string | null> {
-  const httpie = tool !== "curl" && tool !== "wget";
-  const sends = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
-  let writes = runsFetched;
+/** The servers curl, wget and HTTPie are given. */
+function webReach(tool: string, args: ReadonlyArray<string>): Array<string | null> {
   let unknown = false;
   const addresses: Array<string> = [];
   const perhaps: Array<string> = [];
-  let at = 0;
-  const value = () => args[at++] ?? "";
-  const longSends = [
-    "--data",
-    "--form",
-    "--upload-file",
-    "--json",
-    "--post-data",
-    "--post-file",
-    "--body-data",
-    "--body-file",
-  ];
-  while (at < args.length) {
+  for (let at = 0; at < args.length; at++) {
     const arg = args[at]!;
-    at += 1;
-    if (/^(-\w*X|--request|--method)$/.test(arg)) writes ||= sends(value());
-    else if (arg.startsWith("--request=") || arg.startsWith("--method="))
-      writes ||= sends(splitOnce(arg, "=")?.[1] ?? "");
-    else if (arg.startsWith("-X") && !arg.startsWith("--")) writes ||= sends(arg.slice(2));
-    else if (arg === "-d" || arg === "-F" || arg === "-T") {
-      writes = true;
-      at += 1;
-    } else if (longSends.some((long) => arg.startsWith(long))) {
-      writes = true;
-      if (!arg.includes("=") && !arg.startsWith("--post-") && !arg.startsWith("--body-")) at += 1;
-    } else if (shortFlag(arg) && arg.length > 2 && /[dFT]$/.test(arg) && !httpie) {
-      writes = true;
-      at += 1;
-    } else if (shortFlag(arg) && arg.length > 2 && /^[dFT]/.test(arg.slice(1)) && !httpie) {
-      writes = true;
-    } else if (WEB_VALUE_OPTIONS.includes(arg)) at += 1;
+    if (WEB_VALUE_OPTIONS.includes(arg) || /^-[^\WXdFT]+[XdFT]$/.test(arg)) at += 1;
     else if (startsWithDash(arg)) {
       // another option
-    } else if (httpie && !arg.includes("://") && /^[A-Z]+$/.test(arg)) writes ||= sends(arg);
-    else if (
-      httpie &&
-      !arg.includes("==") &&
-      (() => {
-        const name = splitOnce(arg, "=")?.[0];
-        return name !== undefined && name !== "" && !/[/?.]/.test(name);
-      })()
-    ) {
-      writes = true;
     } else if (looksLikeAddress(arg)) {
       // `--connect-timeout 2.5` is no address
-      if (arg.includes("://") || !startsWithDash(args[at - 2] ?? "")) addresses.push(arg);
+      if (arg.includes("://") || !startsWithDash(args[at - 1] ?? "")) addresses.push(arg);
       else perhaps.push(arg);
     } else if (/^[^/]*\$/.test(arg)) unknown = true;
   }
-  if (addresses.length === 0) addresses.push(...perhaps);
-  if (addresses.length === 0) return unknown || (writes && !runsFetched) ? [null] : [];
+  const given = addresses.length > 0 ? addresses : perhaps;
+  if (given.length === 0) return unknown ? [null] : [];
   const found: Array<string | null> = [];
-  for (const address of addresses) pushReach(found, webHost(address));
-  return writes ? found : found.filter((host) => host === null);
+  // what follows HTTPie's address is a header or a field
+  const asked = tool === "curl" || tool === "wget" ? given : given.slice(0, 1);
+  for (const address of asked) pushReach(found, webHost(address));
+  return found;
 }
 
 /** nc, telnet and ftp name their server as the first word that is not an option. */
