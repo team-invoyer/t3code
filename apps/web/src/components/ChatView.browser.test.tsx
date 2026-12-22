@@ -567,7 +567,7 @@ it("a ticket comment whose answer was lost reads as not confirmed", async () => 
     new TicketError({ operation: "postComment", reason: "rejected", detail: "Invoyer said no" }),
   );
   await post();
-  await expect.element(page.getByText(/^Not posted: .*Invoyer said no/u)).toBeVisible();
+  await expect.element(page.getByText("Not posted: Invoyer said no")).toBeVisible();
   await expect.element(box).toHaveValue("Quick question");
 });
 

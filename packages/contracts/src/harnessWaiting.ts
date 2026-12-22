@@ -154,7 +154,7 @@ export class HarnessWaitingError extends Schema.TaggedError<HarnessWaitingError>
   { operation: Schema.String, reason: HarnessWaitingErrorReason, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Waiting ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 

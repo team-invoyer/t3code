@@ -148,14 +148,14 @@ export const TicketErrorReason = Schema.Literals([
 ]);
 export type TicketErrorReason = typeof TicketErrorReason.Type;
 
-/** Nothing was written (or, for reads, nothing could be read). */
+/** Nothing was written (or, for reads, nothing could be read). `detail` is what the owner reads. */
 export class TicketError extends Schema.TaggedError<TicketError>()("TicketError", {
   operation: Schema.String,
   reason: TicketErrorReason,
   detail: Schema.String,
 }) {
   override get message(): string {
-    return `Ticket ${this.operation} failed: ${this.detail}`;
+    return this.detail;
   }
 }
 

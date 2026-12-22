@@ -11,7 +11,7 @@ import * as Result from "effect/Result";
 
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { type PullRequestError, PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import { visibleThreadPullRequests } from "../../sourceControl/threadPullRequests.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
@@ -23,6 +23,13 @@ const refuse = (detail: string, reason: TicketError["reason"] = "rejected") =>
 
 const changed = (number: number) =>
   refuse(`Pull request ${number} changed since you opened this. Look at it again.`);
+
+/** What the host answered, as a sentence and without the name of our operation. */
+const answerOf = (error: PullRequestError) =>
+  (error._tag === "PullRequestOperationError" ? error.detail : error.message).replace(
+    /[^.!?]$/u,
+    "$&.",
+  );
 
 const READ_LIMIT = "20 seconds";
 const MERGE_LIMIT = "1 minute";
@@ -53,9 +60,15 @@ const linkedPullRequest = Effect.fn("HarnessTickets.linkedPullRequest")(function
 });
 type Ref = Effect.Success<ReturnType<typeof linkedPullRequest>>;
 
+/**
+ * As its host has it now. GitHub's `summary` names no commit; `detail` does, and keeps its last
+ * answer for a minute.
+ */
 const readNow = Effect.fn("HarnessTickets.readPullRequest")(function* (ref: Ref) {
-  return yield* (yield* PullRequestService).summary(ref, { bypassCache: true }).pipe(
-    Effect.mapError((error) => refuse(error.message)),
+  const pullRequests = yield* PullRequestService;
+  return yield* pullRequests.invalidate({ reference: ref }).pipe(
+    Effect.andThen(pullRequests.detail({ ...ref, allowStale: false })),
+    Effect.mapError((error) => refuse(answerOf(error))),
     Effect.timeoutOrElse({
       duration: READ_LIMIT,
       orElse: () => Effect.fail(refuse(`${ref.host} did not answer in time.`, "unreachable")),
@@ -108,7 +121,7 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
   if (Result.isFailure(outcome) || Option.isNone(outcome.success)) {
     // The merge can have gone through without its answer: only the pull request itself tells.
     const reason = Result.isFailure(outcome)
-      ? outcome.failure.message
+      ? answerOf(outcome.failure)
       : `${host} did not answer in time.`;
     const now = yield* Effect.option(readNow(ref));
     if (Option.isNone(now)) {

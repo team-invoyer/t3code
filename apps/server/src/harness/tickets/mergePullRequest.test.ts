@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   AuthAccessWriteScope,
@@ -5,16 +7,24 @@ import {
   IssueTrackerKind,
   ProjectId,
   type PullRequestActionInput,
+  SourceControlProviderKind,
 } from "@t3tools/contracts";
 import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { driver as gitHubDriver } from "@t3tools/source-control-github/server/driver";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 
+import { makePullRequestServiceHarness } from "../../../testkit/PullRequestServiceHarness.ts";
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
@@ -48,6 +58,8 @@ const setup = (input: {
   readonly github?: (merged: Effect.Effect<void>, number: number) => Effect.Effect<void, Error>;
   /** The chat refuses this many notes. */
   readonly deaf?: number;
+  /** In place of the stand-in below. */
+  readonly pullRequests?: PullRequestService["Service"];
 }) => {
   const recorded = recordingEngine();
   const actions: Array<PullRequestActionInput> = [];
@@ -87,40 +99,213 @@ const setup = (input: {
           getThreadShell: () =>
             Effect.sync(() => live.chat && { ...shell(live.links), ...live.chat }),
         } as never),
-        Layer.succeed(PullRequestService, {
-          summary: () =>
-            Effect.suspend(() => live.reads).pipe(
-              Effect.map(() => ({ state: live.state, headSha: live.headSha })),
-              Effect.tap(Effect.yieldNow),
-            ),
-          runAction: (action: PullRequestActionInput) =>
-            Effect.suspend(() => {
-              actions.push(action);
-              const merged = Effect.sync(() => void (live.state = "merged"));
-              return input.github?.(merged, action.number) ?? merged;
-            }),
-          detail: () => Effect.succeed({ mergeCommitSha: "def456" }),
-        } as never),
+        Layer.succeed(
+          PullRequestService,
+          input.pullRequests ??
+            ({
+              invalidate: () => Effect.void,
+              detail: () =>
+                Effect.suspend(() => live.reads).pipe(
+                  Effect.map(() => ({
+                    state: live.state,
+                    headSha: live.headSha,
+                    mergeCommitSha: "def456",
+                  })),
+                  Effect.tap(Effect.yieldNow),
+                ),
+              runAction: (action: PullRequestActionInput) =>
+                Effect.suspend(() => {
+                  actions.push(action);
+                  const merged = Effect.sync(() => void (live.state = "merged"));
+                  return input.github?.(merged, action.number) ?? merged;
+                }),
+            } as never),
+        ),
       ),
     ),
   );
   const chat = { code: "INVR-595", threadId: "thread-coord" };
   const client = RpcTest.makeClient(TicketRpcs);
-  const mergeShown = (number: number) =>
+  const mergeShown = (number: number, headSha = "abc123") =>
     client.pipe(
-      Effect.flatMap((rpc) =>
-        rpc[M.ticketsMergePullRequest]({ ...chat, number, headSha: "abc123" }),
-      ),
+      Effect.flatMap((rpc) => rpc[M.ticketsMergePullRequest]({ ...chat, number, headSha })),
       Effect.provide(handlers),
     );
   const head = client.pipe(
     Effect.flatMap((rpc) => rpc[M.ticketsPullRequestHead]({ ...chat, number: 42 })),
     Effect.provide(handlers),
   );
-  return { recorded, actions, synced, live, merge: mergeShown(42), mergeShown, head };
+  const mergeAt = (headSha: string) => mergeShown(42, headSha);
+  return { recorded, actions, synced, live, merge: mergeShown(42), mergeShown, mergeAt, head };
 };
 
+/** Resolver's own GitHub code over a GitHub that, like the real one, sends only what a query names. */
+const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<string, unknown>>) {
+  const at = "2026-12-22T12:00:00Z";
+  const live = { pullRequest, refuses: false, merges: [] as Array<unknown> };
+  const node = () => ({
+    __typename: "PullRequest",
+    id: "PR_42",
+    number: 42,
+    title: "Greet two",
+    url: "https://github.com/team/app/pull/42",
+    body: "",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    reviewDecision: null,
+    latestReviews: { nodes: [] },
+    additions: 1,
+    deletions: 0,
+    changedFiles: 1,
+    createdAt: at,
+    updatedAt: at,
+    mergedAt: null,
+    mergeCommit: null,
+    mergedBy: null,
+    closedAt: null,
+    headRefName: "greet-two",
+    baseRefName: "main",
+    isCrossRepository: false,
+    maintainerCanModify: false,
+    headRepositoryOwner: { __typename: "User", login: "team" },
+    headRepository: null,
+    headRef: null,
+    author: null,
+    autoMergeRequest: null,
+    isMergeQueueEnabled: false,
+    isInMergeQueue: false,
+    mergeQueueEntry: null,
+    viewerCanUpdate: true,
+    viewerDidAuthor: true,
+    viewerCanUpdateBranch: false,
+    reviewRequests: { nodes: [] },
+    labels: { nodes: [] },
+    commits: { nodes: [] },
+    stack: null,
+    stackEntry: null,
+    baseRef: null,
+    ...live.pullRequest,
+  });
+  const named = (query: string) =>
+    Object.fromEntries(Object.entries(node()).filter(([field]) => query.includes(field)));
+  const repository = (query: string) => ({
+    mergeCommitAllowed: true,
+    squashMergeAllowed: false,
+    rebaseMergeAllowed: false,
+    autoMergeAllowed: false,
+    viewerPermission: "WRITE",
+    ref: null,
+    pullRequest: named(query),
+  });
+  const answer = (path: string, body: { query: string; variables: Record<string, unknown> }) => {
+    if (path === "/user") return { id: 1, login: "team" };
+    if (path.endsWith("/actions/runs")) return { total_count: 0, workflow_runs: [] };
+    if (!body.query.includes("mergePullRequest(")) {
+      return {
+        data: { repository: repository(body.query), _0_repository: repository(body.query) },
+      };
+    }
+    live.merges.push(body.variables.input);
+    if (live.refuses) return { data: null, errors: [{ message: "Pull Request is not mergeable" }] };
+    live.pullRequest = {
+      ...live.pullRequest,
+      state: "MERGED",
+      mergedAt: at,
+      mergeCommit: { oid: "def456" },
+    };
+    return { data: { mergePullRequest: { pullRequest: named(body.query) } } };
+  };
+  const { pullRequests } = yield* gitHubDriver.make.pipe(
+    Effect.provideService(HostProcess.Environment, { GH_TOKEN: "test" }),
+    Effect.provide(
+      Layer.mergeAll(
+        TestSourceControlHost.layer({
+          process: { run: () => Effect.succeed(TestSourceControlHost.processOutput("")) },
+        }),
+        SourceControlRateLimit.layer,
+        FeatureFlags.layerTest(),
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request, url) =>
+            Effect.sync(() => {
+              const sent =
+                request.body._tag === "Uint8Array"
+                  ? JSON.parse(new TextDecoder().decode(request.body.body))
+                  : { query: "" };
+              return HttpClientResponse.fromWeb(request, Response.json(answer(url.pathname, sent)));
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  assert.isNotNull(pullRequests);
+  const { service } = yield* makePullRequestServiceHarness({
+    providers: [pullRequests],
+    projects: [
+      {
+        id: ProjectId.make("project-1"),
+        title: "app",
+        workspaceRoot: "/repo",
+        repositoryIdentity: {
+          canonicalKey: "github.com/team/app",
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: "https://github.com/team/app.git",
+          },
+          provider: SourceControlProviderKind.make("github"),
+        },
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+  });
+  return { live, service };
+});
+
 describe("tickets.mergePullRequest", () => {
+  it.live("merges a GitHub pull request at the commit GitHub says it stands at now", () =>
+    Effect.gen(function* () {
+      const { live, service } = yield* gitHubAt({ headRefOid: "227be71cc6" });
+      const { head, mergeAt } = setup({ stage: 9, pullRequests: service });
+      assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
+      // The agent pushes seconds later, while Resolver still holds the read above.
+      live.pullRequest = { headRefOid: "0ff1ce0000" };
+      assert.deepStrictEqual(yield* head, { headSha: "0ff1ce0000" });
+      assert.strictEqual(
+        (yield* Effect.flip(mergeAt("227be71cc6"))).detail,
+        "Pull request 42 changed since you opened this. Look at it again.",
+      );
+      assert.deepStrictEqual(live.merges, []);
+
+      // The dialog and the toast show the message.
+      live.refuses = true;
+      assert.strictEqual(
+        (yield* Effect.flip(mergeAt("0ff1ce0000"))).message,
+        "GitHub returned an error: Pull Request is not mergeable. Pull request 42 is still open.",
+      );
+      live.refuses = false;
+      assert.deepStrictEqual(yield* mergeAt("0ff1ce0000"), {
+        number: 42,
+        sha: "def456",
+        told: true,
+      });
+      const pinned = {
+        pullRequestId: "PR_42",
+        mergeMethod: "MERGE",
+        expectedHeadOid: "0ff1ce0000",
+      };
+      assert.deepStrictEqual(live.merges, [pinned, pinned]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("merges the open PR once from stage 8 and tells its chat it is approved", () => {
     const { recorded, actions, synced, merge } = setup({ stage: 8 });
     return Effect.gen(function* () {
