@@ -34,7 +34,7 @@ it("does not offer a downgrade after a startup failure", () => {
       updateState({ status: "downloaded", downloadedVersion: "0.1.2" }),
       "generic",
     ),
-  ).toEqual({ _tag: "Releases" });
+  ).toEqual({ _tag: "NoUpdate" });
 });
 
 it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (started) =>
@@ -110,6 +110,9 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
       const html = yield* Queue.take(loaded);
       expect(html).toContain("Conflicting migration");
       expect(html).not.toContain("tries again");
+      // The upstream releases page has no build of this app.
+      expect(html).toContain("No update is ready to install.");
+      expect(html).not.toContain("releases");
       yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
       yield* Deferred.await(closed);
     }),
