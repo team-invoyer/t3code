@@ -370,6 +370,62 @@ describe("Session frame", () => {
     await expect.element(stepRow(screen, "Not asked yet")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "jumps to the next step once it is asked",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "smoke-step 3f9a2c1e 3/3 Order is placed", undefined, "shot-3"),
+      ],
+      3,
+      "shot-3",
+    ],
+    [
+      "jumps to the same step once it is asked again",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "One cent off", "shot-2"),
+        asked(5, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2-again"),
+      ],
+      2,
+      "shot-2-again",
+    ],
+    [
+      "stays on the clicked step while only an answer came in",
+      [asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2")],
+      1,
+      "shot-1",
+    ],
+  ])("%s", async (_name, later, step, shot) => {
+    using pictures = chromePictures("shot-1", "shot-2", "shot-2-again", "shot-3");
+    const tab = (...rows: ReadonlyArray<HarnessAskedQuestions>) => (
+      <RegistryContext value={pictures}>
+        {frame({
+          startTab: "smoke",
+          pictures: pictures.source,
+          questions: questionsOf([
+            asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "shot-1"),
+            ...rows,
+          ]),
+        })}
+      </RegistryContext>
+    );
+    await using screen = await render(
+      tab(asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2")),
+      { router: false },
+    );
+    const image = (n: number) =>
+      screen.getByAltText(`Step ${n}: the page as Claude saw it`, { exact: true });
+    await expect.element(image(2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
+    await stepRow(screen, "Cart opens").click();
+    await expect.element(image(1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
+
+    await screen.rerender(tab(...later));
+    await expect.element(image(step)).toHaveAttribute("src", `${PIXEL}#${shot}`);
+    expect(
+      screen.container.querySelector('[aria-pressed="true"]')?.getAttribute("data-smoke-step"),
+    ).toBe(String(step));
+  });
+
   it("opens a step's picture large, and says when it can't be loaded", async () => {
     using pictures = chromePictures("shot-1");
     await using screen = await render(

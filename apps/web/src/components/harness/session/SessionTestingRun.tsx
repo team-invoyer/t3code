@@ -54,14 +54,17 @@ function SessionTestingRun({
   source,
 }: PictureAccess & { readonly run: TestingRun; readonly newest: boolean }) {
   const gt = useGT();
-  const [clicked, setClicked] = useState<number | null>(null);
+  const [clicked, setClicked] = useState<{ readonly n: number; readonly askedAt: number } | null>(
+    null,
+  );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const passed = run.steps.filter((step) => step.state === "pass").length;
   const total = run.steps.length;
   const { signOff, production } = run;
+  // A click holds until the run asks again: nobody judges a step beside another one's picture.
+  const held = clicked?.askedAt === run.askedAt ? clicked.n : null;
   // Each picture is a large download, so an older run waits for a click.
-  const selected =
-    environmentId === undefined ? null : (clicked ?? (newest ? run.lastAsked : null));
+  const selected = environmentId === undefined ? null : (held ?? (newest ? run.lastAsked : null));
   const step = run.steps.find(({ n }) => n === selected);
   return (
     <div className="flex shrink-0 flex-col gap-3" data-harness-testing-run={run.id}>
@@ -92,7 +95,10 @@ function SessionTestingRun({
                   {...(environmentId === undefined ||
                   (step.title === "" && step.state === "pending")
                     ? {}
-                    : { selected: step.n === selected, onSelect: () => setClicked(step.n) })}
+                    : {
+                        selected: step.n === selected,
+                        onSelect: () => setClicked({ n: step.n, askedAt: run.askedAt }),
+                      })}
                 />
               </li>
             ))}
