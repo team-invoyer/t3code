@@ -51,8 +51,8 @@ function useRuleCopy(): Record<HarnessRule, RuleCopy> {
     },
     signOff: {
       name: gt`Sign-off gate`,
-      refuses: gt`Commits, pushes and pull requests without a smoke PASS you confirmed`,
-      help: gt`Run the smoke test and confirm its PASS.`,
+      refuses: gt`Commits, pushes and pull requests without a testing PASS you confirmed`,
+      help: gt`Run the testing steps and confirm the PASS.`,
       yours: true,
     },
     pushGuard: {
@@ -67,8 +67,8 @@ function useRuleCopy(): Record<HarnessRule, RuleCopy> {
       help: gt`Nothing. The agent runs the command on its own.`,
     },
     productionSmoke: {
-      name: gt`Production smoke gate`,
-      refuses: gt`Work after a failed or blocked production smoke test`,
+      name: gt`Production testing gate`,
+      refuses: gt`Work after a failed or blocked production test`,
       help: gt`Tell the session how to go on.`,
       yours: true,
     },

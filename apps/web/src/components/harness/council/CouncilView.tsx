@@ -15,7 +15,9 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { HarnessNotice, HarnessPill, type HarnessTone } from "../accounts/HarnessParts";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
@@ -103,6 +105,7 @@ function TicketCouncil({
   readonly picker: ReactNode;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [picked, setPicked] = useState({ target: reviews[0]!.target, round: reviews[0]!.round });
   const roundsOf = (target: HarnessCouncilTarget) =>
     reviews.filter((review) => review.target === target).toSorted((a, b) => a.round - b.round);
@@ -230,10 +233,7 @@ function TicketCouncil({
         <RailSection title={gt`This round`}>
           <RailRow
             label={gt`Recorded`}
-            value={new Date(review.recordedAt).toLocaleString(undefined, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            })}
+            value={formatDateTimeTimestamp(review.recordedAt, timestampFormat)}
           />
           <RailRow
             label={gt`Files`}
