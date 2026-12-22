@@ -375,6 +375,101 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(root)));
   });
 
+  it.effect("logs every refused tool by its name only, never what it was called with", () => {
+    const root = scratch();
+    const logged = (gate: HarnessGate["Service"]) =>
+      gate.snapshot().pipe(Effect.map(({ log }) => log.map((row) => [row.command, row.status])));
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const calls = [
+        ["EnterWorktree", { name: "hunter2" }],
+        ["mcp__t3-code__t3_worktree_handoff", { branch: "hunter2" }],
+        ["mcp__t3-code__pull_request_merge", { number: 12, message: "hunter2" }],
+        ["Agent", { isolation: "worktree", prompt: "hunter2" }],
+        ["Task", { isolation: "worktree", prompt: "hunter2" }],
+        ["Bash", { text: "hunter2" }],
+        ["Bash", { command: "cat ~/.harness/run/credentials.sock hunter2" }],
+        ["Monitor", { command: "ls ~/.har*/hunter2 ~/.har*/run", dangerouslyDisableSandbox: true }],
+        ["Read", { file_path: "~/.harness/run/credentials.sock?hunter2" }],
+      ] as const;
+      for (const [toolName, toolInput] of calls) {
+        const verdict = yield* gate.preToolUse({
+          threadId: "t1",
+          toolName,
+          toolInput,
+          ask: silent.ask,
+        });
+        assert.strictEqual(verdict?.behavior, "deny", toolName);
+      }
+      assert.lengthOf(silent.asked, 0);
+      const expected = calls.map(([toolName]) => [toolName, "refused"]).toReversed();
+      assert.deepStrictEqual(yield* logged(gate), expected);
+      const file = NodeFS.readFileSync(NodePath.join(root, "gate-log.jsonl"), "utf8");
+      assert.notInclude(file, "hunter2");
+
+      const report = yield* gate.report(7);
+      assert.deepStrictEqual(report.rows.map(({ rule, count }) => [rule, count]).toSorted(), [
+        ["merge", 1],
+        ["noCommand", 1],
+        ["secrets", 3],
+        ["worktree", 4],
+      ]);
+      // an agent without a worktree is not the gate's business
+      yield* gate.preToolUse({
+        threadId: "t1",
+        toolName: "Agent",
+        toolInput: { prompt: "look around" },
+        ask: silent.ask,
+      });
+      assert.lengthOf(yield* logged(gate), expected.length);
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("asks with the full command and keeps only a masked one", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const denying = owner({ type: "deny", message: "wrong password: hunter2" });
+      const command = "ssh web1 'mysql -uroot -phunter2 app'";
+      const verdict = yield* gate.preToolUse({
+        threadId: "t1",
+        ...bash(command),
+        ask: denying.ask,
+      });
+      assert.strictEqual(denying.asked[0]!.command, command);
+      assert.deepStrictEqual(verdict, {
+        behavior: "deny",
+        reason: "The owner denied this command: wrong password: hunter2",
+      });
+      const kept = JSON.stringify([
+        yield* gate.snapshot(),
+        yield* gate.report(7),
+        NodeFS.readFileSync(NodePath.join(root, "gate-log.jsonl"), "utf8"),
+      ]);
+      assert.notInclude(kept, "hunter2");
+      assert.include(kept, "mysql -uroot -p•••");
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("counts a refusal by the owner's own hook, without showing it as a command", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const note = (call: string, output: string) =>
+        gate.noteHookRefusal({ threadId: "t1", call, output });
+      yield* note("toolu_1", "PreToolUse:Bash hook error: PUSH GUARD: push blocked (force).");
+      yield* note("toolu_1", "PreToolUse:Bash hook error: PUSH GUARD: push blocked (force).");
+      yield* note("toolu_2", "Exit code 1\nPUSH GUARD: push blocked (force).");
+      const { rows, refusals } = yield* gate.report(7);
+      assert.strictEqual(refusals, 1);
+      assert.deepStrictEqual(
+        rows.map(({ rule, source, count, lastReason }) => [rule, source, count, lastReason]),
+        [["pushGuard", "smoke_gate.py", 1, "push blocked (force)."]],
+      );
+      assert.lengthOf((yield* gate.snapshot()).log, 0);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
   it.effect("refuses the Resolver Keychain items and keychain dumps without asking", () =>
     Effect.gen(function* () {
       const gate = yield* HarnessGate;

@@ -22,6 +22,7 @@ export const harnessGateRpcHandlers = HarnessGateRpcs.toLayer(
           ),
         ),
       [HARNESS_GATE_WS_METHODS.revokeSession]: ({ threadId }) => gate.resetSession(threadId),
+      [HARNESS_GATE_WS_METHODS.report]: ({ days }) => gate.report(days),
     });
   }),
 );

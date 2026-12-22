@@ -11123,6 +11123,33 @@ describe("ClaudeAdapter Resolver gate", () => {
     }).pipe(Effect.provide(withGate(root)));
   });
 
+  it.effect("counts a call the owner's own hook refused, by how its failed result starts", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Push it.");
+      const refusal = "PreToolUse:Bash hook error: PUSH GUARD: push blocked (TOKEN=hunter2).";
+      const results = [
+        { id: "hook-text", isError: true, content: refusal },
+        { id: "hook-blocks", isError: true, content: [{ type: "text" as const, text: refusal }] },
+        { id: "only-shown", isError: true, content: `Exit code 1\n${refusal}` },
+        { id: "worked", isError: false, content: refusal },
+      ];
+      for (const { id, isError, content } of results) {
+        yield* h.claude.emitAndWait(
+          F.assistantToolUse({ id, name: "Bash", input: { command: "git push --force" } }),
+        );
+        yield* h.claude.emitAndWait(F.toolResult({ toolUseId: id, isError, content }));
+      }
+      yield* h.finishTurn("Blocked.");
+      const { rows } = yield* (yield* HarnessGate).report(7);
+      assert.deepEqual(
+        rows.map(({ rule, count, lastReason }) => [rule, count, lastReason]),
+        [["pushGuard", 2, "push blocked (TOKEN=•••"]],
+      );
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
   it.effect("a gate question no one answers in time withdraws its approval card", () => {
     const root = scratch();
     return Effect.gen(function* () {
