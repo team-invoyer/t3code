@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 
-import { LEADING_SEPARATOR, testingRuns, type TestingRun } from "../session/testingRun";
+import { testingRuns, titleWithoutCode } from "../session/testingRun";
 import { runRows, type RunState } from "./smokeRunsModel";
 
 const STATE_TEXT: Record<RunState["kind"], string> = {
@@ -21,12 +21,6 @@ const STATE_TEXT: Record<RunState["kind"], string> = {
   confirmed: "text-success",
   declined: "text-warning",
 };
-
-/** A session's title starts with its ticket code, which the row already shows. */
-const sessionName = ({ ticketCode, threadTitle }: TestingRun) =>
-  ticketCode !== null && threadTitle.startsWith(ticketCode)
-    ? threadTitle.slice(ticketCode.length).replace(LEADING_SEPARATOR, "")
-    : threadTitle;
 
 export function SmokeRunsView({
   environmentId,
@@ -157,7 +151,9 @@ function SmokeRunsTable({
                 >
                   {run.ticketCode ?? gt`No ticket`}
                 </p>
-                <p className="min-w-0 truncate text-2xs text-label-tertiary">{sessionName(run)}</p>
+                <p className="min-w-0 truncate text-2xs text-label-tertiary">
+                  {titleWithoutCode(run.threadTitle, run.ticketCode)}
+                </p>
               </div>
               <div role="cell" className="flex w-37.5 shrink-0 items-center gap-2">
                 <div className="flex h-1 w-20 shrink-0 rounded-xs bg-secondary">

@@ -159,11 +159,25 @@ describe("sidebarSessions", () => {
     });
   });
 
-  it("drops the ticket code a title repeats", () => {
+  it.each([
+    ["INVR-1 Close the gaps", "Close the gaps"],
+    ["INVR-1 — Close the gaps", "Close the gaps"],
+    ["INVR-1: Close the gaps", "Close the gaps"],
+    ["INVR-1", ""],
+    ["INVR-12 Close the gaps", "INVR-12 Close the gaps"],
+    ["INVR-1-3 Close the gaps", "INVR-1-3 Close the gaps"],
+    ["Close INVR-1", "Close INVR-1"],
+  ])("shows %j beside INVR-1 as %j", (title, shown) => {
+    const [group] = sidebarSessions([shell("coord", { code: "INVR-1", title })]);
+    expect(group?.title).toBe(shown);
+  });
+
+  it("keeps a sub-session named by the ticket code alone, as its row shows no code", () => {
     const [group] = sidebarSessions([
-      shell("coord", { code: "INVR-1", title: "INVR-1 Close the gaps" }),
+      shell("coord", { code: "INVR-1" }),
+      shell("unit", { parent: "coord", title: "INVR-1", ...running }),
     ]);
-    expect(group?.title).toBe("Close the gaps");
+    expect(group?.children.map((child) => child.title)).toEqual(["INVR-1"]);
   });
 });
 
