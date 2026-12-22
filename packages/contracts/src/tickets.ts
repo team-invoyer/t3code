@@ -59,6 +59,8 @@ export const TicketSummary = Schema.Struct({
   finished: Schema.Boolean,
   /** Stages 5–8: the handoff records the coding-start confirmation. Absent from older servers. */
   authorizationConfirmed: Schema.optional(Schema.Boolean),
+  /** `false`: not on the day's plan, listed for its open session. Absent means planned. */
+  planned: Schema.optional(Schema.Boolean),
 });
 export type TicketSummary = typeof TicketSummary.Type;
 
@@ -151,7 +153,11 @@ export class TicketError extends Schema.TaggedError<TicketError>()("TicketError"
 
 const TicketCodeInput = Schema.Struct({ code: Schema.String });
 
-export const TicketsTodayInput = Schema.Struct({ date: Schema.String });
+export const TicketsTodayInput = Schema.Struct({
+  date: Schema.String,
+  /** Adds the tickets that have an open session and are not on the day's plan. */
+  withOpen: Schema.optional(Schema.Boolean),
+});
 export const TicketsCommentsInput = Schema.Struct({
   code: Schema.String,
   page: Schema.optional(Schema.Int),

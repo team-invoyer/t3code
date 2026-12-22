@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   HarnessOwnerCard,
@@ -11,6 +10,7 @@ import { useGT } from "gt-react";
 
 import { useQuietThreadShells } from "~/state/entities";
 
+import { ownerRequests } from "../shell/sidebarSessions";
 import type { HarnessWaitingServerData, WaitingItem } from "./waitingModel";
 
 type GT = ReturnType<typeof useGT>;
@@ -25,9 +25,8 @@ function threadWaitingItems(
   signedOff: ReadonlySet<string> = new Set(),
 ): Array<WaitingItem> {
   const items: Array<WaitingItem> = [];
-  for (const shell of shells) {
-    const request = resolveThreadRequest(shell);
-    if (request === null || shell.archivedAt !== null || signedOff.has(shell.id)) continue;
+  for (const [shell, request] of ownerRequests(shells)) {
+    if (signedOff.has(shell.id)) continue;
     const approval = request === "approval";
     items.push({
       id: `thread:${shell.environmentId}:${shell.id}`,
@@ -132,13 +131,8 @@ export function threadsWithRequests(
   shells: ReadonlyArray<EnvironmentThreadShell>,
   environmentId: EnvironmentId,
 ): Array<string> {
-  return shells
-    .filter(
-      (shell) =>
-        shell.environmentId === environmentId &&
-        shell.archivedAt === null &&
-        resolveThreadRequest(shell) !== null,
-    )
+  return [...ownerRequests(shells).keys()]
+    .filter((shell) => shell.environmentId === environmentId)
     .map((shell) => shell.id as string)
     .toSorted();
 }

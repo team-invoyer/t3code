@@ -17,7 +17,7 @@ import {
   type TicketCoordinators,
 } from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { ConfirmationHint } from "./ConfirmationHint";
+import { ConfirmationHint, UnplannedHint } from "./ConfirmationHint";
 import { groupByPart, type TicketPart, type TodaySession, type TodayWait } from "./todayModel";
 
 export type TodayState = "waiting" | "clear" | "broke";
@@ -327,13 +327,14 @@ function PartGroupRows({
             <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
               {ticket.code}
             </span>
-            <span className="flex min-w-0 grow items-baseline gap-2">
-              <span className="min-w-0 shrink-0 truncate text-harness-nav font-medium text-label-primary">
+            <span className="flex min-w-0 grow items-baseline gap-2 overflow-hidden">
+              <span className="min-w-0 truncate text-harness-nav font-medium text-label-primary">
                 {ticket.title}
               </span>
               <ConfirmationHint ticket={ticket} />
+              <UnplannedHint ticket={ticket} />
               {ticket.project ? (
-                <span className="min-w-0 truncate text-xs text-label-tertiary">
+                <span className="min-w-0 flex-1 truncate text-xs text-label-tertiary">
                   {ticket.project.name}
                 </span>
               ) : null}

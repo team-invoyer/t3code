@@ -1,11 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  resolveThreadListStatus,
-  resolveThreadRequest,
-} from "@t3tools/client-runtime/state/thread-status";
 import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 
+import { ownerRequests, ownListStatus, type OwnerRequest } from "../shell/sidebarSessions";
 import { ticketDayState } from "../tickets/ticketGroups";
 
 export type TicketPart = "brainstorm" | "coding" | "testing" | "blocked";
@@ -39,14 +36,12 @@ export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] 
   })).filter((group) => group.tickets.length > 0);
 }
 
-export type WaitKind = NonNullable<ReturnType<typeof resolveThreadRequest>>;
-
 export interface TodayWait {
   readonly environmentId: EnvironmentThreadShell["environmentId"];
   readonly threadId: EnvironmentThreadShell["id"];
   readonly title: string;
   readonly branch: string | null;
-  readonly kind: WaitKind;
+  readonly kind: OwnerRequest;
   readonly since: string;
 }
 
@@ -62,6 +57,7 @@ export interface TodaySession {
 export function todayThreads(shells: ReadonlyArray<EnvironmentThreadShell>) {
   const waits: TodayWait[] = [];
   const sessions: TodaySession[] = [];
+  const requests = ownerRequests(shells);
   for (const shell of shells) {
     const base = {
       environmentId: shell.environmentId,
@@ -69,10 +65,10 @@ export function todayThreads(shells: ReadonlyArray<EnvironmentThreadShell>) {
       title: shell.title,
       branch: shell.branch,
     };
-    const kind = resolveThreadRequest(shell);
-    if (kind !== null) {
+    const kind = requests.get(shell);
+    if (kind !== undefined) {
       waits.push({ ...base, kind, since: shell.pendingUserInputAt ?? shell.updatedAt });
-    } else if (resolveThreadListStatus(shell) === "working") {
+    } else if (ownListStatus(shell) === "working") {
       sessions.push({ ...base, activeAt: shell.updatedAt });
     }
   }

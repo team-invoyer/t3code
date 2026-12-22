@@ -13,3 +13,14 @@ export function ConfirmationHint({ ticket }: { readonly ticket: TicketSummary })
     </span>
   );
 }
+
+/** The ticket is listed for its open session: it is not on the day's Invoyer plan. */
+export function UnplannedHint({ ticket }: { readonly ticket: TicketSummary }) {
+  const gt = useGT();
+  if (ticket.planned !== false) return null;
+  return (
+    <span className="shrink-0 text-2xs text-label-tertiary" data-harness-unplanned="">
+      {gt`Not planned today`}
+    </span>
+  );
+}
