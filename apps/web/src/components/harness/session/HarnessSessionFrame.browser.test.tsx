@@ -232,6 +232,27 @@ describe("Session frame", () => {
     expect(runs[0]?.textContent).not.toContain("Logo is old");
   });
 
+  it("says when older runs are left out, once a run shows", async () => {
+    const older = "Older runs aren't listed.";
+    const cut = asked(1, "smoke-step aaaaaaaa 2/2 Logo shows", "Pass");
+    const whole = asked(3, "smoke-step bbbbbbbb 1/1 Logo is new", "Pass");
+    const tab = (rows: ReadonlyArray<HarnessAskedQuestions>, truncated: boolean) =>
+      frame({ startTab: "smoke", questions: questionsOf(rows, truncated) });
+    await using screen = await render(tab([cut, whole], true), { router: false });
+    await expect.element(screen.getByText("Run bbbbbbbb")).toBeVisible();
+    await expect.element(screen.getByText(older)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Run aaaaaaaa");
+
+    await screen.rerender(tab([cut, whole], false));
+    await expect.element(screen.getByText("Run aaaaaaaa")).toBeVisible();
+    expect(screen.container.textContent).not.toContain(older);
+
+    // With no run to show, the tab already says that the list is cut off.
+    await screen.rerender(tab([cut], true));
+    await expect.element(screen.getByText(/No complete testing run among/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain(older);
+  });
+
   it("never says a session has no questions while they load or fail to load", async () => {
     const loading: SessionQuestions = { list: null, error: null };
     for (const startTab of ["smoke", "interview"] as const) {

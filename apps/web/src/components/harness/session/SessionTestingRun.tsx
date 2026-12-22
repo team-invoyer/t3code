@@ -26,6 +26,11 @@ export function SessionTestingRuns({ list }: { readonly list: HarnessQuestionsLi
       {runs.map((run) => (
         <SessionTestingRun key={run.id} run={run} />
       ))}
+      {list.truncated ? (
+        <p className="text-xs text-label-secondary">
+          <T>Older runs aren't listed.</T>
+        </p>
+      ) : null}
     </div>
   );
 }
