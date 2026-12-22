@@ -20,7 +20,7 @@ import { ownerHookRefusal, rulesReport, signsOffPushes } from "../rules/rulesRep
 import { openGateLog, type GateLogEntry, type GateLogRow } from "./gateLog.ts";
 import {
   hookReads,
-  pushesTo,
+  pushesOrigin,
   repositoryAt,
   repositoryOf,
   serverOf,
@@ -351,26 +351,23 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   });
 
   /**
-   * The remotes a session may push to without a card: those that still lead where they led when it
+   * A session may push to `origin` without a card while it leads where it led when the session
    * started, and only while the owner's own hook judges every push.
    */
-  const freeRemotes = (
+  const originIsFree = (
     threadId: string,
     toolName: string,
     folder: string,
-    repository: Repository,
-  ): ReadonlySet<string> => {
+    { folder: own, remotes }: Repository,
+  ): boolean => {
     const start = started.get(threadId);
-    const free =
-      start?.folder === repository.folder &&
+    const address = remotes.get("origin");
+    return (
+      address !== undefined &&
+      start?.folder === own &&
+      start.remotes.get("origin") === address &&
       signsOffPushes(userSettings(input.home) ?? "", toolName) &&
-      !scan(folder, input.home).some(({ text }) => UNDERMINES.test(text));
-    return new Set(
-      free
-        ? [...repository.remotes].flatMap(([name, address]) =>
-            start.remotes.get(name) === address ? [name] : [],
-          )
-        : [],
+      !scan(folder, input.home).some(({ text }) => UNDERMINES.test(text))
     );
   };
 
@@ -420,12 +417,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       roots !== undefined && reached.some(({ tool }) => tool === "git")
         ? repositoryOf(command, roots)
         : undefined;
-    const remotes =
-      folder === undefined || repository === undefined || !hookReads(command)
-        ? new Set<string>()
-        : freeRemotes(threadId, toolName, folder, repository);
-    const hits =
-      remotes.size === 0 ? reached : gateHits(command, (simple) => pushesTo(simple, remotes));
+    const free =
+      folder !== undefined &&
+      repository !== undefined &&
+      hookReads(command) &&
+      originIsFree(threadId, toolName, folder, repository);
+    const hits = free ? gateHits(command, pushesOrigin) : reached;
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
     if (outside !== undefined)
       return yield* askOwner(threadId, command, hits, repository, outside, ask);

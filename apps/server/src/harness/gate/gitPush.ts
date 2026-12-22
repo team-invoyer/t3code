@@ -37,7 +37,6 @@ const MISREAD = /[#\\`<>]|[^\S \t\n]|\$[({'"]/;
 const PLAIN_REDIRECT = /(?<![;&|()\n])(?:>&\d(?![^\s;|&)])|>>? ?(?=[\w./~$]))/g;
 
 const PUSH_FLAGS = /^(?:-[uqvn]|--(?:set-upstream|quiet|verbose|dry-run|progress))$/;
-const REMOTE = /^\w[\w.-]*$/;
 const REF = /^[\w@][\w./@-]*(?::\w[\w./@-]*)?$/;
 
 interface Setting {
@@ -160,15 +159,17 @@ export function repositoryOf(command: string, where: WorkRoots): Repository | un
 export const hookReads = (command: string) =>
   command.includes("git push") && !MISREAD.test(command.replace(PLAIN_REDIRECT, ""));
 
-/** A plain `git push` of branches or a tag, by name, to one of these remotes. */
-export function pushesTo(simple: Simple, remotes: ReadonlySet<string>): boolean {
+/**
+ * A plain `git push` of branches or a tag, by name, to `origin`. Another remote may be someone
+ * else's repository: a fork's `upstream` is.
+ */
+export function pushesOrigin(simple: Simple): boolean {
   const [program, push, ...args] = simple.words;
-  const [remote = "", ...refs] = args.filter((arg) => !PUSH_FLAGS.test(arg));
+  const [remote, ...refs] = args.filter((arg) => !PUSH_FLAGS.test(arg));
   return (
     program === "git" &&
     push === "push" &&
-    REMOTE.test(remote) &&
-    remotes.has(remote) &&
+    remote === "origin" &&
     refs.length > 0 &&
     refs.every((ref) => REF.test(ref))
   );

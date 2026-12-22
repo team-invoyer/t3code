@@ -1278,10 +1278,9 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
     });
     const layers = Effect.provide(Layer.mergeAll(memoryLedgerLayer, NodeServices.layer));
 
-    it.effect("runs a push of named branches to a configured remote without a card", () =>
+    it.effect("runs a push of named branches to the repository's origin without a card", () =>
       Effect.gen(function* () {
         const { allows, asked, gate, project } = yield* session({
-          config: `${ORIGIN}[remote "backup"]\n\turl = https://git.example/shop.git\n`,
           before: (at) => NodeFS.mkdirSync(NodePath.join(at, "docs")),
         });
         yield* allows(
@@ -1290,7 +1289,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "git push --set-upstream origin feature/x 2>&1 | tail -4",
           'git push origin x > $TMPDIR/push.txt 2>&1; echo "-> $?"',
           "git push -q origin a b && git push -v origin 'c'",
-          "git push --dry-run --progress backup HEAD:refs/heads/x",
+          "git push --dry-run --progress origin HEAD:refs/heads/x",
           "git push origin a:b",
           "git push origin v1.2.0; git push origin tag v1.2.1",
           "git add -A && git commit -m 'fix: x' && git push origin x",
@@ -1338,6 +1337,21 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             "git push origin x | sh",
           );
         }).pipe(layers),
+    );
+
+    it.effect("still asks about a push to any other remote of the repository", () =>
+      Effect.gen(function* () {
+        const { allows, asked, asks } = yield* session({
+          config: `${ORIGIN}[remote "upstream"]\n\turl = https://git.example/theirs/shop.git\n`,
+        });
+        yield* allows("git push origin x");
+        yield* asks("git push upstream x", "git push origin x && git push -u upstream x");
+        for (const { strangers } of asked)
+          assert.deepStrictEqual(
+            strangers.map(({ host }) => host),
+            ["git.example (upstream)"],
+          );
+      }).pipe(layers),
     );
 
     it.effect("still asks when the remote is not one the repository names", () =>
