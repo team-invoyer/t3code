@@ -278,7 +278,6 @@ import {
   sanitizeInjected,
   withoutForeignApprovals,
 } from "../../harness/gate/injection.ts";
-import { UNKNOWN_TARGET } from "../../harness/gate/outside.ts";
 import { HarnessSessionRule } from "../../harness/tickets/sessionRule.ts";
 import { CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
@@ -5175,6 +5174,34 @@ export function ownerAnswerFromDecision(response: {
     default:
       return { type: "deny", message: response.feedback };
   }
+}
+
+/** Why the owner is asked, in the card's words. */
+export function harnessGateReason({
+  outside,
+  strangers,
+  hosts,
+  destructive,
+}: GateQuestion): string {
+  const named = [...new Set(strangers.flatMap(({ host }) => (host === null ? [] : [host])))];
+  const tools = [...new Set(strangers.flatMap(({ tool, host }) => (host === null ? [tool] : [])))];
+  const does = outside?.deletes ? "deletes" : "changes";
+  const reasons = [
+    ...(outside === undefined
+      ? []
+      : outside.path === undefined
+        ? ["It deletes something, and the target can't be worked out."]
+        : outside.root
+          ? [`It ${does} the whole folder ${outside.path}.`]
+          : [`It ${does} ${outside.path}, outside the project.`]),
+    ...(named.length > 0 ? [`It contacts ${named.join(", ")}, which you haven't trusted.`] : []),
+    ...(tools.length > 0
+      ? [`It uses ${tools.join(", ")}, and the server can't be worked out.`]
+      : []),
+  ];
+  return reasons.length > 0
+    ? reasons.join(" ")
+    : `You trust ${hosts.join(", ")} for reading only, and ${destructive ?? "this may change it"}.`;
 }
 
 export function harnessGateHookOutput(verdict: GateVerdict | undefined): HookJSONOutput {
@@ -14928,14 +14955,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             requestKind,
             prompt: question.command,
             presentation: {
-              reason:
-                question.outside === UNKNOWN_TARGET
-                  ? "It deletes something, and the target can't be worked out."
-                  : question.outside !== undefined
-                    ? `It changes ${question.outside}, outside the project and temp folders.`
-                    : question.destructive === undefined
-                      ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
-                      : `Asked even on a trusted server: ${question.destructive}.`,
+              reason: harnessGateReason(question),
               options: question.sessionAllowed
                 ? HARNESS_GATE_OPTIONS
                 : CLAUDE_NO_STANDING_GRANT_OPTIONS,
