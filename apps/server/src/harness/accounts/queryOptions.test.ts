@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
+import { CcdTurnToolkit } from "../ccd/tools.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
@@ -168,6 +169,16 @@ it.effect("only a main session is told to end its turns with the wrap-up card", 
     }
   }),
 );
+
+it("the session rules and the tool itself ask for the plan with a request's first tool call", () => {
+  // Without the moment to send it, sessions worked for minutes and never drew a plan (AKR-052).
+  for (const text of [SESSION_RULES, CcdTurnToolkit.tools.update_plan.description ?? ""]) {
+    assert.include(
+      text,
+      "the first tool call of every request that edits files or runs more than one command",
+    );
+  }
+});
 
 it.effect("a blank token never reaches query()", () =>
   Effect.gen(function* () {
