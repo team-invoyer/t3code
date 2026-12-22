@@ -1628,7 +1628,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     version: input.enabled === false ? null : "test",
     status: input.enabled === false ? "disabled" : "ready",
     auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in Harness settings." } : {}),
+    ...(input.enabled === false ? { message: "Provider is disabled in Resolver settings." } : {}),
     checkedAt: "2026-09-13T00:00:00.000Z",
     models:
       input.model === undefined
@@ -2751,7 +2751,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
-  it.effect("asks the Harness unit board first and launches only a started unit", () =>
+  it.effect("asks the Resolver unit board first and launches only a started unit", () =>
     Effect.gen(function* () {
       const commands: Array<OrchestrationV2ServerCommand> = [];
       const requests: Array<UnitRequest> = [];
@@ -2765,6 +2765,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               return answer;
             }),
           ended: () => Effect.void,
+          threadResumed: () => Effect.void,
+          threadArchived: () => Effect.void,
           markMerged: () => Effect.void,
           answerParked: () => Effect.void,
           board: () => Effect.succeed([]),
@@ -2866,6 +2868,172 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                         storedEvents: [subagentUpdatedEvent(1, task)],
                       };
                     }),
+                }),
+            }),
+            board,
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("start_session's worktree unit runs beside the others; delegate_task's waits", () =>
+    Effect.gen(function* () {
+      const workspaceRoot = "/work/invr";
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const requests: Array<UnitRequest> = [];
+      let answer: "started" | "queued" = "started";
+      let relationshipToParent: "subagent" | null = null;
+      const board = Layer.succeed(
+        UnitBoard,
+        UnitBoard.of({
+          request: (unit) =>
+            Effect.sync(() => {
+              requests.push(unit);
+              return answer;
+            }),
+          ended: () => Effect.void,
+          threadResumed: () => Effect.void,
+          threadArchived: () => Effect.void,
+          markMerged: () => Effect.void,
+          answerParked: () => Effect.void,
+          board: () => Effect.succeed([]),
+          records: () => Effect.succeed([]),
+        }),
+      );
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+      });
+      const startSession = { branch: "feature/INVR-595-2-u2", baseRef: "feature/INVR-595-2" };
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* service
+          .delegateTask(scope, {
+            task: "Build U2.",
+            title: "U2",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "start-session-u2",
+          })
+          .pipe(Effect.provideService(OrchestratorMcpService.DelegatedWorktree, startSession));
+        assert.deepInclude((commands[0] as { workspaceStrategy?: object }).workspaceStrategy, {
+          type: "worktree",
+          branch: "feature/INVR-595-2-u2",
+          baseRef: "feature/INVR-595-2",
+        });
+        assert.deepInclude(requests[0], {
+          ticket: "INVR-595",
+          worktree: true,
+          coordinatorThreadId: parentThreadId,
+          branch: "feature/INVR-595-2-u2",
+        });
+
+        // delegate_task's own worktree task holds the folder like any other unit.
+        yield* service.delegateTask(scope, {
+          task: "Build U3.",
+          title: "U3",
+          isolation: "worktree",
+          mode: "async",
+          clientRequestId: "delegate-u3",
+        });
+        assert.isFalse(requests[1]?.worktree);
+
+        // A queued start_session unit is told to call start_session again.
+        answer = "queued";
+        const queued = yield* service
+          .delegateTask(scope, {
+            task: "Build U4.",
+            title: "U4",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "start-session-u4",
+          })
+          .pipe(
+            Effect.provideService(OrchestratorMcpService.DelegatedWorktree, startSession),
+            Effect.flip,
+          );
+        assert.include(queued.message, "call start_session again");
+        assert.notInclude(queued.message, "delegate_task");
+
+        // A sub-session nests no worktree children through delegate_task.
+        answer = "started";
+        relationshipToParent = "subagent";
+        const nested = yield* service
+          .delegateTask(scope, {
+            task: "Build U5.",
+            title: "U5",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "nested-u5",
+          })
+          .pipe(Effect.flip);
+        assert.equal(nested.code, "invalid_request");
+        assert.include(nested.message, "sub-session");
+        assert.lengthOf(requests, 3, "the nested request never reaches the board");
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId
+                        ? (() => {
+                            const parent = parentProjection(commands.length > 0 ? [task] : []);
+                            return {
+                              ...parent,
+                              thread: {
+                                ...parent.thread,
+                                branch: "feature/INVR-595-2",
+                                lineage: { ...parent.thread.lineage, relationshipToParent },
+                                issues: [
+                                  invoyerIssueLink({
+                                    code: "INVR-595",
+                                    projectId,
+                                    createdBy: "user",
+                                    linkedAt: "2026-12-21T00:00:00.000Z",
+                                  }),
+                                ],
+                              },
+                            };
+                          })()
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+              wrapProjects: (real) =>
+                ProjectService.ProjectService.of({
+                  ...real,
+                  getById: () =>
+                    Effect.succeedSome(
+                      makeProject({ id: projectId, title: "invr", workspaceRoot }),
+                    ),
+                }),
+              wrapThreadLaunch: (real) =>
+                ThreadLaunchService.ThreadLaunchService.of({
+                  ...real,
+                  isNonGitProject: () => Effect.succeed(true),
+                  childWorktreeRepositories: () => Effect.undefined,
                 }),
             }),
             board,

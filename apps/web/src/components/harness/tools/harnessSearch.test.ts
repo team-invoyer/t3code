@@ -16,7 +16,7 @@ const SHELLS = [
   shell("loose", "Scratch notes", "2026-12-10T10:00:00.000Z", null),
 ];
 
-describe("Harness search and archive", () => {
+describe("Resolver search and archive", () => {
   it("lists archived sessions with their task", () => {
     expect(archivedThreads(SHELLS)).toEqual([
       {

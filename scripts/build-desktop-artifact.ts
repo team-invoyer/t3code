@@ -2903,8 +2903,8 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "Harness (Nightly)"
-    : (desktopPackageJson.productName ?? "Harness");
+    ? "Resolver (Nightly)"
+    : (desktopPackageJson.productName ?? "Resolver");
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2928,7 +2928,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "Harness-${version}-${arch}.${ext}",
+    artifactName: "Resolver-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2998,23 +2998,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "Harness connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "Resolver connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in Harness may need access to your calendars.",
+          "Commands you run in Resolver may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in Harness may need to read and write your calendar events.",
+          "Commands you run in Resolver may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in Harness may need to add events to your calendars.",
+          "Commands you run in Resolver may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Harness captures the active window when you use the window capture shortcut.",
+          "Resolver captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "Harness lets commands run by terminals and coding agents use the camera.",
+          "Resolver lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "Harness lets commands run by terminals and coding agents use the microphone.",
+          "Resolver lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "Harness lets commands run by terminals and coding agents control other apps.",
+          "Resolver lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "Harness transcribes your dictation on this Mac when you choose Apple Speech.",
+          "Resolver transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -3028,7 +3028,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "Harness",
+          name: "Resolver",
           schemes: ["harness", "harness-dev"],
         },
         {
@@ -3081,7 +3081,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       maintainer: "Invoyer",
       protocols: [
         {
-          name: "Harness",
+          name: "Resolver",
           schemes: ["harness", "harness-dev"],
         },
       ],
@@ -3096,7 +3096,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (buildConfig.publish) {
       buildConfig.appImage = {
         artifactName:
-          updateChannel === "nightly" ? "Harness-Nightly-${arch}.${ext}" : "Harness-${arch}.${ext}",
+          updateChannel === "nightly"
+            ? "Resolver-Nightly-${arch}.${ext}"
+            : "Resolver-${arch}.${ext}",
       };
     }
     buildConfig.deb = {
@@ -4204,7 +4206,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "Harness runs ticket-driven coding agent sessions. An unofficial fork based on the T3 Code source code.",
+      "Resolver runs ticket-driven coding agent sessions. An unofficial fork based on the T3 Code source code.",
     license: "MIT",
     homepage: "https://invoyer.cloud",
     author: "Invoyer",
@@ -4531,7 +4533,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.optional,
   ),
 }).pipe(
-  Command.withDescription("Build a desktop artifact for Harness."),
+  Command.withDescription("Build a desktop artifact for Resolver."),
   Command.withHandler((input) => Effect.flatMap(resolveBuildOptions(input), buildDesktopArtifact)),
 );
 

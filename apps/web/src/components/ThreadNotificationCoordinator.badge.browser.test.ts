@@ -532,3 +532,41 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
+
+it("raises a closed thread's PushNotification once, and nothing while permission is denied", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  const withNotice = (id: string | null, title = "KAS-042 coordinator") => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({ ...thread, id: "notice-thread", title }),
+          ...(id === null
+            ? {}
+            : { latestOwnerNotice: { id, message: `Notice ${id}`, at: SHELL_NOW } }),
+        },
+      ],
+    }),
+  });
+  state.shells.set("one", withNotice(null));
+  app.start();
+  app.openThread("one", "another-thread");
+
+  state.shells.set("one", withNotice("n1"));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]!.title).toBe("KAS-042 coordinator");
+  expect(TestNotification.sent[0]!.options.body).toBe("Notice n1");
+
+  // A later snapshot of the same notice is no new notice.
+  state.shells.set("one", withNotice("n1", "KAS-042 coordinator (renamed)"));
+  TestNotification.permission = "denied";
+  state.shells.set("one", withNotice("n2"));
+  expect(TestNotification.sent).toHaveLength(1);
+
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "notice-thread" },
+  });
+});

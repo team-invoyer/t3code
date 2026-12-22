@@ -49,7 +49,7 @@ const TicketCode = TrimmedNonEmptyString.check(Schema.isMaxLength(40)).annotate(
 
 const GetTicketTool = Tool.make("get_ticket", {
   description:
-    "Read your own Invoyer task: title, stage, gameplan, scope, acceptance criteria, test and QA plan, flowchart and handoff. Use this instead of the Invoyer API: the Invoyer token is not in your environment. A field over 20000 characters is cut and listed under cut; read the rest with field and offset.",
+    "Read your own Invoyer task: title, stage, gameplan, scope, acceptance criteria, test and QA plan, flowchart and handoff. Prefer it to the Invoyer API. A field over 20000 characters is cut and listed under cut; read the rest with field and offset.",
   parameters: Schema.Struct({
     field: Schema.optional(TicketTextField.annotate({ description: "Read only this text field." })),
     offset: Schema.optional(

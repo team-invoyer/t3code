@@ -18,6 +18,7 @@ import {
   ThreadId,
   type OrchestrationV2Subagent,
   DEFAULT_CLIENT_SETTINGS,
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
 } from "@t3tools/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
@@ -2373,7 +2374,7 @@ it("shows an approval's characters that a screen would not draw, and the beginni
   expect(cut!.textContent).not.toContain("Scroll to read");
 });
 
-it("shows Harness's push hooks approval as its own question and another server's as before", async () => {
+it("shows Resolver's push hooks approval as its own question and another server's as before", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
   const sentence =
@@ -2776,6 +2777,67 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
   });
+});
+
+it("names unapproved Claude settings on a failed turn and links to Waiting on you", async () => {
+  setup();
+  const threadId = ThreadId.make("settings-pending-thread");
+  const runId = RunId.make("settings-pending-run");
+  const at = DateTime.makeUnsafe("2026-09-20T12:00:00.000Z");
+  const reason =
+    "The owner has not approved the Claude settings in /work/app (.claude/settings.local.json). The session waits in Waiting on you.";
+  const entries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: [
+      {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("pending-failure"),
+        item: {
+          id: TurnItemId.make("pending-failure"),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "failed",
+          title: null,
+          startedAt: at,
+          completedAt: at,
+          updatedAt: at,
+          type: "error",
+          failure: {
+            class: "provider_error",
+            message: reason,
+            code: HARNESS_SETTINGS_PENDING_ERROR_CODE,
+            retryable: null,
+          },
+        },
+      } as never,
+    ],
+    optimisticMessages: [],
+  });
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={entries}
+      latestRun={{
+        runId,
+        status: "failed",
+        startedAt: DateTime.formatIso(at),
+        completedAt: DateTime.formatIso(at),
+      }}
+      isWorking={false}
+    />,
+  );
+  await expect.element(screen.getByText(reason)).toBeVisible();
+  expect(screen.text()).not.toContain("could not start this turn");
+  const link = screen.getByRole("link", { name: "Open Waiting on you" });
+  await expect.element(link).toBeVisible();
+  expect(link.element().getAttribute("href")).toBe("/waiting");
 });
 
 it("keeps the selected minimap turn on assistive activation without pointer coordinates", async () => {

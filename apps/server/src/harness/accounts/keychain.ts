@@ -60,7 +60,7 @@ export const resolveKeychainLock = Effect.fn("Keychain.resolveLock")(function* (
   signing: KeychainSigning,
 ) {
   if (!isTeamConfigured(signing)) {
-    yield* Effect.logInfo("Harness Keychain lock is off: no signing team is configured");
+    yield* Effect.logInfo("Resolver Keychain lock is off: no signing team is configured");
     return null;
   }
   const runner = yield* ProcessRunner.ProcessRunner;
@@ -74,7 +74,7 @@ export const resolveKeychainLock = Effect.fn("Keychain.resolveLock")(function* (
   if (check._tag === "Some" && check.value.code === 0) {
     return { command: helper, trustedApp: helper };
   }
-  yield* Effect.logWarning("Harness Keychain lock is off: the helper is missing or not signed", {
+  yield* Effect.logWarning("Resolver Keychain lock is off: the helper is missing or not signed", {
     helper,
   });
   return null;
@@ -207,7 +207,7 @@ export const relockItems = Effect.fn("Keychain.relockItems")(function* (
     yield* storeToken(accountId, token).pipe(
       unlocked,
       Effect.catch((cause) =>
-        Effect.logError("Harness Keychain item lost during relock", { accountId, cause }),
+        Effect.logError("Resolver Keychain item lost during relock", { accountId, cause }),
       ),
     );
   }
@@ -245,7 +245,7 @@ export const unlockItems = Effect.fn("Keychain.unlockItems")(function* (
     if (moved._tag === "Failure") {
       yield* storeToken(accountId, token).pipe(
         Effect.catch((cause) =>
-          Effect.logError("Harness Keychain item lost during unlock", { accountId, cause }),
+          Effect.logError("Resolver Keychain item lost during unlock", { accountId, cause }),
         ),
       );
     }
@@ -263,7 +263,7 @@ export const runKeychainRequest = Effect.fn("Keychain.runRequest")(function* (
 ) {
   if (requested.relock && requested.unlock) {
     yield* Effect.logError(
-      "Harness Keychain: both relock and unlock were requested; doing neither",
+      "Resolver Keychain: both relock and unlock were requested; doing neither",
     );
     return { action: "refused" as const, outcome: {} };
   }
@@ -356,10 +356,13 @@ export const makeSignedLedgers = Effect.gen(function* () {
         }
       }
       if (dropped.length > 0) {
-        yield* Effect.logWarning("Harness ledger entries failed their signature and were dropped", {
-          item,
-          dropped,
-        });
+        yield* Effect.logWarning(
+          "Resolver ledger entries failed their signature and were dropped",
+          {
+            item,
+            dropped,
+          },
+        );
       }
       return entries;
     }),

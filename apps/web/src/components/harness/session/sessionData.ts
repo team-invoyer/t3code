@@ -1,145 +1,48 @@
-// oxlint-disable t3code/no-untranslated-copy -- Paper fixture data standing in for server records, not UI copy; removed when the RPC is wired.
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, PullRequestState, ScopedThreadRef } from "@t3tools/contracts";
+import type { TicketComment } from "@t3tools/contracts/tickets";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import { AsyncResult, Atom } from "effect/reactivity";
 
-import { useQuietThreadShellSelector } from "~/state/entities";
+import {
+  useProject,
+  useQuietThreadProjection,
+  useQuietThreadShellSelector,
+  useThreadWorkspace,
+} from "~/state/entities";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "~/state/vcs";
 
-import { SMOKE_RUN_SESSION_FIXTURE, type SmokeRun } from "../smoke/smokeData";
+import type { PostOutcome } from "../ticket/TicketRail";
+import {
+  ticketCommentsQuery,
+  ticketDetailQuery,
+  ticketMergePullRequest,
+  ticketPostComment,
+} from "../ticket/ticketDetailData";
+import { sessionTestingRun, type AskedQuestions, type TestingRun } from "./testingRun";
 
-export type DeliveryStage = "scoping" | "testing" | "verified";
-
-export interface ShippingGate {
-  readonly label: string;
-  readonly done: boolean;
-}
-
-export interface TicketComment {
-  readonly id: string;
-  readonly author: string;
-  readonly mine: boolean;
-  readonly fromClient: boolean;
-  readonly internal: boolean;
-  readonly when: string;
-  readonly body: string;
-}
+export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
 export interface HarnessSessionInfo {
+  readonly environmentId: EnvironmentId;
   readonly ticketCode: string;
   readonly ticketTitle: string;
-  readonly branch: string;
-  /** "clean" or a change count such as "3 changed". */
-  readonly treeState: string;
-  readonly pullRequest: string | null;
-  /** The Invoyer delivery strip: the current stage is the one highlighted. */
-  readonly stage: DeliveryStage;
-  readonly stageLabel: string;
-  /** Internal stage 1–12 for the rail ladder. */
-  readonly internalStage: number;
-  readonly shipping: {
-    readonly gates: ReadonlyArray<ShippingGate>;
-    readonly waiting: string;
-    readonly action: string | null;
+  /** The worktree's branch, or the project folder's current one for a session that runs there. */
+  readonly branch: string | null;
+  readonly pullRequest: {
+    readonly number: number;
+    readonly state: PullRequestState | null;
+    readonly headBranch: string | null;
+    readonly baseBranch: string | null;
   } | null;
-  readonly contextLine: string;
-  readonly description: {
-    readonly summary: string;
-    readonly bullets: ReadonlyArray<string>;
-  };
-  readonly comments: ReadonlyArray<TicketComment>;
-  readonly status: {
-    readonly flowchart: ReadonlyArray<{
-      readonly label: string;
-      readonly state: "done" | "active" | "todo";
-    }>;
-    readonly parked: ReadonlyArray<string>;
-    readonly deviations: ReadonlyArray<string>;
-    readonly nextAction: string;
-    readonly handoffUpdated: string;
-  };
-  readonly smokeRun: SmokeRun | null;
 }
 
-// shortcut: fixture from Paper G4 until the Harness session RPC is wired (parked P1).
-const SESSION_FIXTURE: HarnessSessionInfo = {
-  ticketCode: "KAS-042",
-  ticketTitle: "Marketplace buyer journey",
-  branch: "feature/KAS-042",
-  treeState: "clean",
-  pullRequest: "PR #18 · open",
-  stage: "testing",
-  stageLabel: "8 In testing",
-  internalStage: 8,
-  shipping: {
-    gates: [
-      { label: "Smoke confirmed", done: true },
-      { label: "PR #18", done: true },
-      { label: "Merged", done: false },
-      { label: "Deployed", done: false },
-      { label: "Production smoke", done: false },
-      { label: "Verified live", done: false },
-    ],
-    waiting: "Waiting for you: the pull request is open, nothing is merged or deployed.",
-    action: "Merge and ship",
-  },
-  contextLine:
-    "Part 3 · Testing and shipping · main session · Chrome on · Claude Opus · Main account",
-  description: {
-    summary:
-      "Buyers browse kasdar, add items from several sellers to one cart and pay once. Each seller ships on their own.",
-    bullets: [
-      "Browse, product page and help pages",
-      "Cart and checkout split per seller",
-      "Orders, returns and the buyer account",
-    ],
-  },
-  comments: [
-    {
-      id: "c1",
-      author: "Demo Client",
-      mine: false,
-      fromClient: true,
-      internal: false,
-      when: "14d ago",
-      body: "Pricing looks right on staging, thanks.",
-    },
-    {
-      id: "c2",
-      author: "Karolis",
-      mine: true,
-      fromClient: false,
-      internal: false,
-      when: "14d ago",
-      body: "Deployed to production, verified live.",
-    },
-    {
-      id: "c3",
-      author: "Karolis",
-      mine: true,
-      fromClient: false,
-      internal: true,
-      when: "4d ago",
-      body: "Client answered VAT: per seller line. Logged in the plan and the deviation log.",
-    },
-  ],
-  status: {
-    flowchart: [
-      { label: "Spec and plan", state: "done" },
-      { label: "U0–U6 merged", state: "done" },
-      { label: "Smoke 7/7 confirmed", state: "done" },
-      { label: "PR #18 review", state: "active" },
-      { label: "Deploy + prod smoke", state: "todo" },
-    ],
-    parked: ["Latvian seller VAT at checkout → answered Dec 14: per seller line."],
-    deviations: [
-      "Smoke step 4 fix: CheckoutSummary.vue only.",
-      "Shipping per seller: approved Dec 14.",
-    ],
-    nextAction: "Owner reviews PR #18; on OK merge, deploy, production smoke.",
-    handoffUpdated: "14:02",
-  },
-  smokeRun: SMOKE_RUN_SESSION_FIXTURE,
-};
-
 const TICKET_TITLE = /^([A-Z][A-Z0-9]*-\d+)\b[\s·:–-]*(.*)$/;
+const NO_PULL_REQUESTS: never[] = [];
 
 /** Reads the ticket code a Harness session puts first in its thread title. */
 function ticketFromThreadTitle(
@@ -149,15 +52,168 @@ function ticketFromThreadTitle(
   return match ? { code: match[1]!, title: match[2] ?? "" } : null;
 }
 
+/**
+ * Live git status of the project folder, for a thread that runs in it. Null for a thread with
+ * its own worktree and until the status loads.
+ */
+function useProjectFolderStatus(threadRef: ScopedThreadRef | null) {
+  const workspace = useThreadWorkspace(threadRef);
+  const project = useProject(
+    threadRef === null || workspace === null || workspace.worktreePath !== null
+      ? null
+      : scopeProjectRef(threadRef.environmentId, workspace.projectId),
+  );
+  return useAtomValue(
+    threadRef === null || project === null
+      ? NO_CHAT_GIT_STATUS_ATOM
+      : chatGitStatusAtom(
+          vcsEnvironment.status({
+            environmentId: threadRef.environmentId,
+            input: { cwd: project.workspaceRoot },
+          }),
+        ),
+  );
+}
+
 /** The Harness ticket bound to a thread, or null when the thread has no ticket. */
 export function useHarnessSession(threadRef: ScopedThreadRef | null): HarnessSessionInfo | null {
   const title = useQuietThreadShellSelector(threadRef, (shell) => shell?.title ?? null);
+  const recordedBranch = useQuietThreadShellSelector(threadRef, (shell) => shell?.branch ?? null);
+  const links = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
+  );
   const ticket = ticketFromThreadTitle(title);
-  if (ticket === null) return null;
+  const folderStatus = useProjectFolderStatus(ticket === null ? null : threadRef);
+  const branch = folderStatus === null ? recordedBranch : folderStatus.refName;
+  if (ticket === null || threadRef === null) return null;
+  const link = visibleThreadPullRequests(links).at(-1);
   return {
-    ...SESSION_FIXTURE,
+    environmentId: threadRef.environmentId,
     ticketCode: ticket.code,
-    branch: `feature/${ticket.code}`,
-    ticketTitle: ticket.title || SESSION_FIXTURE.ticketTitle,
+    ticketTitle: ticket.title,
+    branch,
+    pullRequest:
+      link === undefined
+        ? null
+        : {
+            number: link.number,
+            state: link.snapshot?.state ?? null,
+            headBranch: link.snapshot?.headBranch ?? null,
+            baseBranch: link.snapshot?.baseBranch ?? null,
+          },
+  };
+}
+
+/** Where the Invoyer stage sits on the header strip; blocked (13) marks none, like the stage bar. */
+export function deliveryStage(stage: number): DeliveryStage | null {
+  if (stage < 1 || stage > 12) return null;
+  return stage <= 5 ? "scoping" : stage <= 7 ? "coding" : stage <= 11 ? "testing" : "verified";
+}
+
+const causeMessage = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return error instanceof Error ? error.message : String(error);
+};
+
+const IDLE = Atom.make(AsyncResult.initial<never, never>()).pipe(
+  Atom.withLabel("harness-session-ticket:idle"),
+);
+
+/**
+ * The session's ticket from Invoyer, through the same queries as the ticket detail page.
+ * Takes null outside a Harness session so the frame keeps one shape and ChatView never remounts.
+ */
+export function useSessionTicket(session: HarnessSessionInfo | null) {
+  const query =
+    session === null
+      ? null
+      : { environmentId: session.environmentId, input: { code: session.ticketCode } };
+  const detail = useAtomValue(query === null ? IDLE : ticketDetailQuery(query));
+  const commentsAtom = query === null ? IDLE : ticketCommentsQuery(query);
+  const comments = useAtomValue(commentsAtom);
+  const refreshComments = useAtomRefresh(commentsAtom);
+  const postComment = useAtomCommand(ticketPostComment, { reportFailure: false });
+  const onPost =
+    query === null
+      ? null
+      : async (text: string): Promise<PostOutcome> => {
+          const result = await postComment({ ...query, input: { ...query.input, text } });
+          if (result._tag !== "Success")
+            return { kind: "failed", message: causeMessage(result.cause) };
+          refreshComments();
+          return result.value.outcome === "confirmed"
+            ? { kind: "confirmed" }
+            : { kind: "not-confirmed", message: result.value.message };
+        };
+  return {
+    ticket: detail._tag === "Success" ? detail.value : null,
+    ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
+    comments:
+      comments._tag === "Success"
+        ? [...comments.value.comments].toSorted((a: TicketComment, b: TicketComment) =>
+            a.createdAt.localeCompare(b.createdAt),
+          )
+        : null,
+    commentsError: comments._tag === "Failure" ? causeMessage(comments.cause) : null,
+    onPost,
+  };
+}
+
+export type SessionTicket = ReturnType<typeof useSessionTicket>;
+
+/** The thread's latest testing run, from the AskUserQuestion items the thread already carries. */
+export function useSessionTestingRun(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+): TestingRun | null {
+  const detail = useQuietThreadProjection(session === null ? null : threadRef);
+  if (detail === null) return null;
+  const { turnItems, runtimeRequests } = detail.projection;
+  const asked = turnItems.flatMap((item): AskedQuestions[] =>
+    item.type === "user_input_request"
+      ? [
+          {
+            requestId: item.requestId,
+            askedAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
+            questions: item.questions,
+          },
+        ]
+      : [],
+  );
+  if (asked.length === 0) return null;
+  return sessionTestingRun(
+    asked,
+    runtimeRequests.map((request) => ({
+      id: request.id,
+      status: request.status,
+      resolvedAt: request.resolvedAt === null ? null : DateTime.toEpochMillis(request.resolvedAt),
+      answers: request.answers,
+    })),
+  );
+}
+
+export type MergeOutcome =
+  | { readonly ok: true; readonly sha: string | null }
+  | { readonly ok: false; readonly message: string };
+
+/** The owner's Merge click; null where this connection may not merge or the thread has no ticket. */
+export function useSessionMerge(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+): (() => Promise<MergeOutcome>) | null {
+  const allowed = useAtomValue(
+    ticketMergePullRequest.permissionAtom(session?.environmentId ?? null),
+  );
+  const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
+  if (!allowed || session === null || threadRef === null) return null;
+  return async () => {
+    const result = await merge({
+      environmentId: session.environmentId,
+      input: { code: session.ticketCode, threadId: threadRef.threadId },
+    });
+    return result._tag === "Success"
+      ? { ok: true, sha: result.value.sha }
+      : { ok: false, message: causeMessage(result.cause) };
   };
 }

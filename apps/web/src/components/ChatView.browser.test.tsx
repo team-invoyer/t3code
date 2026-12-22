@@ -873,7 +873,7 @@ it("accepts a suggested prompt when clicking the Tab hint", async () => {
 
 const HARNESS_SUGGESTION = "Show me the PR diff before I decide";
 
-it("Harness session: shows the suggested next prompt only in an empty composer, takes it on Tab, and hides the rail on smoke", async () => {
+it("Resolver session: shows the suggested next prompt only in an empty composer, takes it on Tab, and hides the rail on smoke", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -906,7 +906,7 @@ it("Harness session: shows the suggested next prompt only in an empty composer, 
 
   const header = page.getByRole("heading", { name: "KAS-042" });
   await expect.element(header).toBeVisible();
-  const rail = page.getByRole("complementary", { name: "Ticket rail" });
+  const rail = page.getByText("Loading the ticket…");
   await expect.element(rail).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
@@ -935,9 +935,9 @@ it("Harness session: shows the suggested next prompt only in an empty composer, 
   await expect.element(tabChip).not.toBeInTheDocument();
 
   const tabs = page.getByRole("tablist", { name: "Session view" });
-  await userEvent.click(tabs.getByRole("tab", { name: "Smoke" }));
-  await expect.element(page.getByRole("region", { name: "Current step" })).toBeVisible();
-  expect(screen.container.querySelector("[data-harness-session-rail]")).toBeNull();
+  await userEvent.click(tabs.getByRole("tab", { name: "Testing" }));
+  await expect.element(page.getByText("No testing run for this session yet.")).toBeVisible();
+  await expect.element(rail).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Ticket", exact: true })).toBeDisabled();
 
   await userEvent.click(tabs.getByRole("tab", { name: "Chat" }));
@@ -1213,7 +1213,11 @@ it("a delegated thread names its source by the environment's current name in bot
   // The source was renamed after it delegated, and this client is connected to it.
   const delegated = {
     ...threadWithHistory("thread-delegated", 1),
-    linkOrigin: { sessionId: "session-source", label: "Harness · old-name", access: "full-access" },
+    linkOrigin: {
+      sessionId: "session-source",
+      label: "Resolver · old-name",
+      access: "full-access",
+    },
     delegatedFrom: {
       environmentId: ENVIRONMENT_ID,
       threadId: ThreadId.make("parent"),

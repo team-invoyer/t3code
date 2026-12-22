@@ -238,7 +238,7 @@
   "3e2baa73d40b4fe6": "Nie udało się otworzyć tego adresu",
   "c51251c6922d0597": "Wpisz adres URL http lub https.",
   "0803f6189c7dec81": "Karty",
-  "4afa63da40a79c24": "System",
+  "4afa63da40a79c24": "Systemowy",
   "18a4c64a0e82dd64": "Jasny",
   "9a8b3449e0fcf103": "Ciemny",
   "a603eec21fd47433": "Dopasuj do ekranu",
@@ -268,12 +268,12 @@
   "82bcca755b3375da": "Tunel podglądu jest tam wyłączony, więc jego lokalne serwery otwierają się tylko w przesyłanej przeglądarce.",
   "02149a5e94cf92b9": "To urządzenie nie może otwierać stron localhost",
   "01e9eeba94f16e47": [["reason"], " Nadal możesz używać przesyłanej przeglądarki dla tej karty."],
-  "f5e9ab215e967274": ["Zaktualizuj Harness na ", ["environment"]],
+  "1d2b0b6eacc0371f": ["Zaktualizuj Resolver na ", ["environment"]],
   "75468727bc97f171": ["Brak połączenia z ", ["environment"]],
   "ef0966762e0bc8a2": ["Nie można połączyć się z ", ["host"]],
-  "d0537e6f4007c069": [
+  "5999662af60e1f59": [
     ["environment"],
-    " uruchamia wersję Harness, która nie może otwierać swoich stron localhost na tym urządzeniu. Zaktualizuj ją tam, a następnie spróbuj ponownie."
+    " uruchamia wersję Resolver, która nie może otwierać swoich stron localhost na tym urządzeniu. Zaktualizuj ją tam, a następnie spróbuj ponownie."
   ],
   "e0024a2eaf9b5531": [
     "Strony na localhoście ",
@@ -331,13 +331,13 @@
       }
     ]
   ],
-  "fb04e18ec4983a45": [
+  "6e8adfe1683530b8": [
     ["device"],
     " połączyło się przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Harness na tym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Resolver na tym komputerze."
   ],
-  "068550347605cac4": [
+  "6dcfb6c1d546c46b": [
     [
       "count",
       "plural",
@@ -350,15 +350,15 @@
     ],
     " przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Harness na tym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Resolver na tym komputerze."
   ],
-  "7a037238e4dc534d": [
+  "52d5cf957dfd1c0d": [
     ["device"],
     " połączyło się przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Harness na każdym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Resolver na każdym komputerze."
   ],
-  "717fcf3cd51bfeaa": [
+  "b26540852be0bd60": [
     [
       "count",
       "plural",
@@ -371,7 +371,7 @@
     ],
     " przez ",
     ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Harness na każdym komputerze."
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Resolver na każdym komputerze."
   ],
   "1b724aa461039271": "Odmów",
   "24cb27df6ff1c9fc": "Zatwierdź",
@@ -667,18 +667,18 @@
   "20de429f218cecde": [["name"], " jest przeciążona"],
   "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
   "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "73269797c1e18e47": [
+  "84e7f283ba4b881f": [
     "Zostało ",
     ["free"],
-    " tam, gdzie Harness trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
+    " tam, gdzie Resolver trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
   ],
   "a2ef71d438eccb33": "Niektóre zadania czekają na wolny procesor.",
   "17fa2f20e4ca5c3f": "Niektóre zadania czekają na odczyt lub zapis danych na dysku.",
-  "c861f5380512dc8c": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez Harness.",
-  "8b486238fcb96aaf": [
+  "2cb4fced427e0d9a": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez Resolver.",
+  "dca13d2e2651b970": [
     "Lokalni agenci i ich narzędzia używają około ",
     ["usage"],
-    ". macOS może wliczać tę pamięć do zużycia Harness."
+    ". macOS może wliczać tę pamięć do zużycia Resolver."
   ],
   "8331636ba4228be0": [["agent"], " (współdzielony)"],
   "c1063e828b48acfd": "Nie udało się wymusić zatrzymania agenta",
@@ -922,7 +922,7 @@
   "ae0851d12d2bdf5d": "Zgłoszenia z projektów Twoich środowisk pojawiają się tutaj.",
   "06f372b474ad4cc7": "Środowisko offline",
   "d499607681259951": "Połącz ponownie, aby wczytać zgłoszenia.",
-  "30b8b0f5329f2962": "Zaktualizuj serwer Harness środowiska, aby przeglądać zgłoszenia.",
+  "d4325e737c3fce41": "Zaktualizuj serwer Resolver środowiska, aby przeglądać zgłoszenia.",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
   "a20baba0c6f9c47f": "Połącz środowisko",
   "6302509a41c43566": "Dodaj środowisko w Ustawieniach, aby przeglądać jego zgłoszenia.",
@@ -2140,10 +2140,10 @@
   "f1717c61ed32a017": "Nie udało się wczytać strony.",
   "0b069aa27d11360d": "Spróbuj ponownie",
   "ca49803f0ea85df9": "Diagnostyka połączeń",
-  "a35264713691cae1": [
+  "4453c6b041a65d7d": [
     "Gdy aplikacja łączy się z komputerem przez ",
     ["product"],
-    ", wysyła zespołowi Harness czas trwania każdego kroku, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji. Ślady nigdy nie zawierają Twoich wątków, promptów ani kodu."
+    ", wysyła zespołowi Resolver czas trwania każdego kroku, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji. Ślady nigdy nie zawierają Twoich wątków, promptów ani kodu."
   ],
   "ae81653f020635c8": "Wysyłaj ślady połączeń",
   "16f7045d6e848fd9": "Awarie przy uruchamianiu",
@@ -2175,7 +2175,7 @@
   "1beaf4a85c14844b": "Kod parowania",
   "db241d2806290873": "Dla maszyn w Twojej sieci lokalnej lub tailnecie. Maszyna zachowuje własne dane uwierzytelniające dostawcy.",
   "52e33943213027a8": ["Zaloguj się do ", ["product"]],
-  "80015361e96c9fa9": "System",
+  "80015361e96c9fa9": "Systemowy",
   "16f6b88e3730bacf": "Jasny",
   "72fcf8a60ce58eb4": "Ciemny",
   "bec46ffe0214885b": "Grove",
@@ -2256,7 +2256,7 @@
   "200b118f02777c45": "Dodaj",
   "a7ddc2e3231f2462": "Odśwież środowiska",
   "b7a9f45c51f95881": ["Zaloguj się do swojego konta T3, aby skonfigurować ", ["product"], "."],
-  "95075c69711fc245": "Pomaga zespołowi Harness naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O Harness > Diagnostyka.",
+  "3025e8e3d28f97ed": "Pomaga zespołowi Resolver naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O Resolver > Diagnostyka.",
   "ec88a8212d95fe67": "Nie pokazuj tego ponownie",
   "f340e3b7ed882d90": [
     "Pozostaje na Twoim koncie ",
@@ -2345,7 +2345,7 @@
   "67b629d0f2dcabdb": "Gdy zapytam",
   "0c642bfe7530bfda": "Gdy zapytasz, widzisz krótki raport i wysyłasz go po zatwierdzeniu.",
   "7649181bd2173f19": "Automatycznie",
-  "6616e09a0960118b": "Agenci zgłaszają też samodzielnie problemy Harness, na które trafiają.",
+  "d123d6e2e0660341": "Agenci zgłaszają też samodzielnie problemy Resolver, na które trafiają.",
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Szybki checkout worktree",
   "852caba091be79ab": "Na Macu klonuj nowe worktree z checkoutu zapisanego w pamięci podręcznej w folderze domowym T3 zamiast zapisywać każdy plik. Używa normalnego checkoutu Gita, gdy się nie da. Wyłączenie usuwa pamięć podręczną.",
@@ -3353,7 +3353,7 @@
   "08ace06c89b1257e": "Dokończ logowanie",
   "702686f194689cec": "Nie pytaj ponownie",
   "688280f8a1e75025": "Wyłącz",
-  "a8e8a9a51bf779e3": ["Wyłącz ", ["server"], " dla agentów w Harness"],
+  "ebc345a48a85af70": ["Wyłącz ", ["server"], " dla agentów w Resolver"],
   "2f534072153fe558": "Wyłączony",
   "a10f79215faceff5": [["preview"], ", wyłączony"],
   "9fe86c1eda93d28b": ["Obraz niedostępny. ", ["detail"]],
@@ -4105,10 +4105,10 @@
   "ece7c59acc26a52f": "Rozwiązywanie delt",
   "72ff7998c0bc5796": "Wykonywanie checkoutu plików",
   "f999afca00c8768e": "Zastój",
-  "bf6d2053b867a573": [["organization"], " zarządza aktualizacjami Harness."],
-  "33a2d1a95d00a8d8": [
+  "db0c8f0e6391a0e0": [["organization"], " zarządza aktualizacjami Resolver."],
+  "61806ccef1bebb4f": [
     ["organization"],
-    " zarządza aktualizacjami Harness. Instalować można tylko stabilne wydania."
+    " zarządza aktualizacjami Resolver. Instalować można tylko stabilne wydania."
   ],
   "78f24f0bffc911e5": [["organization"], " ogranicza wątki do trybu Nadzorowany."],
   "3d01047596ba4f86": [
@@ -4143,12 +4143,12 @@
     ["organization"],
     " nie pozwala na polecenia układu worktree projektów."
   ],
-  "be297e66bac6a12c": [
+  "7150a9e0d9528eb4": [
     "Przygotowuj kontekst, gdy agent pracuje z ",
     ["providers"],
     ". W przypadku ",
     ["openCode"],
-    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez Harness. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
+    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez Resolver. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
   ],
   "5d32a2f2dc3fa825": "Użyj domyślnych",
   "9166fb07e13f1ba7": "Gdy wrócisz",
@@ -4157,7 +4157,7 @@
   "173fdc5b4643db9d": "Nie zainstalowano na tej maszynie.",
   "844111bf06abda7b": "Potrzebuje dostępu do Keychain, aby odczytać swoje pliki cookie.",
   "5200d1e06ba2b6af": "Brak klucza szyfrowania w Twoim Keychain. Zaloguj się raz w tej przeglądarce, a potem spróbuj ponownie.",
-  "4b5fc225064a1325": "Nadaj Harness pełny dostęp do dysku w Ustawieniach systemowych → Poufność i bezpieczeństwo, a potem spróbuj ponownie.",
+  "e8aae6faa5b9d441": "Nadaj Resolver pełny dostęp do dysku w Ustawieniach systemowych → Poufność i bezpieczeństwo, a potem spróbuj ponownie.",
   "0014fd338f658c7e": "Najpierw zamknij przeglądarkę, aby można było odczytać jej bazę plików cookie.",
   "a9c9b92f663fa340": "Import z tej przeglądarki nie jest możliwy na tej platformie.",
   "d8429a8868b599d8": "Nie udało się uzyskać dostępu do systemowego magazynu kluczy. Upewnij się, że magazyn kluczy pulpitu działa i jest odblokowany, a potem spróbuj ponownie.",
@@ -7411,23 +7411,23 @@
     ["host"],
     "."
   ],
-  "f1b94907790b8d84": [
-    "Ten klient wymaga nowszego serwera. Zaktualizuj Harness na ",
+  "8ef1980beb2626ef": [
+    "Ten klient wymaga nowszego serwera. Zaktualizuj Resolver na ",
     ["host"],
     ", aby się połączyć."
   ],
   "061db4286660c980": "To urządzenie jest offline",
   "7ada273df5553bca": "To urządzenie nadal wczytuje swoje logowanie T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " czeka, aż ktoś zatwierdzi to urządzenie"],
-  "98efd8375500cba2": [["host"], " uruchamia starszy Harness"],
+  "74cbd5037a3e123c": [["host"], " uruchamia starszy Resolver"],
   "1264a8595d7f54c0": "Zegar tego urządzenia się rozjechał",
   "7f1fbbeca06af652": [["host"], " nie jest połączony z Twoim kontem T3 Connect"],
   "a74cb03733de05dd": "T3 Connect zwrócił błąd",
   "9cb566bb725d2984": ["Tunel ", ["host"], " jest nadal konfigurowany"],
   "57dea97fc7fb406f": ["T3 Connect nie jest włączony dla ", ["host"]],
   "ec84381209552a7a": ["Tunel ", ["host"], " jest offline"],
-  "38ac1be0e431a85c": ["Tunel działa, ale Harness na ", ["host"], " nie odpowiedział"],
-  "7723b72a9dc45b57": ["Harness na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
+  "6b8b45f649608372": ["Tunel działa, ale Resolver na ", ["host"], " nie odpowiedział"],
+  "9f350d7164345fa2": ["Resolver na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
   "1eaee247ae41504e": ["Adres tunelu ", ["host"], " nie został rozstrzygnięty"],
   "e10f24b8aaffb6cc": ["Bezpieczne połączenie z tunelem ", ["host"], " nie powiodło się"],
   "89afd6fd3f7e1da0": ["Tunel ", ["host"], " odrzucił połączenie"],
@@ -7442,9 +7442,9 @@
     ["host"],
     " sprawdź Ustawienia > Udostępnianie i dostęp lub uruchom `t3 connect status`."
   ],
-  "7e352d164a5bd48d": "Połącz to urządzenie z internetem. Harness połączy się ponownie sam.",
-  "47b2039f369a682c": "Odczekaj chwilę. Harness ponowi próbę sam.",
-  "73ab842b3acd4f06": "Jeśli będzie dalej czekać, odśwież lub zrestartuj Harness na tym urządzeniu.",
+  "0077ad60b73c5078": "Połącz to urządzenie z internetem. Resolver połączy się ponownie sam.",
+  "a96f873011c3c19f": "Odczekaj chwilę. Resolver ponowi próbę sam.",
+  "c58d9aef14ef7156": "Jeśli będzie dalej czekać, odśwież lub zrestartuj Resolver na tym urządzeniu.",
   "d8acbd125d2486c5": [
     "Na urządzeniu już połączonym z ",
     ["host"],
@@ -7464,7 +7464,7 @@
     ["host"],
     "."
   ],
-  "75ec9df807e10946": ["Zaktualizuj Harness na ", ["host"], "."],
+  "0a0c718fc0252f43": ["Zaktualizuj Resolver na ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Włącz automatyczną datę i godzinę na tym urządzeniu oraz na ",
     ["host"],
@@ -7476,18 +7476,18 @@
     ["host"],
     " otwórz Ustawienia > Udostępnianie i dostęp i włącz T3 Connect."
   ],
-  "9876552febc75e90": "Odczekaj minutę. Harness ponowi próbę sam.",
-  "87f9833a429c8ed3": "Odczekaj kilka minut. Harness ponowi próbę sam.",
+  "1cb5050ad185397e": "Odczekaj minutę. Resolver ponowi próbę sam.",
+  "46a88e323a484115": "Odczekaj kilka minut. Resolver ponowi próbę sam.",
   "e3f82d69d5f4af68": "Jeśli problem się powtarza, skopiuj diagnostykę i zgłoś to.",
-  "3e83191a0e0c97e5": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim Harness."],
+  "7e5ce0c0922d0424": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim Resolver."],
   "39eb7a38b5f05efa": [
     "VPN lub węzeł wyjściowy Tailscale na ",
     ["host"],
     " może blokować tunel (port 7844). Wyłącz go albo zezwól na tunel."
   ],
-  "68a558c893e7f306": ["Otwórz lub zrestartuj Harness na ", ["host"], "."],
+  "1593ab6f6eb977a8": ["Otwórz lub zrestartuj Resolver na ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Upewnij się, że ", ["host"], " nie śpi i jest online."],
-  "ed688f3716c1a0fd": "Zrestartuj Harness na tym urządzeniu.",
+  "c246ae2069363111": "Zrestartuj Resolver na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli problem się powtarza, usuń ",
     ["host"],
@@ -7505,10 +7505,10 @@
     ["host"],
     "."
   ],
-  "bd5ec42cc04d544c": ["Upewnij się, że Harness działa na ", ["host"], "."],
+  "80e6bf73615e23e8": ["Upewnij się, że Resolver działa na ", ["host"], "."],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli problem się powtarza, skopiuj diagnostykę.",
   "febd60fc49e52e52": ["Tunel ", ["host"]],
-  "5c02c4fffadabcde": ["Harness na ", ["host"]],
+  "a5016de4b55ed7d9": ["Resolver na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
   "142615b813f083e3": "Status HTTP",
   "5097e97ca9105f0b": "Próby",
@@ -7522,8 +7522,8 @@
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
-  "9836f583a82e363e": [
-    "Ten adres prowadzi teraz do innej instalacji Harness (",
+  "3711f49a3b14bd05": [
+    "Ten adres prowadzi teraz do innej instalacji Resolver (",
     ["actual"],
     ", nie ",
     ["expected"],
@@ -7552,7 +7552,7 @@
     ],
     ")."
   ],
-  "c8f34ab4cf787026": ["Harness na ", ["host"], " był zbyt zajęty, żeby odpowiedzieć."],
+  "247c3019536aad1c": ["Resolver na ", ["host"], " był zbyt zajęty, żeby odpowiedzieć."],
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": [
     "Ten adres prowadzi do ",
@@ -7562,12 +7562,12 @@
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
-  "f8293d14f1c2a10d": [
-    "Zaktualizuj Harness na ",
+  "70ac677558b3d660": [
+    "Zaktualizuj Resolver na ",
     ["host"],
     " ręcznie; nie może zaktualizować się sam."
   ],
-  "6552cc012cfb4345": [["host"], " nie wrócił na zgodnej wersji Harness."],
+  "0536d8c8c76be5d2": [["host"], " nie wrócił na zgodnej wersji Resolver."],
   "967e098b5f1cd486": "Dostępny",
   "e5178e2feb17b236": "Łączenie...",
   "fc6c336587b4276a": "Oczekiwanie na zatwierdzenie na hoście",
@@ -7709,7 +7709,7 @@
   "95690dfe04bff138": ["Relay napotkał błąd wewnętrzny (", ["reason"], ")."],
   "451052f59781a678": "Relay przekroczył limit czasu przed zakończeniem żądania (HTTP 504). Spróbuj ponownie za kilka minut. Jeśli problem się powtarza, skopiuj identyfikator trace'a przy zgłaszaniu.",
   "cd1b7f7fe4209f60": ["Relay zwrócił nieoczekiwany HTTP ", ["status"], "."],
-  "ce93a806b472f005": "Był offline przez jakiś czas, więc jego tunel T3 Connect został usunięty. Uruchom Harness na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć ponownie.",
+  "7252f54437e17037": "Był offline przez jakiś czas, więc jego tunel T3 Connect został usunięty. Uruchom Resolver na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć ponownie.",
   "2047a3b7ca77f365": "Nie udało się wczytać klucza dowodu DPoP relaya.",
   "9516251633488486": "Przekroczono limit czasu wymiany tokena dostępu DPoP relaya.",
   "1860144bdea16f13": "Przekroczono limit czasu wypisywania środowisk relaya.",
@@ -8103,8 +8103,8 @@
   "94e485621988ab44": ["Ścieżka: ", ["path"]],
   "ff56417bdb195448": ["Środowisko: ", ["environment"]],
   "d4c2ae84e841347e": ["To usuwa ", ["count"], " zgrupowanych wpisów projektów."],
-  "f94a44d0eb0d7989": "Te wątki i wszystkie zarchiwizowane wątki zostają usunięte z Harness. Sesje dostawców są zachowane.",
-  "587e4c1b4ccf3b64": "Wszystkie zarchiwizowane wątki zostają usunięte z Harness. Sesje dostawców są zachowane.",
+  "8e0ad9abc365a823": "Te wątki i wszystkie zarchiwizowane wątki zostają usunięte z Resolver. Sesje dostawców są zachowane.",
+  "76bff97502695c3e": "Wszystkie zarchiwizowane wątki zostają usunięte z Resolver. Sesje dostawców są zachowane.",
   "bebcd316dae945d9": "To usuwa tylko wpisy projektów, a nie pliki na dysku.",
   "35dbd4fa0d95b57e": "Inne wpisy w tym zgrupowanym projekcie pozostają bez zmian.",
   "0e54bead1984a4c7": "Tej akcji nie można cofnąć.",
@@ -8169,7 +8169,7 @@
     "."
   ],
   "bea831d808c58a30": "Aktualizacja serwera nie powiodła się:",
-  "684fb98fbc26e426": "Narzędzia Harness",
+  "f600c0a2da3bd81a": "Narzędzia Resolver",
   "4794fd5ae2302a97": ["Zawsze dozwolone: ", ["count"]],
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",
   "1f18ce565b54190e": [
@@ -8372,7 +8372,7 @@
   "86fd5e56fce46f08": "Skonfigurowany hook",
   "983f531acc51c3c2": "Dlaczego pojawiło się to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby zatrzymać te monity.",
-  "33537e98e627fbff": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, np. usunięcie, którego ścieżki nie może zweryfikować. Harness nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli tego oczekujesz.",
+  "94c9e701e551b99f": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, np. usunięcie, którego ścieżki nie może zweryfikować. Resolver nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli tego oczekujesz.",
   "1c7d050a23500052": [
     [
       "count",
@@ -10481,15 +10481,15 @@
   "b6696b946a92478c": [["name"], " (konfiguracja, przy dokończeniu)"],
   "28876a1af0f91aaf": [["name"], " (konfiguracja)"],
   "88cabe9d3d76aa3c": [["name"], " (przy dokończeniu)"],
-  "d9625c1536fe117b": [
+  "ed85ea113699ab56": [
     "Ten prompt ma więcej niż ",
     ["maxLength"],
-    " znaków, więc Harness go nie otworzyło."
+    " znaków, więc Resolver go nie otworzyło."
   ],
-  "8974a4830ddd4929": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. Harness go nie otworzyło.",
-  "4e98b12410e05e0d": "Ten link wskazuje pull request, którego Harness nie może odczytać.",
+  "e5625a09591d5579": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. Resolver go nie otworzyło.",
+  "a192817296a1eb0b": "Ten link wskazuje pull request, którego Resolver nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
-  "203a6ebb86a2ed55": "Ten link wskazuje repozytorium, którego Harness nie może odczytać.",
+  "97fb6cf9ba3f8751": "Ten link wskazuje repozytorium, którego Resolver nie może odczytać.",
   "f6dd82054d2c8b75": [
     "Po zatrzymaniu ",
     ["environment"],
@@ -10784,7 +10784,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Podgląd",
   "72204cfcf2944f48": "Mobilna powierzchnia sterowania dla Twoich środowisk kodowania na żywo",
-  "a11076a423f4a54d": "Harness, Wątki",
+  "d907a204f7194553": "Resolver, Wątki",
   "fef8fba3d31d6e90": ["Ponów wysyłanie ", ["name"]],
   "c487d01b5d9e8bf4": ["Wysyłanie ", ["name"], ", ", ["percent"], "%"],
   "b7fc3c8b11777d62": ["Otwórz ", ["name"]],
@@ -11839,7 +11839,7 @@
   "dc7bb245682702c3": "Wysyłaj raporty awarii",
   "93eb8ae0bf209025": "Odczytywanie dziennika awarii…",
   "4429ccae147b2b2f": "Wklej raport do zgłoszenia na GitHubie. Zawiera wersję aplikacji, komunikat błędu JavaScript i stos komponentów. Komunikaty błędów mogą cytować wartości z aplikacji, więc przeczytaj go przed udostępnieniem.",
-  "79e5200999f2b219": "Gdy aplikacja ulega awarii albo napotyka błąd, wysyła komunikat błędu, ślad stosu, wersję aplikacji oraz model urządzenia i wersję systemu operacyjnego do zespołu Harness. Każde uruchomienie wysyła też czasy startu. Raporty zawierają losowy identyfikator tej instalacji.",
+  "5dd6bce6a8098ea5": "Gdy aplikacja ulega awarii albo napotyka błąd, wysyła komunikat błędu, ślad stosu, wersję aplikacji oraz model urządzenia i wersję systemu operacyjnego do zespołu Resolver. Każde uruchomienie wysyła też czasy startu. Raporty zawierają losowy identyfikator tej instalacji.",
   "1dd993097b000338": "Nie udało się wyświetlić diffu",
   "9f5803fbf9c4c9f2": "Spróbuj ponownie wczytać widok diffu.",
   "6303d25312581389": "Ponów diff",
@@ -13359,7 +13359,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "a2195e7a986c1341": "Oczekujące",
   "c2cd1abeed1da46d": "Kompaktowanie kontekstu",
-  "e04a72e13b001e6d": "Wysłane przez Harness",
+  "ae0222061d9fdc96": "Wysłane przez Resolver",
   "c37f986818531665": "Edytuj oczekującą wiadomość",
   "de5331276861cb54": "Kopiuj wiadomość",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
@@ -13773,7 +13773,7 @@
   ],
   "1f8486f9b5a75976": "Nie udało się zapisać dostępu do użycia",
   "411d9136c9e0dae3": "Pokazać użycie agentów?",
-  "d9aa42cf3767ebcd": "Harness odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
+  "bbf7485dd858ba24": "Resolver odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "16d1331d666983ae": "Możesz to zmienić dla każdego agenta w wersji webowej lub desktopowej: Ustawienia → Dostawcy.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Zezwól",
@@ -13928,7 +13928,7 @@
   "7b24d6356be51736": "Rozpocznij dyktowanie",
   "6cd19936ba9f9f89": "Ponów dyktowanie",
   "136e886dfbe5951a": "Rejestrator głosu nie jest gotowy. Spróbuj ponownie.",
-  "6dc2e5c8c6af57f2": "Zaktualizuj Harness, aby transkrybować na środowisku.",
+  "1048d53a593efb19": "Zaktualizuj Resolver, aby transkrybować na środowisku.",
   "60fbd9ca94b40a70": ["Powód dla ", ["title"]],
   "5609160185fd6322": [
     "zapytano",
@@ -14280,12 +14280,12 @@
   "d026e4c5624bd14c": ["Przypnij ", ["title"]],
   "4b3c32488aeb6888": ["Sesja tego urządzenia na ", ["host"], " wygasła"],
   "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
-  "48230567ef67d86b": ["Harness na ", ["host"], " nie otrzymał logowania tego urządzenia"],
+  "dc8baf83189a5ce9": ["Resolver na ", ["host"], " nie otrzymał logowania tego urządzenia"],
   "96b19540d3b0d48b": "T3 Connect odrzuciło dowód logowania tego urządzenia",
-  "bbb53d5f1179af1e": ["Harness na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+  "d94e88f045fd8b13": ["Resolver na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
-  "be82b147b89d04bb": ["Harness na ", ["host"], " nie zaakceptował tego urządzenia"],
-  "458ea02ff39a9669": ["Harness na ", ["host"], " nie odpowiedział"],
+  "db7a83277cd79570": ["Resolver na ", ["host"], " nie zaakceptował tego urządzenia"],
+  "56a97b5e0561e1e8": ["Resolver na ", ["host"], " nie odpowiedział"],
   "f121312ffb55e385": [
     "Sesja tego urządzenia na ",
     ["host"],
@@ -14337,8 +14337,8 @@
     ["host"],
     ", który przyznaje potrzebne uprawnienia."
   ],
-  "13e9e63d4fbd1e85": [
-    "Harness na ",
+  "6b197646544ea817": [
+    "Resolver na ",
     ["host"],
     " nie zaakceptował logowania tego urządzenia. Spróbuj ponownie albo wyloguj się z T3 Connect i zaloguj się ponownie."
   ],
@@ -14347,7 +14347,7 @@
   "3db2fe8775c0c11c": "Sesja środowiska została odwołana.",
   "dfed99393c514126": "Ta sesja środowiska wygasła. Odśwież stronę lub sparuj to urządzenie ponownie.",
   "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
-  "defe17d0fad0e703": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę albo wyjdź i otwórz ponownie Harness.",
+  "0340b620de38b343": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę albo wyjdź i otwórz ponownie Resolver.",
   "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
   "15dd6ee655517763": "Nie udało się wznowić mowy.",
   "a64fc1719e73c34e": "Czytaj od tego miejsca",
@@ -14417,7 +14417,7 @@
   "06159fe223ae0433": "Pomijaj bloki kodu",
   "95be9183d2878d55": "Zatrzymaj podgląd",
   "92d17671e6a4dff8": "Odtwórz podgląd",
-  "ff0cbd805781a06a": "To jest Harness. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "714845a12611c26d": "To jest Resolver. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
   "8ed56457c94b3078": "Działa w wybranym środowisku, więc odpowiedzi są czytane bez opuszczania go.",
   "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
   "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
@@ -14696,7 +14696,7 @@
   "ef47854ab3206640": "Parowanie…",
   "38d7dab5d4d934bd": "Sparuj bezpośrednio",
   "4d46008614db6682": "Połącz się z tym środowiskiem przez T3 Connect przed bezpośrednim parowaniem.",
-  "e3653cb8913e7afa": "Zaktualizuj Harness w tym środowisku, aby sparować bezpośrednio.",
+  "693fa47cb3bb03a7": "Zaktualizuj Resolver w tym środowisku, aby sparować bezpośrednio.",
   "392aee0f679754d8": "Wylogowano z T3 Connect podczas parowania.",
   "e5b172ccc7d67441": "Sparowano bezpośrednio",
   "58e50732a57c3e94": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
@@ -14825,8 +14825,8 @@
   "36f90da0385c22bf": ["Łączenie z ", ["target"], "…"],
   "a225a064cdcfc41a": ["Urządzenie nie zostało jeszcze zatwierdzone na ", ["target"], "."],
   "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
-  "08222896b5d04bd2": [["target"], " nie jest online w Harness."],
-  "ef053b9793b94ca7": "Uruchom tam Harness, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "6e248bb7fc0484b4": [["target"], " nie jest online w Resolver."],
+  "18e010c44211c8fc": "Uruchom tam Resolver, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
   "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
   "c484a6192b725afd": "Zatwierdzenia, pytania i niepowodzenia. Zakończone tury nie wysyłają powiadomień.",
   "733b1f24386eec96": "Nie udało się zaktualizować powiadomień",

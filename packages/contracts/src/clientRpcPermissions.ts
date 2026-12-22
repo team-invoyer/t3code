@@ -133,6 +133,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  // Merging may deploy production; only the owner's click sends it.
+  [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
   [CREDENTIALS_WS_METHODS.credentialsLock]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,
@@ -149,7 +151,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_ACCOUNT_WS_METHODS.markSignedIn]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.distrust]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.revokeSession]: AuthAccessWriteScope,
-  [HARNESS_TOOLS_WS_METHODS.sessionStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.queueStart]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.scheduledApprove]: AuthAccessWriteScope,
   [HARNESS_PUSH_WS_METHODS.register]: AuthAccessWriteScope,
@@ -161,6 +162,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_TOOLS_WS_METHODS.runStop]: AuthAccessWriteScope,
   [HARNESS_CHROME_WS_METHODS.mirror]: AuthAccessWriteScope,
   [HARNESS_ARCHIVE_WS_METHODS.list]: AuthAccessReadScope,
+  [HARNESS_TOOLS_WS_METHODS.sessionContinue]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

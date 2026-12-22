@@ -26,9 +26,22 @@ export function harnessPartOfStage(stage: number): 1 | 2 | 3 | "blocked" {
   return 1;
 }
 
+/**
+ * The Part a ticket runs in, as CLAUDE.md routes it: 1–4 Brainstorm; 5–8 without a recorded
+ * coding-start confirmation back to Brainstorm; 5–6 Coding; 7–12 confirmed, or 9–12 any, Testing
+ * & shipping; 13 Blocked.
+ */
+export function ticketPart(stage: number, codingStartConfirmed: boolean): 1 | 2 | 3 | "blocked" {
+  if (stage === 13) return "blocked";
+  if (stage >= 9) return 3;
+  if (stage >= 5 && !codingStartConfirmed) return 1;
+  if (stage >= 7) return 3;
+  if (stage >= 5) return 2;
+  return 1;
+}
+
 export const HARNESS_TOOLS_WS_METHODS = {
   sessionPreview: "harnessSessions.preview",
-  sessionStart: "harnessSessions.start",
   queueRows: "harnessNightQueue.rows",
   queueStart: "harnessNightQueue.start",
   queueRuns: "harnessNightQueue.runs",
@@ -44,12 +57,13 @@ export const HARNESS_TOOLS_WS_METHODS = {
   runStart: "harnessRuns.start",
   runStop: "harnessRuns.stop",
   runLog: "harnessRuns.log",
+  sessionContinue: "harnessSessions.continue",
+  ticketCoordinators: "harnessSessions.coordinators",
 } as const;
 
 const M = HARNESS_TOOLS_WS_METHODS;
 export const HARNESS_TOOLS_RPC_SCOPES = {
   [M.sessionPreview]: AuthOrchestrationReadScope,
-  [M.sessionStart]: AuthAccessWriteScope,
   [M.queueRows]: AuthOrchestrationReadScope,
   [M.queueStart]: AuthAccessWriteScope,
   [M.queueRuns]: AuthOrchestrationReadScope,
@@ -65,6 +79,8 @@ export const HARNESS_TOOLS_RPC_SCOPES = {
   [M.runStart]: AuthAccessWriteScope,
   [M.runStop]: AuthAccessWriteScope,
   [M.runLog]: AuthOrchestrationReadScope,
+  [M.sessionContinue]: AuthAccessWriteScope,
+  [M.ticketCoordinators]: AuthOrchestrationReadScope,
 } as const;
 
 export const HarnessRunCommand = Schema.Struct({
@@ -112,7 +128,7 @@ export class HarnessToolsError extends Schema.TaggedError<HarnessToolsError>()(
   { operation: Schema.String, reason: HarnessToolsErrorReason, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Harness ${this.operation} failed: ${this.detail}`;
+    return `Resolver ${this.operation} failed: ${this.detail}`;
   }
 }
 
@@ -131,6 +147,18 @@ export const HarnessSessionPreview = Schema.Struct({
 export type HarnessSessionPreview = typeof HarnessSessionPreview.Type;
 
 const CodeInput = Schema.Struct({ code: Schema.String });
+
+/** `waiting`: it waits on the owner's answer. */
+export const HarnessCoordinatorState = Schema.Literals(["working", "waiting", "idle"]);
+export type HarnessCoordinatorState = typeof HarnessCoordinatorState.Type;
+
+/** A ticket's open coordinator: its newest unarchived root session. */
+export const HarnessTicketCoordinator = Schema.Struct({
+  code: Schema.String,
+  threadId: Schema.String,
+  state: HarnessCoordinatorState,
+});
+export type HarnessTicketCoordinator = typeof HarnessTicketCoordinator.Type;
 
 // T1 Night queue
 
@@ -236,12 +264,6 @@ export const HarnessToolsRpcs = RpcGroup.make(
     success: HarnessSessionPreview,
     error: HarnessToolsError,
   }),
-  /** Starts the ticket's session in its linked folder; returns the new thread id. */
-  Rpc.make(M.sessionStart, {
-    payload: CodeInput,
-    success: Schema.Struct({ threadId: Schema.String }),
-    error: HarnessToolsError,
-  }),
   Rpc.make(M.queueRows, {
     payload: Schema.Struct({ date: Schema.String }),
     success: Schema.Array(HarnessQueueRow),
@@ -321,6 +343,17 @@ export const HarnessToolsRpcs = RpcGroup.make(
   Rpc.make(M.runLog, {
     payload: Schema.Struct({ id: Schema.String }),
     success: Schema.Array(Schema.String),
+    error: HarnessToolsError,
+  }),
+  /** Opens the ticket's coordinator (`reopened`), or starts one in its linked folder. */
+  Rpc.make(M.sessionContinue, {
+    payload: CodeInput,
+    success: Schema.Struct({ threadId: Schema.String, reopened: Schema.Boolean }),
+    error: HarnessToolsError,
+  }),
+  Rpc.make(M.ticketCoordinators, {
+    payload: Schema.Struct({}),
+    success: Schema.Array(HarnessTicketCoordinator),
     error: HarnessToolsError,
   }),
 );

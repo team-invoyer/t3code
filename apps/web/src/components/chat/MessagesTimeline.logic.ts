@@ -106,7 +106,8 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "home-widget" ||
     entry.kind === "mcp-app" ||
-    entry.kind === "sent-message"
+    entry.kind === "sent-message" ||
+    entry.kind === "chapter"
   ) {
     return entry.runId;
   }
@@ -754,6 +755,12 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
+      kind: "chapter";
+      id: string;
+      createdAt: string;
+      title: string;
+    }
+  | {
       kind: "home-widget";
       id: string;
       createdAt: string;
@@ -949,6 +956,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "home-widget" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "chapter" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2714,6 +2722,17 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "chapter") {
+      nextRows.push({
+        kind: "chapter",
+        id: timelineEntry.id,
+        historyEndOrdinal: timelineEntry.historyOrdinal,
+        createdAt: timelineEntry.createdAt,
+        title: timelineEntry.title,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "sent-message") {
       nextRows.push({
         kind: "sent-message",
@@ -3376,6 +3395,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
+    }
+
+    case "chapter": {
+      const bc = b as typeof a;
+      return a.createdAt === bc.createdAt && a.title === bc.title;
     }
 
     case "home-widget": {

@@ -184,7 +184,7 @@ export const reclaimHomeFromSshServer = Effect.fn("DesktopHomeOwner.reclaimHomeF
     }
 
     yield* Effect.logInfo(
-      "stopping a server launched over SSH to use this Harness home",
+      "stopping a server launched over SSH to use this Resolver home",
       owner.value,
     );
     yield* Effect.try({
@@ -231,11 +231,11 @@ export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
   baseDir === null
     ? m(
         msg(
-          "Another Harness server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another Resolver server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
       )
     : m(
-        msg`Another Harness server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.`,
+        msg`Another Resolver server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.`,
       );
 
 /** `baseDir` is the T3 home itself, not its `userdata` state directory. */
@@ -252,18 +252,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The Harness background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Resolver background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The Harness background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Resolver background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg`Another Harness server (for example \`t3 serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Harness app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Resolver server (for example \`t3 serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Resolver app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg`Another Harness server (for example \`t3 serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Harness app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Harness. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Resolver server (for example \`t3 serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Resolver app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Resolver. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });

@@ -61,6 +61,9 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
+import { recordingEngine } from "../harness/units/testEngine.testkit.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -68,6 +71,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
@@ -1675,7 +1679,7 @@ it.effect(
           environmentId,
           requestNamespace: "client:linked",
           thread: undefined,
-          client: { sessionId: "linked", label: "Harness · laptop", access: "auto" },
+          client: { sessionId: "linked", label: "Resolver · laptop", access: "auto" },
           capabilities: new Set(["orchestration"]),
           issuedAt: 1,
         };
@@ -2117,6 +2121,99 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "schedule_task",
         "small_budget_tool",
       ]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("serves each ccd_* server at its own path, with only its tools, to sessions only", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const issued = yield* registry.issue({
+        threadId: ThreadId.make("thread-ccd"),
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        capabilities: new Set(["orchestration"]),
+      });
+      const serverLayer = McpHttpServer.layerCcd.pipe(
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              OrchestratorMcpService.OrchestratorMcpService,
+              {} as OrchestratorMcpService.OrchestratorMcpServiceShape,
+            ),
+            Layer.succeed(GitVcsDriver.GitVcsDriver, {} as GitVcsDriver.GitVcsDriver["Service"]),
+            Layer.succeed(
+              ProjectService.ProjectService,
+              {} as ProjectService.ProjectService["Service"],
+            ),
+            Layer.succeed(HarnessEngine, recordingEngine().engine),
+            ServerSettings.layerTest(),
+            NodeCrypto.layer,
+          ),
+        ),
+        Layer.provide(Layer.succeedContext(registryContext)),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const initialize = (path: string, authorization?: string) =>
+        httpClient.post(path, {
+          headers: {
+            accept: "application/json, text/event-stream",
+            ...(authorization === undefined ? {} : { authorization }),
+          },
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+      const listed = (path: string) =>
+        Effect.gen(function* () {
+          const auth = issued.config.authorizationHeader;
+          const opened = yield* initialize(path, auth);
+          const response = yield* httpClient.post(path, {
+            headers: {
+              accept: "application/json, text/event-stream",
+              authorization: auth,
+              "mcp-session-id": opened.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+              "application/json",
+            ),
+          });
+          const text = yield* response.text;
+          const line = text.startsWith("data:")
+            ? text
+                .split("\n")
+                .find((entry) => entry.startsWith("data:"))!
+                .slice(5)
+            : text;
+          const body = JSON.parse(line) as {
+            readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+          };
+          return body.result.tools.map((tool) => tool.name).toSorted();
+        });
+      expect(yield* listed("/mcp/ccd/ccd_session")).toEqual([
+        "PushNotification",
+        "dismiss_task",
+        "mark_chapter",
+        "start_session",
+      ]);
+      expect(yield* listed("/mcp/ccd/ccd_session_mgmt")).toEqual([
+        "archive_session",
+        "get_session",
+        "list_events",
+        "list_sessions",
+        "send_message",
+      ]);
+      expect(yield* listed("/mcp/ccd/ccd_turn")).toEqual(["update_plan", "wrap_up"]);
+      expect((yield* initialize("/mcp/ccd/ccd_turn")).status).toBe(401);
+      expect((yield* initialize("/mcp/ccd/ccd_turn", "Bearer not-a-session")).status).toBe(401);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

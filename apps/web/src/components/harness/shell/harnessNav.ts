@@ -2,20 +2,6 @@ import { msg } from "gt-react";
 
 import type { HarnessNavIconName } from "./HarnessNavIcons";
 
-/** Harness screens not built yet; each opens the coming-soon page at `/soon/<id>`. */
-const HARNESS_PLACEHOLDER_SCREENS = [
-  "part-brainstorm",
-  "part-coding",
-  "part-testing",
-  "part-blocked",
-] as const;
-
-export type HarnessPlaceholderScreen = (typeof HARNESS_PLACEHOLDER_SCREENS)[number];
-
-export function isHarnessPlaceholderScreen(value: string): value is HarnessPlaceholderScreen {
-  return (HARNESS_PLACEHOLDER_SCREENS as ReadonlyArray<string>).includes(value);
-}
-
 /** Screens that already exist in the app. */
 export type HarnessRoutePath =
   | "/today"
@@ -36,18 +22,15 @@ export type HarnessRoutePath =
   | "/run-preview"
   | "/scheduled"
   | "/search"
-  | "/archived";
+  | "/archived"
+  | "/parts/brainstorm"
+  | "/parts/coding"
+  | "/parts/testing"
+  | "/parts/blocked";
 
-export type HarnessNavTarget =
-  | { readonly kind: "route"; readonly to: HarnessRoutePath }
-  | { readonly kind: "soon"; readonly screen: HarnessPlaceholderScreen };
+export type HarnessNavTarget = { readonly kind: "route"; readonly to: HarnessRoutePath };
 
 const route = (to: HarnessRoutePath): HarnessNavTarget => ({ kind: "route", to });
-const soon = (screen: HarnessPlaceholderScreen): HarnessNavTarget => ({ kind: "soon", screen });
-
-function harnessNavHref(target: HarnessNavTarget): string {
-  return target.kind === "route" ? target.to : `/soon/${target.screen}`;
-}
 
 export type HarnessBadgeKey =
   | "waiting"
@@ -108,7 +91,7 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Smoke runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
+  { id: "smoke-runs", label: msg("Testing runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
   {
     id: "council",
     label: msg("Council"),
@@ -129,28 +112,28 @@ export const HARNESS_PARTS_NAV: ReadonlyArray<HarnessNavItem> = [
   {
     id: "part-brainstorm",
     label: msg("1 · Brainstorm"),
-    target: soon("part-brainstorm"),
+    target: route("/parts/brainstorm"),
     partTone: "info",
     badge: "partBrainstorm",
   },
   {
     id: "part-coding",
     label: msg("2 · Coding"),
-    target: soon("part-coding"),
+    target: route("/parts/coding"),
     partTone: "primary",
     badge: "partCoding",
   },
   {
     id: "part-testing",
     label: msg("3 · Testing & shipping"),
-    target: soon("part-testing"),
+    target: route("/parts/testing"),
     partTone: "success",
     badge: "partTesting",
   },
   {
     id: "part-blocked",
     label: msg("Blocked"),
-    target: soon("part-blocked"),
+    target: route("/parts/blocked"),
     partTone: "destructive",
     badge: "partBlocked",
   },
@@ -220,15 +203,9 @@ export function resolveActiveHarnessNavId(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   let best: { id: string; length: number } | null = null;
   for (const item of ALL_ITEMS) {
-    const href = harnessNavHref(item.target);
+    const href = item.target.to;
     if (path !== href && !path.startsWith(`${href}/`)) continue;
     if (best === null || href.length > best.length) best = { id: item.id, length: href.length };
   }
   return best?.id ?? null;
-}
-
-export function harnessNavItemForScreen(
-  screen: HarnessPlaceholderScreen,
-): HarnessNavItem | undefined {
-  return ALL_ITEMS.find((item) => item.target.kind === "soon" && item.target.screen === screen);
 }

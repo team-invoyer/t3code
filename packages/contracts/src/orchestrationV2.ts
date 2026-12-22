@@ -558,6 +558,8 @@ const OrchestrationV2LastTitleRegeneration = Schema.Struct({
 });
 
 export const WORKSPACE_MISSING_ERROR_CODE = "t3_workspace_missing";
+/** The turn waits for the owner to approve a project's Claude settings in Waiting on you. */
+export const HARNESS_SETTINGS_PENDING_ERROR_CODE = "harness_settings_pending";
 
 const MISSING_WORKSPACE_MESSAGE_PREFIX =
   "This thread's workspace folder no longer exists or is not a directory: ";
@@ -772,13 +774,13 @@ export function withMessageSenderNote(
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[Harness: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[Resolver: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[Harness: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[Resolver: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[Harness: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[Resolver: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[Harness: this message came through Harness's tools, not from the user typing in this chat.]"
+            ? "[Resolver: this message came through Resolver's tools, not from the user typing in this chat.]"
             : undefined;
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
@@ -2771,6 +2773,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ),
   /** Active subagents currently running on this thread, including during an active run. Absent when 0 with no pending subagent tasks, or from older servers. */
   runningSubagentCount: Schema.optional(NonNegativeInt),
+  /** The latest run's last `PushNotification` (Harness): clients raise it once per id. Absent when none. */
+  latestOwnerNotice: Schema.optional(
+    Schema.Struct({ id: Schema.String, message: Schema.String, at: Schema.DateTimeUtc }),
+  ),
   providerInstanceHistory: Schema.optional(Schema.Array(ProviderInstanceId)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -2865,6 +2871,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   ),
   pendingBackgroundTasks: Schema.optionalKey(Schema.Array(OrchestrationV2PendingBackgroundTask)),
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
+  latestOwnerNotice: OrchestrationV2ThreadShell.fields.latestOwnerNotice,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),

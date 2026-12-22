@@ -36,10 +36,10 @@ export const HarnessSessionRuleReason = Schema.Literals([
 export type HarnessSessionRuleReason = typeof HarnessSessionRuleReason.Type;
 
 const MESSAGES: Record<HarnessSessionRuleReason, string> = {
-  ticket_code_required: "A Harness session needs an Invoyer task code.",
+  ticket_code_required: "A Resolver session needs an Invoyer task code.",
   ticket_code_invalid: "That is not an Invoyer task code, such as INVR-595.",
-  provider_not_allowed: "Harness sessions run on Claude only.",
-  owner_only: "Only the owner can do that in Harness.",
+  provider_not_allowed: "Resolver sessions run on Claude only.",
+  owner_only: "Only the owner can do that in Resolver.",
 };
 
 /** Why the server refused a Harness session. `reason` is the code clients show copy for. */

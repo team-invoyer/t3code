@@ -71,7 +71,7 @@ export function ChatGptWelcomeCoordinator() {
           </DialogTitle>
           <DialogDescription>
             <T>
-              Eligible usage in Harness uses your ChatGPT plan. Manage your shared usage and any
+              Eligible usage in Resolver uses your ChatGPT plan. Manage your shared usage and any
               credit settings in ChatGPT.
             </T>
           </DialogDescription>

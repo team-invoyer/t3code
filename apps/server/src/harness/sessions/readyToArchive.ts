@@ -50,7 +50,7 @@ export function groupReady(
 /** Kept on the board, so a unit stays merged after its branch is deleted. */
 export const markMerged = (board: UnitBoard["Service"], ids: ReadonlyArray<string>) =>
   Effect.forEach(ids, (id) => board.markMerged(id), { discard: true }).pipe(
-    Effect.catch((error) => Effect.logWarning("Harness: unit merge not recorded", { error })),
+    Effect.catch((error) => Effect.logWarning("Resolver: unit merge not recorded", { error })),
   );
 
 export const readyToArchive = Effect.fn("HarnessSessions.readyToArchive")(function* () {

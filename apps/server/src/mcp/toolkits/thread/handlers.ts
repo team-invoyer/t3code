@@ -382,7 +382,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         if (Option.isSome(yield* Effect.serviceOption(HarnessSessionRule)))
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
-            message: "Only the owner answers questions in Harness. Ask the user to answer it.",
+            message: "Only the owner answers questions in Resolver. Ask the user to answer it.",
           });
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");

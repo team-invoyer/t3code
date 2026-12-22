@@ -1,5 +1,5 @@
 {
-  "b27a04c6de933852": "Harness konnte nicht gestartet werden",
+  "97699e006131f63a": "Resolver konnte nicht gestartet werden",
   "eb7a98801da6a8d7": "Dieses T3-Home ist nicht verfügbar",
   "a296e790f9a214aa": ["Zu ", ["requestedApp"], " wechseln?"],
   "0ce4afa127b42905": [
@@ -17,7 +17,7 @@
     ["requestedApp"],
     " selbst, um fortzufahren."
   ],
-  "af9c218c3b29878b": "Gib die Basis-URL eines laufenden Harness-Entwicklungsservers auf diesem Gerät, im LAN oder im Tailnet ein.",
+  "c84024f42ae21600": "Gib die Basis-URL eines laufenden Resolver-Entwicklungsservers auf diesem Gerät, im LAN oder im Tailnet ein.",
   "be9c862bf6362cf6": "Gib den vollständigen Pfad zu einem Build-Ordner mit index.html ein.",
   "2fcf62b16083c240": "Die Frontend-Einstellung konnte nicht gespeichert werden",
   "e65bbe9fcd576a10": "OK",
@@ -32,30 +32,30 @@
   "c94fd55a1205c79a": [["version"], " wird heruntergeladen (", ["percent"], " %)."],
   "542df728e6d87def": "Auf der Releases-Seite findest du Updates.",
   "c53bda742e62e95f": "Releases öffnen",
-  "7df22b657b6b8025": "Die verwaltete Richtlinie deiner Organisation hat den Start von Harness verhindert. Sende die folgenden Details an deinen IT-Administrator.",
+  "8abb58597c01102d": "Die verwaltete Richtlinie deiner Organisation hat den Start von Resolver verhindert. Sende die folgenden Details an deinen IT-Administrator.",
   "2a1bb6d6e945a5e9": "Details kopieren",
   "36376190a4b2e0fa": "Beenden",
   "8ac85f6f6b935f15": "Der Server hat keine Ausgabe geschrieben.",
-  "6970a9e0586f27f3": "Diese Version von Harness unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
+  "235c3f5ef1723a6f": "Diese Version von Resolver unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
-  "f55f76946d522ce7": [
+  "202a8be6593ff6b5": [
     "Version ",
     ["version"],
-    ". Harness versucht es im Hintergrund erneut. Logs: ",
+    ". Resolver versucht es im Hintergrund erneut. Logs: ",
     ["logDir"]
   ],
-  "2de08a377bcdd037": "Harness konnte nicht starten",
+  "1bd7818d544d3305": "Resolver konnte nicht starten",
   "4f12f349194f1c68": "Das WSL-Backend ist weiterhin nicht verfügbar",
-  "565008e3935aa603": "Harness verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
+  "1e7b11b6935433f6": "Resolver verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
-  "4bb2b08bd8ffa912": "Es wird auf das Windows-Backend ausgewichen, damit Harness sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
-  "c89e0adfd397204b": "Ein anderer T3-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem T3-Home des Dienstes. Öffne Harness dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln.",
-  "1e4962da645fe370": [
+  "e88db3ec32a5d8b0": "Es wird auf das Windows-Backend ausgewichen, damit Resolver sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
+  "6b6790e9d7985405": "Ein anderer T3-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem T3-Home des Dienstes. Öffne Resolver dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln.",
+  "4b5778c3a2cb802e": [
     "Ein anderer T3-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `t3 update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `t3 service uninstall` aus und installiere ihn optional mit `t3 service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `",
     ["flag"],
-    "`. Öffne Harness dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "`. Öffne Resolver dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "c54e568b289af58e": [
+  "7b49b81d37139614": [
     "Der T3-Code-Hintergrunddienst verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
@@ -64,32 +64,32 @@
     ["version"],
     "). Stoppe ihn mit `",
     ["command"],
-    "` und öffne Harness dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "` und öffne Resolver dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "4e05cc849be61875": [
+  "34bac9435d395f73": [
     "Der T3-Code-Hintergrunddienst verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     "). Stoppe ihn mit `",
     ["command"],
-    "` und öffne Harness dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "` und öffne Resolver dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "8708e72b61673057": [
+  "e6d77df2ed2eee99": [
     "Ein anderer T3-Code-Server (zum Beispiel `t3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     ", Version ",
     ["version"],
-    "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Harness erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Resolver erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "311ecd18071e27b0": [
+  "7b8368b284049c8f": [
     "Ein anderer T3-Code-Server (zum Beispiel `t3 serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
-    "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Harness erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Resolver erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "8d0e24a49eef1cd1": "Prüfe den Entwicklungsserver und versuche es erneut.",
   "84da4a267b180590": "Baue die Web-App in diesen Ordner. Das Fenster lädt neu, sobald index.html erscheint.",
@@ -100,17 +100,17 @@
   "bec9cd92b8557fb9": "Bedienungshilfen einrichten",
   "b4083a48aa3b4572": "Festplattenvollzugriff einrichten",
   "399c67c8d01fcfa7": "Berechtigungshilfe schließen",
-  "ffba569e8ac4bd7f": "↑ Ziehe Harness in die Liste oben",
-  "b0de25fe9988c320": "Ziehe Harness in die Systemeinstellungen oder klicke, um es im Finder anzuzeigen",
+  "451bc99186d4b371": "↑ Ziehe Resolver in die Liste oben",
+  "e5326d80da9168d4": "Ziehe Resolver in die Systemeinstellungen oder klicke, um es im Finder anzuzeigen",
   "8930286b4c6e67d8": "Keine vertrauenswürdige Stelle hat dieses Zertifikat ausgestellt.",
   "fafa28a9a0c86ad8": "Dieses Zertifikat gilt nicht für diese Adresse.",
   "534feb3050ddeb82": "Dieses Zertifikat ist abgelaufen oder noch nicht gültig.",
   "b5c3a0e2519a5be0": [["origin"], " möchte deine Kamera und dein Mikrofon verwenden"],
   "b1ae3d5ae4066f18": [["origin"], " möchte dein Mikrofon verwenden"],
   "fae6dfa023d0a4a4": [["origin"], " möchte deine Kamera verwenden"],
-  "8b99652296c21844": "macOS hat Harness den Zugriff auf deine Kamera und dein Mikrofon verweigert",
-  "93fb3d8c472ffb19": "macOS hat Harness den Zugriff auf dein Mikrofon verweigert",
-  "c05e056c614c2435": "macOS hat Harness den Zugriff auf deine Kamera verweigert",
+  "30ba65dfd91523ee": "macOS hat Resolver den Zugriff auf deine Kamera und dein Mikrofon verweigert",
+  "a909059ebb0c1c5d": "macOS hat Resolver den Zugriff auf dein Mikrofon verweigert",
+  "b997444e9a33e1b5": "macOS hat Resolver den Zugriff auf deine Kamera verweigert",
   "c345d00924a92be1": "Öffnen",
   "744985ab3a0d1e4e": "Abbrechen",
   "7fbe6d61df6b59b8": ["Diesen ", ["protocol"], "-Link öffnen?"],
@@ -123,12 +123,12 @@
   "b6885e2f5a4dda1a": ["Fingerabdruck: ", ["fingerprint"]],
   "adb80c5e0028772a": "Vertraue ihm nur, wenn du weißt, dass dieses Zertifikat zur Website gehört. Beim Löschen der Cookies dieses Browserprofils wird es vergessen.",
   "08b5d738539b7463": ["Dem Zertifikat für ", ["host"], " konnte nicht vertraut werden"],
-  "63575b71bf359898": "Harness konnte diese Genehmigung nicht speichern, daher bleibt die Seite blockiert. Prüfe, ob die Festplatte voll ist und ob ihr Datenordner beschreibbar ist, und versuche es dann erneut.",
+  "6070e3aab7a362c2": "Resolver konnte diese Genehmigung nicht speichern, daher bleibt die Seite blockiert. Prüfe, ob die Festplatte voll ist und ob ihr Datenordner beschreibbar ist, und versuche es dann erneut.",
   "68efd8afc5acda41": "Erlauben",
   "b99b41c2bbd45a69": "Blockieren",
   "50f30c68d9047924": [["origin"], " möchte deinen Standort erfahren"],
   "d2531b5fc19c58b3": [["origin"], " möchte in die Zwischenablage kopierte Texte und Bilder sehen"],
-  "d2ed4543e03b39ef": "Erlaube Harness unter Systemeinstellungen › Datenschutz & Sicherheit und starte Harness dann neu.",
+  "eb81c0317e79c5d6": "Erlaube Resolver unter Systemeinstellungen › Datenschutz & Sicherheit und starte Resolver dann neu.",
   "3dc72d36f773ee32": "Verlassen",
   "21da1557b49dac2b": "Bleiben",
   "91e43e48467582a4": "Diese Seite verlassen?",
@@ -141,19 +141,19 @@
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "Du bist auf dem neuesten Stand!",
-  "dea1f1ea06aa7416": ["Harness ", ["version"], " ist derzeit die neueste verfügbare Version."],
+  "6565a638f4d69d0a": ["Resolver ", ["version"], " ist derzeit die neueste verfügbare Version."],
   "bc180ba81f137d59": "Update verfügbar",
-  "4c649e17f0c0fccf": "Eine neue Version von Harness ist verfügbar.",
-  "51c67157ddb9769f": ["Du verwendest Harness ", ["version"], "."],
+  "66fd24dbc1f18903": "Eine neue Version von Resolver ist verfügbar.",
+  "a8b52360bdc9329f": ["Du verwendest Resolver ", ["version"], "."],
   "716c7a6c7bba40ad": "Herunterladen",
   "e821adbeb7085e2f": "Später",
   "6b1b0f96f8c91702": "Update wird heruntergeladen",
-  "c21ffe4853652ea4": "Eine neue Version von Harness wird bereits heruntergeladen.",
-  "07127370871783c3": ["Harness ", ["version"], " wird bereits heruntergeladen."],
+  "c504ffa47f9916ab": "Eine neue Version von Resolver wird bereits heruntergeladen.",
+  "d10c6ec1f97776e2": ["Resolver ", ["version"], " wird bereits heruntergeladen."],
   "e53efea34895f488": "Update bereit",
-  "f66f95496f225fbd": "Eine neue Version von Harness ist bereit zur Installation.",
-  "254ce89daafe75cc": ["Harness ", ["version"], " ist bereit zur Installation."],
-  "56d15c4299253c02": "Harness startet zur Installation neu. Laufende Aufgaben werden unterbrochen.",
+  "4d874432a473fbd0": "Eine neue Version von Resolver ist bereit zur Installation.",
+  "79f05b92f5451892": ["Resolver ", ["version"], " ist bereit zur Installation."],
+  "6550a892d55b066c": "Resolver startet zur Installation neu. Laufende Aufgaben werden unterbrochen.",
   "2a756fa33474e953": "Neu starten",
   "ff98238d55935e08": "Suche nach Updates fehlgeschlagen",
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
@@ -214,7 +214,7 @@
   "212f81a832f97856": "Alle nach vorne bringen",
   "b6cdad5a66a21f36": "Hilfe",
   "cfbdf75fdb0c8102": "Eigenes Frontend",
-  "7a315ae558288127": "Harness lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
+  "1fd7f16613a5fe5d": "Resolver lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
   "8186594f19285dea": "Entwicklungsserver-URL oder Build-Ordner",
   "d0e24bc088b596e9": "Durchsuchen…",
   "823f1de841139edb": "Verwende nur Code, dem du vertraust.",
@@ -234,7 +234,7 @@
   "a99041bf11de0677": "Desktop-Konfiguration",
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
-  "49484b55f55eedc4": ["Harness ", ["version"], " ist verfügbar."],
+  "b3fdeee96f38b953": ["Resolver ", ["version"], " ist verfügbar."],
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
   "9836bb67559ddebc": "Downloads öffnen"
 }

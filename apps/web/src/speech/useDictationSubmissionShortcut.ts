@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { use, useEffect, useRef } from "react";
 
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { HiddenThreadContext } from "../components/chat/backgroundThread";
 import { shouldRedirectInputToComposer } from "../components/chat/composerFocusRedirect";
 
 /** The focused editor handles its own keys, including Enter in a mention menu. */
@@ -10,6 +11,8 @@ export function useDictationSubmissionShortcut(input: {
   onKeyDown(event: KeyboardEvent): void;
 }) {
   const view = useOwnerWindow();
+  // A recording goes on while its chat is hidden, but Enter there must not send it.
+  const enabled = input.enabled && !use(HiddenThreadContext);
   const latest = useRef(input);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed inputs to the window keydown listener
   useEffect(() => {
@@ -17,7 +20,7 @@ export function useDictationSubmissionShortcut(input: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown while dictation owns submission
   useEffect(() => {
-    if (!input.enabled) return;
+    if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isCommandPaletteOpen()) return;
       const target = event.target;
@@ -33,5 +36,5 @@ export function useDictationSubmissionShortcut(input: {
     };
     view.addEventListener("keydown", onKeyDown, true);
     return () => view.removeEventListener("keydown", onKeyDown, true);
-  }, [input.enabled, view]);
+  }, [enabled, view]);
 }

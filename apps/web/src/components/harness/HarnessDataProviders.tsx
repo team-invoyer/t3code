@@ -87,9 +87,13 @@ const command = {
     label: label(HARNESS_TOOLS_WS_METHODS.sessionPreview),
     tag: HARNESS_TOOLS_WS_METHODS.sessionPreview,
   }),
-  sessionStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: label(HARNESS_TOOLS_WS_METHODS.sessionStart),
-    tag: HARNESS_TOOLS_WS_METHODS.sessionStart,
+  sessionContinue: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.sessionContinue),
+    tag: HARNESS_TOOLS_WS_METHODS.sessionContinue,
+  }),
+  ticketCoordinators: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_TOOLS_WS_METHODS.ticketCoordinators),
+    tag: HARNESS_TOOLS_WS_METHODS.ticketCoordinators,
   }),
   projectsList: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_PROJECT_WS_METHODS.list),
@@ -334,7 +338,8 @@ function makeSource(
     runningSession: async (code) =>
       shellsWithCode(code).find((shell) => resolveThreadListStatus(shell) === "working")?.id ??
       null,
-    startSession: (code) => run(command.sessionStart, { code }),
+    continueSession: (code) => run(command.sessionContinue, { code }),
+    coordinators: () => run(command.ticketCoordinators, {}),
     openSession: open,
     projects: () => run(command.projectsList, {}),
     linkProject: (invoyerProjectId, folder) =>

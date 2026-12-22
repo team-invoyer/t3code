@@ -23,7 +23,7 @@ export function TicketStageBar(props: {
   const plans = [
     gt`Scope, spec, plan, coding-start confirmation`,
     gt`Units, tests, council`,
-    gt`Smoke, sign-off, PR, deploy, prod smoke`,
+    gt`Testing, sign-off, PR, deploy, production testing`,
   ];
   const note = (part: StagePart) =>
     part.state === "blocked"

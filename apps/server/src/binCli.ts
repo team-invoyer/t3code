@@ -164,13 +164,13 @@ function makeSubcommandEntries(
     helpCommand,
     {
       name: "acp-mcp-bridge",
-      description: "Bridge Harness's MCP endpoint to stdio for ACP agents.",
+      description: "Bridge Resolver's MCP endpoint to stdio for ACP agents.",
       unlisted: true,
       load: () => import("./cli/acpMcpBridge.ts").then((m) => m.acpMcpBridgeCommand),
     },
     {
       name: "acp-mcp-call",
-      description: "Call one Harness MCP tool from an ACP agent terminal.",
+      description: "Call one Resolver MCP tool from an ACP agent terminal.",
       unlisted: true,
       load: () => import("./cli/acpMcpBridge.ts").then((m) => m.acpMcpCallCommand),
     },
@@ -182,19 +182,19 @@ function makeSubcommandEntries(
     },
     {
       name: "serve",
-      shortDescription: "Run Harness in this terminal, with no browser.",
+      shortDescription: "Run Resolver in this terminal, with no browser.",
       description:
-        "Run Harness in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
+        "Run Resolver in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
       load: () => import("./cli/serverCommand.ts").then((m) => m.serveCommand),
     },
     {
       name: "app",
-      description: "Open a project in the running Harness desktop app.",
+      description: "Open a project in the running Resolver desktop app.",
       load: () => import("./cli/app.ts").then((m) => m.appCommand),
     },
     {
       name: "pair",
-      description: "Mint a pairing token for a running Harness server and print it as a QR code.",
+      description: "Mint a pairing token for a running Resolver server and print it as a QR code.",
       load: () => import("./cli/pair.ts").then((m) => m.pairCommand),
     },
     {
@@ -205,7 +205,7 @@ function makeSubcommandEntries(
     {
       name: "environment",
       description:
-        "Name this environment, or link other Harness environments so agents here can work there.",
+        "Name this environment, or link other Resolver environments so agents here can work there.",
       load: () => import("./cli/environment.ts").then((m) => m.environmentCommand),
     },
     {
@@ -237,7 +237,7 @@ function makeSubcommandEntries(
     {
       name: "feedback",
       description:
-        "Send feedback about Harness to the T3 team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
+        "Send feedback about Resolver to the T3 team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
       load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
     },
     {
@@ -247,9 +247,9 @@ function makeSubcommandEntries(
     },
     {
       name: "up",
-      shortDescription: "Set up remote access and the Harness background service.",
+      shortDescription: "Set up remote access and the Resolver background service.",
       description:
-        "Set up remote access and the Harness background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+        "Set up remote access and the Resolver background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
       load: () => import("./cli/up.ts").then((m) => m.upCommand),
     },
     {
@@ -259,7 +259,7 @@ function makeSubcommandEntries(
     },
     {
       name: "service",
-      description: "Manage the Harness background service.",
+      description: "Manage the Resolver background service.",
       load: () => import("./cli/service.ts").then((m) => m.serviceCommand),
     },
     {
@@ -313,7 +313,7 @@ function makeSubcommandEntries(
     {
       name: "doctor",
       description:
-        "Inspect this Harness data directory and repair it. Pauses and restarts the background service as needed.",
+        "Inspect this Resolver data directory and repair it. Pauses and restarts the background service as needed.",
       load: () => import("./cli/doctor.ts").then((m) => m.doctorCommand),
     },
     {
@@ -324,7 +324,7 @@ function makeSubcommandEntries(
     {
       name: "triage",
       description:
-        "Investigate a Harness problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
+        "Investigate a Resolver problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
       load: () => import("./cli/triage.ts").then((m) => m.triageCommand),
     },
     cloudEnabled
@@ -379,7 +379,7 @@ async function buildCli({
 
   return Command.make("t3", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run Harness in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      "Run Resolver in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
     Command.withHandler((flags) =>
       Effect.promise(() => import("./cli/serverCommand.ts")).pipe(

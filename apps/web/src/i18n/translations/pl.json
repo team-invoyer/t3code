@@ -23,10 +23,10 @@
   "ece7c59acc26a52f": "Rozwiązywanie delt",
   "72ff7998c0bc5796": "Checkout plików",
   "f999afca00c8768e": "Utknął",
-  "bf6d2053b867a573": [["organization"], " zarządza aktualizacjami Harness."],
-  "33a2d1a95d00a8d8": [
+  "db0c8f0e6391a0e0": [["organization"], " zarządza aktualizacjami Resolver."],
+  "61806ccef1bebb4f": [
     ["organization"],
-    " zarządza aktualizacjami Harness. Instalować można tylko wersje stabilne."
+    " zarządza aktualizacjami Resolver. Instalować można tylko wersje stabilne."
   ],
   "78f24f0bffc911e5": [["organization"], " ogranicza wątki do trybu Nadzorowany."],
   "3d01047596ba4f86": [
@@ -61,12 +61,12 @@
     ["organization"],
     " nie pozwala na polecenia układu worktree projektów."
   ],
-  "be297e66bac6a12c": [
+  "7150a9e0d9528eb4": [
     "Przygotowuj kontekst, gdy agent pracuje z ",
     ["providers"],
     ". W przypadku ",
     ["openCode"],
-    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez Harness. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
+    " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez Resolver. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
   ],
   "5d32a2f2dc3fa825": "Użyj domyślnej",
   "9166fb07e13f1ba7": "Gdy wrócisz",
@@ -75,7 +75,7 @@
   "173fdc5b4643db9d": "Nie zainstalowano na tym komputerze.",
   "844111bf06abda7b": "Potrzebuje dostępu do Pęku kluczy, aby odczytać swoje pliki cookie.",
   "5200d1e06ba2b6af": "Brak klucza szyfrowania w Twoim Pęku kluczy. Zaloguj się raz w tej przeglądarce, a następnie spróbuj ponownie.",
-  "4b5fc225064a1325": "Nadaj Harness pełny dostęp do dysku w Ustawienia systemowe → Prywatność i ochrona, a następnie spróbuj ponownie.",
+  "e8aae6faa5b9d441": "Nadaj Resolver pełny dostęp do dysku w Ustawienia systemowe → Prywatność i ochrona, a następnie spróbuj ponownie.",
   "0014fd338f658c7e": "Najpierw zamknij przeglądarkę, aby można było odczytać jej bazę plików cookie.",
   "a9c9b92f663fa340": "Import z tej przeglądarki nie jest możliwy na tej platformie.",
   "d8429a8868b599d8": "Nie udało się uzyskać dostępu do systemowego pęku kluczy. Upewnij się, że pęk kluczy pulpitu działa i jest odblokowany, a następnie spróbuj ponownie.",
@@ -3381,23 +3381,23 @@
     ["host"],
     "."
   ],
-  "f1b94907790b8d84": [
-    "Ten klient wymaga nowszego serwera. Zaktualizuj Harness na ",
+  "8ef1980beb2626ef": [
+    "Ten klient wymaga nowszego serwera. Zaktualizuj Resolver na ",
     ["host"],
     ", aby się połączyć."
   ],
   "061db4286660c980": "To urządzenie jest offline",
   "7ada273df5553bca": "To urządzenie nadal ładuje logowanie T3 Connect",
   "bc1e9f13486ec3a5": [["host"], " czeka na zatwierdzenie tego urządzenia"],
-  "98efd8375500cba2": [["host"], " ma starszą wersję Harness"],
+  "74cbd5037a3e123c": [["host"], " ma starszą wersję Resolver"],
   "1264a8595d7f54c0": "Zegar tego urządzenia jest źle ustawiony",
   "7f1fbbeca06af652": [["host"], " nie jest powiązany z Twoim kontem T3 Connect"],
   "a74cb03733de05dd": "T3 Connect zwróciło błąd",
   "9cb566bb725d2984": ["Tunel hosta ", ["host"], " jest jeszcze konfigurowany"],
   "57dea97fc7fb406f": ["T3 Connect nie jest włączone na ", ["host"]],
   "ec84381209552a7a": ["Tunel hosta ", ["host"], " jest offline"],
-  "38ac1be0e431a85c": ["Tunel działa, ale Harness na ", ["host"], " nie odpowiedział"],
-  "7723b72a9dc45b57": ["Harness na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
+  "6b8b45f649608372": ["Tunel działa, ale Resolver na ", ["host"], " nie odpowiedział"],
+  "9f350d7164345fa2": ["Resolver na ", ["host"], " wysłał nieoczekiwaną odpowiedź"],
   "1eaee247ae41504e": ["Adres tunelu hosta ", ["host"], " nie mógł zostać rozpoznany"],
   "e10f24b8aaffb6cc": ["Bezpieczne połączenie z tunelem hosta ", ["host"], " nie powiodło się"],
   "89afd6fd3f7e1da0": ["Tunel hosta ", ["host"], " odmówił połączenia"],
@@ -3412,9 +3412,9 @@
     ["host"],
     " sprawdź Ustawienia > Udostępnianie i dostęp albo uruchom `t3 connect status`."
   ],
-  "7e352d164a5bd48d": "Połącz to urządzenie z internetem. Harness połączy się ponownie samodzielnie.",
-  "47b2039f369a682c": "Odczekaj chwilę. Harness spróbuje ponownie samodzielnie.",
-  "73ab842b3acd4f06": "Jeśli nadal czeka, odśwież lub uruchom ponownie Harness na tym urządzeniu.",
+  "0077ad60b73c5078": "Połącz to urządzenie z internetem. Resolver połączy się ponownie samodzielnie.",
+  "a96f873011c3c19f": "Odczekaj chwilę. Resolver spróbuje ponownie samodzielnie.",
+  "c58d9aef14ef7156": "Jeśli nadal czeka, odśwież lub uruchom ponownie Resolver na tym urządzeniu.",
   "d8acbd125d2486c5": [
     "Na urządzeniu już połączonym z ",
     ["host"],
@@ -3434,7 +3434,7 @@
     ["host"],
     "."
   ],
-  "75ec9df807e10946": ["Zaktualizuj Harness na ", ["host"], "."],
+  "0a0c718fc0252f43": ["Zaktualizuj Resolver na ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Włącz automatyczną datę i godzinę na tym urządzeniu oraz na ",
     ["host"],
@@ -3446,18 +3446,18 @@
     ["host"],
     " otwórz Ustawienia > Udostępnianie i dostęp i włącz T3 Connect."
   ],
-  "9876552febc75e90": "Odczekaj minutę. Harness spróbuje ponownie samodzielnie.",
-  "87f9833a429c8ed3": "Odczekaj kilka minut. Harness spróbuje ponownie samodzielnie.",
+  "1cb5050ad185397e": "Odczekaj minutę. Resolver spróbuje ponownie samodzielnie.",
+  "46a88e323a484115": "Odczekaj kilka minut. Resolver spróbuje ponownie samodzielnie.",
   "e3f82d69d5f4af68": "Jeśli nadal się nie udaje, skopiuj diagnostykę i zgłoś to.",
-  "3e83191a0e0c97e5": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim Harness."],
+  "7e5ce0c0922d0424": ["Upewnij się, że ", ["host"], " nie śpi i że działa na nim Resolver."],
   "39eb7a38b5f05efa": [
     "VPN lub węzeł wyjściowy Tailscale na ",
     ["host"],
     " może blokować tunel (port 7844). Wyłącz go lub zezwól na tunel."
   ],
-  "68a558c893e7f306": ["Otwórz lub uruchom ponownie Harness na ", ["host"], "."],
+  "1593ab6f6eb977a8": ["Otwórz lub uruchom ponownie Resolver na ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Upewnij się, że ", ["host"], " nie śpi i jest online."],
-  "ed688f3716c1a0fd": "Uruchom ponownie Harness na tym urządzeniu.",
+  "c246ae2069363111": "Uruchom ponownie Resolver na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli nadal się nie udaje, usuń ",
     ["host"],
@@ -3475,11 +3475,11 @@
     ["host"],
     "."
   ],
-  "bd5ec42cc04d544c": ["Upewnij się, że na ", ["host"], " działa Harness."],
+  "80e6bf73615e23e8": ["Upewnij się, że na ", ["host"], " działa Resolver."],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli nadal się nie udaje, skopiuj diagnostykę.",
   "d794ec1b0592d85a": "To urządzenie",
   "febd60fc49e52e52": ["Tunel ", ["host"]],
-  "5c02c4fffadabcde": ["Harness na ", ["host"]],
+  "a5016de4b55ed7d9": ["Resolver na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
   "142615b813f083e3": "Status HTTP",
   "5097e97ca9105f0b": "Próby",
@@ -3493,8 +3493,8 @@
   "1a0b465bc6ae14a6": [["host"], " nie odpowiedział na żadnej zapisanej trasie."],
   "f5ab5f07f6647836": ["Profil połączenia ", ["connectionId"], " jest niedostępny."],
   "1b71a62f4551088c": ["Poświadczenie połączenia ", ["connectionId"], " jest niedostępne."],
-  "9836f583a82e363e": [
-    "Ten adres prowadzi teraz do innej instalacji Harness (",
+  "3711f49a3b14bd05": [
+    "Ten adres prowadzi teraz do innej instalacji Resolver (",
     ["actual"],
     ", nie ",
     ["expected"],
@@ -3523,7 +3523,7 @@
     ],
     ")."
   ],
-  "c8f34ab4cf787026": ["Harness na ", ["host"], " był zbyt zajęty, by odpowiedzieć."],
+  "247c3019536aad1c": ["Resolver na ", ["host"], " był zbyt zajęty, by odpowiedzieć."],
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": [
     "Ten adres prowadzi do ",
@@ -3533,12 +3533,12 @@
   "9e0bfb0117e752dd": "Adres URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym tokenem bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
-  "f8293d14f1c2a10d": [
-    "Zaktualizuj Harness na ",
+  "70ac677558b3d660": [
+    "Zaktualizuj Resolver na ",
     ["host"],
     " ręcznie; nie może zaktualizować się samodzielnie."
   ],
-  "6552cc012cfb4345": [["host"], " nie wrócił na zgodną wersję Harness."],
+  "0536d8c8c76be5d2": [["host"], " nie wrócił na zgodną wersję Resolver."],
   "967e098b5f1cd486": "Dostępne",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Łączenie...",
@@ -3680,7 +3680,7 @@
   "95690dfe04bff138": ["Relay napotkało błąd wewnętrzny (", ["reason"], ")."],
   "451052f59781a678": "Relay przekroczyło limit czasu, zanim zakończyło żądanie (HTTP 504). Spróbuj ponownie za kilka minut. Jeśli nadal się nie udaje, skopiuj Trace ID podczas zgłaszania.",
   "cd1b7f7fe4209f60": ["Relay zwróciło nieoczekiwany HTTP ", ["status"], "."],
-  "ce93a806b472f005": "Było offline przez dłuższy czas, więc jego tunel T3 Connect został usunięty. Uruchom Harness na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć się ponownie.",
+  "7252f54437e17037": "Było offline przez dłuższy czas, więc jego tunel T3 Connect został usunięty. Uruchom Resolver na tym komputerze i zaktualizuj go do najnowszej wersji, aby połączyć się ponownie.",
   "2047a3b7ca77f365": "Nie udało się załadować klucza dowodu DPoP relay.",
   "9516251633488486": "Wymiana tokena dostępu DPoP relay przekroczyła limit czasu.",
   "1860144bdea16f13": "Wyświetlanie listy środowisk relay przekroczyło limit czasu.",
@@ -4084,8 +4084,8 @@
   "94e485621988ab44": ["Ścieżka: ", ["path"]],
   "ff56417bdb195448": ["Środowisko: ", ["environment"]],
   "d4c2ae84e841347e": ["To usuwa ", ["count"], " zgrupowanych wpisów projektów."],
-  "f94a44d0eb0d7989": "Te wątki i wszystkie zarchiwizowane wątki zostaną usunięte z Harness. Sesje dostawców są zachowywane.",
-  "587e4c1b4ccf3b64": "Wszystkie zarchiwizowane wątki zostaną usunięte z Harness. Sesje dostawców są zachowywane.",
+  "8e0ad9abc365a823": "Te wątki i wszystkie zarchiwizowane wątki zostaną usunięte z Resolver. Sesje dostawców są zachowywane.",
+  "76bff97502695c3e": "Wszystkie zarchiwizowane wątki zostaną usunięte z Resolver. Sesje dostawców są zachowywane.",
   "bebcd316dae945d9": "To usuwa tylko wpisy projektów, nie pliki na dysku.",
   "35dbd4fa0d95b57e": "Inne wpisy w tym zgrupowanym projekcie pozostają nietknięte.",
   "0e54bead1984a4c7": "Tego działania nie można cofnąć.",
@@ -4150,7 +4150,7 @@
     "."
   ],
   "bea831d808c58a30": "Aktualizacja serwera nie powiodła się:",
-  "684fb98fbc26e426": "Narzędzia Harness",
+  "f600c0a2da3bd81a": "Narzędzia Resolver",
   "4794fd5ae2302a97": ["Zawsze dozwolone: ", ["count"]],
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",
   "1f18ce565b54190e": [
@@ -4185,7 +4185,7 @@
   "0c09a0edd1762e4d": "Brak danych",
   "c9e7bc311a041f09": "Projekt",
   "d842d00ea0b81447": "Gałąź",
-  "b92ed6e2a1ff7185": "Worktree",
+  "b92ed6e2a1ff7185": "Katalog roboczy",
   "4e224d52b9ff3685": "Workspace",
   "63288c286cbe98fd": [
     [
@@ -4367,7 +4367,7 @@
   "86fd5e56fce46f08": "Skonfigurowany hook",
   "983f531acc51c3c2": "Dlaczego dostaję to pytanie?",
   "2f74dfe54d8347e3": "Pełny dostęp pomija zatwierdzenia, ale reguła pytania we własnych ustawieniach agenta pasuje do tej akcji, więc nadal pyta. Usuń lub zawęź tę regułę, aby te monity zniknęły.",
-  "33537e98e627fbff": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, na przykład usunięcie, którego ścieżki nie może zweryfikować. Harness nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli jest takie, jakiego się spodziewasz.",
+  "94c9e701e551b99f": "Pełny dostęp pomija zatwierdzenia, ale agent nadal zatrzymuje się na kilka własnych sprawdzeń bezpieczeństwa, których żadne ustawienie nie może pominąć, na przykład usunięcie, którego ścieżki nie może zweryfikować. Resolver nie może ich wyłączyć, więc sprawdź żądanie i zatwierdź je, jeśli jest takie, jakiego się spodziewasz.",
   "1c7d050a23500052": [
     [
       "count",
@@ -6465,15 +6465,15 @@
   "b6696b946a92478c": [["name"], " (konfiguracja, po zakończeniu)"],
   "28876a1af0f91aaf": [["name"], " (konfiguracja)"],
   "88cabe9d3d76aa3c": [["name"], " (po zakończeniu)"],
-  "d9625c1536fe117b": [
+  "ed85ea113699ab56": [
     "Ten prompt jest dłuższy niż ",
     ["maxLength"],
-    " znaków, więc Harness go nie otworzył."
+    " znaków, więc Resolver go nie otworzył."
   ],
-  "8974a4830ddd4929": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. Harness go nie otworzył.",
-  "4e98b12410e05e0d": "Ten link wskazuje pull request, którego Harness nie może odczytać.",
+  "e5625a09591d5579": "Ten prompt zawierał tylko ukryte znaki, więc może być złośliwy. Resolver go nie otworzył.",
+  "a192817296a1eb0b": "Ten link wskazuje pull request, którego Resolver nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
-  "203a6ebb86a2ed55": "Ten link wskazuje repozytorium, którego Harness nie może odczytać.",
+  "97fb6cf9ba3f8751": "Ten link wskazuje repozytorium, którego Resolver nie może odczytać.",
   "f6dd82054d2c8b75": [
     "Po zatrzymaniu ",
     ["environment"],
@@ -6963,7 +6963,7 @@
   "6d29eb163aa86dc7": ["Wygasa za ", ["duration"]],
   "33097b99f6ffff3b": "Plik jest niedostępny na tym komputerze.",
   "5e082ee6394012c0": "Nie można przeciągnąć pliku",
-  "8960fbb4236fe29b": "Niezgodność wersji. Zsynchronizuj klienta i serwer do tej samej wersji Harness.",
+  "b118dc1170dac87a": "Niezgodność wersji. Zsynchronizuj klienta i serwer do tej samej wersji Resolver.",
   "5a9071da109c45cb": "Ten plik motywu nie jest prawidłowym formatem JSON.",
   "891e0ec4c7b45484": "Motyw VS Code",
   "a7bcc4ed3e4e3383": "Ten motyw VS Code nie ma koloru \"editor.background\", więc nie ma z czego zbudować palety.",
@@ -7173,7 +7173,7 @@
   "6da640c1bb806b85": "Tylko najwyższy poziom",
   "c9b52596d9e065c0": "Pomiń",
   "3156e97be5954f86": "Bieżący worktree",
-  "cd3933c4d1740135": "Worktree",
+  "cd3933c4d1740135": "Katalog roboczy",
   "beb2286a4d9c291d": "Lokalny checkout",
   "b1c1e5a7e24221a9": ["Poprzedni worktree (", ["branch"], ")"],
   "f21a2cf51b1d4f5b": "Poprzedni worktree",
@@ -7348,10 +7348,12 @@
   "730483f0d07d3c11": "Kompozytor jest zajęty; spróbuj ponownie, gdy będzie gotowy.",
   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
+  "37e021b5def3d6d9": "Replies need a started thread.",
+  "a0a2ac3bcd886b66": "Could not send the reply.",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą uruchamiać czatów bocznych.",
   "809d0e3585ae77f9": "Wątki subagentów nie mogą uruchamiać czatów bocznych.",
   "2bf8fbd744403f7e": "Czaty boczne nie są jeszcze gotowe. Spróbuj ponownie za chwilę.",
-  "8483217684a4be60": "Zaktualizuj serwer Harness tego środowiska, aby korzystać z czatów bocznych.",
+  "c6180e949afa1bcd": "Zaktualizuj serwer Resolver tego środowiska, aby korzystać z czatów bocznych.",
   "7ce4baaec52762dd": "Wróć do głównego okna, aby uruchomić czat boczny.",
   "04c97ae61f290b83": "Czaty boczne uruchamiają się po pierwszej wiadomości.",
   "48b6684ebd5e0190": "Dostępne po skonfigurowaniu worktree wątku.",
@@ -7420,7 +7422,7 @@
   "7ad1ff3a368cfe88": "Nowy wątek w...",
   "571ffaa4bc0b1432": "Nowy wątek bez projektu",
   "9a9813c9ac981d18": "Klasyfikuj zgłoszenie",
-  "847950dd6c2f32ba": "Agent bada problem z Harness i pomaga utworzyć zgłoszenie",
+  "13e1a8ddb7cf12b6": "Agent bada problem z Resolver i pomaga utworzyć zgłoszenie",
   "f6386ab1adfc0f0a": "Znajdź w bieżącym wątku",
   "0a11016604287688": "Znajdź na stronie w przeglądarce",
   "1e4799a24780496c": "Skopiuj link do promptu",
@@ -7436,7 +7438,7 @@
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
   "62b66356b58cb841": "Otwórz pull requesty",
   "6e63446be265174c": "Otwórz zgłoszenia",
-  "36b88a37834c2069": "Użyj Harness w innej aplikacji (MCP)",
+  "9789b2422045b41e": "Użyj Resolver w innej aplikacji (MCP)",
   "c4a57796810f295b": "Otwórz przepływy pracy",
   "cb786d50180baabf": "Otwórz użycie",
   "43bf8f748f083289": "Przejdź do następnego obszaru workspace",
@@ -7445,6 +7447,7 @@
   "61baf378ec5ec79b": "Odepnij projekt",
   "518bcedca1107e81": "Przypnij projekt",
   "48ac658eee08010e": "Ustawienia projektu",
+  "090943540e24101d": "Resolver",
   "7bb1f03cc97c271a": "Nie udało się dodać projektu",
   "49bebc42afdc9546": "Nazwa tego folderu kończy się białym znakiem, którego nie można zachować w ścieżce projektu. Zmień nazwę folderu i wybierz go ponownie.",
   "26e917e1e9996511": "Ścieżki w stylu Windows są obsługiwane tylko w Windows.",
@@ -7764,7 +7767,7 @@
   "2c7dd1701c1e4878": "Dostawca nagrał zawartość pliku bez diff.",
   "7af7238975f15a8f": "Wczytywanie kodu...",
   "0b9f7b7a24d4faf3": ["Komputer, ", ["label"]],
-  "45b4263c7738c5cc": "Środowisko Harness",
+  "6adff256638e8824": "Środowisko Resolver",
   "6f06b922ea9c03e7": "Komputer nie jest w tej aplikacji",
   "ad68fc61081a248e": "VM w chmurze",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -8098,9 +8101,9 @@
   "809d74fd98dd8b0f": "Checkoutnij gałąź funkcjonalności i kontynuuj",
   "cfb1a85746fe42a4": "Dodawanie gwiazdki…",
   "567b7f461cf778d0": "Dzięki za gwiazdkę!",
-  "6798d8aa02e18986": "To naprawdę pomaga Harness rosnąć.",
+  "890b961394a8040b": "To naprawdę pomaga Resolver rosnąć.",
   "3c5be802ccc64b05": "Otwórz GitHuba",
-  "1ca2ed106d88877a": "Podoba Ci się Harness?",
+  "5fbccdf818513488": "Podoba Ci się Resolver?",
   "99020a2649fd8ba8": "Daj nam gwiazdkę na GitHubie, żebyśmy wiedzieli!",
   "0bd1b8f50cb4b363": "Daj gwiazdkę na GitHubie",
   "a9c009ddc444e832": "Zamknij",
@@ -8108,7 +8111,7 @@
   "ae659281075cedc6": "Brak podłączonego komputera",
   "3ad17519c118edf8": "Włącz go ponownie lub podłącz inny komputer.",
   "1fa714c0c7855545": "Twoi agenci działają na Twoim komputerze.",
-  "597db157b8f13b69": "Twoi agenci działają na Twoim komputerze. Najpierw uruchom Harness tam.",
+  "faf469f74ae36c8a": "Twoi agenci działają na Twoim komputerze. Najpierw uruchom Resolver tam.",
   "0e2f68b7c6915c72": "Otwórz Środowiska",
   "6b4bbecf3df324fa": "Ponów logowanie",
   "83be7aade7ff6360": "Zalogowano",
@@ -8475,7 +8478,7 @@
   "d71dae2d1974f886": ["Naciśnij ", ["shortcut"], " ponownie, aby wyjść"],
   "95edd468c7119d8f": "Nie udało się ponownie otworzyć widoku",
   "158a785cabe10dda": "Panel obszaru roboczego",
-  "4f761080dc3a8dcf": "Przeglądarka podglądu jest dostępna tylko w aplikacji desktopowej Harness.",
+  "b9d12d8c6d9270e1": "Przeglądarka podglądu jest dostępna tylko w aplikacji desktopowej Resolver.",
   "0391227db64b87f9": "Terminale są dostępne tylko z wątku projektu.",
   "102c7f0fb471514a": "Pliki są dostępne tylko wtedy, gdy projekt jest otwarty.",
   "f50dec606ae09c8d": "Diff jest dostępny tylko dla wątków serwera w repozytoriach Git.",
@@ -8592,8 +8595,8 @@
   "a44c52a5872e5f6a": "Nie udało się skopiować polecenia aktualizacji do schowka.",
   "d301890d58e8e79d": "Clipboard API jest niedostępne podczas kopiowania polecenia ponownego uruchomienia.",
   "2bf4d5fc40e2f0fa": "Nie udało się skopiować polecenia ponownego uruchomienia do schowka.",
-  "a365402aee746ee5": [
-    "Zaktualizować aplikacje desktopowe Harness na ",
+  "64646b562a3c51b1": [
+    "Zaktualizować aplikacje desktopowe Resolver na ",
     ["servers"],
     "? Zostaną zamknięte i ponownie uruchomione na tych komputerach."
   ],
@@ -8615,8 +8618,8 @@
     "` używając tego samego podpolecenia i opcji. To nie aktualizuje zainstalowanego polecenia t3."
   ],
   "bb3c0629dd10fa7b": "Nie udało się skopiować polecenia aktualizacji",
-  "ea2704df821128f7": [
-    "Zaktualizować aplikację desktopową Harness, która uruchamia ",
+  "2c2091380dedb5af": [
+    "Zaktualizować aplikację desktopową Resolver, która uruchamia ",
     ["serverLabel"],
     "? Zostanie zamknięta i ponownie uruchomiona na tym komputerze."
   ],
@@ -9466,9 +9469,9 @@
   "d8b012879dd4aea8": ["Załącznik obrazu, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Niedostępny kontekst, ", ["label"]],
   "37f1cbba3275d771": "Ta instalacja używa poprawnej architektury.",
-  "148fa00b46fc98b9": "Ten Mac ma Apple Silicon, ale Harness nadal uruchamia wersję Intel pod Rosettą. Pobierz dostępną aktualizację, aby przełączyć się na natywną wersję Apple Silicon.",
-  "7bca5a43e133dcb2": "Ten Mac ma Apple Silicon, ale Harness nadal uruchamia wersję Intel pod Rosettą. Uruchom ponownie, aby zainstalować pobraną wersję Apple Silicon.",
-  "1e798a9e03c07bff": "Ten Mac ma Apple Silicon, ale Harness nadal uruchamia wersję Intel pod Rosettą. Następna aktualizacja aplikacji zastąpi ją natywną wersją Apple Silicon.",
+  "051fb19cc9263c98": "Ten Mac ma Apple Silicon, ale Resolver nadal uruchamia wersję Intel pod Rosettą. Pobierz dostępną aktualizację, aby przełączyć się na natywną wersję Apple Silicon.",
+  "990240cfccc43257": "Ten Mac ma Apple Silicon, ale Resolver nadal uruchamia wersję Intel pod Rosettą. Uruchom ponownie, aby zainstalować pobraną wersję Apple Silicon.",
+  "207822ba444d57a4": "Ten Mac ma Apple Silicon, ale Resolver nadal uruchamia wersję Intel pod Rosettą. Następna aktualizacja aplikacji zastąpi ją natywną wersją Apple Silicon.",
   "58403ab5a809153d": [
     "Aktualizacja ",
     ["version"],
@@ -9497,12 +9500,12 @@
   "da7dbb06eb0521bc": "Aktualne",
   "1d45e88138b4a837": "Aktualizacja gotowa do pobrania",
   "f44a122983fb1952": "Aktualizacja gotowa do instalacji",
-  "aae9c181654d75a5": [
+  "cd7b531b4aadbc69": [
     "Zainstalować aktualizację ",
     ["version"],
-    " i ponownie uruchomić Harness?\n\nWszelkie uruchomione zadania zostaną przerwane. Upewnij się, że jesteś gotowy, zanim kontynuujesz."
+    " i ponownie uruchomić Resolver?\n\nWszelkie uruchomione zadania zostaną przerwane. Upewnij się, że jesteś gotowy, zanim kontynuujesz."
   ],
-  "573cd480d70dc4b6": "Zainstalować aktualizację i ponownie uruchomić Harness?\n\nWszelkie uruchomione zadania zostaną przerwane. Upewnij się, że jesteś gotowy, zanim kontynuujesz.",
+  "7ae5a824874aee23": "Zainstalować aktualizację i ponownie uruchomić Resolver?\n\nWszelkie uruchomione zadania zostaną przerwane. Upewnij się, że jesteś gotowy, zanim kontynuujesz.",
   "592fa6b64e637926": "Automatyczne aktualizacje nie są dostępne w tej wersji.",
   "21f3082feec7a4a3": "Aktualizacje niedostępne",
   "785d723afe13e35d": "Sprawdź aktualizacje",
@@ -9641,9 +9644,9 @@
     ["label"],
     ", innego komputera. Dodaj go zamiast tego jako osobne środowisko."
   ],
-  "07b42681a4aa666a": [
+  "8989f32a92661daa": [
     ["label"],
-    " uruchamia Harness ",
+    " uruchamia Resolver ",
     ["serverVersion"],
     ", ale ten desktop to ",
     ["appVersion"],
@@ -9846,7 +9849,7 @@
     ["error"],
     " Pojawi się na pasku bocznym, gdy ten klient nadrobi opóźnienie."
   ],
-  "821f3e59e2ff19f7": "Harness nie mógł dodać projektu.",
+  "9e341ff993abe3dc": "Resolver nie mógł dodać projektu.",
   "fb68ae7ea4686b5e": "Połącz wybrane środowisko i spróbuj ponownie.",
   "12c17fc60b42a941": ["Połącz ", ["environment"], " i spróbuj ponownie."],
   "03a98c96b3759e56": [["title"], " na bieżącym środowisku"],
@@ -9884,7 +9887,7 @@
     ["command"],
     " w terminalu na tym komputerze."
   ],
-  "0b9c7e82e97c9530": "Harness nie mógł otworzyć nowego wątku.",
+  "7ebbac89daf627fb": "Resolver nie mógł otworzyć nowego wątku.",
   "6e01e12de3f3f856": "Ten komputer nie może rozpoczynać wątków bez projektu.",
   "2154e532c4f5d9e7": "Rozpoczynanie triażu…",
   "73a5d7d37a9886ae": "Działania na wątkach niedostępne",
@@ -10120,7 +10123,7 @@
     " aby zmienić jego ustawienia."
   ],
   "886648d451e3a22e": "Podgląd tylko na desktopie",
-  "c5972102bf316fa6": "Otwórz Harness w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
+  "4fb550e7b78a3d10": "Otwórz Resolver w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
   "ea57f4b5a0a6b25f": [
     [
       "mode",
@@ -10295,8 +10298,8 @@
   ],
   "c54cc9c75db9dc58": "Zatwierdzaj tylko logowanie, które właśnie rozpocząłeś.",
   "e9f4b93c4ec30453": "Kod logowania",
-  "3fd39668a18d722f": [
-    "Uzyskaj go w opcji Użyj Harness w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
+  "12bb6cbd0180edc1": [
+    "Uzyskaj go w opcji Użyj Resolver w innej aplikacji (MCP), w Ustawienia → Udostępnianie i dostęp albo po wykonaniu",
     " ",
     {
       "t": "code",
@@ -11052,16 +11055,16 @@
     },
     " "
   ],
-  "a8e8a9a51bf779e3": ["Wyłącz ", ["server"], " dla agentów w Harness"],
+  "ebc345a48a85af70": ["Wyłącz ", ["server"], " dla agentów w Resolver"],
   "247271111f0b1553": ["Zaloguj się do ", ["server"]],
   "44217ed844aab32e": ["Nie pytaj ponownie o logowanie do ", ["server"]],
   "7833bb766b06f6d4": "Nie pytaj ponownie",
   "34866ffe6c166212": "Wyłącz",
   "f43fa890850a3e27": "Wyłączony",
   "6e033e6754f40bdd": "Włącz",
-  "a83e689d84610d19": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do Harness bez zmieniania ich plików.",
+  "1cc3331ff389c09d": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do Resolver bez zmieniania ich plików.",
   "03266c0790a8be16": ["Zalogowano do ", ["server"]],
-  "2ed6f3fe921209da": [["server"], " wymaga zalogowania w Harness"],
+  "b065b456e989725f": [["server"], " wymaga zalogowania w Resolver"],
   "40444c5493b45927": "Agent potrzebuje tego logowania, aby korzystać z serwera. Dokończysz je w przeglądarce.",
   "8aecbd38f1facf71": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
   "2281dc87b05d4a4c": "Rozpoczynanie logowania…",
@@ -11370,13 +11373,13 @@
   "0a390286be34ef82": "Zapisywanie",
   "aa48b4d278b7fae5": "Edytowanie w kompozytorze",
   "49414ffb9aed57ab": "Usuń z kolejki",
-  "39c6b91bb30b18b9": "Wysłane przez Harness",
+  "02b0de2bc8ce419b": "Wysłane przez Resolver",
   "ded43a280aed9f20": "Otwórz wątek",
   "7635dd64bbbe10ec": "Otwórz automatyzację",
   "6f0e108a57a89d78": "Pull requesty niedostępne",
-  "a1de9d1fe61e19e4": "Zaktualizuj serwer Harness tego środowiska, aby przeglądać pull requesty.",
+  "a2f60a71f4452e3c": "Zaktualizuj serwer Resolver tego środowiska, aby przeglądać pull requesty.",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
-  "c7e56c4946314c3f": "Zaktualizuj serwer Harness tego środowiska, aby przeglądać zgłoszenia.",
+  "96942b3f8fbe507f": "Zaktualizuj serwer Resolver tego środowiska, aby przeglądać zgłoszenia.",
   "d11234c744676a1e": ["Pokaż ", ["label"]],
   "fe7cbb7c366db384": "Cały klucz pojawi się w wersji roboczej, a po wysłaniu również w historii czatu.",
   "993dcd04611f9571": "Zapisz bezpiecznie",
@@ -11426,6 +11429,8 @@
   "ec4a8e73f4673cde": "Zamknij powiadomienie o zmianie gałęzi",
   "c186a804cc67f057": "Otwórz zatwierdzenie",
   "f7a70ef48552c98f": "Otwórz pytanie",
+  "b20f71e18cde1269": "Task list",
+  "aeb981d8559be27f": "Next step",
   "9ac6bebc42b426de": "Wznów",
   "426354e32729bb5a": "Wyczyść",
   "0e3886b02fb92ae3": "Agent nie odpowiada na Zatrzymaj",
@@ -12069,6 +12074,7 @@
       "c": "”"
     }
   ],
+  "4f354064115dc040": "Open Waiting on you",
   "91aadfc843c600de": "Zweryfikuj konto Google",
   "a2aaca7ff8310186": "Otwórz czat",
   "3a02a2fef4bc8115": "Aktywność",
@@ -12123,7 +12129,7 @@
   "75cdbffdefbbae3a": "Tryb ultraszybki włączony",
   "79c3a186139f8c86": "Tryb szybki włączony",
   "a772b49a38a3db40": "Co poszło nie tak?",
-  "af1565ca8ea4bde4": "Agent czyta tutaj logi i kod Harness i pyta, zanim zastosuje poprawkę albo coś opublikuje.",
+  "3b207022eb25a479": "Agent czyta tutaj logi i kod Resolver i pyta, zanim zastosuje poprawkę albo coś opublikuje.",
   "b29e1856c4aab31f": "Ten komputer",
   "275a97b4af3c6482": "Skopiuj polecenie, do terminala",
   "e7588632064e0364": "Skopiowano",
@@ -12739,7 +12745,7 @@
   "491887c4084c9d9a": "Nie udało się rozłączyć serwera",
   "edf6969e56e3b571": "Nie udało się rozłączyć.",
   "bc57fdef2cf44507": ["serwer ", ["environment"]],
-  "aaa9bfa7d199f59b": "serwer",
+  "67ff8ee513cb3241": "serwer",
   "d64269d2c1506700": "Ukryj wątki tego serwera. Włącz go ponownie w Środowiskach.",
   "b06850d51cab5711": [["environment"], " czeka na zatwierdzenie tego urządzenia"],
   "a6528cf818473317": [["environment"], " ponownie się łączy"],
@@ -12788,7 +12794,7 @@
   "5f22769ea6e0ca23": "Klienci mobilni",
   "e3fdf96d0915cc82": "Urządzenia mobilne, które otrzymują powiadomienia z Twoich środowisk.",
   "fe4e834cd36123fe": "Brak klientów mobilnych",
-  "1ba2b1f2fb0e1b3e": "Zainstaluj Harness na telefonie i zaloguj się do T3 Connect, aby otrzymywać powiadomienia push i Live Activities.",
+  "5e4b8561cb38c133": "Zainstaluj Resolver na telefonie i zaloguj się do T3 Connect, aby otrzymywać powiadomienia push i Live Activities.",
   "de111af2fe5653a6": "Nie udało się wczytać klientów mobilnych",
   "789f6d23627d33da": "Ustawienia T3 Connect",
   "095fd3460c161958": "Nie ma go już na Twoim koncie T3 Connect.",
@@ -12999,7 +13005,7 @@
   "be40f211fbbc30c2": "Monit weryfikacji SSH nie powiódł się.",
   "525b4957642458df": "Ten monit weryfikacji SSH wygasł. Spróbuj połączyć się ponownie.",
   "f76ea65218a25f9f": "Wymagana weryfikacja SSH",
-  "353a757911c09f3e": [
+  "8c7e68cece59ada7": [
     "Wpisz hasło lub kod weryfikacyjny wymagany przez",
     " ",
     {
@@ -13010,7 +13016,7 @@
         "v": "v"
       }
     },
-    ". Harness przekazuje Twoją odpowiedź do lokalnego procesu SSH i trzyma ją w pamięci, aby ponownie użyć dla tego hosta. Harness nie zapisuje jej na dysk."
+    ". Resolver przekazuje Twoją odpowiedź do lokalnego procesu SSH i trzyma ją w pamięci, aby ponownie użyć dla tego hosta. Resolver nie zapisuje jej na dysk."
   ],
   "1c26f62937f27d39": "Klucze SSH mogą zastąpić hasło, ale Twój serwer może nadal wymagać kodu weryfikacyjnego.",
   "542ef10ed251b050": "Polecenie składania przekroczyło czas oczekiwania.",
@@ -13962,7 +13968,7 @@
     " ten adres. Każda aplikacja nadal wymaga Twojej zgody."
   ],
   "0433d09e488ada99": ["Najpierw połącz się z ", ["environment"], "."],
-  "f5e9ab215e967274": ["Zaktualizuj Harness w ", ["environment"]],
+  "1d2b0b6eacc0371f": ["Zaktualizuj Resolver w ", ["environment"]],
   "77270e69fabec88c": ["To urządzenie wymaga uprawnienia Podgląd relay w ", ["environment"], "."],
   "a9698336bd4db2c3": ["Poprawka: ", ["fix"]],
   "36416b5a3acb3ea3": ["Włącz T3 Connect dla ", ["environment"]],
@@ -14000,8 +14006,8 @@
   "9ec433045537acfc": "Sprawdź ponownie",
   "88f60e3d23ebcdd8": "Sprawdzanie T3 Connect…",
   "5492129175e04f8d": "Konto T3 Connect wykorzystało już wszystkie tunele.",
-  "0f18c5fdd1171559": [
-    "Zrestartuj Harness w ",
+  "0fc33514634e2ad4": [
+    "Zrestartuj Resolver w ",
     {
       "i": 1,
       "v": "v"
@@ -14095,7 +14101,7 @@
   "4c55f95d7bf70897": "Nie udało się odczytać ustawień",
   "a88b5d1676f9a308": "Nadal trwa łączenie",
   "a57764994115b134": "Nie udało się wczytać zapisanych ustawień.",
-  "ef54b639d9613af0": "Harness nie mógł potwierdzić tego obszaru roboczego.",
+  "7ee5a2d31a884099": "Resolver nie mógł potwierdzić tego obszaru roboczego.",
   "cc423ba542c74378": "Przeładuj",
   "148cf2b3cf1dc68a": "Interfejs API schowka jest niedostępny podczas kopiowania kodu logowania.",
   "462408c0af7ee994": "Nie udało się skopiować kodu logowania do schowka.",
@@ -14261,14 +14267,14 @@
   ],
   "7f07dbeb56cf7789": ["Nie udało się ponownie sprawdzić projektów. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "3880ef66cc593ce6": "Aplikacja Harness na iPhone'a i Androida",
+  "ea93c4f5b2fd7f36": "Aplikacja Resolver na iPhone'a i Androida",
   "d555ef79e7e50037": "Sprawdź T3 Connect",
   "13cf23e550bff7c3": "T3 Connect jest włączone, ale aplikacja nie może uzyskać dostępu do tego komputera.",
   "2a87380f9cfca8b4": "Zalogowano. Udostępnij ten komputer, aby aplikacja miała do niego dostęp.",
   "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
-  "acd83266ca6e8391": "Harness does not import sessions",
+  "4c3342248d75136b": "Resolver does not import sessions",
   "b4279af606b15e73": [
     [
       "count",
@@ -14336,8 +14342,8 @@
   ],
   "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
-  "3a4a744ff189d561": [
-    "Harness zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
+  "6f451145c0d5e88a": [
+    "Resolver zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
     " ",
     {
       "t": "a",
@@ -14368,8 +14374,8 @@
     "…"
   ],
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
-  "0bbf018a6e9b7b3c": [
-    "Harness może odczytać historię sesji ",
+  "9e98a28c84d01e4c": [
+    "Resolver może odczytać historię sesji ",
     {
       "i": 1,
       "v": "v"
@@ -14394,7 +14400,7 @@
     },
     " "
   ],
-  "edc15cb9a873775f": "Korzystaj z Harness na telefonie",
+  "380be8f7a081c2a8": "Korzystaj z Resolver na telefonie",
   "37c66042ce1906da": "Zeskanuj telefonem, aby pobrać aplikację.",
   "1b4364ef89b07f35": "Nie udało się sprawdzić T3 Connect.",
   "7b10d40dd15938e5": "Twój telefon ma dostęp do tego komputera. Zaloguj się do aplikacji tym samym kontem.",
@@ -14498,7 +14504,7 @@
   ],
   "ea8745cfdf25286d": "Wyczyść pliki cookie",
   "2f7b5572591cd41e": "Wyczyść pamięć podręczną",
-  "bb579ff15d5d5999": "Podgląd jest dostępny tylko w aplikacji komputerowej Harness.",
+  "33aec51a57fb0e14": "Podgląd jest dostępny tylko w aplikacji komputerowej Resolver.",
   "4c3c081c81a78125": "Sparuj tego klienta ponownie z dostępem do podglądu, aby sterować podglądami przeglądarki.",
   "62b5ae473fdf126c": ["Usuń ", ["url"], " z historii"],
   "88520f583bd9918c": "Ukryj szczegóły",
@@ -14567,7 +14573,7 @@
   "b0a1af4e89b4e8f3": "Nie udało się przechwycić wybranego elementu",
   "41ac21fdaa637d6d": "Adnotacja została zachowana bez zrzutu ekranu.",
   "9549a160004549ab": "Strona się nie wczytała. Wybieranie jest niedostępne do czasu wyrenderowania strony",
-  "11778ebb7d119ff0": "Ta karta jest otwarta w aplikacji komputerowej Harness.",
+  "41e6790fd04711f7": "Ta karta jest otwarta w aplikacji komputerowej Resolver.",
   "f106196e1bc1a00a": "Nie udało się odpiąć podglądu",
   "0e3e43dd1a4b9723": "Pływający podgląd przeglądarki",
   "8e68e7854bab1b9f": "Zamknij odpięty podgląd",
@@ -14598,25 +14604,29 @@
   "38227f5b6b4c543f": "Otwórz ten prompt",
   "167cf684e9d85641": "Otwiera się jako wersja robocza. Nic nie zostanie uruchomione, dopóki nie naciśniesz Wyślij.",
   "7c0f0bd5e505a698": "Otwórz ten wątek",
-  "8ba89b386221ee7d": "Otwiera się w Harness, jeśli jesteś połączony z komputerem, na którym działa.",
+  "cca8b4bd8a6b3f88": "Otwiera się w Resolver, jeśli jesteś połączony z komputerem, na którym działa.",
   "cbc73ea0c2e9b6cb": "Otwiera jeden z Twoich wątków.",
   "368639f5fb5b6e49": ["Pull request ", ["pullRequest"]],
   "b70691c3397cbb6f": ["Repozytorium ", ["repository"]],
   "cd186c9e57ca07aa": ["Model ", ["model"]],
-  "7c61a52e40b24b83": [
+  "295975b847828245": [
     [
       "count",
       "plural",
       {
-        "few": ["Harness usunęło ", ["count"], " ukryte znaki. Przeczytaj prompt przed wysłaniem."],
+        "few": [
+          "Resolver usunęło ",
+          ["count"],
+          " ukryte znaki. Przeczytaj prompt przed wysłaniem."
+        ],
         "many": [
-          "Harness usunęło ",
+          "Resolver usunęło ",
           ["count"],
           " ukrytych znaków. Przeczytaj prompt przed wysłaniem."
         ],
-        "one": ["Harness usunęło ", ["count"], " ukryty znak. Przeczytaj prompt przed wysłaniem."],
+        "one": ["Resolver usunęło ", ["count"], " ukryty znak. Przeczytaj prompt przed wysłaniem."],
         "other": [
-          "Harness usunęło ",
+          "Resolver usunęło ",
           ["count"],
           " ukrytych znaków. Przeczytaj prompt przed wysłaniem."
         ]
@@ -14627,7 +14637,7 @@
   "60abb7032bfcfda5": "Otwórz w aplikacji komputerowej",
   "74da45ffb53c3ab1": "Ten prompt zawierał ukryte znaki, może być złośliwy",
   "2053d7c11214c657": "Kontynuuj tutaj",
-  "73d7d8f9f1a78179": "Pobierz Harness",
+  "805601a1e1e140ed": "Pobierz Resolver",
   "d2e48075c05360e5": "Zapamiętaj mój wybór",
   "f3498c9e655a4498": [
     "Ten link prosi o ",
@@ -14642,7 +14652,7 @@
     " tutaj nie oferuje, więc użyto jego domyślnego modelu."
   ],
   "4b20f4873b1cf837": "Żaden z Twoich komputerów nie może teraz rozpocząć wątku bez projektu.",
-  "2b39e0b5b4023086": "Ten komputer nie może klonować z linku. Zaktualizuj na nim Harness lub sklonuj repozytorium z palety poleceń.",
+  "22bbc27d00539f8e": "Ten komputer nie może klonować z linku. Zaktualizuj na nim Resolver lub sklonuj repozytorium z palety poleceń.",
   "d15324f768b3e25e": "Klonowanie rozpoczęło się, ale projekt się nie pojawił.",
   "59be9c259fa76f57": ["Klonowanie ", ["repository"]],
   "1fe57bd1a1dcff23": "Otwórz ten link ponownie po zakończeniu klonowania.",
@@ -16526,7 +16536,7 @@
   "a29603c0eaad2794": "Szukaj pull requestów albo label:bug",
   "15ee8bc75c1646fe": "Najpierw wybierz pull request",
   "73b5306b70c02abc": "Wczytywanie pull requestów…",
-  "29a14bd217a1552c": "Zaktualizuj swoje serwery Harness, aby przeglądać pull requesty.",
+  "17ee9d120f64ca82": "Zaktualizuj swoje serwery Resolver, aby przeglądać pull requesty.",
   "afacf4f25b6a2a2a": [["error"], " Pokazuję ostatnio wczytane pull requesty."],
   "0dbb6316a2cd3f42": "Aktualizowanie pull requestów",
   "46980a32845968e2": "Wczytywanie kolejnych",
@@ -17380,8 +17390,8 @@
     ["browser"],
     " na potrzeby tego importu."
   ],
-  "71f4f51801ba27a4": "Dostęp jest nadal wymagany. Zamknij i otwórz ponownie Harness, jeśli właśnie na to zezwoliłeś, a następnie ponów import.",
-  "e4cbe442e72487d7": "Jeśli dostęp nie zaktualizuje się po zezwoleniu, zamknij i otwórz ponownie Harness, a następnie ponów import.",
+  "e2a4cb3eb4f42d5f": "Dostęp jest nadal wymagany. Zamknij i otwórz ponownie Resolver, jeśli właśnie na to zezwoliłeś, a następnie ponów import.",
+  "302019e64744094c": "Jeśli dostęp nie zaktualizuje się po zezwoleniu, zamknij i otwórz ponownie Resolver, a następnie ponów import.",
   "e4955b221bd7c8ed": "Osiągnięto limit profili. Wybierz istniejący profil, do którego chcesz zaimportować.",
   "85ad4f28189b521f": "Z",
   "d61bde17529b8cf1": "Do",
@@ -17480,21 +17490,21 @@
     " jest otwarta, więc jej pliki cookie nie mogą być jeszcze odczytane. Zamknij ją, a następnie kontynuuj."
   ],
   "33e46d95a6e43975": "Zamknąłem ją",
-  "cbbabf0f64c3407d": [
-    "Pozwól Harness odczytać pliki cookie ",
+  "c28d19dc92e9576e": [
+    "Pozwól Resolver odczytać pliki cookie ",
     {
       "i": 1,
       "v": "v"
     },
     ""
   ],
-  "cb755e4b8b6628bc": [
+  "311c65c8317ba059": [
     "Aby zaimportować pliki cookie z ",
     {
       "i": 1,
       "v": "v"
     },
-    ", Harness potrzebuje pełnego dostępu do dysku. Włącz go w ustawieniach systemowych, a potem wróć, aby dokończyć import. Możesz cofnąć dostęp po zakończeniu importu."
+    ", Resolver potrzebuje pełnego dostępu do dysku. Włącz go w ustawieniach systemowych, a potem wróć, aby dokończyć import. Możesz cofnąć dostęp po zakończeniu importu."
   ],
   "defcbc970d66a405": [
     "Importuj z ",
@@ -17545,7 +17555,7 @@
   "23c1cb8450787fa4": "Przygotowywanie zmian…",
   "e5303c69b96c06dc": "Przejrzyj zmiany",
   "c2ab637b0bf64772": "Łączenie z Twoim pulpitem…",
-  "44aad73e0838f770": "Uruchom ponownie Harness, aby dokończyć podłączanie skrótu.",
+  "31666b9e105f74bd": "Uruchom ponownie Resolver, aby dokończyć podłączanie skrótu.",
   "85474a0da7454f91": "Użyj pliku ustawień skrótów Twojego pulpitu. Niestandardowy parametr --config albo NIRI_CONFIG może zmienić jego położenie.",
   "b62fb1454a000d47": "Użyj pliku ustawień skrótów Twojego pulpitu. W Omarchy użyj własnego pliku powiązań, nie jego domyślnych.",
   "1fea9b88e86bfcea": ["Kopia zapasowa: ", ["path"]],
@@ -17559,10 +17569,10 @@
   "256a718904049152": "Skrót",
   "8e69f303e7e62311": "Naciśnij swój skrót. Esc anuluje.",
   "8ab8ef3dc5c9ccbe": "Tylko te zmiany zostaną zapisane. Zachowamy kopię zapasową.",
-  "21f5951ae63dc93d": "Pozwól Harness odczytać ustawienia Twojego pulpitu. Przejrzysz tutaj wszystkie zmiany przed zapisaniem.",
+  "c62a3f6afbc1fb7f": "Pozwól Resolver odczytać ustawienia Twojego pulpitu. Przejrzysz tutaj wszystkie zmiany przed zapisaniem.",
   "0f3ce8b38a3b806f": "Rozwiązywanie problemów",
   "b472a7b2482b54bf": "Plik ustawień",
-  "f770404057b5a59a": "Harness odczytuje też wszystkie pliki dołączone przez ten plik.",
+  "102c5cfdac528c4d": "Resolver odczytuje też wszystkie pliki dołączone przez ten plik.",
   "527020f2ae8b43af": [
     "Powiązane z ",
     {
@@ -17575,8 +17585,8 @@
   "e1fcc4b74faaae02": "Usuń skrót…",
   "efa55bbb1d3aa45e": "Przejrzyj zmiany",
   "3e02b74615e20d82": "Konfiguracja ręczna",
-  "4f05fac080d85612": [
-    "Wyłącz przechwytywanie w Harness, aby to zatrzymać. Usuń skrót z ",
+  "fe15ac8ce8e7c6ea": [
+    "Wyłącz przechwytywanie w Resolver, aby to zatrzymać. Usuń skrót z ",
     {
       "i": 1,
       "v": "v"
@@ -17592,7 +17602,7 @@
   "647aa17e2ff223b1": "Usuń połączenie",
   "182883a609f139c2": "Kontynuuj z ChatGPT",
   "6b9b6ebc5d641bc1": "Twój plan ChatGPT jest połączony",
-  "f71a6470f3b0827b": "Kwalifikujące się użycie w Harness korzysta z Twojego planu ChatGPT. Zarządzaj współdzielnym użyciem i ustawieniami kredytów w ChatGPT.",
+  "e73a4284bf54c551": "Kwalifikujące się użycie w Resolver korzysta z Twojego planu ChatGPT. Zarządzaj współdzielnym użyciem i ustawieniami kredytów w ChatGPT.",
   "9fab133b45263f32": [
     {
       "i": 1,
@@ -17607,13 +17617,13 @@
   "e2965944edd98775": "Nie udało się zainstalować t3",
   "53d25c6a8148e181": "Nie udało się usunąć t3",
   "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",
-  "ccba2ee0679e82da": [
+  "129bb69da0b11870": [
     "Inne t3 w ",
     ["path"],
-    " uruchamia się pierwsze w nowym terminalu. Usuń je, aby korzystać z wersji Harness."
+    " uruchamia się pierwsze w nowym terminalu. Usuń je, aby korzystać z wersji Resolver."
   ],
-  "db2acf19c3661ee7": [
-    "Uruchamiaj CLI Harness jako `t3` z dowolnego terminala w WSL (",
+  "e681125218bf2e18": [
+    "Uruchamiaj CLI Resolver jako `t3` z dowolnego terminala w WSL (",
     ["distro"],
     ")."
   ],
@@ -17631,7 +17641,7 @@
     ["path"],
     ", ale ten katalog nie jest jeszcze w Twoim PATH. Dodaj jego folder do PATH, aby uruchamiać `t3`."
   ],
-  "1fb906009851b743": "Uruchamiaj CLI Harness jako `t3` z dowolnego terminala.",
+  "798e8847bebeac52": "Uruchamiaj CLI Resolver jako `t3` z dowolnego terminala.",
   "497204e7b2dfae2d": [
     "Zainstalowano w ",
     ["path"],
@@ -17748,10 +17758,10 @@
   "73e395d4cb08ad28": "Instalowanie Codex.",
   "2d911c334e9f2a0d": "Sprawdzanie Codex.",
   "cbbe7293960a5d6f": ["Twój zainstalowany Codex · v", ["version"], "."],
-  "ccbecd4456b7929a": ["Zarządzany przez Harness · v", ["version"], "."],
+  "35d617d273357019": ["Zarządzany przez Resolver · v", ["version"], "."],
   "ce84e0c74d921247": "Używa zainstalowanego przez Ciebie Codex.",
-  "b145b5c43db019e2": "Zarządzany przez Harness.",
-  "fc39229e833f879b": "Harness pobiera Codex i zarządza nim za Ciebie.",
+  "977c8ecc7238b3e3": "Zarządzany przez Resolver.",
+  "402c2ac0ca9d2885": "Resolver pobiera Codex i zarządza nim za Ciebie.",
   "66f98835467ce801": "Kończenie logowania...",
   "222f13f4adfb81ed": ["Kontynuuj jako ", ["email"], " na OpenAI."],
   "ba40572040ee5f0f": "Dokończ logowanie w przeglądarce.",
@@ -17772,7 +17782,7 @@
   "06356117a40f80ea": "Połącz konto ponownie",
   "564d9e9e3de4ea8d": "Nie udało się odczytać stanu konfiguracji Codex. Połącz ponownie i spróbuj jeszcze raz.",
   "9a12ec418f919ea5": "Ścieżka pliku binarnego",
-  "1c4fbd1b3a1dfa4d": "Wybrany przez Harness.",
+  "f9fb19da7e762673": "Wybrany przez Resolver.",
   "5154ad8f04662671": "Ścieżka pliku binarnego Codex",
   "3dade534f028d632": "Nie udało się odczytać ścieżki środowiska uruchomieniowego",
   "9fe8ab688d5a67b8": "Ścieżka CODEX_HOME",
@@ -17794,7 +17804,7 @@
     },
     "."
   ],
-  "c93991317a421ecc": "Jeśli logowanie nie wraca do Harness, wklej adres URL z końcowej strony localhost.",
+  "528c9e23ae0924bf": "Jeśli logowanie nie wraca do Resolver, wklej adres URL z końcowej strony localhost.",
   "90f46dbf8782cfde": "Połącz",
   "2c2103f711ffceb5": "Wypróbuj logowanie w przeglądarce",
   "f2400365e53495c3": "Inne sposoby połączenia",
@@ -17942,7 +17952,7 @@
   "4b3ae2362abf9fda": "Backend WSL",
   "40054beb65cb31c5": "(domyślnie)",
   "d239ed7c6e542da6": "Tylko WSL",
-  "e9289ed5bd4648a3": "Uruchamia tylko backend WSL. Harness uruchamia się ponownie po zmianie.",
+  "88c7a59fb79040ea": "Uruchamia tylko backend WSL. Resolver uruchamia się ponownie po zmianie.",
   "ba3bf51fa2a6ae22": "Uruchamiaj tylko WSL",
   "6a8d63ab52d247dd": "Użyj Tailscale Serve, aby udostępnić ten backend przez adres URL HTTPS MagicDNS.",
   "98d6a6eacdf5ff2b": "Włącz Tailscale HTTPS",
@@ -17969,8 +17979,8 @@
   "a353886ba6693ab7": "Autoryzowani klienci",
   "320abbac2c297ca3": "Włączyć dostęp do sieci?",
   "e3f8e8aa11137a18": "Wyłączyć dostęp do sieci?",
-  "3fff46e14a665cca": "Pozwól swoim innym urządzeniom łączyć się z Harness przez sieć. Sparuj urządzenia, aby nadać im dostęp. Harness uruchomi się ponownie.",
-  "642cc607fa31d5ac": "Urządzenia połączone przez sieć lokalną zostaną rozłączone. Istniejące tunele, takie jak T3 Connect czy Tailscale HTTPS, będą nadal działać. Harness uruchomi się ponownie.",
+  "5969e30b95d3eef7": "Pozwól swoim innym urządzeniom łączyć się z Resolver przez sieć. Sparuj urządzenia, aby nadać im dostęp. Resolver uruchomi się ponownie.",
+  "465758e340af2d7f": "Urządzenia połączone przez sieć lokalną zostaną rozłączone. Istniejące tunele, takie jak T3 Connect czy Tailscale HTTPS, będą nadal działać. Resolver uruchomi się ponownie.",
   "cbe80eca0e698d0a": "Uruchom ponownie i włącz",
   "2628614d596fcd69": "Uruchom ponownie i wyłącz",
   "a2d5eb6f5a1d67ea": "Wyłączyć WSL i przełączyć z powrotem na Windows?",
@@ -17979,12 +17989,12 @@
   "25514bc3306419ab": "Uruchom backend WSL",
   "05274816cd0b8669": "Uruchamiać tylko backend WSL?",
   "c3e67c8230a47a12": "Włączyć ponownie backend Windows?",
-  "5fc4626b78400588": "Harness uruchomi się ponownie na backendzie Windows. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji i będą znów dostępne po ponownym włączeniu WSL.",
-  "ebce0cff85c3e38b": "Backend WSL zatrzyma się. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji, ale będą niedostępne w Harness do czasu ponownego włączenia WSL.",
-  "a398fb39a2d3445a": "Harness uruchomi ponownie backend WSL na nowej dystrybucji. Sesje działające na obecnej dystrybucji zostaną przerwane.",
+  "dfa7d76b0ff6d8b1": "Resolver uruchomi się ponownie na backendzie Windows. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji i będą znów dostępne po ponownym włączeniu WSL.",
+  "25a8377a090a488f": "Backend WSL zatrzyma się. Wątki i projekty otwarte na WSL pozostają bezpieczne w dystrybucji, ale będą niedostępne w Resolver do czasu ponownego włączenia WSL.",
+  "7f94f9da85084df9": "Resolver uruchomi ponownie backend WSL na nowej dystrybucji. Sesje działające na obecnej dystrybucji zostaną przerwane.",
   "bf5ef5a44a36a059": "Uruchomić backend WSL obok Windows, czy zatrzymać backend Windows i używać tylko WSL? Możesz to później zmienić w Ustawieniach.",
-  "d84cb6ee2ff9eb7e": "Harness uruchomi się ponownie i wystartuje tylko backend WSL. Twoje projekty po stronie Windows będą niedostępne, dopóki tego nie wyłączysz.",
-  "84969ffad4bb3632": "Harness uruchomi się ponownie i przywróci backend Windows obok WSL.",
+  "4a62b972861d6aa4": "Resolver uruchomi się ponownie i wystartuje tylko backend WSL. Twoje projekty po stronie Windows będą niedostępne, dopóki tego nie wyłączysz.",
+  "0068753c7e79b454": "Resolver uruchomi się ponownie i przywróci backend Windows obok WSL.",
   "033c5775e5fb5b00": "Używaj tylko WSL",
   "c920939b5c6dd8af": "Uruchom oba backendy",
   "81c78109f4ae0e38": "Przełącz na Windows",
@@ -18014,10 +18024,10 @@
   "5efa21c55ba2ac54": "To połączenie może tworzyć linki dostępu, ale nie może wyświetlać autoryzowanych klientów.",
   "40335d08877bc746": "Zastosowywanie…",
   "84fc63fcbcce915e": "Wyłączyć Tailscale HTTPS?",
-  "a9a01199a4bc4b61": "Harness uruchomi ponownie lokalny backend bez Tailscale Serve.",
+  "c5800b5a19e7ee58": "Resolver uruchomi ponownie lokalny backend bez Tailscale Serve.",
   "336b538d6e55ed78": "Ponowne uruchamianie…",
   "cd7ad8d91a063d09": "Skonfigurować Tailscale HTTPS?",
-  "e919516aa28cfe33": "Harness uruchomi ponownie lokalny backend z włączonym Tailscale Serve i poprosi Tailscale o proxyfikację ruchu HTTPS do tego backendu.",
+  "4ab76dffe1031ad2": "Resolver uruchomi ponownie lokalny backend z włączonym Tailscale Serve i poprosi Tailscale o proxyfikację ruchu HTTPS do tego backendu.",
   "2a0148ea9068a814": "Port HTTPS",
   "7f4f2ba57d3d1c76": "Podaj port z zakresu od 1 do 65535.",
   "82af9c66caf2f40c": "Punkt końcowy HTTPS",
@@ -18049,10 +18059,10 @@
   "60edca873aeab5aa": "Te bazy danych wciąż zajmują przestrzeń zwolnioną przez czyszczenie historii. Uruchom polecenie na każdym komputerze, aby ją odzyskać. To uruchamia ponownie usługę w tle. Najpierw zamknij aplikację na komputerze, jeśli hostuje to środowisko.",
   "63e94f9165c2d8be": [["amount"], " w ", ["environment"]],
   "5e566004b35a229c": ["Odzyskiwanie ", ["amount"], " w ", ["environment"]],
-  "4ef4119a9a0f623d": ["Harness tam restartuje i wraca za około ", ["minutes"], " min."],
+  "23b780fa8f4c1a86": ["Resolver tam restartuje i wraca za około ", ["minutes"], " min."],
   "891e6a0042a5823d": ["Nie udało się odzyskać przestrzeni w ", ["environment"]],
-  "be03f4ea84b3b974": [
-    "Uruchamia Harness tam ponownie. Będzie offline przez około ",
+  "eae001f333f58a74": [
+    "Uruchamia Resolver tam ponownie. Będzie offline przez około ",
     ["minutes"],
     " min."
   ],
@@ -18072,8 +18082,8 @@
     },
     "?"
   ],
-  "1738098fddea4547": [
-    "Harness na ",
+  "9cf564afc4991916": [
+    "Resolver na ",
     {
       "i": 1,
       "v": "v"
@@ -18711,9 +18721,9 @@
   "82af8a0e0d14fc69": "Niestandardowy adres URL wyszukiwania",
   "31d7676b713825e4": "Użyj %s tam, gdzie mają trafić szukane hasła.",
   "a34a786b38317a5a": "Podaj adres http lub https zawierający %s. Do tego czasu wyszukiwania używają DuckDuckGo.",
-  "dd687c3d2c045376": "Kliknięcie linku pull request otwiera go w Harness. Wyłącz, aby otwierać linki pull request jak każdy inny, na Twoim hoście gita.",
-  "a89960974b703685": "Resetuj otwieranie pull requestów w Harness do wartości domyślnej",
-  "e84003f498b6e8e6": "Otwieraj pull requesty w Harness",
+  "402b49b462159388": "Kliknięcie linku pull request otwiera go w Resolver. Wyłącz, aby otwierać linki pull request jak każdy inny, na Twoim hoście gita.",
+  "9c197d9632d33fe1": "Resetuj otwieranie pull requestów w Resolver do wartości domyślnej",
+  "c818417c5d2e864f": "Otwieraj pull requesty w Resolver",
   "62017ef7b25bf4cd": "Ustawienia urządzenia niezapisane na wszystkich środowiskach",
   "1fa14cc049b3d8bc": ["Nie udało się zaktualizować ", ["environments"], "."],
   "b54d5742ca89d371": "Aktualizuj",
@@ -18940,7 +18950,7 @@
   "0d1271defa812dae": "Otwórz keybindings.json",
   "ba861fd9cbf4595e": "Połącz środowisko, aby zmieniać skróty klawiszowe.",
   "d2579ef5c9a5da83": "To połączenie może wyświetlać skróty klawiszowe, ale nie może ich zmieniać.",
-  "0cfa053ad3820c15": "Harness nie rozpoznaje jeszcze tego warunku. Da się go zapisać, ale może nie pasować, dopóki nie zapewni go środowisko uruchomieniowe.",
+  "e71a47827f85ed11": "Resolver nie rozpoznaje jeszcze tego warunku. Da się go zapisać, ale może nie pasować, dopóki nie zapewni go środowisko uruchomieniowe.",
   "be1f3ea0fa490562": "Gdy oba warunki mogą wystąpić, wygrywa najnowszy pasujący skrót.",
   "bc73d7a0c9ccc021": "Popraw powyższe wyrażenie, aby dalej edytować wizualnie.",
   "7189314b73d9fe61": "Nieprzypisany",
@@ -18952,8 +18962,8 @@
   "67b629d0f2dcabdb": "Kiedy o to poproszę",
   "7649181bd2173f19": "Automatyczne",
   "a0027242afc82925": "Agenci nie wysyłają zespołowi T3 żadnych informacji zwrotnych.",
-  "621d0ce3697b0c80": "Gdy o to poprosisz, agenci pokazują Ci krótki raport o Harness i wysyłają go zespołowi T3, jeśli wyrazisz zgodę.",
-  "9824372c657ef227": "Agenci zgłaszają też samodzielnie napotkane problemy z Harness, na przykład narzędzie T3, które zawiodło.",
+  "c4789b502e6f12a5": "Gdy o to poprosisz, agenci pokazują Ci krótki raport o Resolver i wysyłają go zespołowi T3, jeśli wyrazisz zgodę.",
+  "ce46aa774ddee7d2": "Agenci zgłaszają też samodzielnie napotkane problemy z Resolver, na przykład narzędzie T3, które zawiodło.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
   "36cb362e5532a52c": "Wyłącz nieciekawy panel boczny",
@@ -18979,7 +18989,7 @@
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
-  "ae50a299b16dc7b6": "Agenci łączą się z serwerami HTTP MCP przez Harness, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
+  "05b69b9f25803a9a": "Agenci łączą się z serwerami HTTP MCP przez Resolver, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "889c35cc22f62748": "Brama MCP",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
   "852caba091be79ab": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego T3, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
@@ -18996,7 +19006,7 @@
     },
     ". Wyłączenie kończy wszystkie linki gości."
   ],
-  "5da64ac5738c4504": [
+  "ffa3dbeabab715b2": [
     "Pozwól panelowi urządzeń dzierżawić symulatory i emulatory z Twojej własnej",
     " ",
     {
@@ -19012,7 +19022,7 @@
       "i": 2,
       "c": "Urządzenia"
     },
-    ". Wersja alfa, która może się zmienić lub zepsuć. Harness nigdy nie instaluje Simlock."
+    ". Wersja alfa, która może się zmienić lub zepsuć. Resolver nigdy nie instaluje Simlock."
   ],
   "3836976622328d61": "Co agenci tutaj mogą robić tam",
   "b20c269e7ad96f42": "Agent nigdy nie uzyska tam więcej dostępu niż wynika z jego trybu tutaj. Poniżej pełnego dostępu może zmieniać tylko wątki rozpoczęte przez to powiązanie, a nie własne wątki, projekty ani ustawienia tamtego komputera.",
@@ -19110,7 +19120,7 @@
   "03860d65c4052ab5": "Sprawdzanie, które komputery są już powiązane…",
   "6ae265d3fb660da8": "Nie udało się wczytać powiązanych środowisk",
   "0b6c86f601844b68": "Brak powiązanych środowisk",
-  "243c23c80f469b38": "Powiąż inny komputer z uruchomionym Harness, np. VPS, aby agenci tutaj mogli tam uruchamiać wątki i sterować nimi.",
+  "aaaa6de9fb573faa": "Powiąż inny komputer z uruchomionym Resolver, np. VPS, aby agenci tutaj mogli tam uruchamiać wątki i sterować nimi.",
   "193ef0f7d070bed2": [["via"], " nie udało się pobrać kodu parowania z ", ["target"]],
   "bd3cdefd7c725f7f": "Zamiast tego podaj jego adres i kod parowania z niego.",
   "0e731b3862330fb5": "Nie udało się powiązać środowiska",
@@ -19141,8 +19151,8 @@
     " również się zakończy, jeśli odpowiada."
   ],
   "0c2beb684fd0c722": [["label"], " nie odpowiedział"],
-  "2ce04f3d793f4adb": [
-    "Odwołaj \"Harness · …\" w Udostępnianiu i dostępie ",
+  "d36e6d66cbe8255e": [
+    "Odwołaj \"Resolver · …\" w Udostępnianiu i dostępie ",
     ["label"],
     "'s, aby tam też zakończyć sesję."
   ],
@@ -19162,25 +19172,25 @@
   "0437f14dc850d81d": ["Preferencje obciążenia: ", ["environment"]],
   "a49a651079f9664d": "Nowe wątki we współdzielonych projektach uruchamiają się na komputerze z największą ilością wolnego CPU i pamięci, ważonym zgodnie z preferencjami każdego komputera.",
   "eee9cceb562f819c": "Nie udało się zmienić tego ustawienia.",
-  "4d7582857c36e542": "Uruchamiaj agentów na tym komputerze. Wyłącz, aby używać Harness tylko ze zdalnymi środowiskami.",
+  "265a86ae5a72a161": "Uruchamiaj agentów na tym komputerze. Wyłącz, aby używać Resolver tylko ze zdalnymi środowiskami.",
   "6dae9abc78e31699": "Wyłączono. Agenci uruchamiają się tylko w zdalnych środowiskach.",
   "c876a52d35e9bda6": "Środowisko lokalne",
   "98f22d2462790e6b": "Wyłączyć środowisko lokalne?",
   "b0923967c1b81c03": "Włączyć środowisko lokalne?",
-  "afc7393d3eb82a13": "Harness uruchomi się ponownie bez serwera na tym komputerze. Wszyscy agenci i terminale działające tutaj się zatrzymają, a inne urządzenia nie będą już mogły łączyć się z tym komputerem. Twoje projekty, historia i zdalne środowiska pozostają bez zmian.",
-  "e804f9d4944c92ed": "Harness uruchomi się ponownie i zacznie znowu prowadzić serwer na tym komputerze.",
+  "47dd848bec9801e6": "Resolver uruchomi się ponownie bez serwera na tym komputerze. Wszyscy agenci i terminale działające tutaj się zatrzymają, a inne urządzenia nie będą już mogły łączyć się z tym komputerem. Twoje projekty, historia i zdalne środowiska pozostają bez zmian.",
+  "e684393960b1c86c": "Resolver uruchomi się ponownie i zacznie znowu prowadzić serwer na tym komputerze.",
   "ad4c0dc7cb149010": "Uruchom ponownie i wyłącz",
   "6cf55bab5d92fa90": "Uruchom ponownie i włącz",
   "46d479d1b152442f": ["Zapisano ", ["server"]],
   "d4a54e392cc7b9aa": ["Dodano ", ["server"]],
   "f59c4eab59b5c8dd": "Dodaj serwer MCP",
   "d3262164682ff1f5": ["Edytuj ", ["server"]],
-  "7331155af797684d": ["Dodaj ", ["server"], " do Harness"],
-  "1b1f10adf41767c1": "Jak Harness się z nim łączy",
+  "d3eb7cd9cc011e0e": ["Dodaj ", ["server"], " do Resolver"],
+  "016453a2b9cd6147": "Jak Resolver się z nim łączy",
   "b9c4c7d3dfe7987e": "Rejestracja klienta",
   "e97d4e7821636f8b": "Zapisano. Wpisz, aby zastąpić.",
   "29dd981bf838aad1": "Tylko jeśli klient go ma",
-  "560bbc45b84a38e2": ["Harness nie zachowuje tych ustawień: ", ["settings"], "."],
+  "5a2a6a00007cf57c": ["Resolver nie zachowuje tych ustawień: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Nazwa nagłówka",
   "1894118c5ac15892": "Nazwa zmiennej",
   "3bcdb4aa83c99ebf": "Wartość",
@@ -19188,7 +19198,7 @@
   "9d81377ebcc1ad8c": ["Wartość ", ["name"]],
   "305dbd9eab931373": "Usuń nagłówek",
   "a8f1086a51ee475d": "Usuń zmienną",
-  "a5ada5653fbd9734": "Każdy agent dostaje go od Harness. Własna konfiguracja agenta pozostaje bez zmian.",
+  "ac95f9783c27a67a": "Każdy agent dostaje go od Resolver. Własna konfiguracja agenta pozostaje bez zmian.",
   "c6441dec648218e1": "Każdy agent w tym środowisku go dostaje.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argumenty, jeden na wiersz",
@@ -19208,15 +19218,15 @@
   "8bc4b2121710b2ea": "Rejestracja klienta",
   "5f35cdb6701a255d": "Automatyczna",
   "503855211a14e0ae": "Ręczna",
-  "681dc1f0646ea74f": "Użyj klienta zarejestrowanego na serwerze, dla serwerów takich jak Google, które nie pozwalają Harness zarejestrować własnego.",
-  "833306228d12ebbf": "Harness sam rejestruje klienta, gdy serwer loguje przez OAuth i na to pozwala.",
+  "caafc323c5c65a75": "Użyj klienta zarejestrowanego na serwerze, dla serwerów takich jak Google, które nie pozwalają Resolver zarejestrować własnego.",
+  "a79c3d9dd425707d": "Resolver sam rejestruje klienta, gdy serwer loguje przez OAuth i na to pozwala.",
   "43c1f0f9ff920a00": "ID klienta",
   "c684ff9c409fc8c0": "Sekret klienta",
   "2645be659a9140fb": "Wystawca, jeśli inny niż serwer",
   "7cdd2d273988c65d": "Endpoint tokenów, jeśli nie pod adresem wystawcy",
   "ef9d2fa913e924e7": "Ten serwer MCP już nie istnieje.",
   "27b44316eab62b46": "Dodaj serwer",
-  "319c689d0b542de6": "Harness ma już serwer o tej nazwie.",
+  "68c705d9bacf8340": "Resolver ma już serwer o tej nazwie.",
   "d5ae1220fef464ca": "Użyj małych liter, cyfr, - i _, zaczynając od litery.",
   "b8f689eb90bde889": "Wpisz polecenie, które uruchamia serwer.",
   "5997d8db800cf069": "Wpisz URL serwera.",
@@ -19710,7 +19720,7 @@
   "49c842ce00271970": "Ścieżka do pliku binarnego Kiro CLI.",
   "8c50f508a32ef536": "Ścieżka do pliku binarnego Muse Code na tym środowisku. Zaloguj się przez muse login na tym hoście.",
   "55c5e772a15a272b": "Ścieżka do pliku binarnego OpenCode.",
-  "b47b0998495fcf82": "Zostaw puste, aby Harness uruchamiało serwer w razie potrzeby.",
+  "65cd34dcf0b66081": "Zostaw puste, aby Resolver uruchamiało serwer w razie potrzeby.",
   "85ed7d87f9d82e97": "Przechowywane osobno na hoście.",
   "05100e67460b0231": "Ścieżka do pliku binarnego agenta kodującego Pi.",
   "0cd1d572e8d4d0de": "Dodatkowe argumenty CLI przekazywane do pi --mode rpc przy starcie sesji.",
@@ -19759,7 +19769,7 @@
   "e466d65f3252de93": ["Nie udało się zaktualizować ", ["provider"]],
   "f3d22b20bb1626fd": "Nie udało się uruchomić polecenia aktualizacji dostawcy.",
   "bf8dc75bfb03ff52": "Nie udało się zaktualizować instancji dostawcy",
-  "490063f04cd34659": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim Harness.",
+  "72a019e8d27a0123": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim Resolver.",
   "169deb753849aaea": ["Usunąć instancję dostawcy ", ["provider"], "?"],
   "c7cbf68c5346e288": "Nie udało się usunąć instancji dostawcy",
   "e2b388715f77b641": "Dostawca usunięty, ale zarządzane pliki pozostały",
@@ -19827,7 +19837,7 @@
   "5970e844f127f37f": "Usuń pobrane środowisko uruchomieniowe",
   "b539d9ac22f1d10e": "Ponów sprawdzanie statusu konfiguracji",
   "47707c446d5d4f6b": "Pomiń na razie",
-  "380cf026c395ba63": "Witamy w Harness",
+  "98466e4618f50d4d": "Witamy w Resolver",
   "b745d481a18e6108": "Wył.",
   "66767f7dc1521327": "Odczyt pull requestów",
   "37db37a785bc7fb1": "Odczyt i działanie",
@@ -19837,12 +19847,12 @@
   "e91d7f236678f00d": ["Routing pull requestów ", ["environment"]],
   "ae4761ddc038b102": "Komputery, którym tu ufasz, mogą odczytywać dane pull requestów przez dostęp do kontroli wersji innych komputerów. Włącz oba komputery. Odczyt i działanie może korzystać z szerszych uprawnień niż komputer, do którego należą. Dotyczy tylko tego urządzenia.",
   "add9fe899cdbb545": "Połącz się z tym środowiskiem, aby zmienić jego nazwę.",
-  "1f7b9f8a12e96dfd": "Zaktualizuj Harness w tym środowisku, aby zmienić jego nazwę.",
+  "5b27c6da97d22a77": "Zaktualizuj Resolver w tym środowisku, aby zmienić jego nazwę.",
   "d9b307729a2ddeaf": "Nazwa komputera",
   "7a5b4572ef7aeae7": "Zmień nazwę środowiska",
   "5316e9d9a5da0eb9": [["value"], "s"],
-  "0c53d0b57b217d4b": [["value"], "m"],
-  "23fe7d8dce85d3f8": [["value"], "h"],
+  "0c53d0b57b217d4b": [["value"], " min"],
+  "23fe7d8dce85d3f8": [["value"], " godz."],
   "2c50aed59a4f08c7": [["value"], " min"],
   "7fd6e543b3d475d1": [["value"], " godz."],
   "f0d5a188e60dd51a": "Próbkowanie na żądanie",
@@ -20092,7 +20102,7 @@
   "62af7bbbac72b205": "T3 Connect jest włączone. Dostępność nie została jeszcze sprawdzona.",
   "fecead165d17a845": "T3 Connect jest poza synchronizacją. To środowisko jest powiązane tylko w celu publikowania aktywności agenta, więc inne urządzenia nie mogą się połączyć. Włącz T3 Connect, aby to naprawić.",
   "96c9afd98d0a44c0": "To środowisko zostało usunięte z T3 Connect. Uruchom `t3 connect link` na hoście, aby powiązać je ponownie.",
-  "595d5b130915b201": "Uruchom `t3 connect link` na hoście, a następnie uruchom tam ponownie Harness.",
+  "ac8d4fa9b561c00c": "Uruchom `t3 connect link` na hoście, a następnie uruchom tam ponownie Resolver.",
   "6e2e0ba1e1976ebf": "Zaloguj się, aby wysyłać aktywność do powiadomień mobilnych i Live Activities.",
   "ca17332d83eb1bd3": "Wysyła aktywność do powiadomień mobilnych i Live Activities bez T3 Connect.",
   "d7034d415686736e": "Publikuj aktywność agenta do klientów mobilnych",
@@ -20222,7 +20232,7 @@
   "4f24fa4f183c947d": "Nieprawidłowy interwał",
   "20ff7cde5d7004c3": "Podaj interwał wynoszący co najmniej minutę.",
   "5e234c337a1af33b": "Jednorazowo nie jest tutaj dostępne",
-  "356f25629683ae8f": "To środowisko uruchamia starszy Harness. Zaktualizuj go, aby zaplanować zadanie jednorazowe, lub wybierz inny harmonogram.",
+  "b02fb791fbd87f68": "To środowisko uruchamia starszy Resolver. Zaktualizuj go, aby zaplanować zadanie jednorazowe, lub wybierz inny harmonogram.",
   "99799e968e7056d2": "Ścieżka checkoutu jest wymagana",
   "cab08d42617e77cc": "Podaj ścieżkę checkoutu, w którym uruchamiać.",
   "e9cb2528597b7ea5": "Nie udało się zapisać zaplanowanego zadania",
@@ -20369,8 +20379,8 @@
   "64f4418aeb64d5dc": "Dodaj konto 1Password, a następnie wybierz je jako źródło zmiennej dostawcy.",
   "89f807b5e63060fe": "Przełącz widoczność konta",
   "c65abbd37077ac5b": ["Nieobsługiwany dostawca (", ["kind"], ")"],
-  "d59a2cdb8506a9e1": [
-    "Zaktualizuj Harness na ",
+  "6b713fecaf5e9431": [
+    "Zaktualizuj Resolver na ",
     {
       "i": 1,
       "v": "v"
@@ -20712,9 +20722,9 @@
   ],
   "f21837892a7c1322": "Zobacz swoje agenty, zaimportuj projekty i skonfiguruj telefon.",
   "4caaafb5bd6e5556": "Informacje prawne",
-  "84ba3efcba6025b5": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera Harness.",
+  "58a2821fd2a85345": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera Resolver.",
   "839480a750be0623": ["Jak przetwarzamy Twoje dane. ", ["telemetryOff"]],
-  "542abadb29500066": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez Harness.",
+  "d4f979c930f6b10a": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez Resolver.",
   "180a160f89d51b43": "Źródło",
   "1e7bdb17a4e705c5": "An unofficial fork based on the T3 Code source code.",
   "e39a57514be028e9": "Przegląd",
@@ -21080,7 +21090,7 @@
   "7c4ba57761477cff": "Nie udało się zezwolić na przechwytywanie tekstu aplikacji",
   "f39eb68f8fe1edc6": "Nie udało się sprawdzić tego skrótu.",
   "33de3826e1268c6a": "Naciśnij swój skrót. Esc anuluje.",
-  "b57d8824fdc2d1d8": ["Harness używa już tego dla \"", ["command"], "\"."],
+  "45db7a897ccfe518": ["Resolver używa już tego dla \"", ["command"], "\"."],
   "eb34ce091b425e55": "Sprawdzanie skrótu…",
   "8babdbdd84de9c84": "Gotowe do zapisania.",
   "3f6cbae9912730a2": "Wypróbuj skrót, np. Ctrl+Shift+2.",
@@ -21119,7 +21129,7 @@
   "2d192f49e02b8859": "Dostęp",
   "17c269657b2c23a1": "Skrót",
   "1815b62081d354ef": "Zainstaluj rozszerzenie",
-  "9d12409e56761e2f": "Rozszerzenie GNOME Harness pozwala przechwytywać inne okna i przenosić je do Twojego szkicu. Wyloguj się raz po instalacji.",
+  "128f9063ed07c3bc": "Rozszerzenie GNOME Resolver pozwala przechwytywać inne okna i przenosić je do Twojego szkicu. Wyloguj się raz po instalacji.",
   "08a52827eb121ee5": "Rozszerzenie zainstalowane",
   "82803d4b15897dd5": "Zapisz swoją pracę, a następnie wyloguj się i zaloguj ponownie. Twoja konfiguracja poczeka tutaj.",
   "7fa9827113b721e0": "Zaktualizuj rozszerzenie",
@@ -21127,13 +21137,13 @@
   "c0b46f14d6e28750": "Zezwalaj na rozszerzenia GNOME",
   "18d968335ebca0e2": "Otwórz GNOME Extensions i włącz rozszerzenia, a następnie sprawdź ponownie.",
   "9f3f07294dea7d56": "Włącz rozszerzenie",
-  "b00d11c81b365624": "Włącz Harness SnapShots, aby zacząć przechwytywać okna.",
+  "bfb28d117d15ca18": "Włącz Resolver SnapShots, aby zacząć przechwytywać okna.",
   "a89203266254bb69": "Przechwytywanie jest gotowe",
   "f9e09253d998c3a3": "Następnie wybierz swój skrót.",
   "76a265aaea458a65": "Automatyczne przechwytywanie jest niedostępne",
   "a34017c7bb90d72b": "Użyj opcji Zrób snapshot z palety poleceń, aby wybrać okno.",
   "9368ba432b822921": "Nie udało się skonfigurować rozszerzenia",
-  "9b775b9e374387f5": "Sprawdź Harness SnapShots w GNOME Extensions, a następnie spróbuj ponownie.",
+  "18ba5f8e54355d36": "Sprawdź Resolver SnapShots w GNOME Extensions, a następnie spróbuj ponownie.",
   "b330a212b79494e3": "Spróbujmy ponownie",
   "b2ade4e31e35e148": "Nie udało się sprawdzić snapshotów. Spróbuj ponownie, aby kontynuować.",
   "40ad1b4baf743921": "Sprawdź dostęp przechwytywania",
@@ -21142,7 +21152,7 @@
   "0cc7fef8947a1735": "Spróbuj przeinstalować pomocnika przechwytywania, a następnie sprawdź ponownie.",
   "09b4a36d585552d2": "Zaktualizuj pomocnika przechwytywania",
   "b360e6afc4560223": "Zezwalaj na snapshoty",
-  "362f10cff0a3e82d": "Pomocnik przechwytywania Harness pozwala przechwytywać inne aplikacje i wracać do Twojego szkicu. Jest dołączony do Harness.",
+  "ff62143cc0278673": "Pomocnik przechwytywania Resolver pozwala przechwytywać inne aplikacje i wracać do Twojego szkicu. Jest dołączony do Resolver.",
   "1c17416799e52ded": "Wybieraj okno za każdym razem",
   "83c414f0c86928ae": "Twój pulpit nie obsługuje automatycznego przechwytywania. Zamiast tego będziesz wybierać okno do przechwycenia.",
   "f23678ed61f02362": "Twój pulpit może poprosić o uprawnienie przy pierwszym przechwyceniu.",
@@ -21173,7 +21183,7 @@
   "065d4e8c98bf7fd1": "Przeinstaluj pomocnika",
   "96f626130ea0ccc5": "Przechwytywanie wymaga uwagi. Wróć, aby sprawdzić dostęp.",
   "435b1ca4e061c17d": "Nie udało się ukończyć tego kroku. Spróbuj ponownie albo zajrzyj do sekcji Zaawansowane po pomoc.",
-  "838aff39fe88c23c": "Dołączone do Harness. Bez pobierania.",
+  "6d21a9f4d951692d": "Dołączone do Resolver. Bez pobierania.",
   "e67452f247cc5272": "Wyłącz rozszerzenie",
   "199401965e68b97b": "Usuń pomocnika przechwytywania",
   "1da20f6040c60f86": [
@@ -22045,7 +22055,7 @@
   "2d5c2ae988aab0e2": "Ten plik motywu jest nieprawidłowy.",
   "e0dba26c06830eb7": "Wybierz pliki",
   "7a0519cb192a9918": "Czytanie…",
-  "9100517aeccef393": "Upuść pliki .json Harness lub VS Code",
+  "0ae2bc5c03e47c3b": "Upuść pliki .json Resolver lub VS Code",
   "d9b33fc9ec6e71e5": "Dodaj motyw",
   "bd980445dcea2bc1": "albo zaimportuj plik",
   "00980f2deaad3a4c": "JSON motywu",
@@ -22195,10 +22205,10 @@
   "7f29049c25857579": ["Wylogowano z ", ["server"]],
   "50c4ca8304c74866": ["Nie udało się usunąć ", ["server"]],
   "e63d54d19bfab6c5": ["Usunięto ", ["server"]],
-  "d59eaef101b4af3d": ["Usuń ", ["server"], " z Harness"],
+  "7e212d196f45107f": ["Usuń ", ["server"], " z Resolver"],
   "3945df5ce3096fc9": ["Wyloguj z ", ["server"]],
   "ca1bdac0c5379462": ["Sprawdź ponownie ", ["server"]],
-  "5987dbaeb62b9003": ["Włącz ponownie ", ["server"], " dla agentów w Harness"],
+  "a5dc3bcbefc63d3f": ["Włącz ponownie ", ["server"], " dla agentów w Resolver"],
   "68175de4e6df4d1d": ["Usunąć ", ["server"], "?"],
   "88159ef0732ea254": [
     [
@@ -22216,14 +22226,14 @@
   "30a9a76e5bc07697": ["Nie udało się uruchomić w ", ["provider"]],
   "ed16b7112186fcee": "Znalezione u Twoich agentów",
   "ac0e43322ffe0fa7": "Pokaż serwery z",
-  "1dcb9a032351dc73": "Już w Harness.",
-  "b05d5b8029f517d3": "Używa SSE, którego Harness nie obsługuje.",
+  "46fe97d1763bdcb7": "Już w Resolver.",
+  "62fdea503ddf044e": "Używa SSE, którego Resolver nie obsługuje.",
   "62f675cebd956a18": "Wyłączony",
-  "9d369959042c2e51": "Wyłączony w ustawieniach. Harness nadal przechowuje logowanie.",
+  "deba46090dac0460": "Wyłączony w ustawieniach. Resolver nadal przechowuje logowanie.",
   "0462bb0803bc46c8": "Lokalny",
-  "da89bfb9dd30a4eb": "Działa na tym komputerze. Harness nadal przechowuje logowanie.",
+  "a99339fe4dba8640": "Działa na tym komputerze. Resolver nadal przechowuje logowanie.",
   "4fb23f60717d69d3": "Zwykłe HTTP",
-  "29e4b364025aea09": "Nieszyfrowane HTTP do innego komputera; Harness nie wyśle tam logowania. Harness nadal przechowuje logowanie.",
+  "d33b6bb58ff1cd62": "Nieszyfrowane HTTP do innego komputera; Resolver nie wyśle tam logowania. Resolver nadal przechowuje logowanie.",
   "eb18941d08cbd941": "Nieosiągalny",
   "56f2dbd498ad43c7": "Nie udało się z nim połączyć, aby sprawdzić logowanie.",
   "6e26e63dc5feafca": "Używa nagłówków",
@@ -22233,7 +22243,7 @@
   "9eac33b5dfe37339": "Nie wymaga logowania. Każdy agent go dostaje.",
   "c81395b5770debd2": "Nie wymaga logowania. Każdy agent w tym projekcie go dostaje.",
   "df44fd2648fe2216": "Działa na tym komputerze; agenci uruchamiają go sami.",
-  "d63a3a9d0e90a258": "Nieszyfrowane HTTP do innego komputera; Harness nie wyśle tam logowania.",
+  "e8a5ca45c7d08bc3": "Nieszyfrowane HTTP do innego komputera; Resolver nie wyśle tam logowania.",
   "87f474254f5564fe": "Wyłączony w ustawieniach.",
   "d7bf7c4fdd617190": "Sprawdzanie serwerów MCP…",
   "0b5843cf39b250c2": "Nie udało się sprawdzić serwerów MCP",
@@ -22249,9 +22259,9 @@
   "1513719fec2eab1c": "Zalogowane",
   "09699211838572a5": "Wymagają logowania",
   "4cfc9c05b5b568d7": "Inne serwery",
-  "c87f88cb96a2f8b2": "Agenci w Harness przestaną wczytywać ten serwer. Oryginalna konfiguracja pozostanie bez zmian. Możesz go ponownie włączyć w sekcji „Znalezione u Twoich agentów”.",
-  "12e16cfcd1a091f0": "Harness wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania.",
-  "07e9efa90e3ffef3": "Agenci przestają go dostawać od Harness.",
+  "8d819a06873db7b8": "Agenci w Resolver przestaną wczytywać ten serwer. Oryginalna konfiguracja pozostanie bez zmian. Możesz go ponownie włączyć w sekcji „Znalezione u Twoich agentów”.",
+  "a1a368095869f24d": "Resolver wyloguje Cię, chyba że inna konfiguracja korzysta z tego logowania.",
+  "89694d30e82fbe41": "Agenci przestają go dostawać od Resolver.",
   "ce3e67b64d87bb9c": "Wylogowywanie…",
   "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
   "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
@@ -22260,9 +22270,9 @@
   "3a47c1420ef44a91": "Wszyscy agenci",
   "e9f4c03a60bb16e0": "Źródło",
   "1c5d25b5c3efcf91": "Transport SSE",
-  "606c104238c11790": "Dodane",
+  "a91161cbe9b890fe": "Dodane",
   "3b7f35692d960ae2": "Nieobsługiwany",
-  "ce234a2dae5860bd": "Dodaj",
+  "52f314749f4a688c": "Dodaj",
   "885c3f0f158e54e3": "Systemowy monospace",
   "fcb3d30a4941a9ff": "Zresetuj czcionkę interfejsu do domyślnej",
   "cd06083d34011f56": "Wszystko poza blokami kodu i terminalem.",
@@ -22305,7 +22315,7 @@
   ],
   "203b0c7de6b8a59b": ["Przełączyć na ", ["label"], "?"],
   "b12bea69716ccd10": "Aktualizacje tej aplikacji są tu wyłączone, więc przeinstaluj ją sam, aby przełączyć.",
-  "00613689002f9c75": "Jeśli Harness nie otworzy się ponownie po restarcie, otwórz go jeszcze raz.",
+  "7c2d03f6bd5afee2": "Jeśli Resolver nie otworzy się ponownie po restarcie, otwórz go jeszcze raz.",
   "af1ffbe630449b72": ["Przełącz na ", ["label"]],
   "3f2a49a89d19f97d": [
     "Przełącz na ",
@@ -22492,13 +22502,13 @@
   "111dbc8f88feacff": "Brak pasujących języków.",
   "003aa9115365f752": "Sortuj według",
   "736406a96ddadcd8": "Tylko pobrane",
-  "866b711ecfe17271": [
+  "0c921942222ab431": [
     "Nie zalecamy zarządzania wieloma kontami ",
     {
       "i": 1,
       "v": "v"
     },
-    " w aplikacji Harness.",
+    " w aplikacji Resolver.",
     " ",
     {
       "t": "a",
@@ -22506,7 +22516,7 @@
       "c": "Więcej informacji"
     }
   ],
-  "6d0857e0cc491f12": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy Harness jest otwarty.",
+  "6d15670a16ce37d2": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy Resolver jest otwarty.",
   "0b5ab0399461fdbd": "Użyj istniejącego",
   "790951b4fc82052f": "Przetestuj model",
   "a3eda37e8d337ebb": "Powiedz zdanie. Czyszczenie jest pomijane, więc widzisz dokładnie to, co usłyszał model.",
@@ -22595,7 +22605,7 @@
   "d0e96f3fe761fab8": "Niestandardowy punkt końcowy API",
   "8666717172688da8": "Sprawdzanie statusu dostawcy",
   "e855a298a345f695": "Oczekiwanie, aż serwer zgłosi szczegóły instalacji i uwierzytelnienia.",
-  "d6a69566a5d5729e": "Ten dostawca jest zainstalowany, ale wyłączony dla nowych sesji w Harness.",
+  "84b695c7a2a97be5": "Ten dostawca jest zainstalowany, ale wyłączony dla nowych sesji w Resolver.",
   "0e32cc7d63961210": "Nie znaleziono",
   "f07b905ec4f8c3cb": "Nie wykryto CLI w PATH.",
   "08edaeb8f59af541": ["Brak uwierzytelnienia · ", ["method"]],
@@ -22648,7 +22658,7 @@
   "12036a935185b94f": "Połącz środowisko, aby zapisać to ustawienie.",
   "a13bf104e9658b64": "Połącz wybrane checkouty albo zaktualizuj ich środowiska, aby zresetować to nadpisanie.",
   "ccbf9b85953438d9": "Połącz środowiska, aby zresetować te nadpisania.",
-  "21b45476b2a24ec2": "To ustawienie nie istnieje już w wersji Harness działającej w tym środowisku.",
+  "be8372b3079fe484": "To ustawienie nie istnieje już w wersji Resolver działającej w tym środowisku.",
   "bb07d11abf370eed": "Szczegóły zasad w tle",
   "0a8e9faa011e7f80": ["Zresetuj ", ["title"], " do domyślnego"],
   "c0b6755ebd063022": "Zresetuj nadpisanie do domyślnego",
@@ -22975,7 +22985,7 @@
   "5d79960ab601b701": "Wybierz skrót",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
-  "229b95a34ce2451d": "Strona główna Harness",
+  "d273025ebddc077c": "Strona główna Resolver",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22995,7 +23005,7 @@
   "559c03ba240f117f": "Serwer tego komputera nie jest jeszcze połączony",
   "4f9941ad8ed5c541": "Spróbuj ponownie, kiedy się połączy.",
   "9a31dcf7a4717ebd": ["Nie udało się dodać „", ["name"], "”"],
-  "0c6f0f4e4fb557a3": "Harness nie mógł odczytać ścieżki folderu.",
+  "e2a83469e84e49f4": "Resolver nie mógł odczytać ścieżki folderu.",
   "975137f883225ea8": "Tylko foldery można dodawać jako projekty",
   "b1334089f58d4000": "Upuść pliki na wątek, aby je załączyć.",
   "ba96aa0a018ba351": "Upuść foldery, aby dodać projekty",
@@ -23057,18 +23067,18 @@
   "20de429f218cecde": [["name"], " jest przeciążona"],
   "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
   "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "73269797c1e18e47": [
+  "84e7f283ba4b881f": [
     "Zostało ",
     ["free"],
-    " tam, gdzie Harness trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
+    " tam, gdzie Resolver trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
   ],
   "a2ef71d438eccb33": "Niektóre zadania czekają na wolny procesor.",
   "17fa2f20e4ca5c3f": "Niektóre zadania czekają na odczyt lub zapis danych na dysku.",
-  "c861f5380512dc8c": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez Harness.",
-  "8b486238fcb96aaf": [
+  "2cb4fced427e0d9a": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez Resolver.",
+  "dca13d2e2651b970": [
     "Lokalni agenci i ich narzędzia używają około ",
     ["usage"],
-    ". macOS może wliczać tę pamięć do zużycia Harness."
+    ". macOS może wliczać tę pamięć do zużycia Resolver."
   ],
   "3bcac46e6636e88c": [
     [
@@ -23265,8 +23275,8 @@
   "f2b9f0ec0a0cdd88": "Nie udało się rozpocząć pobierania aktualizacji",
   "090e7070ddac5217": "Sprawdzanie aktualizacji…",
   "8c7ca771b5379228": "Nie udało się zaktualizować wszystkiego",
-  "0198be86c31c2d8c": [
-    "Zaktualizuj ręcznie Harness do wersji ",
+  "b56586d18a22fe90": [
+    "Zaktualizuj ręcznie Resolver do wersji ",
     ["version"],
     " na tym komputerze."
   ],
@@ -23411,7 +23421,7 @@
   "3d9a2f6b9c114039": "Dostawcy",
   "f4baf8deafbb227d": "Pominięte",
   "f938bb483eb3d189": "uruchamia się ponownie jako ostatni",
-  "20c810c58d558642": "zaktualizuj Harness na tym komputerze",
+  "379f81ffc3bdffd0": "zaktualizuj Resolver na tym komputerze",
   "4a537961b4c9ed6d": "niepołączony",
   "b65827a0bb2842d9": "wymaga ręcznej aktualizacji",
   "034c3b83bc55849a": ["na kanale ", ["channel"]],
@@ -23718,8 +23728,8 @@
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
   "a7be9c004ebea0fa": ["Nie wróciła po ", ["minutes"], " minutach"],
   "2d7f09fb99b5c4a9": "Aktualizacja nie została zastosowana",
-  "bee2a07fa7182a98": [
-    "Harness jest nadal na ",
+  "81b32588aed562f2": [
+    "Resolver jest nadal na ",
     ["current"],
     ". Zainstaluj ",
     ["version"],
@@ -23751,13 +23761,13 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", krok ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", krok ", ["number"]],
   "8d802467f2a7f93b": "Pokazać użycie agentów?",
-  "0644df680a9671a7": "Harness odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
+  "39e95b1c459733bc": "Resolver odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "d0eb90f0a42166b7": "Nie zezwalaj",
   "c23c1f8ee3808edb": "Zezwól",
   "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
   "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
   "642b2fc0473884a4": "Odczytuje historię konwersacji oraz dane logowania, aby zapytać Google o Twoje limity.",
-  "daccd16dfbad47c1": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Harness.",
+  "8e8bb73b1bc3924c": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Resolver.",
   "dd05e52097323d6a": "Odczytuje historię sesji.",
   "7c9ec5cf59c9dbda": "Przed tempem: zużywanie szybciej niż mija okno",
   "5c8b7faca2aff2b3": "W tempie okna",
@@ -23828,7 +23838,7 @@
       "v": "v"
     }
   ],
-  "dd2c55fccc14aa07": "Harness nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
+  "47d075685541a62e": "Resolver nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
   "8bd6f07136317c8f": "Żaden dostawca w wybranych środowiskach nie raportuje limitów subskrypcji.",
   "d57eef71f53204b9": "Koszt",
   "794c799ae95f95cd": "Bez ceny",
@@ -24478,7 +24488,7 @@
   "16f1a3f1b6ae2035": "Ten wątek już tam nie ma.",
   "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",
-  "46587b6ba7d1361d": "Środowisko",
+  "5c2312b35aaaca3c": "Środowisko",
   "1cc2901cea59419c": "Sposób wyświetlania workflowów",
   "5a91caa9e89d9378": "Definicje",
   "97c2f81dfd3f97c7": "Workflowy są wyłączone",
@@ -24576,27 +24586,17 @@
   "ef91a7f8b7226a7e": ["resets ", ["time"]],
   "954512fdb436a517": ["moves to ", ["account"], " at ", ["share"], "%"],
   "8ad964049a246cec": [["prefix"], " stays on ", ["account"]],
-  "861274b9b77c9e4f": "No smoke run for this session yet.",
   "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
   "dd6aa1c651d245b2": "Scoping",
   "d87e7a2bb3c542f4": "Testing",
   "6b5a66379d2600cf": "Verified live",
   "4ac9b4a1bbe556dd": "Interview",
-  "1c04291df077e42f": "Smoke",
+  "d9d9a3d7a0cf8739": ["PR #", ["number"]],
+  "2d5f779b9b253e2e": ["PR #", ["number"], " · ", ["state"]],
   "d08274d07f35a253": "Session view",
   "47236cd982637ec6": "Ticket",
-  "bb9911c19877658c": "Ticket rail",
-  "2141b335131e33b9": "oldest first",
-  "d3c7d3d7c457c952": "you",
-  "de69229a2886f20a": "Client",
-  "8851215d8dc4f68f": "Internal",
-  "197b7c91ddd7ac59": {
-    "t": "p",
-    "i": 1,
-    "c": "This screen is coming soon."
-  },
+  "acb77832fd1e64ab": "Testing confirmed",
   "2fb651f723c4aabd": "Open",
-  "26db0d5be13f2b82": "Harness",
   "7babc2cceaf32bd5": "Parts",
   "ebe797dbcd5c90ad": {
     "t": "span",
@@ -24604,7 +24604,11 @@
     "c": "Accounts · 5 h window"
   },
   "ae330b60a407cb32": "Ticket, session or branch",
+  "15076fe0fdb94159": "Testing runs",
   "26ea1bc60a71e117": "Waiting on you",
+  "10341f538c324db4": "No session",
+  "b3c6c5fb14afaccf": "Loading today's tickets…",
+  "5a62d85297881f9c": "No ticket of today's plan is in this part.",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
   "7f2ffeb1c5881331": "existing",
@@ -24617,7 +24621,7 @@
   "dac2929815030686": "Sessions in this folder",
   "fe70705ac4e523bf": "No session runs here.",
   "a2400c2a9b499621": "working",
-  "3b109154955a3b3b": "One unit at a time, each on its own branch.",
+  "f16dc0181e3785d3": "Units in their own worktree run in parallel.",
   "135185c0717070d8": "Unlink",
   "038543d9904222d8": ["Unlink ", ["name"], "?"],
   "5d63778325e3fa89": ["No session runs in ", ["folder"], "."],
@@ -24658,13 +24662,15 @@
   "7b1bbcc2bcb4076c": "Ready to archive",
   "eeb502c69763d585": ["Archive ", ["count"]],
   "cc179544336c9988": "Sessions",
-  "3356383abf464f8d": "by account · one unit per ticket at a time",
+  "d7b1a4a12844cbd5": "by account · units in their own worktree run in parallel",
   "9e0e71048f2e77ca": "Archived",
   "738671da4761114b": "No session is running.",
   "88aafb793b67fa90": "Unit",
   "1a11f9bb714ede9c": "Ready to archive",
   "19aff4647ccfe6ae": "merged, idle, branch kept",
   "0655e16549e03538": "Kept: coordinators, anything working or waiting on you",
+  "a88fd1308133c66d": "Claude default",
+  "073000fe48c44900": "Session model",
   "977162de96dabe4c": "Claude",
   "6136820ac28050cf": "Every session runs on Claude Code. No other provider is offered here.",
   "99dc2bc33b72657d": "Accounts",
@@ -24673,6 +24679,7 @@
     ". A session moves to another account when its 5 h window runs out."
   ],
   "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
+  "f0dc0d19571be225": "Ticket sessions and night runs start on this model.",
   "310e0f718d9f195f": "Invoyer",
   "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
   "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",
@@ -24702,7 +24709,7 @@
   "aa436761b38f4d37": "26 lowercase letters and digits",
   "cd3923b83a6b1d3b": "One push per wait, never one per question.",
   "05fe1c36b4d74a29": "Push when something waits on you",
-  "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
+  "0ecb78a1a59a6241": "Parked question batches, testing steps, PR review, merge and deploy OKs.",
   "1b2f8d3a2f992d34": "Sound",
   "6ea9c6ae2c1d172d": "Play a sound with each push on this Mac.",
   "f357773641e7523a": "Phone alerts",
@@ -24712,7 +24719,7 @@
   "b8e64a297ba09eac": "Apple team id",
   "4d2dc168e391a6fe": "From Membership details on developer.apple.com.",
   "ccc2a667dff92b5e": "iOS bundle id",
-  "10fb3612cc49860d": "The Harness app's bundle id.",
+  "b37d4965ffd38327": "The Resolver app's bundle id.",
   "4cba15cf8682720b": "APNs key file",
   "9fccd635457802a3": "Full path to the AuthKey .p8 file.",
   "ff1bf9174d7605a5": "FCM service account",
@@ -24733,7 +24740,6 @@
   "5ae7fd1fc9c3f5a9": "System",
   "2d72e348cd7dadaf": "24-hour",
   "b75edcf79be6e81d": "12-hour",
-  "f9b9005fe80547bb": "Smoke runs",
   "be2737f38221fad0": "Council",
   "b8a476b047eed214": "High",
   "1385dbf1d12edecf": "Medium",
@@ -24783,7 +24789,7 @@
   "480ac999b9db4434": "Agree",
   "672e3da59baf745c": "Every session belongs to one Invoyer task",
   "8c96555f48a5d230": "Which task?",
-  "e55bb522481cd6ed": "Type a task code. Harness reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
+  "63cc7f604e1d625c": "Type a task code. Resolver reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
   "43c366c62b8a1db5": "Task code",
   "9c96c78dd716c2a4": "↵ to start",
   "d27c7b7f935983a2": "That is not a task code. Type only a code, such as KAS-042.",
@@ -24854,7 +24860,7 @@
   ],
   "ef5a9794f2f7e472": "Invoyer project",
   "96a4b3aa42b8132e": [["name"], " · ", ["folder"]],
-  "586d1119463578af": "Name in Harness",
+  "cd168d7c59801059": "Name in Resolver",
   "3b8c14345759d0e5": "Filled from Invoyer.",
   "3ae80371d0b2f63e": "Generated",
   "f8f21ce4d3afa096": "Created if missing, reused if present. Root folder is set in Settings.",
@@ -24930,11 +24936,12 @@
   "9374d4c6df3287c4": "This server does not serve the gate log yet.",
   "931e3d5601f76c4e": "Reading the gate log…",
   "660b07d99bc0f923": "No command has reached a server yet.",
+  "bcf0388b74b0b32f": "No testing run for this session yet.",
   "512c0fd8ae5f4b68": "Archived",
   "608882b8e386fd9b": ["Open ", ["code"]],
   "1c7369dcc388381f": "Rules & gates",
-  "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
-  "4015575549697876": "Read-only · Harness never edits your hooks",
+  "5c2bcf1027fcc5da": ["Read-only · last ", ["days"], " days · Resolver never edits your hooks"],
+  "383b0aefea629d48": "Read-only · Resolver never edits your hooks",
   "e96a7de0f31d3980": ["refusals, ", ["days"], " days"],
   "c7e43bbfea0fd611": [["days"], " days"],
   "dbfb7d9c1aafe0ac": "not your hooks",
@@ -25006,11 +25013,12 @@
   "e769a8746e9b46fd": "The tab was closed",
   "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
   "2942975ef8da6e08": "No live view",
-  "a5eb56aebdba6507": "The Harness extension in your Chrome is not connected.",
+  "5f863311fd29cf1e": "The Resolver extension in your Chrome is not connected.",
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
-  "6a66844b150265fb": "Smoke steps",
+  "2212f7fe47f2f169": "Testing steps",
+  "29575eeb6cfb8126": "Not asked yet",
   "e4518ce077bd1741": "What is wrong?",
   "ccc1ac6411a26eee": "Current step",
   "532d011dbc0844f5": "Running in your Chrome…",
@@ -25026,6 +25034,11 @@
     },
     " passed"
   ],
+  "469e7a1c49c6ff8e": "You confirmed the PASS.",
+  "cb1cbdd9cfe67bd7": "You did not confirm the PASS.",
+  "fd8fea5dd839eb83": "Waiting for your confirmation in Chat.",
+  "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
+  "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
   "af5fa1f1026c6064": [
     "Browser ·",
     " ",
@@ -25074,7 +25087,7 @@
   "a1dc7fedbdc7d0e6": "Feedback",
   "7d612c304551caa1": "rerun",
   "3f225cccb28ff1cd": "paused",
-  "f0902ed41a97bf21": "Smoke run",
+  "8656cf13e035256d": "Testing run",
   "c5b97797cf85cbf8": "Actual · not run",
   "ac783948a1e5c605": "Actual · matches",
   "7234ead4687fa950": "Actual · differs",
@@ -25113,8 +25126,8 @@
       "v": "v"
     }
   ],
-  "69edf56248c846ca": [
-    "Smoke steps ",
+  "6942389ccb629e84": [
+    "Testing steps ",
     {
       "i": 1,
       "v": "v"
@@ -25125,8 +25138,8 @@
       "v": "v"
     }
   ],
-  "ca3e1818c166ad97": [
-    "Smoke ",
+  "74e3b98e9fa28f72": [
+    "Testing ",
     {
       "i": 1,
       "v": "v"
@@ -25156,7 +25169,7 @@
     },
     " steps"
   ],
-  "07ff71acb2b83dc4": "Your Chrome isn't connected. Smoke steps only run in your real Chrome.",
+  "e6b348c200214abd": "Your Chrome isn't connected. Testing steps only run in your real Chrome.",
   "48520532eb831593": [
     "Run ",
     {
@@ -25258,7 +25271,6 @@
   "95fa44cf8a008296": "Packet",
   "708fc486a8cae8c3": "Open in chat",
   "4e87e902dffe3485": "Run",
-  "7080158a5308bbb1": "Open coordinator",
   "8a4135435259f85f": {
     "t": "p",
     "i": 1,
@@ -25269,29 +25281,37 @@
     "i": 1,
     "c": "Loading the ticket…"
   },
+  "a5b002d6d0b2185f": "Coding",
   "88e57540fa5032df": ["Subtask of ", ["parent"]],
   "8ff24541a0c1c3aa": "13 Blocked",
   "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
   "f644984768bc72fc": ["Next: ", ["next"]],
   "a20913e5862301dd": "Parked questions",
-  "c0666655552f1124": "Deviation log",
-  "15c113272adb22db": "Next action",
-  "39aed903102d01b0": [
-    "Comments · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
-  "aad1381c6c91c05a": [
-    "Handoff updated ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "669650bc2aa7bfc9": "Shipping gates",
+  "6b76aed521a09798": "Merge",
+  "21e96e2dbf166c84": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "into",
+    " ",
+    {
+      "t": "span",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ". Merging may deploy production on some projects."
+  ],
+  "a76a071c564dd82b": "Merged",
   "51d18c7c64700295": [
     ["position"],
     " of ",
@@ -25324,8 +25344,6 @@
   "bf1dad624c1aa432": "Comment to the client",
   "00be3924e675c1be": "Write to the client…",
   "1e918ad6fb33c8dc": "Visible to client",
-  "40929e8c086d5e8d": "Post",
-  "f68404e15c50cbd7": "Flowchart",
   "32b9a8aee18479fd": "Posting…",
   "c15280d061337dec": "Post",
   "741cb133e5da1d1e": "just now · Posted · Read back ✓",
@@ -25400,9 +25418,10 @@
   },
   "93849429f2f9c36d": "Scope, spec, plan, coding-start confirmation",
   "fa27ade9e10e0db9": "Units, tests, council",
-  "c5deb022be4e5233": "Smoke, sign-off, PR, deploy, prod smoke",
+  "5c14b3ba4ee47877": "Testing, sign-off, PR, deploy, production testing",
   "79ebf44dd5ccdc02": "Blocked on you",
   "d60b6b409d88cae5": "Merged",
+  "227c63e074be5510": "Deployed",
   "bd0e898755773512": "Coding",
   "225beca6f100014b": "Done",
   "717fac18f45bb136": ["Parked · ", ["count"]],
@@ -25421,6 +25440,9 @@
     "i": 1,
     "c": "No units have run for this ticket yet."
   },
+  "7cc69d17975f5220": ["Could not open ", ["code"]],
+  "b72e8f72cbb9e9b3": "Start",
+  "bc8fe7bd9e8e2366": [["action"], " ", ["code"]],
   "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
   "87798404510b7423": [["day"], " · offline"],
   "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
@@ -25519,6 +25541,7 @@
   "2ff275483f2aa51d": "A run passes only when you answered Pass on every planned step of the current tree. Runs left half-way stay listed here instead of getting lost.",
   "3ac8ed47fe50bd34": "Title",
   "5692b3d251f7d53a": "Stage",
+  "6e72b92e66f4b7a5": "Coordinator",
   "b2279a731bf8d2c4": "No severity",
   "d21201ec02af9f4c": {
     "t": "Plural",
@@ -25547,6 +25570,7 @@
       "t": "p"
     }
   },
+  "99ec64e6f176e9c3": "unconfirmed?",
   "2c2b24a14425fd39": "Nothing waits on you",
   "ac4841a5b75928fb": [
     [
@@ -25683,7 +25707,7 @@
   ],
   "02efb1f243cbcd64": "Title · why",
   "e513dbb150bb089b": ["Queue ", ["code"]],
-  "1951d449b762585a": "Started tickets run units one at a time, each on its own branch. Nothing is written to Invoyer until you click.",
+  "be3d06ab2737a294": "Units in their own worktree run in parallel. Nothing is written to Invoyer until you click.",
   "53e315bf7491a61d": "Started from the queue since yesterday",
   "ef78fde98cef6e0f": "Nothing started from the queue.",
   "dd08e7ed20bd005f": [["running"], " running · test lock held"],
@@ -25736,7 +25760,7 @@
   "aa271502272234ea": "No session matches.",
   "493938a7cedece63": "Opening a result jumps to that session. Type at least two characters.",
   "7e5266217ad20d6f": [["coordinators"], " active coordinators · ", ["units"], " units"],
-  "6b68c9611dfcff4c": "Units move by themselves: working, parked, done, merged. One unit works at a time per ticket.",
+  "82a46779e7cfdb55": "Units move by themselves: working, parked, done, merged. Units in their own worktree run in parallel.",
   "d37a6664c9fdf5fc": "Which tickets",
   "15c09c2beda4ce5c": ["Active ", ["count"]],
   "e3043822ccf7462f": ["Book ", ["hours"], "h"],
@@ -25763,13 +25787,13 @@
   "f3e83d6ae3b9c2a4": "Answer a question",
   "9a199db0085aec8a": [["count"], " parked questions"],
   "624d9c2b83b25f74": "Push waits for your click",
-  "f0afd554f0fc2d68": "Production smoke passed · confirm it",
-  "a016e047b2d134c9": "Smoke passed · confirm to unlock push",
+  "1589c02f35652312": "Production testing passed · confirm it",
+  "7a9a043fe7c9e2b8": "Testing passed · confirm to unlock push",
   "c6b0c532ad93a84b": "Open to confirm",
   "bbd9404bf6df210e": "Invoyer is not connected",
   "874ddbd699c6c635": "Chrome not connected",
   "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
-  "a5c966fe9e1e3fdf": "Smoke runs and 1Password fills wait for the Harness extension",
+  "f6d5479f10859612": "Testing runs and 1Password fills wait for the Resolver extension",
   "acb88a0c04310e74": "Merged branch can be deleted",
   "c4c50756a5b9deda": "Ask in chat",
   "e597cb4cef5b6f48": "Pull request waits for your review",
@@ -25931,7 +25955,7 @@
   "8b883c038d6b98a6": "Nie udało się odrzucić komputera",
   "d87189f4efe88d9a": "Spróbuj ponownie za chwilę.",
   "cd54512f1e4f9f95": "Komputery czekające na dołączenie",
-  "4c8dd63b3bbed90d": [
+  "32d7de37d6429039": [
     "Zgłoszone: ",
     {
       "i": 1,
@@ -25942,7 +25966,7 @@
       "i": 2,
       "v": "v"
     },
-    ", Harness ",
+    ", Resolver ",
     {
       "i": 3,
       "v": "v"
@@ -25981,12 +26005,12 @@
   "b71568956ab7ff02": ["Przypnij ", ["label"]],
   "4b3c32488aeb6888": ["Sesja tego urządzenia na ", ["host"], " wygasła"],
   "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
-  "48230567ef67d86b": ["Harness na ", ["host"], " nie otrzymał logowania tego urządzenia"],
+  "dc8baf83189a5ce9": ["Resolver na ", ["host"], " nie otrzymał logowania tego urządzenia"],
   "96b19540d3b0d48b": "T3 Connect odrzuciło dowód logowania tego urządzenia",
-  "bbb53d5f1179af1e": ["Harness na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+  "d94e88f045fd8b13": ["Resolver na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
-  "be82b147b89d04bb": ["Harness na ", ["host"], " nie zaakceptował tego urządzenia"],
-  "458ea02ff39a9669": ["Harness na ", ["host"], " nie odpowiedział"],
+  "db7a83277cd79570": ["Resolver na ", ["host"], " nie zaakceptował tego urządzenia"],
+  "56a97b5e0561e1e8": ["Resolver na ", ["host"], " nie odpowiedział"],
   "f121312ffb55e385": [
     "Sesja tego urządzenia na ",
     ["host"],
@@ -26038,8 +26062,8 @@
     ["host"],
     ", który przyznaje potrzebne uprawnienia."
   ],
-  "13e9e63d4fbd1e85": [
-    "Harness na ",
+  "6b197646544ea817": [
+    "Resolver na ",
     ["host"],
     " nie zaakceptował logowania tego urządzenia. Spróbuj ponownie albo wyloguj się z T3 Connect i zaloguj się ponownie."
   ],
@@ -26048,7 +26072,7 @@
   "3db2fe8775c0c11c": "Sesja środowiska została odwołana.",
   "dfed99393c514126": "Ta sesja środowiska wygasła. Odśwież stronę lub sparuj to urządzenie ponownie.",
   "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
-  "defe17d0fad0e703": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę lub zamknij i otwórz ponownie Harness.",
+  "0340b620de38b343": "Ta sesja środowiska nie jest już ważna (invalid_credential). Odśwież stronę lub zamknij i otwórz ponownie Resolver.",
   "34bb5bc6948a02bf": [
     "Nie udało się wczytać aktywności ",
     [
@@ -26200,7 +26224,7 @@
   "a7ed9f047a895afc": "Pomijaj bloki kodu podczas czytania",
   "c4bc14284dfb850e": "Podgląd",
   "327315889483ee44": "Odtwórz krótką próbkę z użyciem wybranego dostawcy mowy.",
-  "ff0cbd805781a06a": "To jest Harness. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "714845a12611c26d": "To jest Resolver. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
   "95be9183d2878d55": "Zatrzymaj podgląd",
   "92d17671e6a4dff8": "Odtwórz podgląd",
   "3b7e02db063aee0c": [
@@ -26238,7 +26262,7 @@
   "1ed563e1ec14a8ef": "Sparuj ten adres, aby działał także bez T3 Connect. Host pokaże to urządzenie w sekcji Udostępnianie i dostęp.",
   "621b9cb6cfa5b290": "Sparuj bezpośrednio",
   "4d46008614db6682": "Połącz się z tym środowiskiem przez T3 Connect przed bezpośrednim parowaniem.",
-  "e3653cb8913e7afa": "Zaktualizuj Harness w tym środowisku, aby sparować bezpośrednio.",
+  "693fa47cb3bb03a7": "Zaktualizuj Resolver w tym środowisku, aby sparować bezpośrednio.",
   "392aee0f679754d8": "Wylogowano z T3 Connect podczas parowania.",
   "7277ba8fdbec9bf4": "sparowano bezpośrednio",
   "cae9a2562d292fb2": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
@@ -26365,8 +26389,8 @@
   "36f90da0385c22bf": ["Łączenie z ", ["target"], "…"],
   "a225a064cdcfc41a": ["Urządzenie nie zostało jeszcze zatwierdzone na ", ["target"], "."],
   "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
-  "08222896b5d04bd2": [["target"], " nie jest online w Harness."],
-  "ef053b9793b94ca7": "Uruchom tam Harness, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "6e248bb7fc0484b4": [["target"], " nie jest online w Resolver."],
+  "18e010c44211c8fc": "Uruchom tam Resolver, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
   "fa895ba7c209a3e5": [
     "Twoja sesja na ",
     {
@@ -26742,7 +26766,7 @@
     ]
   ],
   "c9dfe145a351c5d0": "Widżet ekranu głównego",
-  "03d2a96411dd5de8": "Widżety ekranu głównego nie są obsługiwane na tej platformie. Następna wersja aplikacji Harness na telefon pozwoli dodać ten widżet.",
+  "bd6a39522fa33e20": "Widżety ekranu głównego nie są obsługiwane na tej platformie. Następna wersja aplikacji Resolver na telefon pozwoli dodać ten widżet.",
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [

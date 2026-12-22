@@ -121,7 +121,7 @@ export function LiveChromeMirror({ view }: { readonly view: ChromeMirrorView }) 
       ) : status === "unavailable" ? (
         <Notice
           title={<T>No live view</T>}
-          detail={<T>The Harness extension in your Chrome is not connected.</T>}
+          detail={<T>The Resolver extension in your Chrome is not connected.</T>}
         />
       ) : null}
     </div>

@@ -50,11 +50,11 @@ func signatureHolds(pid: pid_t, requirement text: String) -> Bool {
 func requireHarnessServer() {
   let parent = getppid()
   guard signatureHolds(pid: parent, requirement: parentRequirement) else {
-    fail(exitRefused, "the caller is not signed by the Harness team")
+    fail(exitRefused, "the caller is not signed by the Resolver team")
   }
   let socket = (ownHome() as NSString).appendingPathComponent(serverSocket)
   guard parentListens(at: socket) else {
-    fail(exitRefused, "the caller is not the running Harness server")
+    fail(exitRefused, "the caller is not the running Resolver server")
   }
 }
 
@@ -125,7 +125,7 @@ func parse(_ arguments: [String]) -> Request {
     index += 1
   }
   guard request.service.hasPrefix("harness-account-"), request.account == "harness" else {
-    fail(exitUsage, "not a Harness item")
+    fail(exitUsage, "not a Resolver item")
   }
   return request
 }

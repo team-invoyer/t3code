@@ -117,7 +117,7 @@ describe("collectServerUpdateTargets", () => {
       ["no-scope", "no permission"],
       ["busy", "already updating"],
       ["manual", "needs a manual update"],
-      ["wsl-backend", "update Harness on that machine"],
+      ["wsl-backend", "update Resolver on that machine"],
     ]);
   });
 });
@@ -228,10 +228,10 @@ describe("collectChannelSwitchTargets", () => {
         `its database has changes ${NIGHTLY} does not support yet; stay on Stable until Nightly has them`,
       ],
       ["old-desktop", "change the update track on that machine"],
-      ["behind-desktop", "update Harness on that machine"],
+      ["behind-desktop", "update Resolver on that machine"],
       [
         "no-nightly",
-        "Example Corp manages Harness updates. Only stable releases can be installed.",
+        "Example Corp manages Resolver updates. Only stable releases can be installed.",
       ],
     ]);
   });

@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
@@ -17,7 +18,7 @@ interface Seen {
 
 const TASK = {
   ticket_id: "INVR-595",
-  title: "Harness on T3",
+  title: "Resolver on T3",
   internal_stage: 6,
   internal_stage_label: "In development",
   project: { id: 15, name: "invoyer admin" },
@@ -272,6 +273,75 @@ describe("TicketService", () => {
         (yield* (yield* lost.service).postComment(owner, "INVR-595", "<p>x</p>")).outcome,
         "not_confirmed",
       );
+    }),
+  );
+
+  it.effect("today reads the confirmation only for stages 5–8", () =>
+    Effect.gen(function* () {
+      const confirmed =
+        "<h2>CURRENT STATE</h2><p>Authorization: Coding-start confirmation: Confirmed; plan</p>";
+      const pending = "<h2>CURRENT STATE</h2><p>Authorization: Pending</p>";
+      const planned = (code: string, stage: number) => ({
+        is_finished: false,
+        ticket: {
+          ticket_id: code,
+          title: code,
+          internal_stage: stage,
+          created_at: "2026-12-21",
+          updated_at: "2026-12-21",
+        },
+      });
+      const { service, requests } = fakeInvoyer((seen) => {
+        if (seen.url.includes("/schedule/")) {
+          return Response.json({
+            data: {
+              date: "2026-12-21",
+              tickets: [
+                planned("AA-1", 4),
+                planned("BB-1", 5),
+                planned("CC-1", 7),
+                planned("DD-1", 9),
+              ],
+            },
+          });
+        }
+        const code = seen.url.split("/").at(-1);
+        return code === "CC-1"
+          ? new Response("down", { status: 500 })
+          : Response.json({
+              data: {
+                ...TASK,
+                ticket_id: code,
+                internal_description: code === "BB-1" ? confirmed : pending,
+              },
+            });
+      });
+      const tickets = yield* service;
+      const today = yield* tickets.today("2026-12-21");
+      assert.deepStrictEqual(
+        today.map((ticket) => [ticket.code, ticket.authorizationConfirmed]),
+        [
+          ["AA-1", false],
+          ["BB-1", true],
+          // An unreadable handoff leaves the confirmation unknown.
+          ["CC-1", undefined],
+          ["DD-1", false],
+        ],
+      );
+      assert.deepStrictEqual(
+        requests
+          .filter((seen) => seen.url.includes("/api/tasks/"))
+          .map((seen) => seen.url.split("/").at(-1))
+          .toSorted(),
+        ["BB-1", "CC-1"],
+      );
+      // Within a minute the handoffs are not read again; after it they are.
+      const reads = () => requests.filter((seen) => seen.url.includes("/api/tasks/")).length;
+      yield* tickets.today("2026-12-21");
+      assert.strictEqual(reads(), 2);
+      yield* TestClock.adjust("61 seconds");
+      yield* tickets.today("2026-12-21");
+      assert.strictEqual(reads(), 4);
     }),
   );
 

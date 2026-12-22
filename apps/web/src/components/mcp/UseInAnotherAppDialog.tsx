@@ -66,7 +66,7 @@ import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt`Use Harness in another app (MCP)`} · ${label ?? "Harness"}`;
+  const title = `${gt`Use Resolver in another app (MCP)`} · ${label ?? "Resolver"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
@@ -423,7 +423,7 @@ function GateScreen({
         </GateMessage>
       );
     case "update":
-      return <GateMessage title={gt`Update Harness on ${{ environment: name }}`} />;
+      return <GateMessage title={gt`Update Resolver on ${{ environment: name }}`} />;
     case "no-relay-read":
       return (
         <GateMessage
@@ -482,7 +482,7 @@ function GateScreen({
               <CommandBlock command="t3 connect link" />
               <p>
                 <T>
-                  Restart Harness on <Var>{name}</Var>.
+                  Restart Resolver on <Var>{name}</Var>.
                 </T>
               </p>
               {checkAgain}

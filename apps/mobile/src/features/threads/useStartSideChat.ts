@@ -172,7 +172,7 @@ export function useStartSideChat() {
       threadTitle: titleSeed || sideChat.title,
       projectTitle:
         appAtomRegistry.get(environmentServerConfigsAtom).get(source.environmentId)?.environment
-          .label ?? "Harness",
+          .label ?? "Resolver",
     });
     openLinkedThread({ environmentId: source.environmentId, threadId: targetThreadId });
     return true;

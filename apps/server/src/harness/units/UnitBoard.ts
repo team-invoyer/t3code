@@ -12,7 +12,8 @@ import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngin
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
 
 // Units of a ticket run one at a time in one folder on one branch (Harness, 2026-12-07). A unit
-// asked for while another works in its folder waits here; when one ends the next starts. Parked
+// asked for while another works in its folder waits here; when one ends the next starts. A unit
+// in its own worktree (`start_session`, 2026-12-21) never waits and holds no folder. Parked
 // questions wait until no unit of the ticket is working, then go to the owner as one item.
 
 const UnitSchema = Schema.Struct({
@@ -33,6 +34,10 @@ const UnitSchema = Schema.Struct({
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The board moved it from the queue; the coordinator's next delegate_task launches it. */
   launchPending: Schema.optionalKey(Schema.Boolean),
+  /** Works in its own worktree: it runs beside the others and holds no folder. */
+  worktree: Schema.optionalKey(Schema.Boolean),
+  /** Questions the owner already answered; a later report repeating one does not ask again. */
+  answered: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
@@ -48,6 +53,7 @@ type State = typeof StateSchema.Type;
 
 export interface UnitRequest extends QueuedUnit {
   readonly branch: string | null;
+  readonly worktree?: boolean;
 }
 
 export interface BoardUnit {
@@ -83,6 +89,10 @@ export class UnitBoard extends Context.Service<
       readonly report: string | null;
       readonly threadId?: string | null;
     }) => Effect.Effect<void, HarnessStateError>;
+    /** `send_message` gave the ended unit's thread a new turn: it works again. */
+    readonly threadResumed: (threadId: string) => Effect.Effect<void, HarnessStateError>;
+    /** `archive_session` archived the unit's thread: a unit still working ends. */
+    readonly threadArchived: (threadId: string) => Effect.Effect<void, HarnessStateError>;
     readonly markMerged: (id: string) => Effect.Effect<void, HarnessStateError>;
     /** The owner answered the ticket's batch; its questions leave the open list. */
     readonly answerParked: (ticket: string) => Effect.Effect<void, HarnessStateError>;
@@ -93,6 +103,8 @@ export class UnitBoard extends Context.Service<
 >()("t3/harness/units/UnitBoard") {}
 
 const busy = (unit: Unit) => unit.state !== "ended";
+/** Whether the unit holds `folder`: a worktree unit works elsewhere and holds none. */
+const holds = (unit: Unit, folder: string) => unit.folder === folder && unit.worktree !== true;
 
 /** A ticket's parked batch notice; Waiting on you shows the ticket's parked item for it. */
 export const PARKED_TOPIC = "parked:";
@@ -126,9 +138,9 @@ const make = Effect.gen(function* () {
 
   // Under the lock, so a unit ending and another being asked for cannot both start one.
   const settle = (state: State, ticket: string, folder: string) => {
-    const next = state.units.some((unit) => unit.folder === folder && unit.state === "working")
+    const next = state.units.some((unit) => holds(unit, folder) && unit.state === "working")
       ? undefined
-      : state.units.find((unit) => unit.folder === folder && unit.state === "queued");
+      : state.units.find((unit) => holds(unit, folder) && unit.state === "queued");
     const started =
       next === undefined
         ? state
@@ -145,24 +157,22 @@ const make = Effect.gen(function* () {
     return { next, batch, state: sent };
   };
 
-  const ended: UnitBoard["Service"]["ended"] = Effect.fn("UnitBoard.ended")(function* (input) {
+  /** Ends a working unit under the lock with `change`, then starts what waited for it. */
+  const finish = Effect.fn("UnitBoard.finish")(function* (
+    pick: (units: ReadonlyArray<Unit>) => Unit | undefined,
+    change: (unit: Unit) => Unit,
+    alert: boolean,
+    threadId: string | null | undefined,
+  ) {
     const { next, batch, finished } = yield* store.update<Ended, never, never>((state) => {
-      const unit = state.units.find((entry) => entry.id === input.id);
+      const unit = pick(state.units);
       if (unit === undefined || unit.state === "ended") {
         return Effect.succeed([{ next: undefined, batch: null, finished: null }, state] as const);
       }
-      const done = replace(state, input.id, (entry) => ({
-        ...entry,
-        state: "ended",
-        end: input.end,
-        report: input.report,
-        parked: parkedQuestions(input.report),
-        parkedSent: false,
-        threadId: input.threadId ?? entry.threadId ?? null,
-      }));
+      const done = replace(state, unit.id, change);
       const settled = settle(done, unit.ticket, unit.folder);
       return Effect.succeed([
-        { next: settled.next, batch: settled.batch, finished: unit },
+        { next: settled.next, batch: settled.batch, finished: alert ? unit : null },
         settled.state,
       ] as const);
     });
@@ -171,14 +181,14 @@ const make = Effect.gen(function* () {
         pushAlert("unitFinished", {
           title: finished.title,
           ticket: finished.ticket,
-          threadId: input.threadId ?? finished.threadId ?? finished.coordinatorThreadId,
+          threadId: threadId ?? finished.threadId ?? finished.coordinatorThreadId,
         }),
       );
     }
     if (batch !== null) {
       yield* engine.notifyOwner(batch).pipe(
         Effect.catch((error) =>
-          Effect.logError("Harness parked batch not delivered", { error }).pipe(
+          Effect.logError("Resolver parked batch not delivered", { error }).pipe(
             // Still open: the next unit end of the ticket offers the whole batch again.
             Effect.andThen(
               store.update((state) =>
@@ -208,6 +218,33 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const ended: UnitBoard["Service"]["ended"] = (input) =>
+    finish(
+      (units) =>
+        units.find((unit) => unit.id === input.id && unit.state !== "ended") ??
+        // A follow-up turn's task (send_message) ends under its own title or brief.
+        (input.threadId == null
+          ? undefined
+          : units.find((unit) => unit.threadId === input.threadId && unit.state === "working")),
+      (entry) => {
+        const parked = parkedQuestions(input.report).filter(
+          (question) => !(entry.answered ?? []).includes(question),
+        );
+        return {
+          ...entry,
+          state: "ended",
+          end: input.end,
+          report: input.report,
+          parked,
+          // Only a question not already sent makes the batch go out again.
+          parkedSent: entry.parkedSent && parked.every((q) => entry.parked.includes(q)),
+          threadId: input.threadId ?? entry.threadId ?? null,
+        };
+      },
+      true,
+      input.threadId,
+    );
+
   return UnitBoard.of({
     request: Effect.fn("UnitBoard.request")(function* (input) {
       return yield* store.update((state) => {
@@ -229,9 +266,10 @@ const make = Effect.gen(function* () {
         // Its open questions stay with it: asking again must not lose what waits on the owner.
         const carried =
           known === undefined ? null : { parked: known.parked, parkedSent: known.parkedSent };
-        const status = state.units.some((unit) => unit.folder === folder && busy(unit))
-          ? ("queued" as const)
-          : ("started" as const);
+        const status =
+          input.worktree !== true && state.units.some((unit) => holds(unit, folder) && busy(unit))
+            ? ("queued" as const)
+            : ("started" as const);
         const unit: Unit = {
           ...input,
           ticket: input.ticket.trim().toUpperCase(),
@@ -252,6 +290,31 @@ const make = Effect.gen(function* () {
 
     ended,
 
+    threadResumed: Effect.fn("UnitBoard.threadResumed")(function* (threadId) {
+      yield* store.update((state) =>
+        Effect.succeed([
+          undefined,
+          {
+            units: state.units.map((unit) =>
+              unit.threadId === threadId && unit.state === "ended"
+                ? { ...unit, state: "working" as const }
+                : unit,
+            ),
+          },
+        ] as const),
+      );
+    }),
+
+    // Its report and parked questions stay as they were; ending it frees its folder.
+    threadArchived: Effect.fn("UnitBoard.threadArchived")(function* (threadId) {
+      yield* finish(
+        (units) => units.find((unit) => unit.threadId === threadId && unit.state === "working"),
+        (unit) => ({ ...unit, state: "ended", end: unit.end ?? "completed" }),
+        false,
+        threadId,
+      );
+    }),
+
     markMerged: Effect.fn("UnitBoard.markMerged")(function* (id) {
       yield* store.update((state) =>
         Effect.succeed([
@@ -268,7 +331,14 @@ const make = Effect.gen(function* () {
           undefined,
           {
             units: state.units.map((unit) =>
-              unit.ticket === code ? { ...unit, parked: [], parkedSent: false } : unit,
+              unit.ticket === code
+                ? {
+                    ...unit,
+                    answered: [...new Set([...(unit.answered ?? []), ...unit.parked])],
+                    parked: [],
+                    parkedSent: false,
+                  }
+                : unit,
             ),
           },
         ] as const),
@@ -277,7 +347,7 @@ const make = Effect.gen(function* () {
         .withdrawOwnerNotice(`${PARKED_TOPIC}${code}`)
         .pipe(
           Effect.catch((error) =>
-            Effect.logWarning("Harness parked notice not withdrawn", { error }),
+            Effect.logWarning("Resolver parked notice not withdrawn", { error }),
           ),
         );
     }),

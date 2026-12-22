@@ -34,7 +34,7 @@ export const loadPushConfig = Effect.fn("HarnessPush.loadConfig")(function* (
     fileSystem.readFileString(file).pipe(
       Effect.map((text): string | null => text),
       Effect.catch((error) =>
-        Effect.logWarning(`Harness push: the ${what} does not read`, { file, error }).pipe(
+        Effect.logWarning(`Resolver push: the ${what} does not read`, { file, error }).pipe(
           Effect.as(null),
         ),
       ),
@@ -53,7 +53,7 @@ export const loadPushConfig = Effect.fn("HarnessPush.loadConfig")(function* (
   const accountText = accountPath === "" ? null : yield* read(accountPath, "FCM service account");
   const fcm = accountText === null ? null : serviceAccountOf(accountText);
   if (accountText !== null && fcm === null) {
-    yield* Effect.logWarning("Harness push: the FCM service account file is not one", {
+    yield* Effect.logWarning("Resolver push: the FCM service account file is not one", {
       file: accountPath,
     });
   }

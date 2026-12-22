@@ -19,6 +19,7 @@ export const TICKET_WS_METHODS = {
   ticketsCreateSubtask: "tickets.createSubtask",
   ticketsAddTimeEntry: "tickets.addTimeEntry",
   ticketsSetStage: "tickets.setStage",
+  ticketsMergePullRequest: "tickets.mergePullRequest",
 } as const;
 
 export const TICKET_RPC_SCOPES = {
@@ -31,12 +32,15 @@ export const TICKET_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsCreateSubtask]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsAddTimeEntry]: AuthAccessWriteScope,
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
+  [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
 } as const;
 
 /** 1–4 Brainstorm, 5–6 Coding, 7–12 Testing & shipping, 13 Blocked. */
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
 export const TICKET_STAGE_READY_FOR_TESTING = 7;
+export const TICKET_STAGE_ACCEPTED = 9;
+export const TICKET_STAGE_READY_FOR_SHIPPING = 10;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
 
@@ -53,6 +57,8 @@ export const TicketSummary = Schema.Struct({
   severityLabel: Schema.NullOr(Schema.String),
   dailyStatusLabel: Schema.NullOr(Schema.String),
   finished: Schema.Boolean,
+  /** Stages 5–8: the handoff records the coding-start confirmation. Absent from older servers. */
+  authorizationConfirmed: Schema.optional(Schema.Boolean),
 });
 export type TicketSummary = typeof TicketSummary.Type;
 
@@ -68,6 +74,8 @@ export const TicketHandoff = Schema.Struct({
   parked: Schema.Array(Schema.String),
   deviations: Schema.Array(Schema.String),
   nextAction: Schema.NullOr(Schema.String),
+  /** CURRENT STATE records the owner's coding-start confirmation. Absent from older servers. */
+  authorizationConfirmed: Schema.optional(Schema.Boolean),
 });
 export type TicketHandoff = typeof TicketHandoff.Type;
 
@@ -176,6 +184,17 @@ export const TicketsSetStageInput = Schema.Struct({
   blockedReason: Schema.optional(Schema.String),
 });
 
+/** The owner's Merge click on a session's open PR; only at stage 9 or 10. */
+export const TicketsMergePullRequestInput = Schema.Struct({
+  code: Schema.String,
+  threadId: Schema.String,
+});
+export const TicketMergeResult = Schema.Struct({
+  number: Schema.Number,
+  sha: Schema.NullOr(Schema.String),
+});
+export type TicketMergeResult = typeof TicketMergeResult.Type;
+
 export const TicketRpcs = RpcGroup.make(
   Rpc.make(TICKET_WS_METHODS.ticketsToday, {
     payload: TicketsTodayInput,
@@ -220,6 +239,11 @@ export const TicketRpcs = RpcGroup.make(
   Rpc.make(TICKET_WS_METHODS.ticketsSetStage, {
     payload: TicketsSetStageInput,
     success: TicketWriteResult,
+    error: TicketError,
+  }),
+  Rpc.make(TICKET_WS_METHODS.ticketsMergePullRequest, {
+    payload: TicketsMergePullRequestInput,
+    success: TicketMergeResult,
     error: TicketError,
   }),
 );

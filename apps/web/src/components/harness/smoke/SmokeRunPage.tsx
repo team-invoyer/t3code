@@ -146,11 +146,11 @@ function RunBar({ run }: { readonly run: SmokeRun }) {
           </svg>
           {run.chromeConnected ? (
             <T>
-              Smoke steps <Var>{passed}</Var>/<Var>{total}</Var>
+              Testing steps <Var>{passed}</Var>/<Var>{total}</Var>
             </T>
           ) : (
             <T>
-              Smoke <Var>{passed}</Var>/<Var>{total}</Var> · blocked
+              Testing <Var>{passed}</Var>/<Var>{total}</Var> · blocked
             </T>
           )}
         </span>
@@ -235,7 +235,7 @@ export function SmokeRunPage({ run: initial }: { readonly run: SmokeRun }) {
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5" data-harness-smoke-run={run.id}>
         <HarnessTopBar
-          title={gt`Smoke run`}
+          title={gt`Testing run`}
           subtitle={
             <>
               {run.ticketCode} · {run.ticketTitle}
@@ -269,7 +269,7 @@ export function SmokeRunPage({ run: initial }: { readonly run: SmokeRun }) {
                 {passed}/{total}
               </p>
             </div>
-            <ol aria-label={gt`Smoke steps`} className="flex flex-col overflow-y-auto">
+            <ol aria-label={gt`Testing steps`} className="flex flex-col overflow-y-auto">
               {run.steps.map((step) => (
                 <PlanRow key={step.n} step={step} />
               ))}
@@ -305,7 +305,9 @@ export function SmokeRunPage({ run: initial }: { readonly run: SmokeRun }) {
                   </svg>
                   <div className="flex flex-1 flex-col gap-0.5">
                     <p className="text-harness-nav leading-4 font-semibold text-destructive">
-                      <T>Your Chrome isn't connected. Smoke steps only run in your real Chrome.</T>
+                      <T>
+                        Your Chrome isn't connected. Testing steps only run in your real Chrome.
+                      </T>
                     </p>
                     <p className="text-xs text-label-secondary">
                       <T>

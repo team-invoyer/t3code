@@ -350,8 +350,8 @@ describe("resolveProviderInstanceInitials", () => {
 
   it("tells same-logo siblings apart by the words that differ", () => {
     const entries = deriveProviderInstanceEntries([
-      acpInstance("acpRegistry_owen", "Job Harness · Owen"),
-      acpInstance("acpRegistry_angel", "Job Harness · Angel"),
+      acpInstance("acpRegistry_owen", "Job Resolver · Owen"),
+      acpInstance("acpRegistry_angel", "Job Resolver · Angel"),
     ]);
 
     expect(entries.map((entry) => resolveProviderInstanceInitials(entry, entries))).toEqual([
@@ -362,10 +362,10 @@ describe("resolveProviderInstanceInitials", () => {
 
   it("gives two groups of colliding siblings different pairs", () => {
     const entries = deriveProviderInstanceEntries([
-      acpInstance("acpRegistry_job_owen", "Job Harness · Owen"),
-      acpInstance("acpRegistry_job_angel", "Job Harness · Angel"),
-      acpInstance("acpRegistry_build_owen", "Build Harness · Owen"),
-      acpInstance("acpRegistry_build_angel", "Build Harness · Angel"),
+      acpInstance("acpRegistry_job_owen", "Job Resolver · Owen"),
+      acpInstance("acpRegistry_job_angel", "Job Resolver · Angel"),
+      acpInstance("acpRegistry_build_owen", "Build Resolver · Owen"),
+      acpInstance("acpRegistry_build_angel", "Build Resolver · Angel"),
     ]);
 
     expect(entries.map((entry) => resolveProviderInstanceInitials(entry, entries))).toEqual([

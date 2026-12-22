@@ -18,9 +18,7 @@ export function useHarnessPaletteItems(query: string): {
   const navigate = useNavigate();
   const { tickets } = useTicketsToday(localIsoDate(useNowMs()));
   const go = async (target: HarnessNavTarget) => {
-    await (target.kind === "route"
-      ? navigate({ to: target.to })
-      : navigate({ to: "/soon/$screen", params: { screen: target.screen } }));
+    await navigate({ to: target.to });
   };
   const openCode = async (code: string) => {
     await navigate({ to: "/tickets/$code", params: { code } });

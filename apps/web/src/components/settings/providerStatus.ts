@@ -74,7 +74,7 @@ export function getProviderSummary(
       headline: resolve(msg({ context: "provider status" })`Disabled`),
       detail:
         provider.message ??
-        resolve(msg("This provider is installed but disabled for new sessions in Harness.")),
+        resolve(msg("This provider is installed but disabled for new sessions in Resolver.")),
     };
   }
   if (welcomeAgentState(provider, null) === "checking") {

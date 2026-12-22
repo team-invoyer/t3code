@@ -19,12 +19,12 @@ function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
   return <HarnessSourceProvider source={source}>{node}</HarnessSourceProvider>;
 }
 
-describe("Harness tool screens", () => {
+describe("Resolver tool screens", () => {
   it("refuses a new session for anything but a task code", async () => {
     const sessionPreview = vi.fn(mockHarnessSource.sessionPreview);
-    const startSession = vi.fn(mockHarnessSource.startSession);
+    const continueSession = vi.fn(mockHarnessSource.continueSession);
     await using _screen = await render(
-      withSource({ sessionPreview, startSession }, <NewSessionScreen />),
+      withSource({ sessionPreview, continueSession }, <NewSessionScreen />),
     );
     const field = page.getByLabelText("Task code");
 
@@ -38,10 +38,10 @@ describe("Harness tool screens", () => {
     await userEvent.type(field, "kas-042{Enter}");
     await expect.element(page.getByRole("region", { name: "Session preview" })).toBeVisible();
     expect(sessionPreview).toHaveBeenCalledWith("KAS-042");
-    expect(startSession).not.toHaveBeenCalled();
+    expect(continueSession).not.toHaveBeenCalled();
 
     await userEvent.click(page.getByRole("button", { name: "Start", exact: true }));
-    await vi.waitFor(() => expect(startSession).toHaveBeenCalledWith("KAS-042"));
+    await vi.waitFor(() => expect(continueSession).toHaveBeenCalledWith("KAS-042"));
   });
 
   it("asks before unlinking a project and stops its sessions only on confirm", async () => {
@@ -178,7 +178,7 @@ describe("Harness tool screens", () => {
   it("switches a scheduled task on only on the owner's click and shows an edited one as switched off", async () => {
     const scheduledApprove = vi.fn(mockHarnessSource.scheduledApprove);
     await using screen = await render(withSource({ scheduledApprove }, <ScheduledScreen />));
-    await expect.element(page.getByText("Weekly smoke of checkout")).toBeVisible();
+    await expect.element(page.getByText("Weekly testing of checkout")).toBeVisible();
 
     const edited = screen.container.querySelector('[data-scheduled-state="switchedOff"]');
     expect(edited?.textContent).toContain("Switched off: text changed");

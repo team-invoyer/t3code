@@ -23,10 +23,10 @@
   "ece7c59acc26a52f": "Löser deltan",
   "72ff7998c0bc5796": "Checkar ut filer",
   "f999afca00c8768e": "Har stannat",
-  "bf6d2053b867a573": [["organization"], " hanterar uppdateringar av Harness."],
-  "33a2d1a95d00a8d8": [
+  "db0c8f0e6391a0e0": [["organization"], " hanterar uppdateringar av Resolver."],
+  "61806ccef1bebb4f": [
     ["organization"],
-    " hanterar uppdateringar av Harness. Bara stabila versioner kan installeras."
+    " hanterar uppdateringar av Resolver. Bara stabila versioner kan installeras."
   ],
   "78f24f0bffc911e5": [["organization"], " begränsar trådar till Övervakat."],
   "3d01047596ba4f86": [["organization"], " begränsar trådar till Godkänn ändringar automatiskt."],
@@ -57,12 +57,12 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "be297e66bac6a12c": [
+  "7150a9e0d9528eb4": [
     "Förbered kontexten medan agenten arbetar med ",
     ["providers"],
     ". För ",
     ["openCode"],
-    " börjar ändringarna gälla nästa gång Harness startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+    " börjar ändringarna gälla nästa gång Resolver startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
   ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
@@ -71,7 +71,7 @@
   "173fdc5b4643db9d": "Inte installerad på den här datorn.",
   "844111bf06abda7b": "Behöver åtkomst till nyckelringen för att läsa sina cookies.",
   "5200d1e06ba2b6af": "Ingen krypteringsnyckel i nyckelringen. Logga in i webbläsaren en gång och försök sedan igen.",
-  "4b5fc225064a1325": "Ge Harness Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
+  "e8aae6faa5b9d441": "Ge Resolver Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
   "0014fd338f658c7e": "Avsluta webbläsaren först så att dess cookie-databas kan läsas.",
   "a9c9b92f663fa340": "Import från den här webbläsaren går inte på den här plattformen.",
   "d8429a8868b599d8": "Systemets nyckelring kunde inte nås. Kontrollera att skrivbordets nyckelring körs och är upplåst och försök sedan igen.",
@@ -2732,23 +2732,23 @@
     ["host"],
     "."
   ],
-  "f1b94907790b8d84": [
-    "Den här klienten kräver en nyare server. Uppdatera Harness på ",
+  "8ef1980beb2626ef": [
+    "Den här klienten kräver en nyare server. Uppdatera Resolver på ",
     ["host"],
     " för att ansluta."
   ],
   "061db4286660c980": "Den här enheten är offline",
   "7ada273df5553bca": "Den här enheten läser fortfarande in sin T3 Connect-inloggning",
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
-  "98efd8375500cba2": [["host"], " kör en äldre Harness"],
+  "74cbd5037a3e123c": [["host"], " kör en äldre Resolver"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
   "7f1fbbeca06af652": [["host"], " är inte länkad till ditt T3 Connect-konto"],
   "a74cb03733de05dd": "T3 Connect returnerade ett fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
   "57dea97fc7fb406f": ["T3 Connect är inte aktiverat för ", ["host"]],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
-  "38ac1be0e431a85c": ["Tunneln fungerar, men Harness på ", ["host"], " svarade inte"],
-  "7723b72a9dc45b57": ["Harness på ", ["host"], " skickade ett oväntat svar"],
+  "6b8b45f649608372": ["Tunneln fungerar, men Resolver på ", ["host"], " svarade inte"],
+  "9f350d7164345fa2": ["Resolver på ", ["host"], " skickade ett oväntat svar"],
   "1eaee247ae41504e": ["Tunneladressen för ", ["host"], " kunde inte slås upp"],
   "e10f24b8aaffb6cc": ["Den säkra anslutningen till tunneln för ", ["host"], " misslyckades"],
   "89afd6fd3f7e1da0": ["Tunneln för ", ["host"], " nekade anslutningen"],
@@ -2763,9 +2763,9 @@
     ["host"],
     " eller kör `t3 connect status`."
   ],
-  "7e352d164a5bd48d": "Anslut den här enheten till internet. Harness återansluter av sig själv.",
-  "47b2039f369a682c": "Vänta en stund. Harness försöker igen av sig själv.",
-  "73ab842b3acd4f06": "Om den fortsätter att vänta, läs in igen eller starta om Harness på den här enheten.",
+  "0077ad60b73c5078": "Anslut den här enheten till internet. Resolver återansluter av sig själv.",
+  "a96f873011c3c19f": "Vänta en stund. Resolver försöker igen av sig själv.",
+  "c58d9aef14ef7156": "Om den fortsätter att vänta, läs in igen eller starta om Resolver på den här enheten.",
   "d8acbd125d2486c5": [
     "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till ",
     ["host"],
@@ -2785,7 +2785,7 @@
     ["host"],
     "."
   ],
-  "75ec9df807e10946": ["Uppdatera Harness på ", ["host"], "."],
+  "0a0c718fc0252f43": ["Uppdatera Resolver på ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Aktivera automatiskt datum och tid på den här enheten och på ",
     ["host"],
@@ -2797,18 +2797,18 @@
     ["host"],
     " och aktivera T3 Connect."
   ],
-  "9876552febc75e90": "Vänta en minut. Harness försöker igen av sig själv.",
-  "87f9833a429c8ed3": "Vänta några minuter. Harness försöker igen av sig själv.",
+  "1cb5050ad185397e": "Vänta en minut. Resolver försöker igen av sig själv.",
+  "46a88e323a484115": "Vänta några minuter. Resolver försöker igen av sig själv.",
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
-  "3e83191a0e0c97e5": ["Se till att ", ["host"], " är vaken och att Harness körs på den."],
+  "7e5ce0c0922d0424": ["Se till att ", ["host"], " är vaken och att Resolver körs på den."],
   "39eb7a38b5f05efa": [
     "Ett VPN eller en Tailscale-exitnod på ",
     ["host"],
     " kan blockera tunneln (port 7844). Stäng av det eller tillåt tunneln."
   ],
-  "68a558c893e7f306": ["Öppna eller starta om Harness på ", ["host"], "."],
+  "1593ab6f6eb977a8": ["Öppna eller starta om Resolver på ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Se till att ", ["host"], " är vaken och online."],
-  "ed688f3716c1a0fd": "Starta om Harness på den här enheten.",
+  "c246ae2069363111": "Starta om Resolver på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
     ["host"],
@@ -2826,11 +2826,11 @@
     ["host"],
     "."
   ],
-  "bd5ec42cc04d544c": ["Se till att Harness körs på ", ["host"], "."],
+  "80e6bf73615e23e8": ["Se till att Resolver körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "d794ec1b0592d85a": "Den här enheten",
   "febd60fc49e52e52": ["Tunnel för ", ["host"]],
-  "5c02c4fffadabcde": ["Harness på ", ["host"]],
+  "a5016de4b55ed7d9": ["Resolver på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
   "5097e97ca9105f0b": "Försök",
@@ -2848,8 +2848,8 @@
     ["connectionId"],
     " är inte tillgänglig."
   ],
-  "9836f583a82e363e": [
-    "Den här adressen kör nu en annan Harness-installation (",
+  "3711f49a3b14bd05": [
+    "Den här adressen kör nu en annan Resolver-installation (",
     ["actual"],
     ", inte ",
     ["expected"],
@@ -2876,7 +2876,7 @@
     ],
     ")."
   ],
-  "c8f34ab4cf787026": ["Harness på ", ["host"], " var för upptagen för att svara."],
+  "247c3019536aad1c": ["Resolver på ", ["host"], " var för upptagen för att svara."],
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": [
     "Den adressen leder till ",
@@ -2886,12 +2886,12 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
-  "f8293d14f1c2a10d": [
-    "Uppdatera Harness på ",
+  "70ac677558b3d660": [
+    "Uppdatera Resolver på ",
     ["host"],
     " manuellt; det kan inte uppdatera sig självt."
   ],
-  "6552cc012cfb4345": [["host"], " kom inte tillbaka med en kompatibel version av Harness."],
+  "0536d8c8c76be5d2": [["host"], " kom inte tillbaka med en kompatibel version av Resolver."],
   "967e098b5f1cd486": "Tillgänglig",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Ansluter...",
@@ -3025,7 +3025,7 @@
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
-  "ce93a806b472f005": "Har varit offline ett tag, så dess T3 Connect-tunnel togs bort. Starta Harness på den datorn och uppdatera till den senaste versionen för att återansluta.",
+  "7252f54437e17037": "Har varit offline ett tag, så dess T3 Connect-tunnel togs bort. Starta Resolver på den datorn och uppdatera till den senaste versionen för att återansluta.",
   "2047a3b7ca77f365": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "9516251633488486": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "1860144bdea16f13": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -3396,8 +3396,8 @@
   "94e485621988ab44": ["Sökväg: ", ["path"]],
   "ff56417bdb195448": ["Miljö: ", ["environment"]],
   "d4c2ae84e841347e": ["Det här tar bort ", ["count"], " grupperade projektposter."],
-  "f94a44d0eb0d7989": "De trådarna och eventuella arkiverade trådar tas bort från Harness. Leverantörssessioner behålls.",
-  "587e4c1b4ccf3b64": "Eventuella arkiverade trådar tas bort från Harness. Leverantörssessioner behålls.",
+  "8e0ad9abc365a823": "De trådarna och eventuella arkiverade trådar tas bort från Resolver. Leverantörssessioner behålls.",
+  "76bff97502695c3e": "Eventuella arkiverade trådar tas bort från Resolver. Leverantörssessioner behålls.",
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
@@ -3462,7 +3462,7 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
-  "684fb98fbc26e426": "Harness-verktyg",
+  "f600c0a2da3bd81a": "Resolver-verktyg",
   "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "1f18ce565b54190e": [
@@ -3658,7 +3658,7 @@
   "86fd5e56fce46f08": "Konfigurerad hook",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
-  "33537e98e627fbff": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. Harness kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
+  "94c9e701e551b99f": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. Resolver kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
   "1c7d050a23500052": [
     [
       "count",
@@ -5723,15 +5723,15 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
-  "d9625c1536fe117b": [
+  "ed85ea113699ab56": [
     "Den här prompten är längre än ",
     ["maxLength"],
-    " tecken, så Harness öppnade den inte."
+    " tecken, så Resolver öppnade den inte."
   ],
-  "8974a4830ddd4929": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. Harness öppnade den inte.",
-  "4e98b12410e05e0d": "Den här länken pekar på en pull request som Harness inte kan läsa.",
+  "e5625a09591d5579": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. Resolver öppnade den inte.",
+  "a192817296a1eb0b": "Den här länken pekar på en pull request som Resolver inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
-  "203a6ebb86a2ed55": "Den här länken pekar på ett repo som Harness inte kan läsa.",
+  "97fb6cf9ba3f8751": "Den här länken pekar på ett repo som Resolver inte kan läsa.",
   "f6dd82054d2c8b75": [
     "När du stoppar skickar ",
     ["environment"],
@@ -6194,7 +6194,7 @@
   "6d29eb163aa86dc7": ["Går ut om ", ["duration"]],
   "33097b99f6ffff3b": "Filen är inte tillgänglig på den här datorn.",
   "5e082ee6394012c0": "Det gick inte att dra filen",
-  "8960fbb4236fe29b": "Versionerna matchar inte. Försök synka klienten och servern till samma Harness-version.",
+  "b118dc1170dac87a": "Versionerna matchar inte. Försök synka klienten och servern till samma Resolver-version.",
   "5a9071da109c45cb": "Temafilen är inte giltig JSON.",
   "891e0ec4c7b45484": "VS Code-tema",
   "a7bcc4ed3e4e3383": "VS Code-temat har ingen ”editor.background”-färg, så det finns inget att bygga en palett från.",
@@ -6557,10 +6557,12 @@
   "730483f0d07d3c11": "Inmatningsfältet är upptaget; försök igen när det är redo.",
   "271a3606de81e9f3": "Meddelanden från appar kräver en startad tråd.",
   "94dd8557c6472b2a": "Kunde inte skicka appens meddelande.",
+  "37e021b5def3d6d9": "Replies need a started thread.",
+  "a0a2ac3bcd886b66": "Could not send the reply.",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
   "2bf8fbd744403f7e": "Sidochattar är inte redo än. Försök igen om en stund.",
-  "8483217684a4be60": "Uppdatera den här miljöns Harness-server för att använda sidochattar.",
+  "c6180e949afa1bcd": "Uppdatera den här miljöns Resolver-server för att använda sidochattar.",
   "7ce4baaec52762dd": "Återgå till huvudfönstret för att starta en sidochatt.",
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
@@ -6627,7 +6629,7 @@
   "7ad1ff3a368cfe88": "Ny tråd i...",
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
   "9a9813c9ac981d18": "Triagera ett ärende",
-  "847950dd6c2f32ba": "En agent undersöker ett problem i Harness och hjälper till att skapa ett ärende",
+  "13e1a8ddb7cf12b6": "En agent undersöker ett problem i Resolver och hjälper till att skapa ett ärende",
   "f6386ab1adfc0f0a": "Sök i aktuell tråd",
   "0a11016604287688": "Sök på sidan i webbläsaren",
   "1e4799a24780496c": "Kopiera promptlänk",
@@ -6643,7 +6645,7 @@
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
   "62b66356b58cb841": "Öppna pull requests",
   "6e63446be265174c": "Öppna ärenden",
-  "36b88a37834c2069": "Använd Harness i en annan app (MCP)",
+  "9789b2422045b41e": "Använd Resolver i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
@@ -6652,6 +6654,7 @@
   "61baf378ec5ec79b": "Lossa projekt",
   "518bcedca1107e81": "Fäst projekt",
   "48ac658eee08010e": "Projektinställningar",
+  "090943540e24101d": "Resolver",
   "7bb1f03cc97c271a": "Det gick inte att lägga till projektet",
   "49bebc42afdc9546": "Mappnamnet slutar med ett blanktecken som inte kan bevaras i en projektsökväg. Byt namn på mappen och välj den igen.",
   "26e917e1e9996511": "Sökvägar i Windows-stil stöds bara i Windows.",
@@ -6843,7 +6846,7 @@
   "dd2bf8db8f44ab76": "Ej committat",
   "bdad1a43dd00bd8f": "Ändringar",
   "47e42af053fd291e": ["Omgång ", ["count"]],
-  "08ee131f304c3cfa": "Commit",
+  "08ee131f304c3cfa": "Committa",
   "7a5d1c9379d91c1d": "Senaste omgången",
   "44ef16f15cee8fc2": "Projektmapp",
   "e1672565cc9545a3": "Läser in diff för verktygsanropet...",
@@ -6952,7 +6955,7 @@
   "2c7dd1701c1e4878": "Leverantören sparade filinnehåll utan diff.",
   "7af7238975f15a8f": "Läser in kod...",
   "0b9f7b7a24d4faf3": ["Dator, ", ["label"]],
-  "45b4263c7738c5cc": "Harness-miljö",
+  "6adff256638e8824": "Resolver-miljö",
   "6f06b922ea9c03e7": "Datorn finns inte i den här appen",
   "ad68fc61081a248e": "Moln-VM",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -7286,9 +7289,9 @@
   "809d74fd98dd8b0f": "Checka ut funktionsgren och fortsätt",
   "cfb1a85746fe42a4": "Stjärnmärker…",
   "567b7f461cf778d0": "Tack för stjärnan!",
-  "6798d8aa02e18986": "Det hjälper verkligen Harness att växa.",
+  "890b961394a8040b": "Det hjälper verkligen Resolver att växa.",
   "3c5be802ccc64b05": "Öppna GitHub",
-  "1ca2ed106d88877a": "Gillar du Harness?",
+  "5fbccdf818513488": "Gillar du Resolver?",
   "99020a2649fd8ba8": "Ge oss en stjärna på GitHub och berätta det!",
   "0bd1b8f50cb4b363": "Stjärnmärk på GitHub",
   "a9c009ddc444e832": "Stäng",
@@ -7296,7 +7299,7 @@
   "ae659281075cedc6": "Ingen dator ansluten",
   "3ad17519c118edf8": "Slå på den igen eller anslut en annan dator.",
   "1fa714c0c7855545": "Dina agenter körs på din dator.",
-  "597db157b8f13b69": "Dina agenter körs på din dator. Starta Harness där först.",
+  "faf469f74ae36c8a": "Dina agenter körs på din dator. Starta Resolver där först.",
   "0e2f68b7c6915c72": "Öppna Miljöer",
   "6b4bbecf3df324fa": "Försök logga in igen",
   "83be7aade7ff6360": "Inloggad",
@@ -7643,7 +7646,7 @@
   "d71dae2d1974f886": ["Tryck på ", ["shortcut"], " igen för att avsluta"],
   "95edd468c7119d8f": "Kunde inte öppna vyn igen",
   "158a785cabe10dda": "Arbetsytepanel",
-  "4f761080dc3a8dcf": "Webbläsarförhandsvisningar finns bara i skrivbordsappen Harness.",
+  "b9d12d8c6d9270e1": "Webbläsarförhandsvisningar finns bara i skrivbordsappen Resolver.",
   "0391227db64b87f9": "Terminalytor finns bara i en projekttråd.",
   "102c7f0fb471514a": "Filer är bara tillgängliga när ett projekt är öppet.",
   "f50dec606ae09c8d": "Diff är bara tillgänglig för servertrådar i Git-repon.",
@@ -7760,8 +7763,8 @@
   "a44c52a5872e5f6a": "Kunde inte kopiera uppdateringskommandot till urklipp.",
   "d301890d58e8e79d": "Urklipps-API:t är inte tillgängligt vid kopiering av omstartskommandot.",
   "2bf4d5fc40e2f0fa": "Kunde inte kopiera omstartskommandot till urklipp.",
-  "a365402aee746ee5": [
-    "Uppdatera Harness-skrivbordsapparna på ",
+  "64646b562a3c51b1": [
+    "Uppdatera Resolver-skrivbordsapparna på ",
     ["servers"],
     "? De stängs och startas om på de datorerna."
   ],
@@ -7783,8 +7786,8 @@
     "` med samma underkommando och alternativ. Det här uppdaterar inte ett installerat t3-kommando."
   ],
   "bb3c0629dd10fa7b": "Kunde inte kopiera uppdateringskommandot",
-  "ea2704df821128f7": [
-    "Uppdatera Harness-skrivbordsappen som kör ",
+  "2c2091380dedb5af": [
+    "Uppdatera Resolver-skrivbordsappen som kör ",
     ["serverLabel"],
     "? Den stängs och startas om på den datorn."
   ],
@@ -8472,9 +8475,9 @@
   "d8b012879dd4aea8": ["Bildbilaga, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Otillgänglig kontext, ", ["label"]],
   "37f1cbba3275d771": "Den här installationen använder rätt arkitektur.",
-  "148fa00b46fc98b9": "Den här Macen har Apple Silicon, men Harness kör fortfarande Intel-versionen under Rosetta. Ladda ned den tillgängliga uppdateringen för att byta till den inbyggda Apple Silicon-versionen.",
-  "7bca5a43e133dcb2": "Den här Macen har Apple Silicon, men Harness kör fortfarande Intel-versionen under Rosetta. Starta om för att installera den nedladdade Apple Silicon-versionen.",
-  "1e798a9e03c07bff": "Den här Macen har Apple Silicon, men Harness kör fortfarande Intel-versionen under Rosetta. Nästa appuppdatering ersätter den med den inbyggda Apple Silicon-versionen.",
+  "051fb19cc9263c98": "Den här Macen har Apple Silicon, men Resolver kör fortfarande Intel-versionen under Rosetta. Ladda ned den tillgängliga uppdateringen för att byta till den inbyggda Apple Silicon-versionen.",
+  "990240cfccc43257": "Den här Macen har Apple Silicon, men Resolver kör fortfarande Intel-versionen under Rosetta. Starta om för att installera den nedladdade Apple Silicon-versionen.",
+  "207822ba444d57a4": "Den här Macen har Apple Silicon, men Resolver kör fortfarande Intel-versionen under Rosetta. Nästa appuppdatering ersätter den med den inbyggda Apple Silicon-versionen.",
   "58403ab5a809153d": [
     "Uppdateringen ",
     ["version"],
@@ -8511,12 +8514,12 @@
   "da7dbb06eb0521bc": "Uppdaterad",
   "1d45e88138b4a837": "Uppdatering redo att laddas ned",
   "f44a122983fb1952": "Uppdatering redo att installeras",
-  "aae9c181654d75a5": [
+  "cd7b531b4aadbc69": [
     "Installera uppdateringen ",
     ["version"],
-    " och starta om Harness?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter."
+    " och starta om Resolver?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter."
   ],
-  "573cd480d70dc4b6": "Installera uppdateringen och starta om Harness?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter.",
+  "7ae5a824874aee23": "Installera uppdateringen och starta om Resolver?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter.",
   "592fa6b64e637926": "Automatiska uppdateringar är inte tillgängliga i den här versionen.",
   "21f3082feec7a4a3": "Uppdateringar är inte tillgängliga",
   "785d723afe13e35d": "Sök efter uppdateringar",
@@ -8536,7 +8539,7 @@
   "ac6056a72d92d747": "Kommando krävs.",
   "5a1e279044183e5f": "Det gick inte att spara åtgärden.",
   "62f028f671eb6131": "Välj ikon",
-  "beb87ea1e0d728a0": "Test",
+  "beb87ea1e0d728a0": "Testa",
   "c1ba0779be6482c2": "Tryck på kortkommando",
   "c0018424e1f46ddb": [
     "Ta bort åtgärden ”",
@@ -8643,9 +8646,9 @@
     ["label"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
-  "07b42681a4aa666a": [
+  "8989f32a92661daa": [
     ["label"],
-    " kör Harness ",
+    " kör Resolver ",
     ["serverVersion"],
     ", men den här skrivbordsappen är ",
     ["appVersion"],
@@ -8828,7 +8831,7 @@
   "d13cfe60eca8e859": ["Skapade ", ["name"], " utan en första commit"],
   "9415847bb6dca558": [["error"], " Projektet finns i ", ["path"], "."],
   "6d9a543832f6486a": [["error"], " Det visas i sidofältet när den här klienten har kommit ikapp."],
-  "821f3e59e2ff19f7": "Harness kunde inte lägga till projektet.",
+  "9e341ff993abe3dc": "Resolver kunde inte lägga till projektet.",
   "fb68ae7ea4686b5e": "Anslut den valda miljön och försök igen.",
   "12c17fc60b42a941": ["Anslut ", ["environment"], " och försök igen."],
   "03a98c96b3759e56": [["title"], " i den aktuella miljön"],
@@ -8866,7 +8869,7 @@
     ["command"],
     " i en terminal på den datorn i stället."
   ],
-  "0b9c7e82e97c9530": "Harness kunde inte öppna en ny tråd.",
+  "7ebbac89daf627fb": "Resolver kunde inte öppna en ny tråd.",
   "6e01e12de3f3f856": "Den här datorn kan inte starta trådar utan ett projekt.",
   "2154e532c4f5d9e7": "Startar felsökning…",
   "73a5d7d37a9886ae": "Trådåtgärder är inte tillgängliga",
@@ -9094,7 +9097,7 @@
     " för att ändra dess inställningar."
   ],
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
-  "c5972102bf316fa6": "Öppna Harness i skrivbordsappen för att använda förhandsvisningen i appen.",
+  "4fb550e7b78a3d10": "Öppna Resolver i skrivbordsappen för att använda förhandsvisningen i appen.",
   "ea57f4b5a0a6b25f": [
     [
       "mode",
@@ -9265,8 +9268,8 @@
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
   "e9f4b93c4ec30453": "Inloggningskod",
-  "3fd39668a18d722f": [
-    "Hämta en från Använd Harness i en annan app (MCP), Inställningar → Delning och åtkomst eller",
+  "12bb6cbd0180edc1": [
+    "Hämta en från Använd Resolver i en annan app (MCP), Inställningar → Delning och åtkomst eller",
     " ",
     {
       "t": "code",
@@ -10003,16 +10006,16 @@
       "v": "v"
     }
   ],
-  "a8e8a9a51bf779e3": ["Stäng av ", ["server"], " för agenter i Harness"],
+  "ebc345a48a85af70": ["Stäng av ", ["server"], " för agenter i Resolver"],
   "247271111f0b1553": ["Logga in på ", ["server"]],
   "44217ed844aab32e": ["Fråga inte igen om inloggning till ", ["server"]],
   "7833bb766b06f6d4": "Fråga inte igen",
   "34866ffe6c166212": "Stäng av",
   "f43fa890850a3e27": "Avstängd",
   "6e033e6754f40bdd": "Slå på",
-  "a83e689d84610d19": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till Harness utan att ändra deras filer.",
+  "1cc3331ff389c09d": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till Resolver utan att ändra deras filer.",
   "03266c0790a8be16": ["Inloggad på ", ["server"]],
-  "2ed6f3fe921209da": [["server"], " behöver en inloggning i Harness"],
+  "b065b456e989725f": [["server"], " behöver en inloggning i Resolver"],
   "40444c5493b45927": "Agenten behöver den här inloggningen för att använda servern. Du slutför den i webbläsaren.",
   "8aecbd38f1facf71": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
   "2281dc87b05d4a4c": "Startar inloggningen…",
@@ -10187,7 +10190,7 @@
   "0cd7bc65f49511c7": "Planen sparades i arbetsytan",
   "63dd1b5421a581ed": "Kunde inte spara planen",
   "a5f71ece2dcb7510": "Ett fel uppstod när den skulle sparas.",
-  "aa777039f667dfd0": "Plan",
+  "aa777039f667dfd0": "Abonnemang",
   "edc383735f7efaa6": "Planåtgärder",
   "b873028b281c2720": "Kopierat!",
   "493f112918702671": "Kopiera till urklipp",
@@ -10315,13 +10318,13 @@
   "0a390286be34ef82": "Sparar",
   "aa48b4d278b7fae5": "Redigeras i inmatningsfältet",
   "49414ffb9aed57ab": "Ta bort från kön",
-  "39c6b91bb30b18b9": "Skickat av Harness",
+  "02b0de2bc8ce419b": "Skickat av Resolver",
   "ded43a280aed9f20": "Öppna tråd",
   "7635dd64bbbe10ec": "Öppna automatisering",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
-  "a1de9d1fe61e19e4": "Uppdatera den här miljöns Harness-server för att bläddra bland pull requests.",
+  "a2f60a71f4452e3c": "Uppdatera den här miljöns Resolver-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
-  "c7e56c4946314c3f": "Uppdatera Harness-servern i den här miljön för att bläddra bland ärenden.",
+  "96942b3f8fbe507f": "Uppdatera Resolver-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "fe7cbb7c366db384": "Hela nyckeln visas i utkastet och i chatthistoriken om du skickar det.",
   "993dcd04611f9571": "Spara säkert",
@@ -10371,6 +10374,8 @@
   "ec4a8e73f4673cde": "Stäng meddelandet om grenbyte",
   "c186a804cc67f057": "Öppna godkännande",
   "f7a70ef48552c98f": "Öppna fråga",
+  "b20f71e18cde1269": "Task list",
+  "aeb981d8559be27f": "Next step",
   "9ac6bebc42b426de": "Återuppta",
   "426354e32729bb5a": "Rensa",
   "0e3886b02fb92ae3": "Agenten svarar inte på Stoppa",
@@ -11006,6 +11011,7 @@
       "c": "”"
     }
   ],
+  "4f354064115dc040": "Open Waiting on you",
   "91aadfc843c600de": "Verifiera Google-konto",
   "a2aaca7ff8310186": "Öppna chatt",
   "3a02a2fef4bc8115": "Aktivitet",
@@ -11058,7 +11064,7 @@
   "75cdbffdefbbae3a": "Ultrasnabbt läge på",
   "79c3a186139f8c86": "Snabbläge på",
   "a772b49a38a3db40": "Vad gick fel?",
-  "af1565ca8ea4bde4": "Agenten läser Harnesss loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
+  "3b207022eb25a479": "Agenten läser Harnesss loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
   "b29e1856c4aab31f": "Den här datorn",
   "275a97b4af3c6482": "Kopiera kommando, för en terminal",
   "e7588632064e0364": "Kopierat",
@@ -11611,7 +11617,7 @@
   "491887c4084c9d9a": "Kunde inte koppla från servern",
   "edf6969e56e3b571": "Det gick inte att koppla från.",
   "bc57fdef2cf44507": ["Servern ", ["environment"]],
-  "aaa9bfa7d199f59b": "server",
+  "67ff8ee513cb3241": "server",
   "d64269d2c1506700": "Dölj den här serverns trådar. Slå på den igen under Miljöer.",
   "b06850d51cab5711": [["environment"], " väntar på att godkänna den här enheten"],
   "a6528cf818473317": [["environment"], " återansluter"],
@@ -11660,7 +11666,7 @@
   "5f22769ea6e0ca23": "Mobilklienter",
   "e3fdf96d0915cc82": "Mobila enheter som får aviseringar från dina miljöer.",
   "fe4e834cd36123fe": "Inga mobilklienter",
-  "1ba2b1f2fb0e1b3e": "Installera Harness på telefonen och logga in på T3 Connect för att få push-aviseringar och liveaktiviteter.",
+  "5e4b8561cb38c133": "Installera Resolver på telefonen och logga in på T3 Connect för att få push-aviseringar och liveaktiviteter.",
   "de111af2fe5653a6": "Kunde inte läsa in mobilklienter",
   "789f6d23627d33da": "T3 Connect-inställningar",
   "095fd3460c161958": "Den finns inte längre på ditt T3 Connect-konto.",
@@ -11871,7 +11877,7 @@
   "be40f211fbbc30c2": "SSH-verifieringsfrågan misslyckades.",
   "525b4957642458df": "Den här SSH-verifieringsfrågan har gått ut. Försök ansluta igen.",
   "f76ea65218a25f9f": "SSH-verifiering krävs",
-  "353a757911c09f3e": [
+  "8c7e68cece59ada7": [
     "Ange lösenordet eller verifieringskoden som krävs av",
     " ",
     {
@@ -11882,7 +11888,7 @@
         "v": "v"
       }
     },
-    ". Harness skickar ditt svar till den lokala SSH-processen och behåller det i minnet för att återanvända det för den här värden. Harness skriver det inte till disk."
+    ". Resolver skickar ditt svar till den lokala SSH-processen och behåller det i minnet för att återanvända det för den här värden. Resolver skriver det inte till disk."
   ],
   "1c26f62937f27d39": "SSH-nycklar kan ersätta ett lösenord, men servern kan fortfarande kräva en verifieringskod.",
   "542ef10ed251b050": "Vikkommandot fick timeout.",
@@ -12797,7 +12803,7 @@
     " den adressen. Varje app behöver fortfarande ditt godkännande."
   ],
   "0433d09e488ada99": ["Anslut till ", ["environment"], " först."],
-  "f5e9ab215e967274": ["Uppdatera Harness på ", ["environment"]],
+  "1d2b0b6eacc0371f": ["Uppdatera Resolver på ", ["environment"]],
   "77270e69fabec88c": ["Den här enheten behöver behörigheten Visa relä på ", ["environment"], "."],
   "a9698336bd4db2c3": ["Åtgärd: ", ["fix"]],
   "36416b5a3acb3ea3": ["Aktivera T3 Connect för ", ["environment"]],
@@ -12832,8 +12838,8 @@
   "9ec433045537acfc": "Kontrollera igen",
   "88f60e3d23ebcdd8": "Kontrollerar T3 Connect…",
   "5492129175e04f8d": "Ditt T3 Connect-konto har slut på tunnlar.",
-  "0f18c5fdd1171559": [
-    "Starta om Harness på ",
+  "0fc33514634e2ad4": [
+    "Starta om Resolver på ",
     {
       "i": 1,
       "v": "v"
@@ -12927,7 +12933,7 @@
   "4c55f95d7bf70897": "Kunde inte läsa inställningarna",
   "a88b5d1676f9a308": "Ansluter fortfarande",
   "a57764994115b134": "Dina sparade inställningar kunde inte läsas in.",
-  "ef54b639d9613af0": "Harness kunde inte bekräfta den här arbetsytan.",
+  "7ee5a2d31a884099": "Resolver kunde inte bekräfta den här arbetsytan.",
   "cc423ba542c74378": "Läs in igen",
   "148cf2b3cf1dc68a": "Urklipps-API:t är inte tillgängligt när inloggningskoden kopieras.",
   "462408c0af7ee994": "Det gick inte att kopiera inloggningskoden till urklipp.",
@@ -13077,14 +13083,14 @@
   ],
   "7f07dbeb56cf7789": ["Kunde inte kontrollera projekten igen. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
-  "3880ef66cc593ce6": "Harness-appen för iPhone och Android",
+  "ea93c4f5b2fd7f36": "Resolver-appen för iPhone och Android",
   "d555ef79e7e50037": "Kontrollera T3 Connect",
   "13cf23e550bff7c3": "T3 Connect är på, men appen kan inte nå den här datorn.",
   "2a87380f9cfca8b4": "Inloggad. Dela den här datorn så att appen kan nå den.",
   "cbd74fb932556cd7": "Granska kommandot och tryck sedan på Enter för att köra det.",
   "e0d076c5eb27f9e9": "Kunde inte öppna konfigurationsterminalen.",
   "3bc215a0bf819a72": "Förbereder kommando...",
-  "acd83266ca6e8391": "Harness does not import sessions",
+  "4c3342248d75136b": "Resolver does not import sessions",
   "b4279af606b15e73": [
     [
       "count",
@@ -13128,8 +13134,8 @@
   ],
   "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
-  "3a4a744ff189d561": [
-    "Harness samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
+  "6f451145c0d5e88a": [
+    "Resolver samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
     " ",
     {
       "t": "a",
@@ -13160,8 +13166,8 @@
     "…"
   ],
   "53d6f3510e1d2505": "Ta med dina projekt",
-  "0bbf018a6e9b7b3c": [
-    "Harness kan läsa din sessionshistorik från ",
+  "9e98a28c84d01e4c": [
+    "Resolver kan läsa din sessionshistorik från ",
     {
       "i": 1,
       "v": "v"
@@ -13186,7 +13192,7 @@
     },
     "-historik"
   ],
-  "edc15cb9a873775f": "Använd Harness på telefonen",
+  "380be8f7a081c2a8": "Använd Resolver på telefonen",
   "37c66042ce1906da": "Skanna med telefonen för att skaffa appen.",
   "1b4364ef89b07f35": "Kunde inte kontrollera T3 Connect.",
   "7b10d40dd15938e5": "Din telefon kan nå den här datorn. Logga in i appen med samma konto.",
@@ -13290,7 +13296,7 @@
   ],
   "ea8745cfdf25286d": "Rensa cookies",
   "2f7b5572591cd41e": "Rensa cache",
-  "bb579ff15d5d5999": "Förhandsvisning finns bara i skrivbordsappen Harness.",
+  "33aec51a57fb0e14": "Förhandsvisning finns bara i skrivbordsappen Resolver.",
   "4c3c081c81a78125": "Parkoppla den här klienten igen med förhandsvisningsåtkomst för att styra webbläsarförhandsvisningar.",
   "62b5ae473fdf126c": ["Ta bort ", ["url"], " från historiken"],
   "88520f583bd9918c": "Dölj detaljer",
@@ -13359,7 +13365,7 @@
   "b0a1af4e89b4e8f3": "Kunde inte fånga det valda elementet",
   "41ac21fdaa637d6d": "Anteckningen behölls utan skärmbilden.",
   "9549a160004549ab": "Sidan lästes inte in. Välj är inte tillgängligt förrän sidan har renderats",
-  "11778ebb7d119ff0": "Den här fliken är öppen i skrivbordsappen Harness.",
+  "41e6790fd04711f7": "Den här fliken är öppen i skrivbordsappen Resolver.",
   "f106196e1bc1a00a": "Det gick inte att bryta ut förhandsvisningen",
   "0e3e43dd1a4b9723": "Svävande webbläsarförhandsvisning",
   "8e68e7854bab1b9f": "Stäng utbruten förhandsvisning",
@@ -13390,19 +13396,23 @@
   "38227f5b6b4c543f": "Öppna den här prompten",
   "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
   "7c0f0bd5e505a698": "Öppna den här tråden",
-  "8ba89b386221ee7d": "Den öppnas i Harness om du är ansluten till datorn den körs på.",
+  "cca8b4bd8a6b3f88": "Den öppnas i Resolver om du är ansluten till datorn den körs på.",
   "cbc73ea0c2e9b6cb": "Öppnar en av dina trådar.",
   "368639f5fb5b6e49": ["Pull request ", ["pullRequest"]],
   "b70691c3397cbb6f": ["Repo ", ["repository"]],
   "cd186c9e57ca07aa": ["Modell ", ["model"]],
-  "7c61a52e40b24b83": [
+  "295975b847828245": [
     [
       "count",
       "plural",
       {
-        "one": ["Harness tog bort ", ["count"], " dolt tecken. Läs prompten innan du skickar den."],
+        "one": [
+          "Resolver tog bort ",
+          ["count"],
+          " dolt tecken. Läs prompten innan du skickar den."
+        ],
         "other": [
-          "Harness tog bort ",
+          "Resolver tog bort ",
           ["count"],
           " dolda tecken. Läs prompten innan du skickar den."
         ]
@@ -13413,7 +13423,7 @@
   "60abb7032bfcfda5": "Öppna i skrivbordsappen",
   "74da45ffb53c3ab1": "Den här prompten hade dolda tecken och kan vara skadlig",
   "2053d7c11214c657": "Fortsätt här",
-  "73d7d8f9f1a78179": "Skaffa Harness",
+  "805601a1e1e140ed": "Skaffa Resolver",
   "d2e48075c05360e5": "Kom ihåg mitt val",
   "f3498c9e655a4498": [
     "Länken bad om ",
@@ -13428,7 +13438,7 @@
     " inte erbjuder här, så dess standardmodell används."
   ],
   "4b20f4873b1cf837": "Ingen av dina datorer kan starta en tråd utan projekt just nu.",
-  "2b39e0b5b4023086": "Den här datorn kan inte klona från en länk. Uppdatera Harness på den eller klona repot från kommandopaletten.",
+  "22bbc27d00539f8e": "Den här datorn kan inte klona från en länk. Uppdatera Resolver på den eller klona repot från kommandopaletten.",
   "d15324f768b3e25e": "Kloningen startade, men projektet dök inte upp.",
   "59be9c259fa76f57": ["Klonar ", ["repository"]],
   "1fe57bd1a1dcff23": "Öppna länken igen när kloningen är klar.",
@@ -14894,7 +14904,7 @@
       }
     ]
   ],
-  "9ba436dab2b1d109": "Filter",
+  "9ba436dab2b1d109": "Filtrera",
   "2807ec63d88fcb0e": "Visa äldsta kommentarerna först",
   "1d1fb81999dc9b6b": "Visa nyaste kommentarerna först",
   "7f15a7f06acb9bb7": [
@@ -15117,7 +15127,7 @@
   "a29603c0eaad2794": "Sök pull requests eller label:bug",
   "15ee8bc75c1646fe": "Välj en pull request först",
   "73b5306b70c02abc": "Läser in pull requests…",
-  "29a14bd217a1552c": "Uppdatera dina Harness-servrar för att bläddra bland pull requests.",
+  "17ee9d120f64ca82": "Uppdatera dina Resolver-servrar för att bläddra bland pull requests.",
   "afacf4f25b6a2a2a": [["error"], " Visar de senast inlästa pull requests."],
   "0dbb6316a2cd3f42": "Uppdaterar pull requests",
   "46980a32845968e2": "Läser in fler",
@@ -15919,8 +15929,8 @@
   "cd5e05a529847cb4": "Kunde inte öppna Systeminställningar. Försök med Tillåt igen.",
   "47fc369e9a4a7dd4": "Full skivåtkomst",
   "a7d90441942c4c42": ["Läs cookies från ", ["browser"], " för den här importen."],
-  "71f4f51801ba27a4": "Åtkomst krävs fortfarande. Avsluta och öppna Harness igen om du precis tillät det, och försök sedan importera igen.",
-  "e4cbe442e72487d7": "Om åtkomsten inte uppdateras efter att du har tillåtit den, avsluta och öppna Harness igen och försök sedan importera igen.",
+  "e2a4cb3eb4f42d5f": "Åtkomst krävs fortfarande. Avsluta och öppna Resolver igen om du precis tillät det, och försök sedan importera igen.",
+  "302019e64744094c": "Om åtkomsten inte uppdateras efter att du har tillåtit den, avsluta och öppna Resolver igen och försök sedan importera igen.",
   "e4955b221bd7c8ed": "Du har nått gränsen för profiler. Välj en befintlig profil att importera till.",
   "85ad4f28189b521f": "Från",
   "d61bde17529b8cf1": "Till",
@@ -15997,20 +16007,20 @@
     " är öppen, så dess cookies kan inte läsas än. Avsluta den och fortsätt sedan."
   ],
   "33e46d95a6e43975": "Jag har avslutat den",
-  "cbbabf0f64c3407d": [
-    "Låt Harness läsa cookies från ",
+  "c28d19dc92e9576e": [
+    "Låt Resolver läsa cookies från ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "cb755e4b8b6628bc": [
+  "311c65c8317ba059": [
     "För att importera cookies från ",
     {
       "i": 1,
       "v": "v"
     },
-    " behöver Harness Full skivåtkomst. Aktivera det i Systeminställningar och kom sedan tillbaka för att slutföra importen. Du kan återkalla det igen när importen är klar."
+    " behöver Resolver Full skivåtkomst. Aktivera det i Systeminställningar och kom sedan tillbaka för att slutföra importen. Du kan återkalla det igen när importen är klar."
   ],
   "defcbc970d66a405": [
     "Importera från ",
@@ -16061,7 +16071,7 @@
   "23c1cb8450787fa4": "Förbereder ändringar…",
   "e5303c69b96c06dc": "Granska ändringar",
   "c2ab637b0bf64772": "Ansluter till ditt skrivbord…",
-  "44aad73e0838f770": "Starta om Harness för att slutföra anslutningen av ditt kortkommando.",
+  "31666b9e105f74bd": "Starta om Resolver för att slutföra anslutningen av ditt kortkommando.",
   "85474a0da7454f91": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. En anpassad --config eller NIRI_CONFIG kan ändra dess plats.",
   "b62fb1454a000d47": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. På Omarchy använder du din egen bindningsfil, inte dess standardfil.",
   "1fea9b88e86bfcea": ["Säkerhetskopia: ", ["path"]],
@@ -16075,10 +16085,10 @@
   "256a718904049152": "Kortkommando",
   "8e69f303e7e62311": "Tryck på ditt kortkommando. Esc avbryter.",
   "8ab8ef3dc5c9ccbe": "Bara de här ändringarna sparas. Vi behåller en säkerhetskopia.",
-  "21f5951ae63dc93d": "Låt Harness läsa dina skrivbordsinställningar. Du granskar eventuella ändringar här innan de sparas.",
+  "c62a3f6afbc1fb7f": "Låt Resolver läsa dina skrivbordsinställningar. Du granskar eventuella ändringar här innan de sparas.",
   "0f3ce8b38a3b806f": "Felsökning",
   "b472a7b2482b54bf": "Inställningsfil",
-  "f770404057b5a59a": "Harness läser också alla filer som den här filen inkluderar.",
+  "102c5cfdac528c4d": "Resolver läser också alla filer som den här filen inkluderar.",
   "527020f2ae8b43af": [
     "Länkad till ",
     {
@@ -16091,8 +16101,8 @@
   "e1fcc4b74faaae02": "Ta bort kortkommando…",
   "efa55bbb1d3aa45e": "Granska ändringar",
   "3e02b74615e20d82": "Manuell konfiguration",
-  "4f05fac080d85612": [
-    "Stäng av inspelning i Harness för att stoppa den. Ta bort kortkommandot från ",
+  "fe15ac8ce8e7c6ea": [
+    "Stäng av inspelning i Resolver för att stoppa den. Ta bort kortkommandot från ",
     {
       "i": 1,
       "v": "v"
@@ -16108,7 +16118,7 @@
   "647aa17e2ff223b1": "Ta bort anslutning",
   "182883a609f139c2": "Fortsätt med ChatGPT",
   "6b9b6ebc5d641bc1": "Ditt ChatGPT-abonnemang är anslutet",
-  "f71a6470f3b0827b": "Kvalificerad användning i Harness använder ditt ChatGPT-abonnemang. Hantera din delade användning och eventuella kreditinställningar i ChatGPT.",
+  "e73a4284bf54c551": "Kvalificerad användning i Resolver använder ditt ChatGPT-abonnemang. Hantera din delade användning och eventuella kreditinställningar i ChatGPT.",
   "9fab133b45263f32": [
     {
       "i": 1,
@@ -16123,12 +16133,12 @@
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
-  "ccba2ee0679e82da": [
+  "129bb69da0b11870": [
     "En annan t3 i ",
     ["path"],
     " körs först i en ny terminal. Ta bort den för att använda Harnesss."
   ],
-  "db2acf19c3661ee7": ["Kör Harnesss CLI som `t3` från valfri terminal i WSL (", ["distro"], ")."],
+  "e681125218bf2e18": ["Kör Harnesss CLI som `t3` från valfri terminal i WSL (", ["distro"], ")."],
   "985671631c3dd1db": [
     "Installerad i WSL (",
     ["distro"],
@@ -16143,7 +16153,7 @@
     ["path"],
     ", som inte finns i din PATH än. Lägg till mappen i din PATH för att köra `t3`."
   ],
-  "1fb906009851b743": "Kör Harnesss CLI som `t3` från valfri terminal.",
+  "798e8847bebeac52": "Kör Harnesss CLI som `t3` från valfri terminal.",
   "497204e7b2dfae2d": ["Installerad i ", ["path"], ". Öppna en ny terminal för att använda den."],
   "08a21c563e58a6e1": [
     "Installerad i ",
@@ -16252,10 +16262,10 @@
   "73e395d4cb08ad28": "Installerar Codex.",
   "2d911c334e9f2a0d": "Kontrollerar Codex.",
   "cbbe7293960a5d6f": ["Använder ditt installerade Codex · v", ["version"], "."],
-  "ccbecd4456b7929a": ["Hanteras av Harness · v", ["version"], "."],
+  "35d617d273357019": ["Hanteras av Resolver · v", ["version"], "."],
   "ce84e0c74d921247": "Använder ditt installerade Codex.",
-  "b145b5c43db019e2": "Hanteras av Harness.",
-  "fc39229e833f879b": "Harness laddar ned och hanterar Codex åt dig.",
+  "977c8ecc7238b3e3": "Hanteras av Resolver.",
+  "402c2ac0ca9d2885": "Resolver laddar ned och hanterar Codex åt dig.",
   "66f98835467ce801": "Slutför inloggningen...",
   "222f13f4adfb81ed": ["Fortsätt som ", ["email"], " hos OpenAI."],
   "ba40572040ee5f0f": "Slutför inloggningen i webbläsaren.",
@@ -16276,7 +16286,7 @@
   "06356117a40f80ea": "Återanslut konto",
   "564d9e9e3de4ea8d": "Kunde inte läsa konfigurationsstatusen för Codex. Återanslut och försök igen.",
   "9a12ec418f919ea5": "Sökväg till binärfil",
-  "1c4fbd1b3a1dfa4d": "Vald av Harness.",
+  "f9fb19da7e762673": "Vald av Resolver.",
   "5154ad8f04662671": "Sökväg till Codex-binärfilen",
   "3dade534f028d632": "Kunde inte läsa sökvägen till körmiljön",
   "9fe8ab688d5a67b8": "CODEX_HOME-sökväg",
@@ -16298,7 +16308,7 @@
     },
     "."
   ],
-  "c93991317a421ecc": "Om inloggningen inte återvänder till Harness, klistra in URL:en från den sista localhost-sidan.",
+  "528c9e23ae0924bf": "Om inloggningen inte återvänder till Resolver, klistra in URL:en från den sista localhost-sidan.",
   "90f46dbf8782cfde": "Anslut",
   "2c2103f711ffceb5": "Prova att logga in i webbläsaren",
   "f2400365e53495c3": "Andra sätt att ansluta",
@@ -16443,7 +16453,7 @@
   "4b3ae2362abf9fda": "WSL-backend",
   "40054beb65cb31c5": "(standard)",
   "d239ed7c6e542da6": "Endast WSL",
-  "e9289ed5bd4648a3": "Kör bara WSL-backenden. Harness startar om när detta ändras.",
+  "88c7a59fb79040ea": "Kör bara WSL-backenden. Resolver startar om när detta ändras.",
   "ba3bf51fa2a6ae22": "Kör endast WSL",
   "6a8d63ab52d247dd": "Använd Tailscale Serve för att exponera den här backenden via en HTTPS-URL i MagicDNS.",
   "98d6a6eacdf5ff2b": "Aktivera Tailscale HTTPS",
@@ -16466,8 +16476,8 @@
   "a353886ba6693ab7": "Auktoriserade klienter",
   "320abbac2c297ca3": "Aktivera nätverksåtkomst?",
   "e3f8e8aa11137a18": "Inaktivera nätverksåtkomst?",
-  "3fff46e14a665cca": "Låt dina andra enheter ansluta till Harness via nätverket. Parkoppla enheter för att ge dem åtkomst. Harness startas om.",
-  "642cc607fa31d5ac": "Enheter som är anslutna via ditt lokala nätverk kopplas från. Befintliga tunnlar, som T3 Connect eller Tailscale HTTPS, fortsätter att fungera. Harness startas om.",
+  "5969e30b95d3eef7": "Låt dina andra enheter ansluta till Resolver via nätverket. Parkoppla enheter för att ge dem åtkomst. Resolver startas om.",
+  "465758e340af2d7f": "Enheter som är anslutna via ditt lokala nätverk kopplas från. Befintliga tunnlar, som T3 Connect eller Tailscale HTTPS, fortsätter att fungera. Resolver startas om.",
   "cbe80eca0e698d0a": "Starta om och aktivera",
   "2628614d596fcd69": "Starta om och inaktivera",
   "a2d5eb6f5a1d67ea": "Stänga av WSL och byta tillbaka till Windows?",
@@ -16476,12 +16486,12 @@
   "25514bc3306419ab": "Starta WSL-backenden",
   "05274816cd0b8669": "Köra bara WSL-backenden?",
   "c3e67c8230a47a12": "Aktivera Windows-backenden igen?",
-  "5fc4626b78400588": "Harness startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
-  "ebce0cff85c3e38b": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i Harness förrän du aktiverar WSL igen.",
-  "a398fb39a2d3445a": "Harness startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
+  "dfa7d76b0ff6d8b1": "Resolver startar om med Windows-backenden. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen och blir tillgängliga igen när du aktiverar WSL igen.",
+  "25a8377a090a488f": "WSL-backenden stoppas. Trådar och projekt som öppnats mot WSL finns kvar säkert i distributionen, men de är inte tillgängliga i Resolver förrän du aktiverar WSL igen.",
+  "7f94f9da85084df9": "Resolver startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
   "bf5ef5a44a36a059": "Köra WSL-backenden parallellt med Windows-backenden, eller stoppa Windows-backenden och bara använda WSL? Du kan ändra det senare i Inställningar.",
-  "d84cb6ee2ff9eb7e": "Harness startar om och startar bara WSL-backenden. Dina projekt på Windows-sidan är inte åtkomliga förrän du stänger av det här igen.",
-  "84969ffad4bb3632": "Harness startar om och startar Windows-backenden igen parallellt med WSL.",
+  "4a62b972861d6aa4": "Resolver startar om och startar bara WSL-backenden. Dina projekt på Windows-sidan är inte åtkomliga förrän du stänger av det här igen.",
+  "0068753c7e79b454": "Resolver startar om och startar Windows-backenden igen parallellt med WSL.",
   "033c5775e5fb5b00": "Använd endast WSL",
   "c920939b5c6dd8af": "Kör båda backendarna",
   "81c78109f4ae0e38": "Byt till Windows",
@@ -16511,10 +16521,10 @@
   "5efa21c55ba2ac54": "Den här anslutningen kan skapa åtkomstlänkar men kan inte visa auktoriserade klienter.",
   "40335d08877bc746": "Tillämpar…",
   "84fc63fcbcce915e": "Inaktivera Tailscale HTTPS?",
-  "a9a01199a4bc4b61": "Harness startar om den lokala backenden utan Tailscale Serve.",
+  "c5800b5a19e7ee58": "Resolver startar om den lokala backenden utan Tailscale Serve.",
   "336b538d6e55ed78": "Startar om…",
   "cd7ad8d91a063d09": "Konfigurera Tailscale HTTPS?",
-  "e919516aa28cfe33": "Harness startar om den lokala backenden med Tailscale Serve aktiverat och ber Tailscale att vidarebefordra HTTPS-trafik till den här backenden.",
+  "4ab76dffe1031ad2": "Resolver startar om den lokala backenden med Tailscale Serve aktiverat och ber Tailscale att vidarebefordra HTTPS-trafik till den här backenden.",
   "2a0148ea9068a814": "HTTPS-port",
   "7f4f2ba57d3d1c76": "Ange en port mellan 1 och 65535.",
   "82af9c66caf2f40c": "HTTPS-slutpunkt",
@@ -16546,9 +16556,9 @@
   "60edca873aeab5aa": "Databaserna håller fortfarande utrymme som frigjorts av historikrensning. Kör kommandot på varje dator för att återta det. Det startar om bakgrundstjänsten. Avsluta skrivbordsappen först om den är värd för miljön.",
   "63e94f9165c2d8be": [["amount"], " på ", ["environment"]],
   "5e566004b35a229c": ["Återtar ", ["amount"], " på ", ["environment"]],
-  "4ef4119a9a0f623d": ["Harness där startar om och är tillbaka om cirka ", ["minutes"], " min."],
+  "23b780fa8f4c1a86": ["Resolver där startar om och är tillbaka om cirka ", ["minutes"], " min."],
   "891e6a0042a5823d": ["Kunde inte återta utrymme på ", ["environment"]],
-  "be03f4ea84b3b974": ["Startar om Harness där. Det är offline i cirka ", ["minutes"], " min."],
+  "eae001f333f58a74": ["Startar om Resolver där. Det är offline i cirka ", ["minutes"], " min."],
   "127d03b4d22e1c7e": ["Senaste försöket misslyckades: ", ["reason"]],
   "2b083cdcf213ce2f": "Återta",
   "32441d85d8403ba4": "Kopiera kommando",
@@ -16565,8 +16575,8 @@
     },
     "?"
   ],
-  "1738098fddea4547": [
-    "Harness på ",
+  "9cf564afc4991916": [
+    "Resolver på ",
     {
       "i": 1,
       "v": "v"
@@ -17165,9 +17175,9 @@
   "82af8a0e0d14fc69": "Anpassad sök-URL",
   "31d7676b713825e4": "Använd %s där söktermerna ska stå.",
   "a34a786b38317a5a": "Ange en http- eller https-URL som innehåller %s. Sökningar använder DuckDuckGo tills dess.",
-  "dd687c3d2c045376": "När du klickar på en länk till en pull request öppnas den i Harness. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
-  "a89960974b703685": "Återställ Öppna pull requests i Harness till standard",
-  "e84003f498b6e8e6": "Öppna pull requests i Harness",
+  "402b49b462159388": "När du klickar på en länk till en pull request öppnas den i Resolver. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
+  "9c197d9632d33fe1": "Återställ Öppna pull requests i Resolver till standard",
+  "c818417c5d2e864f": "Öppna pull requests i Resolver",
   "62017ef7b25bf4cd": "Enhetsinställningarna sparades inte i alla miljöer",
   "1fa14cc049b3d8bc": ["Kunde inte uppdatera ", ["environments"], "."],
   "b54d5742ca89d371": "Uppdatera",
@@ -17394,7 +17404,7 @@
   "0d1271defa812dae": "Öppna keybindings.json",
   "ba861fd9cbf4595e": "Anslut en miljö för att ändra kortkommandon.",
   "d2579ef5c9a5da83": "Den här anslutningen kan visa kortkommandon men inte ändra dem.",
-  "0cfa053ad3820c15": "Harness känner inte igen det här villkoret än. Det kan ändå sparas, men det kanske inte matchar om inte körmiljön tillhandahåller det.",
+  "e71a47827f85ed11": "Resolver känner inte igen det här villkoret än. Det kan ändå sparas, men det kanske inte matchar om inte körmiljön tillhandahåller det.",
   "be1f3ea0fa490562": "Den senaste matchande bindningen vinner när båda villkoren kan gälla.",
   "bc73d7a0c9ccc021": "Rätta uttrycket ovan för att fortsätta redigera visuellt.",
   "7189314b73d9fe61": "Ej tilldelat",
@@ -17406,8 +17416,8 @@
   "67b629d0f2dcabdb": "När jag ber om det",
   "7649181bd2173f19": "Automatisk",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
-  "621d0ce3697b0c80": "När du ber om det visar agenter en kort rapport om Harness och skickar den till T3-teamet om du godkänner den.",
-  "9824372c657ef227": "Agenter rapporterar även problem med Harness som de själva stöter på, till exempel ett T3-verktyg som misslyckats.",
+  "c4789b502e6f12a5": "När du ber om det visar agenter en kort rapport om Resolver och skickar den till T3-teamet om du godkänner den.",
+  "ce46aa774ddee7d2": "Agenter rapporterar även problem med Resolver som de själva stöter på, till exempel ett T3-verktyg som misslyckats.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
   "36cb362e5532a52c": "Stäng av enkelt sidofält",
@@ -17433,7 +17443,7 @@
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
-  "ae50a299b16dc7b6": "Agenter når HTTP MCP-servrar via Harness, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
+  "05b69b9f25803a9a": "Agenter når HTTP MCP-servrar via Resolver, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
   "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i T3-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
@@ -17450,7 +17460,7 @@
     },
     ". Om du stänger av det stoppas alla gästlänkar."
   ],
-  "5da64ac5738c4504": [
+  "ffa3dbeabab715b2": [
     "Låt enhetspanelen hyra simulatorer och emulatorer från din egen",
     " ",
     {
@@ -17466,7 +17476,7 @@
       "i": 2,
       "c": "Enheter"
     },
-    ". En alfaversion som kan ändras eller sluta fungera. Harness installerar aldrig Simlock."
+    ". En alfaversion som kan ändras eller sluta fungera. Resolver installerar aldrig Simlock."
   ],
   "3836976622328d61": "Vad agenter här får göra där",
   "b20c269e7ad96f42": "En agent får aldrig mer åtkomst där än sitt eget läge här. Utan full åtkomst kan den bara ändra trådar som den här länken startade, inte den datorns egna trådar, projekt eller inställningar.",
@@ -17554,7 +17564,7 @@
   "03860d65c4052ab5": "Kontrollerar vilka datorer som redan är länkade…",
   "6ae265d3fb660da8": "Kunde inte läsa in länkade miljöer",
   "0b6c86f601844b68": "Inga länkade miljöer",
-  "243c23c80f469b38": "Länka en annan dator som kör Harness, till exempel en VPS, så att agenter här kan starta och styra trådar där.",
+  "aaaa6de9fb573faa": "Länka en annan dator som kör Resolver, till exempel en VPS, så att agenter här kan starta och styra trådar där.",
   "193ef0f7d070bed2": [["via"], " kunde inte hämta en parkopplingskod från ", ["target"]],
   "bd3cdefd7c725f7f": "Ange dess adress och en parkopplingskod därifrån i stället.",
   "0e731b3862330fb5": "Kunde inte länka miljön",
@@ -17579,8 +17589,8 @@
     " avslutas också om den svarar."
   ],
   "0c2beb684fd0c722": [["label"], " svarade inte"],
-  "2ce04f3d793f4adb": [
-    "Återkalla ”Harness · …” under Delning och åtkomst på ",
+  "d36e6d66cbe8255e": [
+    "Återkalla ”Resolver · …” under Delning och åtkomst på ",
     ["label"],
     " för att avsluta sessionen där också."
   ],
@@ -17600,25 +17610,25 @@
   "0437f14dc850d81d": ["Belastningsinställning för ", ["environment"]],
   "a49a651079f9664d": "Nya trådar i delade projekt startar på den dator som har mest ledig CPU och minne, viktat efter varje dators inställning.",
   "eee9cceb562f819c": "Det gick inte att ändra inställningen.",
-  "4d7582857c36e542": "Kör agenter på den här datorn. Stäng av för att bara använda Harness med fjärrmiljöer.",
+  "265a86ae5a72a161": "Kör agenter på den här datorn. Stäng av för att bara använda Resolver med fjärrmiljöer.",
   "6dae9abc78e31699": "Avstängd. Agenter körs bara i fjärrmiljöer.",
   "c876a52d35e9bda6": "Lokal miljö",
   "98f22d2462790e6b": "Stänga av den lokala miljön?",
   "b0923967c1b81c03": "Aktivera den lokala miljön?",
-  "afc7393d3eb82a13": "Harness startar om utan att köra en server på den här datorn. Agenter och terminaler som körs här stoppas, och andra enheter kan inte längre ansluta till den här datorn. Dina projekt, din historik och dina fjärrmiljöer påverkas inte.",
-  "e804f9d4944c92ed": "Harness startar om och börjar köra en server på den här datorn igen.",
+  "47dd848bec9801e6": "Resolver startar om utan att köra en server på den här datorn. Agenter och terminaler som körs här stoppas, och andra enheter kan inte längre ansluta till den här datorn. Dina projekt, din historik och dina fjärrmiljöer påverkas inte.",
+  "e684393960b1c86c": "Resolver startar om och börjar köra en server på den här datorn igen.",
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
   "46d479d1b152442f": [["server"], " sparades"],
   "d4a54e392cc7b9aa": [["server"], " lades till"],
   "f59c4eab59b5c8dd": "Lägg till en MCP-server",
   "d3262164682ff1f5": ["Redigera ", ["server"]],
-  "7331155af797684d": ["Lägg till ", ["server"], " i Harness"],
-  "1b1f10adf41767c1": "Hur Harness når den",
+  "d3eb7cd9cc011e0e": ["Lägg till ", ["server"], " i Resolver"],
+  "016453a2b9cd6147": "Hur Resolver når den",
   "b9c4c7d3dfe7987e": "Klientregistrering",
   "e97d4e7821636f8b": "Sparat. Skriv för att ersätta det.",
   "29dd981bf838aad1": "Bara om klienten har en",
-  "560bbc45b84a38e2": ["Harness behåller inte de här inställningarna: ", ["settings"], "."],
+  "5a2a6a00007cf57c": ["Resolver behåller inte de här inställningarna: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Rubriknamn",
   "1894118c5ac15892": "Variabelnamn",
   "3bcdb4aa83c99ebf": "Värde",
@@ -17626,7 +17636,7 @@
   "9d81377ebcc1ad8c": ["Värde för ", ["name"]],
   "305dbd9eab931373": "Ta bort rubrik",
   "a8f1086a51ee475d": "Ta bort variabel",
-  "a5ada5653fbd9734": "Alla agenter får den från Harness. Agentens egen konfiguration förblir som den är.",
+  "ac95f9783c27a67a": "Alla agenter får den från Resolver. Agentens egen konfiguration förblir som den är.",
   "c6441dec648218e1": "Alla agenter i den här miljön får den.",
   "dc634d8a4725cea7": "URL",
   "4b38d6d240fa28ea": "Argument, ett per rad",
@@ -17646,15 +17656,15 @@
   "8bc4b2121710b2ea": "Klientregistrering",
   "5f35cdb6701a255d": "Automatisk",
   "503855211a14e0ae": "Manuell",
-  "681dc1f0646ea74f": "Använd en klient du registrerat hos servern, för servrar som Googles som inte låter Harness registrera en.",
-  "833306228d12ebbf": "Harness registrerar själv en klient när servern loggar in med OAuth och tillåter det.",
+  "caafc323c5c65a75": "Använd en klient du registrerat hos servern, för servrar som Googles som inte låter Resolver registrera en.",
+  "a79c3d9dd425707d": "Resolver registrerar själv en klient när servern loggar in med OAuth och tillåter det.",
   "43c1f0f9ff920a00": "Klient-ID",
   "c684ff9c409fc8c0": "Klienthemlighet",
   "2645be659a9140fb": "Utfärdare, om det inte är serverns egen",
   "7cdd2d273988c65d": "Tokenslutpunkt, om den inte finns på utfärdarens adress",
   "ef9d2fa913e924e7": "MCP-servern finns inte längre.",
   "27b44316eab62b46": "Lägg till server",
-  "319c689d0b542de6": "Harness har redan en server med det här namnet.",
+  "68c705d9bacf8340": "Resolver har redan en server med det här namnet.",
   "d5ae1220fef464ca": "Använd gemener, siffror, - och _, och börja med en bokstav.",
   "b8f689eb90bde889": "Ange kommandot som startar servern.",
   "5997d8db800cf069": "Ange serverns URL.",
@@ -18148,7 +18158,7 @@
   "49c842ce00271970": "Sökväg till Kiro CLI-binären.",
   "8c50f508a32ef536": "Sökväg till Muse Code-binären i den här miljön. Logga in med muse login på den värden.",
   "55c5e772a15a272b": "Sökväg till OpenCode-binären.",
-  "b47b0998495fcf82": "Lämna tomt för att låta Harness starta servern vid behov.",
+  "65cd34dcf0b66081": "Lämna tomt för att låta Resolver starta servern vid behov.",
   "85ed7d87f9d82e97": "Lagras separat på värden.",
   "05100e67460b0231": "Sökväg till binären för kodagenten Pi.",
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
@@ -18197,7 +18207,7 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
-  "490063f04cd34659": "Miljön stöder inte den här inställningen. Uppdatera Harness där.",
+  "72a019e8d27a0123": "Miljön stöder inte den här inställningen. Uppdatera Resolver där.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -18265,7 +18275,7 @@
   "5970e844f127f37f": "Ta bort nedladdad körmiljö",
   "b539d9ac22f1d10e": "Försök hämta konfigurationsstatus igen",
   "47707c446d5d4f6b": "Hoppa över nu",
-  "380cf026c395ba63": "Välkommen till Harness",
+  "98466e4618f50d4d": "Välkommen till Resolver",
   "b745d481a18e6108": "Av",
   "66767f7dc1521327": "Läs PR",
   "37db37a785bc7fb1": "Läs och agera",
@@ -18275,7 +18285,7 @@
   "e91d7f236678f00d": ["Routning av pull requests för ", ["environment"]],
   "ae4761ddc038b102": "Datorer du litar på här kan läsa PR-data via varandras åtkomst till versionshantering. Aktivera på båda datorerna. Läs och agera kan använda bredare behörigheter än den dator som äger dem. Gäller bara den här enheten.",
   "add9fe899cdbb545": "Anslut till den här miljön för att byta namn på den.",
-  "1f7b9f8a12e96dfd": "Uppdatera Harness i den här miljön för att byta namn på den.",
+  "5b27c6da97d22a77": "Uppdatera Resolver i den här miljön för att byta namn på den.",
   "d9b307729a2ddeaf": "Datornamn",
   "7a5b4572ef7aeae7": "Byt namn på miljö",
   "5316e9d9a5da0eb9": [["value"], " s"],
@@ -18517,7 +18527,7 @@
   "62af7bbbac72b205": "T3 Connect är på. Nåbarheten har inte kontrollerats än.",
   "fecead165d17a845": "T3 Connect är inte synkroniserat. Miljön är bara länkad för att publicera agentaktivitet, så andra enheter kan inte ansluta. Slå på T3 Connect för att reparera det.",
   "96c9afd98d0a44c0": "Miljön togs bort från T3 Connect. Kör `t3 connect link` på värden för att länka den igen.",
-  "595d5b130915b201": "Kör `t3 connect link` på värden och starta sedan om Harness där.",
+  "ac8d4fa9b561c00c": "Kör `t3 connect link` på värden och starta sedan om Resolver där.",
   "6e2e0ba1e1976ebf": "Logga in för att skicka aktivitet till mobilaviseringar och liveaktiviteter.",
   "ca17332d83eb1bd3": "Skicka aktivitet till mobilaviseringar och liveaktiviteter utan T3 Connect.",
   "d7034d415686736e": "Publicera agentaktivitet till mobilklienter",
@@ -18645,7 +18655,7 @@
   "4f24fa4f183c947d": "Ogiltigt intervall",
   "20ff7cde5d7004c3": "Ange ett intervall på minst en minut.",
   "5e234c337a1af33b": "En gång är inte tillgängligt här",
-  "356f25629683ae8f": "Den här miljön kör en äldre version av Harness. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
+  "b02fb791fbd87f68": "Den här miljön kör en äldre version av Resolver. Uppdatera den för att schemalägga en engångsuppgift, eller välj ett annat schema.",
   "99799e968e7056d2": "Sökväg till utcheckningen krävs",
   "cab08d42617e77cc": "Ange sökvägen till utcheckningen som ska köras i.",
   "e9cb2528597b7ea5": "Kunde inte spara den schemalagda uppgiften",
@@ -18790,8 +18800,8 @@
   "64f4418aeb64d5dc": "Lägg till ett 1Password-konto och välj det sedan som källa för en leverantörsvariabel.",
   "89f807b5e63060fe": "Växla kontots synlighet",
   "c65abbd37077ac5b": ["Leverantör som inte stöds (", ["kind"], ")"],
-  "d59a2cdb8506a9e1": [
-    "Uppdatera Harness på ",
+  "6b713fecaf5e9431": [
+    "Uppdatera Resolver på ",
     {
       "i": 1,
       "v": "v"
@@ -19125,9 +19135,9 @@
   ],
   "f21837892a7c1322": "Se dina agenter, importera projekt och konfigurera din telefon.",
   "4caaafb5bd6e5556": "Juridiskt",
-  "84ba3efcba6025b5": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som Harness samlar in.",
+  "58a2821fd2a85345": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som Resolver samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
-  "542abadb29500066": "Meddelanden för beroenden, resurser och valfria verktyg som Harness använder.",
+  "d4f979c930f6b10a": "Meddelanden för beroenden, resurser och valfria verktyg som Resolver använder.",
   "180a160f89d51b43": "Källkod",
   "1e7bdb17a4e705c5": "An unofficial fork based on the T3 Code source code.",
   "e39a57514be028e9": "Granska",
@@ -19492,7 +19502,7 @@
   "7c4ba57761477cff": "Kunde inte tillåta fångst av apptext",
   "f39eb68f8fe1edc6": "Kunde inte kontrollera kortkommandot.",
   "33de3826e1268c6a": "Tryck på ditt kortkommando. Esc avbryter.",
-  "b57d8824fdc2d1d8": ["Harness använder redan detta för ”", ["command"], "”."],
+  "45db7a897ccfe518": ["Resolver använder redan detta för ”", ["command"], "”."],
   "eb34ce091b425e55": "Kontrollerar kortkommandot…",
   "8babdbdd84de9c84": "Redo att spara.",
   "3f6cbae9912730a2": "Prova ett kortkommando som Ctrl+Shift+2.",
@@ -19531,7 +19541,7 @@
   "2d192f49e02b8859": "Åtkomst",
   "17c269657b2c23a1": "Kortkommando",
   "1815b62081d354ef": "Installera tillägget",
-  "9d12409e56761e2f": "Med GNOME-tillägget för Harness kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
+  "128f9063ed07c3bc": "Med GNOME-tillägget för Resolver kan du fånga andra fönster och ta in dem i ditt utkast. Logga ut en gång efter installationen.",
   "08a52827eb121ee5": "Tillägget är installerat",
   "82803d4b15897dd5": "Spara ditt arbete och logga sedan ut och in igen. Din konfiguration väntar här.",
   "7fa9827113b721e0": "Uppdatera tillägget",
@@ -19539,13 +19549,13 @@
   "c0b46f14d6e28750": "Tillåt GNOME-tillägg",
   "18d968335ebca0e2": "Öppna GNOME Extensions och slå på tillägg, och kontrollera sedan igen.",
   "9f3f07294dea7d56": "Aktivera tillägget",
-  "b00d11c81b365624": "Aktivera Harness SnapShots för att börja fånga fönster.",
+  "bfb28d117d15ca18": "Aktivera Resolver SnapShots för att börja fånga fönster.",
   "a89203266254bb69": "Skärmfångsten är redo",
   "f9e09253d998c3a3": "Välj sedan ditt kortkommando.",
   "76a265aaea458a65": "Automatisk fångst är inte tillgänglig",
   "a34017c7bb90d72b": "Använd Ta ögonblicksbild i kommandopaletten för att välja ett fönster.",
   "9368ba432b822921": "Kunde inte konfigurera tillägget",
-  "9b775b9e374387f5": "Kontrollera Harness SnapShots i GNOME Extensions och försök sedan igen.",
+  "18ba5f8e54355d36": "Kontrollera Resolver SnapShots i GNOME Extensions och försök sedan igen.",
   "b330a212b79494e3": "Vi försöker igen",
   "b2ade4e31e35e148": "Kunde inte kontrollera ögonblicksbilder. Försök igen för att fortsätta.",
   "40ad1b4baf743921": "Kontrollera åtkomst för skärmfångst",
@@ -19554,7 +19564,7 @@
   "0cc7fef8947a1735": "Försök installera om fångsthjälpen och kontrollera sedan igen.",
   "09b4a36d585552d2": "Uppdatera fångsthjälpen",
   "b360e6afc4560223": "Tillåt ögonblicksbilder",
-  "362f10cff0a3e82d": "Med Harnesss fångsthjälp kan du fånga andra appar och återgå till ditt utkast. Den ingår i Harness.",
+  "ff62143cc0278673": "Med Harnesss fångsthjälp kan du fånga andra appar och återgå till ditt utkast. Den ingår i Resolver.",
   "1c17416799e52ded": "Välj ett fönster varje gång",
   "83c414f0c86928ae": "Ditt skrivbord stöder inte automatisk fångst. Du väljer i stället vilket fönster som ska fångas.",
   "f23678ed61f02362": "Ditt skrivbord kan be om behörighet första gången du fångar.",
@@ -19585,7 +19595,7 @@
   "065d4e8c98bf7fd1": "Installera om hjälpen",
   "96f626130ea0ccc5": "Skärmfångsten behöver åtgärdas. Gå tillbaka för att kontrollera åtkomsten.",
   "435b1ca4e061c17d": "Kunde inte slutföra det här steget. Försök igen eller se Avancerat för hjälp.",
-  "838aff39fe88c23c": "Ingår i Harness. Ingen nedladdning behövs.",
+  "6d21a9f4d951692d": "Ingår i Resolver. Ingen nedladdning behövs.",
   "e67452f247cc5272": "Inaktivera tillägget",
   "199401965e68b97b": "Ta bort fångsthjälpen",
   "1da20f6040c60f86": [
@@ -20410,7 +20420,7 @@
   "2d5c2ae988aab0e2": "Temafilen är ogiltig.",
   "e0dba26c06830eb7": "Välj filer",
   "7a0519cb192a9918": "Läser…",
-  "9100517aeccef393": "Släpp .json-filer från Harness eller VS Code",
+  "0ae2bc5c03e47c3b": "Släpp .json-filer från Resolver eller VS Code",
   "d9b33fc9ec6e71e5": "Lägg till ett tema",
   "bd980445dcea2bc1": "eller importera en fil",
   "00980f2deaad3a4c": "Tema-JSON",
@@ -20562,10 +20572,10 @@
   "7f29049c25857579": ["Utloggad från ", ["server"]],
   "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
   "e63d54d19bfab6c5": [["server"], " togs bort"],
-  "d59eaef101b4af3d": ["Ta bort ", ["server"], " från Harness"],
+  "7e212d196f45107f": ["Ta bort ", ["server"], " från Resolver"],
   "3945df5ce3096fc9": ["Logga ut från ", ["server"]],
   "ca1bdac0c5379462": ["Kontrollera ", ["server"], " igen"],
-  "5987dbaeb62b9003": ["Slå på ", ["server"], " igen för agenter i Harness"],
+  "a5dc3bcbefc63d3f": ["Slå på ", ["server"], " igen för agenter i Resolver"],
   "68175de4e6df4d1d": ["Ta bort ", ["server"], "?"],
   "88159ef0732ea254": [
     [
@@ -20581,14 +20591,14 @@
   "30a9a76e5bc07697": ["Kunde inte starta i ", ["provider"]],
   "ed16b7112186fcee": "Hittade i dina agenter",
   "ac0e43322ffe0fa7": "Visa servrar från",
-  "1dcb9a032351dc73": "Redan i Harness.",
-  "b05d5b8029f517d3": "Använder SSE, som Harness inte stöder.",
+  "46fe97d1763bdcb7": "Redan i Resolver.",
+  "62fdea503ddf044e": "Använder SSE, som Resolver inte stöder.",
   "62f675cebd956a18": "Avstängd",
-  "9d369959042c2e51": "Avstängd i inställningarna. Harness har kvar inloggningen.",
+  "deba46090dac0460": "Avstängd i inställningarna. Resolver har kvar inloggningen.",
   "0462bb0803bc46c8": "Lokal",
-  "da89bfb9dd30a4eb": "Körs på den här datorn. Harness har kvar inloggningen.",
+  "a99339fe4dba8640": "Körs på den här datorn. Resolver har kvar inloggningen.",
   "4fb23f60717d69d3": "Okrypterad HTTP",
-  "29e4b364025aea09": "Okrypterad HTTP till en annan dator; Harness skickar ingen inloggning dit. Harness har kvar inloggningen.",
+  "d33b6bb58ff1cd62": "Okrypterad HTTP till en annan dator; Resolver skickar ingen inloggning dit. Resolver har kvar inloggningen.",
   "eb18941d08cbd941": "Nåddes inte",
   "56f2dbd498ad43c7": "Kunde inte nå den för att kontrollera inloggning.",
   "6e26e63dc5feafca": "Använder rubriker",
@@ -20598,7 +20608,7 @@
   "9eac33b5dfe37339": "Behöver ingen inloggning. Alla agenter får den.",
   "c81395b5770debd2": "Behöver ingen inloggning. Alla agenter i det här projektet får den.",
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
-  "d63a3a9d0e90a258": "Okrypterad HTTP till en annan dator; Harness skickar ingen inloggning dit.",
+  "e8a5ca45c7d08bc3": "Okrypterad HTTP till en annan dator; Resolver skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
@@ -20614,9 +20624,9 @@
   "1513719fec2eab1c": "Inloggad",
   "09699211838572a5": "Kräver inloggning",
   "4cfc9c05b5b568d7": "Andra servrar",
-  "c87f88cb96a2f8b2": "Agenter i Harness slutar läsa in den här servern. Den ursprungliga konfigurationen finns kvar. Du kan aktivera servern igen under Hittade i dina agenter.",
-  "12e16cfcd1a091f0": "Harness loggar ut dig om ingen annan konfiguration använder inloggningen.",
-  "07e9efa90e3ffef3": "Agenterna slutar få den från Harness.",
+  "8d819a06873db7b8": "Agenter i Resolver slutar läsa in den här servern. Den ursprungliga konfigurationen finns kvar. Du kan aktivera servern igen under Hittade i dina agenter.",
+  "a1a368095869f24d": "Resolver loggar ut dig om ingen annan konfiguration använder inloggningen.",
+  "89694d30e82fbe41": "Agenterna slutar få den från Resolver.",
   "ce3e67b64d87bb9c": "Loggar ut …",
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
@@ -20625,9 +20635,9 @@
   "3a47c1420ef44a91": "Alla agenter",
   "e9f4c03a60bb16e0": "Från",
   "1c5d25b5c3efcf91": "SSE-transport",
-  "606c104238c11790": "Tillagd",
+  "a91161cbe9b890fe": "Tillagd",
   "3b7f35692d960ae2": "Stöds inte",
-  "ce234a2dae5860bd": "Lägg till",
+  "52f314749f4a688c": "Lägg till",
   "885c3f0f158e54e3": "Systemets teckensnitt med fast bredd",
   "fcb3d30a4941a9ff": "Återställ gränssnittets typsnitt till standard",
   "cd06083d34011f56": "Allt utanför kodblock och terminalen.",
@@ -20670,7 +20680,7 @@
   ],
   "203b0c7de6b8a59b": ["Byta till ", ["label"], "?"],
   "b12bea69716ccd10": "Appens uppdateringar är avstängda här, så installera om den själv för att byta.",
-  "00613689002f9c75": "Om Harness inte öppnas igen efter omstarten öppnar du det igen.",
+  "7c2d03f6bd5afee2": "Om Resolver inte öppnas igen efter omstarten öppnar du det igen.",
   "af1ffbe630449b72": ["Byt till ", ["label"]],
   "3f2a49a89d19f97d": [
     "Byt till ",
@@ -20852,13 +20862,13 @@
   "111dbc8f88feacff": "Inga språk matchar.",
   "003aa9115365f752": "Sortera efter",
   "736406a96ddadcd8": "Endast nedladdade",
-  "866b711ecfe17271": [
+  "0c921942222ab431": [
     "Vi rekommenderar inte att du hanterar flera ",
     {
       "i": 1,
       "v": "v"
     },
-    "-konton i Harness.",
+    "-konton i Resolver.",
     " ",
     {
       "t": "a",
@@ -20866,7 +20876,7 @@
       "c": "Mer info"
     }
   ],
-  "6d0857e0cc491f12": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan Harness är öppen.",
+  "6d15670a16ce37d2": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan Resolver är öppen.",
   "0b5ab0399461fdbd": "Använd befintlig",
   "790951b4fc82052f": "Testa modell",
   "a3eda37e8d337ebb": "Säg en mening. Rensningen hoppas över, så du ser exakt vad modellen hörde.",
@@ -20911,7 +20921,7 @@
   "3b240ec4e6df5717": "Av",
   "a520461deea14bce": "Minimal",
   "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Plan",
+  "6ed51e90d2c55baf": "Abonnemang",
   "9e38d44d094d1f21": ["Alternativ ", ["position"], " behöver ett id."],
   "83a7ec0c25191300": ["Alternativ ", ["position"], ": id:t ”", ["id"], "” används två gånger."],
   "be47f6895a3c32ec": ["Alternativ ", ["position"], " behöver en etikett."],
@@ -20945,7 +20955,7 @@
   "d0e96f3fe761fab8": "Anpassad API-slutpunkt",
   "8666717172688da8": "Kontrollerar leverantörsstatus",
   "e855a298a345f695": "Väntar på att servern rapporterar detaljer om installation och autentisering.",
-  "d6a69566a5d5729e": "Leverantören är installerad men inaktiverad för nya sessioner i Harness.",
+  "84b695c7a2a97be5": "Leverantören är installerad men inaktiverad för nya sessioner i Resolver.",
   "0e32cc7d63961210": "Hittades inte",
   "f07b905ec4f8c3cb": "CLI:t hittades inte i PATH.",
   "08edaeb8f59af541": ["Inte autentiserad · ", ["method"]],
@@ -20998,7 +21008,7 @@
   "12036a935185b94f": "Anslut en miljö för att spara inställningen.",
   "a13bf104e9658b64": "Anslut de valda utcheckningarna, eller uppdatera deras miljöer, för att återställa åsidosättningen.",
   "ccbf9b85953438d9": "Anslut miljöerna för att återställa åsidosättningarna.",
-  "21b45476b2a24ec2": "Den här inställningen finns inte längre i den Harness-version som den här miljön kör.",
+  "be8372b3079fe484": "Den här inställningen finns inte längre i den Resolver-version som den här miljön kör.",
   "bb07d11abf370eed": "Detaljer om bakgrundspolicy",
   "0a8e9faa011e7f80": ["Återställ ", ["title"], " till standard"],
   "c0b6755ebd063022": "Återställ åsidosättning till standard",
@@ -21307,7 +21317,7 @@
   "5d79960ab601b701": "Välj kortkommando",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
-  "229b95a34ce2451d": "Harness start",
+  "d273025ebddc077c": "Resolver start",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21325,7 +21335,7 @@
   "559c03ba240f117f": "Datorns server är inte ansluten än",
   "4f9941ad8ed5c541": "Försök igen när den har anslutit.",
   "9a31dcf7a4717ebd": ["Kunde inte lägga till ”", ["name"], "”"],
-  "0c6f0f4e4fb557a3": "Harness kunde inte läsa mappens sökväg.",
+  "e2a83469e84e49f4": "Resolver kunde inte läsa mappens sökväg.",
   "975137f883225ea8": "Endast mappar kan läggas till som projekt",
   "b1334089f58d4000": "Släpp filer på en tråd för att bifoga dem.",
   "ba96aa0a018ba351": "Släpp mappar för att lägga till projekt",
@@ -21345,17 +21355,17 @@
   "20de429f218cecde": [["name"], " är överbelastad"],
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
   "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "73269797c1e18e47": [
+  "84e7f283ba4b881f": [
     ["free"],
-    " kvar där Harness sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+    " kvar där Resolver sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
   ],
   "a2ef71d438eccb33": "Vissa uppgifter väntar på en ledig processor.",
   "17fa2f20e4ca5c3f": "Vissa uppgifter väntar på att läsning eller skrivning till disken ska bli klar.",
-  "c861f5380512dc8c": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för Harness.",
-  "8b486238fcb96aaf": [
+  "2cb4fced427e0d9a": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för Resolver.",
+  "dca13d2e2651b970": [
     "Lokala agenter och deras verktyg använder cirka ",
     ["usage"],
-    ". macOS kan räkna in detta i minnesanvändningen för Harness."
+    ". macOS kan räkna in detta i minnesanvändningen för Resolver."
   ],
   "3bcac46e6636e88c": [
     [
@@ -21534,7 +21544,7 @@
   "f2b9f0ec0a0cdd88": "Kunde inte starta nedladdningen av uppdateringen",
   "090e7070ddac5217": "Söker efter uppdateringar…",
   "8c7ca771b5379228": "Kunde inte uppdatera allt",
-  "0198be86c31c2d8c": ["Uppdatera Harness till ", ["version"], " manuellt på den här datorn."],
+  "b56586d18a22fe90": ["Uppdatera Resolver till ", ["version"], " manuellt på den här datorn."],
   "59872434619c8cae": [["tooltip"], ": ", ["detail"]],
   "27800417c1db21cd": "Versionsinformation för uppdateringen",
   "9dd53d8800e2c835": "Intel-version på Apple Silicon",
@@ -21648,7 +21658,7 @@
   "3d9a2f6b9c114039": "Leverantörer",
   "f4baf8deafbb227d": "Överhoppad",
   "f938bb483eb3d189": "startar om sist",
-  "20c810c58d558642": "uppdatera Harness på den datorn",
+  "379f81ffc3bdffd0": "uppdatera Resolver på den datorn",
   "4a537961b4c9ed6d": "inte ansluten",
   "b65827a0bb2842d9": "behöver uppdateras manuellt",
   "034c3b83bc55849a": ["på kanalen ", ["channel"]],
@@ -21919,8 +21929,8 @@
   "ef55990f7990c126": [["machine"], ": ", ["failure"]],
   "a7be9c004ebea0fa": ["Inte tillbaka efter ", ["minutes"], " minuter"],
   "2d7f09fb99b5c4a9": "Uppdateringen tillämpades inte",
-  "bee2a07fa7182a98": [
-    "Harness har fortfarande ",
+  "81b32588aed562f2": [
+    "Resolver har fortfarande ",
     ["current"],
     ". Installera ",
     ["version"],
@@ -21952,13 +21962,13 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", steg ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", steg ", ["number"]],
   "8d802467f2a7f93b": "Visa agenternas användning?",
-  "0644df680a9671a7": "Harness läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
+  "39e95b1c459733bc": "Resolver läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "d0eb90f0a42166b7": "Tillåt inte",
   "c23c1f8ee3808edb": "Tillåt",
   "bdce0ad68690fdc1": "Läser sessionshistoriken och inloggningen för att koppla gränserna till ditt konto och fråga Anthropic om dina återställningskrediter.",
   "693a46777fff9c2c": "Läser användningsdatabasen och Go-nyckeln för att fråga OpenCode om dina Go-gränser.",
   "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
-  "daccd16dfbad47c1": "Frågar Grok Build om kontots användning med API-nyckeln du gav Harness.",
+  "8e8bb73b1bc3924c": "Frågar Grok Build om kontots användning med API-nyckeln du gav Resolver.",
   "dd05e52097323d6a": "Läser sessionshistoriken.",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
   "5c8b7faca2aff2b3": "I takt med fönstret",
@@ -22029,7 +22039,7 @@
       "v": "v"
     }
   ],
-  "dd2c55fccc14aa07": "Harness kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
+  "47d075685541a62e": "Resolver kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "d57eef71f53204b9": "Kostnad",
   "794c799ae95f95cd": "Utan pris",
@@ -22651,7 +22661,7 @@
   "16f1a3f1b6ae2035": "Den här tråden finns inte längre.",
   "4963c6955bddfb92": "Läser in tråden…",
   "11dd359b78813cb2": "Brödsmulor för arbetsflöden",
-  "46587b6ba7d1361d": "Miljö",
+  "5c2312b35aaaca3c": "Miljö",
   "1cc2901cea59419c": "Visning av arbetsflöden",
   "5a91caa9e89d9378": "Definitioner",
   "97c2f81dfd3f97c7": "Arbetsflöden är avstängda",
@@ -22747,27 +22757,17 @@
   "ef91a7f8b7226a7e": ["resets ", ["time"]],
   "954512fdb436a517": ["moves to ", ["account"], " at ", ["share"], "%"],
   "8ad964049a246cec": [["prefix"], " stays on ", ["account"]],
-  "861274b9b77c9e4f": "No smoke run for this session yet.",
   "4467626d21596cb4": "The interview view arrives in a later update. Questions still show in Chat.",
   "dd6aa1c651d245b2": "Scoping",
   "d87e7a2bb3c542f4": "Testing",
   "6b5a66379d2600cf": "Verified live",
   "4ac9b4a1bbe556dd": "Interview",
-  "1c04291df077e42f": "Smoke",
+  "d9d9a3d7a0cf8739": ["PR #", ["number"]],
+  "2d5f779b9b253e2e": ["PR #", ["number"], " · ", ["state"]],
   "d08274d07f35a253": "Session view",
   "47236cd982637ec6": "Ticket",
-  "bb9911c19877658c": "Ticket rail",
-  "2141b335131e33b9": "oldest first",
-  "d3c7d3d7c457c952": "you",
-  "de69229a2886f20a": "Client",
-  "8851215d8dc4f68f": "Internal",
-  "197b7c91ddd7ac59": {
-    "t": "p",
-    "i": 1,
-    "c": "This screen is coming soon."
-  },
+  "acb77832fd1e64ab": "Testing confirmed",
   "2fb651f723c4aabd": "Open",
-  "26db0d5be13f2b82": "Harness",
   "7babc2cceaf32bd5": "Parts",
   "ebe797dbcd5c90ad": {
     "t": "span",
@@ -22775,7 +22775,11 @@
     "c": "Accounts · 5 h window"
   },
   "ae330b60a407cb32": "Ticket, session or branch",
+  "15076fe0fdb94159": "Testing runs",
   "26ea1bc60a71e117": "Waiting on you",
+  "10341f538c324db4": "No session",
+  "b3c6c5fb14afaccf": "Loading today's tickets…",
+  "5a62d85297881f9c": "No ticket of today's plan is in this part.",
   "9d2f6279b9c6a099": "Tickets",
   "a9346ae6fb2973e6": "Sessions",
   "7f2ffeb1c5881331": "existing",
@@ -22788,7 +22792,7 @@
   "dac2929815030686": "Sessions in this folder",
   "fe70705ac4e523bf": "No session runs here.",
   "a2400c2a9b499621": "working",
-  "3b109154955a3b3b": "One unit at a time, each on its own branch.",
+  "f16dc0181e3785d3": "Units in their own worktree run in parallel.",
   "135185c0717070d8": "Unlink",
   "038543d9904222d8": ["Unlink ", ["name"], "?"],
   "5d63778325e3fa89": ["No session runs in ", ["folder"], "."],
@@ -22829,13 +22833,15 @@
   "7b1bbcc2bcb4076c": "Ready to archive",
   "eeb502c69763d585": ["Archive ", ["count"]],
   "cc179544336c9988": "Sessions",
-  "3356383abf464f8d": "by account · one unit per ticket at a time",
+  "d7b1a4a12844cbd5": "by account · units in their own worktree run in parallel",
   "9e0e71048f2e77ca": "Archived",
   "738671da4761114b": "No session is running.",
   "88aafb793b67fa90": "Unit",
   "1a11f9bb714ede9c": "Ready to archive",
   "19aff4647ccfe6ae": "merged, idle, branch kept",
   "0655e16549e03538": "Kept: coordinators, anything working or waiting on you",
+  "a88fd1308133c66d": "Claude default",
+  "073000fe48c44900": "Session model",
   "977162de96dabe4c": "Claude",
   "6136820ac28050cf": "Every session runs on Claude Code. No other provider is offered here.",
   "99dc2bc33b72657d": "Accounts",
@@ -22844,6 +22850,7 @@
     ". A session moves to another account when its 5 h window runs out."
   ],
   "141d4d9c430beb76": "A session moves to another account when its 5 h window runs out.",
+  "f0dc0d19571be225": "Ticket sessions and night runs start on this model.",
   "310e0f718d9f195f": "Invoyer",
   "a2c0ebb3cee80c7b": "Tickets, stages, flowcharts and time entries come from invoyer.cloud.",
   "b37a2970bc1db5ea": "Kept in this Mac's Keychain. It is not shown again.",
@@ -22873,7 +22880,7 @@
   "aa436761b38f4d37": "26 lowercase letters and digits",
   "cd3923b83a6b1d3b": "One push per wait, never one per question.",
   "05fe1c36b4d74a29": "Push when something waits on you",
-  "264733cd0e224b23": "Parked question batches, smoke steps, PR review, merge and deploy OKs.",
+  "0ecb78a1a59a6241": "Parked question batches, testing steps, PR review, merge and deploy OKs.",
   "1b2f8d3a2f992d34": "Sound",
   "6ea9c6ae2c1d172d": "Play a sound with each push on this Mac.",
   "f357773641e7523a": "Phone alerts",
@@ -22883,7 +22890,7 @@
   "b8e64a297ba09eac": "Apple team id",
   "4d2dc168e391a6fe": "From Membership details on developer.apple.com.",
   "ccc2a667dff92b5e": "iOS bundle id",
-  "10fb3612cc49860d": "The Harness app's bundle id.",
+  "b37d4965ffd38327": "The Resolver app's bundle id.",
   "4cba15cf8682720b": "APNs key file",
   "9fccd635457802a3": "Full path to the AuthKey .p8 file.",
   "ff1bf9174d7605a5": "FCM service account",
@@ -22904,7 +22911,6 @@
   "5ae7fd1fc9c3f5a9": "System",
   "2d72e348cd7dadaf": "24-hour",
   "b75edcf79be6e81d": "12-hour",
-  "f9b9005fe80547bb": "Smoke runs",
   "be2737f38221fad0": "Council",
   "b8a476b047eed214": "High",
   "1385dbf1d12edecf": "Medium",
@@ -22954,7 +22960,7 @@
   "480ac999b9db4434": "Agree",
   "672e3da59baf745c": "Every session belongs to one Invoyer task",
   "8c96555f48a5d230": "Which task?",
-  "e55bb522481cd6ed": "Type a task code. Harness reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
+  "63cc7f604e1d625c": "Type a task code. Resolver reads the ticket, picks the part from its stage and opens the folder its project is linked to.",
   "43c366c62b8a1db5": "Task code",
   "9c96c78dd716c2a4": "↵ to start",
   "d27c7b7f935983a2": "That is not a task code. Type only a code, such as KAS-042.",
@@ -23025,7 +23031,7 @@
   ],
   "ef5a9794f2f7e472": "Invoyer project",
   "96a4b3aa42b8132e": [["name"], " · ", ["folder"]],
-  "586d1119463578af": "Name in Harness",
+  "cd168d7c59801059": "Name in Resolver",
   "3b8c14345759d0e5": "Filled from Invoyer.",
   "3ae80371d0b2f63e": "Generated",
   "f8f21ce4d3afa096": "Created if missing, reused if present. Root folder is set in Settings.",
@@ -23101,11 +23107,12 @@
   "9374d4c6df3287c4": "This server does not serve the gate log yet.",
   "931e3d5601f76c4e": "Reading the gate log…",
   "660b07d99bc0f923": "No command has reached a server yet.",
+  "bcf0388b74b0b32f": "No testing run for this session yet.",
   "512c0fd8ae5f4b68": "Archived",
   "608882b8e386fd9b": ["Open ", ["code"]],
   "1c7369dcc388381f": "Rules & gates",
-  "ee0f6c3edc265467": ["Read-only · last ", ["days"], " days · Harness never edits your hooks"],
-  "4015575549697876": "Read-only · Harness never edits your hooks",
+  "5c2bcf1027fcc5da": ["Read-only · last ", ["days"], " days · Resolver never edits your hooks"],
+  "383b0aefea629d48": "Read-only · Resolver never edits your hooks",
   "e96a7de0f31d3980": ["refusals, ", ["days"], " days"],
   "c7e43bbfea0fd611": [["days"], " days"],
   "dbfb7d9c1aafe0ac": "not your hooks",
@@ -23177,11 +23184,12 @@
   "e769a8746e9b46fd": "The tab was closed",
   "3efdc4a94365de9d": "Claude opens a new tab in your Chrome for the next step.",
   "2942975ef8da6e08": "No live view",
-  "a5eb56aebdba6507": "The Harness extension in your Chrome is not connected.",
+  "5f863311fd29cf1e": "The Resolver extension in your Chrome is not connected.",
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
-  "6a66844b150265fb": "Smoke steps",
+  "2212f7fe47f2f169": "Testing steps",
+  "29575eeb6cfb8126": "Not asked yet",
   "e4518ce077bd1741": "What is wrong?",
   "ccc1ac6411a26eee": "Current step",
   "532d011dbc0844f5": "Running in your Chrome…",
@@ -23197,6 +23205,11 @@
     },
     " passed"
   ],
+  "469e7a1c49c6ff8e": "You confirmed the PASS.",
+  "cb1cbdd9cfe67bd7": "You did not confirm the PASS.",
+  "fd8fea5dd839eb83": "Waiting for your confirmation in Chat.",
+  "9ef56cbb1b7ac744": ["Could not merge PR #", ["number"]],
+  "e9540e22ad17755c": ["Merge PR #", ["number"], "?"],
   "af5fa1f1026c6064": [
     "Browser ·",
     " ",
@@ -23245,7 +23258,7 @@
   "a1dc7fedbdc7d0e6": "Feedback",
   "7d612c304551caa1": "rerun",
   "3f225cccb28ff1cd": "paused",
-  "f0902ed41a97bf21": "Smoke run",
+  "8656cf13e035256d": "Testing run",
   "c5b97797cf85cbf8": "Actual · not run",
   "ac783948a1e5c605": "Actual · matches",
   "7234ead4687fa950": "Actual · differs",
@@ -23284,8 +23297,8 @@
       "v": "v"
     }
   ],
-  "69edf56248c846ca": [
-    "Smoke steps ",
+  "6942389ccb629e84": [
+    "Testing steps ",
     {
       "i": 1,
       "v": "v"
@@ -23296,8 +23309,8 @@
       "v": "v"
     }
   ],
-  "ca3e1818c166ad97": [
-    "Smoke ",
+  "74e3b98e9fa28f72": [
+    "Testing ",
     {
       "i": 1,
       "v": "v"
@@ -23327,7 +23340,7 @@
     },
     " steps"
   ],
-  "07ff71acb2b83dc4": "Your Chrome isn't connected. Smoke steps only run in your real Chrome.",
+  "e6b348c200214abd": "Your Chrome isn't connected. Testing steps only run in your real Chrome.",
   "48520532eb831593": [
     "Run ",
     {
@@ -23429,7 +23442,6 @@
   "95fa44cf8a008296": "Packet",
   "708fc486a8cae8c3": "Open in chat",
   "4e87e902dffe3485": "Run",
-  "7080158a5308bbb1": "Open coordinator",
   "8a4135435259f85f": {
     "t": "p",
     "i": 1,
@@ -23440,29 +23452,37 @@
     "i": 1,
     "c": "Loading the ticket…"
   },
+  "a5b002d6d0b2185f": "Coding",
   "88e57540fa5032df": ["Subtask of ", ["parent"]],
   "8ff24541a0c1c3aa": "13 Blocked",
   "48ce66f0879d9eaf": ["13 Blocked · ", ["reason"]],
   "f644984768bc72fc": ["Next: ", ["next"]],
   "a20913e5862301dd": "Parked questions",
-  "c0666655552f1124": "Deviation log",
-  "15c113272adb22db": "Next action",
-  "39aed903102d01b0": [
-    "Comments · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6d453743db680ffa": "Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client drafts.",
-  "aad1381c6c91c05a": [
-    "Handoff updated ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "669650bc2aa7bfc9": "Shipping gates",
+  "6b76aed521a09798": "Merge",
+  "21e96e2dbf166c84": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "into",
+    " ",
+    {
+      "t": "span",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ". Merging may deploy production on some projects."
+  ],
+  "a76a071c564dd82b": "Merged",
   "51d18c7c64700295": [
     ["position"],
     " of ",
@@ -23495,8 +23515,6 @@
   "bf1dad624c1aa432": "Comment to the client",
   "00be3924e675c1be": "Write to the client…",
   "1e918ad6fb33c8dc": "Visible to client",
-  "40929e8c086d5e8d": "Post",
-  "f68404e15c50cbd7": "Flowchart",
   "32b9a8aee18479fd": "Posting…",
   "c15280d061337dec": "Post",
   "741cb133e5da1d1e": "just now · Posted · Read back ✓",
@@ -23571,9 +23589,10 @@
   },
   "93849429f2f9c36d": "Scope, spec, plan, coding-start confirmation",
   "fa27ade9e10e0db9": "Units, tests, council",
-  "c5deb022be4e5233": "Smoke, sign-off, PR, deploy, prod smoke",
+  "5c14b3ba4ee47877": "Testing, sign-off, PR, deploy, production testing",
   "79ebf44dd5ccdc02": "Blocked on you",
   "d60b6b409d88cae5": "Merged",
+  "227c63e074be5510": "Deployed",
   "bd0e898755773512": "Coding",
   "225beca6f100014b": "Done",
   "717fac18f45bb136": ["Parked · ", ["count"]],
@@ -23592,6 +23611,9 @@
     "i": 1,
     "c": "No units have run for this ticket yet."
   },
+  "7cc69d17975f5220": ["Could not open ", ["code"]],
+  "b72e8f72cbb9e9b3": "Start",
+  "bc8fe7bd9e8e2366": [["action"], " ", ["code"]],
   "2e8dbe46115e0eb0": [["day"], " · offline, showing list from ", ["time"]],
   "87798404510b7423": [["day"], " · offline"],
   "83af2f3855b43a66": [["day"], " · nothing planned in invoyer.cloud"],
@@ -23690,6 +23712,7 @@
   "2ff275483f2aa51d": "A run passes only when you answered Pass on every planned step of the current tree. Runs left half-way stay listed here instead of getting lost.",
   "3ac8ed47fe50bd34": "Title",
   "5692b3d251f7d53a": "Stage",
+  "6e72b92e66f4b7a5": "Coordinator",
   "b2279a731bf8d2c4": "No severity",
   "d21201ec02af9f4c": {
     "t": "Plural",
@@ -23718,6 +23741,7 @@
       "t": "p"
     }
   },
+  "99ec64e6f176e9c3": "unconfirmed?",
   "2c2b24a14425fd39": "Nothing waits on you",
   "ac4841a5b75928fb": [
     [
@@ -23854,7 +23878,7 @@
   ],
   "02efb1f243cbcd64": "Title · why",
   "e513dbb150bb089b": ["Queue ", ["code"]],
-  "1951d449b762585a": "Started tickets run units one at a time, each on its own branch. Nothing is written to Invoyer until you click.",
+  "be3d06ab2737a294": "Units in their own worktree run in parallel. Nothing is written to Invoyer until you click.",
   "53e315bf7491a61d": "Started from the queue since yesterday",
   "ef78fde98cef6e0f": "Nothing started from the queue.",
   "dd08e7ed20bd005f": [["running"], " running · test lock held"],
@@ -23907,7 +23931,7 @@
   "aa271502272234ea": "No session matches.",
   "493938a7cedece63": "Opening a result jumps to that session. Type at least two characters.",
   "7e5266217ad20d6f": [["coordinators"], " active coordinators · ", ["units"], " units"],
-  "6b68c9611dfcff4c": "Units move by themselves: working, parked, done, merged. One unit works at a time per ticket.",
+  "82a46779e7cfdb55": "Units move by themselves: working, parked, done, merged. Units in their own worktree run in parallel.",
   "d37a6664c9fdf5fc": "Which tickets",
   "15c09c2beda4ce5c": ["Active ", ["count"]],
   "e3043822ccf7462f": ["Book ", ["hours"], "h"],
@@ -23934,13 +23958,13 @@
   "f3e83d6ae3b9c2a4": "Answer a question",
   "9a199db0085aec8a": [["count"], " parked questions"],
   "624d9c2b83b25f74": "Push waits for your click",
-  "f0afd554f0fc2d68": "Production smoke passed · confirm it",
-  "a016e047b2d134c9": "Smoke passed · confirm to unlock push",
+  "1589c02f35652312": "Production testing passed · confirm it",
+  "7a9a043fe7c9e2b8": "Testing passed · confirm to unlock push",
   "c6b0c532ad93a84b": "Open to confirm",
   "bbd9404bf6df210e": "Invoyer is not connected",
   "874ddbd699c6c635": "Chrome not connected",
   "10d503bd48f6f8c6": "Tickets, stages and time entries wait for it",
-  "a5c966fe9e1e3fdf": "Smoke runs and 1Password fills wait for the Harness extension",
+  "f6d5479f10859612": "Testing runs and 1Password fills wait for the Resolver extension",
   "acb88a0c04310e74": "Merged branch can be deleted",
   "c4c50756a5b9deda": "Ask in chat",
   "e597cb4cef5b6f48": "Pull request waits for your review",
@@ -24094,7 +24118,7 @@
   "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
   "d87189f4efe88d9a": "Försök igen om en stund.",
   "cd54512f1e4f9f95": "Datorer som väntar på att ansluta",
-  "4c8dd63b3bbed90d": [
+  "32d7de37d6429039": [
     "Rapporterat: ",
     {
       "i": 1,
@@ -24105,7 +24129,7 @@
       "i": 2,
       "v": "v"
     },
-    ", Harness ",
+    ", Resolver ",
     {
       "i": 3,
       "v": "v"
@@ -24144,12 +24168,12 @@
   "b71568956ab7ff02": ["Fäst ", ["label"]],
   "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],
   "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
-  "48230567ef67d86b": ["Harness på ", ["host"], " tog inte emot den här enhetens inloggning"],
+  "dc8baf83189a5ce9": ["Resolver på ", ["host"], " tog inte emot den här enhetens inloggning"],
   "96b19540d3b0d48b": "T3 Connect avvisade den här enhetens inloggningsbevis",
-  "bbb53d5f1179af1e": ["Harness på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
+  "d94e88f045fd8b13": ["Resolver på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
-  "be82b147b89d04bb": ["Harness på ", ["host"], " godtog inte den här enheten"],
-  "458ea02ff39a9669": ["Harness på ", ["host"], " svarade inte"],
+  "db7a83277cd79570": ["Resolver på ", ["host"], " godtog inte den här enheten"],
+  "56a97b5e0561e1e8": ["Resolver på ", ["host"], " svarade inte"],
   "f121312ffb55e385": [
     "Den här enhetens session på ",
     ["host"],
@@ -24201,8 +24225,8 @@
     ["host"],
     " som ger de behörigheter som behövs."
   ],
-  "13e9e63d4fbd1e85": [
-    "Harness på ",
+  "6b197646544ea817": [
+    "Resolver på ",
     ["host"],
     " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från T3 Connect och logga in igen."
   ],
@@ -24211,7 +24235,7 @@
   "3db2fe8775c0c11c": "Miljösessionen har återkallats.",
   "dfed99393c514126": "Den här miljösessionen har gått ut. Uppdatera sidan eller parkoppla den här enheten igen.",
   "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
-  "defe17d0fad0e703": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna Harness igen.",
+  "0340b620de38b343": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna Resolver igen.",
   "34bb5bc6948a02bf": [
     "Kunde inte läsa in aktivitet för ",
     [
@@ -24361,7 +24385,7 @@
   "a7ed9f047a895afc": "Hoppa över kodblock vid uppläsning",
   "c4bc14284dfb850e": "Förhandsvisning",
   "327315889483ee44": "Spelar upp ett kort exempel med den valda talleverantören.",
-  "ff0cbd805781a06a": "Det här är Harness. Agentens svar är redo att läsas upp.",
+  "714845a12611c26d": "Det här är Resolver. Agentens svar är redo att läsas upp.",
   "95be9183d2878d55": "Stoppa förhandsvisningen",
   "92d17671e6a4dff8": "Spela upp förhandsvisning",
   "3b7e02db063aee0c": [
@@ -24399,7 +24423,7 @@
   "1ed563e1ec14a8ef": "Parkoppla adressen så att den fortsätter fungera utan T3 Connect. Värden listar enheten under Delning och åtkomst.",
   "621b9cb6cfa5b290": "Parkoppla direkt",
   "4d46008614db6682": "Anslut till den här miljön via T3 Connect innan du parkopplar direkt.",
-  "e3653cb8913e7afa": "Uppdatera Harness i den här miljön för att parkoppla direkt.",
+  "693fa47cb3bb03a7": "Uppdatera Resolver i den här miljön för att parkoppla direkt.",
   "392aee0f679754d8": "Du loggade ut från T3 Connect under parkopplingen.",
   "7277ba8fdbec9bf4": "parkopplad direkt",
   "cae9a2562d292fb2": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
@@ -24527,8 +24551,8 @@
   "36f90da0385c22bf": ["Ansluter till ", ["target"], "…"],
   "a225a064cdcfc41a": [["target"], " har inte godkänt den här enheten än."],
   "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
-  "08222896b5d04bd2": [["target"], " är inte online i Harness."],
-  "ef053b9793b94ca7": "Starta Harness där och återanslut sedan för att länka utan parkopplingskod.",
+  "6e248bb7fc0484b4": [["target"], " är inte online i Resolver."],
+  "18e010c44211c8fc": "Starta Resolver där och återanslut sedan för att länka utan parkopplingskod.",
   "fa895ba7c209a3e5": [
     "Din session på ",
     {
@@ -24884,7 +24908,7 @@
     ]
   ],
   "c9dfe145a351c5d0": "Hemskärmswidget",
-  "03d2a96411dd5de8": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av Harness-appen för telefonen kan lägga till den här widgeten.",
+  "bd6a39522fa33e20": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av Resolver-appen för telefonen kan lägga till den här widgeten.",
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [

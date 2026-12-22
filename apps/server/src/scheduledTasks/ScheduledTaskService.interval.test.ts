@@ -215,7 +215,7 @@ it.effect("keeps a one-time task due when an edited-out gate skips the run", () 
   }),
 );
 
-it.effect("under Harness, runs a timed task only while the owner's seal covers it", () =>
+it.effect("under Resolver, runs a timed task only while the owner's seal covers it", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
     const sealed = yield* Ref.make(false);

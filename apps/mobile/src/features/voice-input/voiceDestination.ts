@@ -98,7 +98,7 @@ export function decodeRecording(uri: string) {
   if (!native?.decodeRecording)
     throw new VoiceTranscriptionError({
       code: "unavailable",
-      ...translatableMessage(msg("Update Harness to transcribe on an environment.")),
+      ...translatableMessage(msg("Update Resolver to transcribe on an environment.")),
     });
   return native.decodeRecording(uri);
 }

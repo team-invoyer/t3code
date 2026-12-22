@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -169,6 +170,105 @@ describe("UnitBoard", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("worktree units of one ticket run side by side and hold no folder", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const inWorktree = (id: string) => ({ ...unit(id), worktree: true });
+      assert.strictEqual(yield* board.request(inWorktree("w1")), "started");
+      assert.strictEqual(yield* board.request(inWorktree("w2")), "started");
+      assert.strictEqual(yield* board.request(inWorktree("w1")), "running");
+      // A shared unit of the same folder is not held up by them.
+      assert.strictEqual(yield* board.request(unit("s1")), "started");
+      assert.strictEqual(yield* board.request(unit("s2")), "queued");
+      assert.strictEqual(yield* board.request(inWorktree("w3")), "started");
+
+      // A worktree unit ending starts nothing of the folder; its questions stay its own.
+      yield* board.ended({ id: "w1", end: "completed", report: "Parked questions:\n1. CSV?" });
+      assert.deepStrictEqual(recorded.launched, []);
+      yield* board.ended({ id: "s1", end: "completed", report: "Done." });
+      assert.deepStrictEqual(
+        recorded.launched.map((entry) => entry.id),
+        ["s2"],
+      );
+      const [ticket] = yield* board.board();
+      assert.deepStrictEqual(ticket?.units.find((entry) => entry.id === "w1")?.parked, ["CSV?"]);
+      assert.deepStrictEqual(ticket?.units.find((entry) => entry.id === "w2")?.parked, []);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a sent message works an ended unit again; archiving ends it, questions kept", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request({ ...unit("w1"), worktree: true });
+      yield* board.ended({
+        id: "w1",
+        end: "completed",
+        report: "Parked questions:\n1. CSV?",
+        threadId: "thread-w1",
+      });
+      yield* board.answerParked("INVR-595");
+      const notified = recorded.notified.length;
+      yield* board.threadResumed("thread-w1");
+      assert.strictEqual((yield* board.records())[0]?.state, "working");
+      assert.strictEqual((yield* board.board())[0]?.units[0]?.column, "working");
+      yield* board.threadArchived("thread-w1");
+      const [record] = yield* board.records();
+      assert.strictEqual(record?.state, "ended");
+      // The answered question is not asked again.
+      assert.deepStrictEqual(record?.parked, []);
+      assert.strictEqual(recorded.notified.length, notified);
+      // Another thread's archive changes nothing.
+      yield* board.threadResumed("thread-other");
+      assert.strictEqual((yield* board.records())[0]?.state, "ended");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a resumed unit ends on its follow-up task and asks only new questions", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      yield* board.request({ ...unit("w1"), worktree: true });
+      yield* board.ended({
+        id: "w1",
+        end: "completed",
+        report: "Parked questions:\n1. CSV?",
+        threadId: "thread-w1",
+      });
+      assert.lengthOf(recorded.notified, 1);
+      yield* board.answerParked("INVR-595");
+      yield* board.threadResumed("thread-w1");
+      // The follow-up task has its own brief, so it ends under another id, on the same thread.
+      const followUp = {
+        id: "unit:follow-up",
+        end: "completed" as const,
+        report: "Parked questions:\n1. CSV?\n2. Which list?",
+        threadId: "thread-w1",
+      };
+      yield* board.ended(followUp);
+      const [record] = yield* board.records();
+      assert.strictEqual(record?.state, "ended");
+      assert.deepStrictEqual(record?.parked, ["Which list?"]);
+      assert.lengthOf(recorded.notified, 2);
+      assert.include(recorded.notified[1]?.body, "Which list?");
+      assert.notInclude(recorded.notified[1]?.body, "CSV?");
+
+      // After a restart the answered questions are still known.
+      const restarted = yield* Layer.build(
+        unitBoardLayer.pipe(
+          Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
+          Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
+        ),
+      ).pipe(Effect.map((context) => Context.get(context, UnitBoard)));
+      yield* restarted.answerParked("INVR-595");
+      yield* restarted.threadResumed("thread-w1");
+      yield* restarted.ended(followUp);
+      assert.deepStrictEqual((yield* restarted.records())[0]?.parked, []);
+      assert.lengthOf(recorded.notified, 2);
+    }).pipe(Effect.scoped, Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a unit asked for again under its id keeps its open parked questions", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
@@ -294,7 +394,7 @@ describe("reconcileWorking", () => {
         {
           unitId: idOf("Never delegated"),
           end: "cancelled",
-          report: "It never started: Harness restarted before it was delegated again.",
+          report: "It never started: Resolver restarted before it was delegated again.",
         },
       ]);
     }).pipe(Effect.provide(testLayer(recorded)));

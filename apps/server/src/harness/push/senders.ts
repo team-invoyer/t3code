@@ -41,7 +41,7 @@ export const pushAlert = (
   },
 ): PushAlert => ({
   kind,
-  title: clip(input.title === "" ? (input.ticket ?? "Harness") : input.title),
+  title: clip(input.title === "" ? (input.ticket ?? "Resolver") : input.title),
   ticket: input.ticket,
   threadId: input.threadId,
 });

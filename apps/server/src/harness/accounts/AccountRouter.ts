@@ -129,7 +129,7 @@ export class AccountStoreError extends Schema.TaggedError<AccountStoreError>()(
   { operation: Schema.String, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Harness account store ${this.operation} failed: ${this.detail}.`;
+    return `Resolver account store ${this.operation} failed: ${this.detail}.`;
   }
 }
 

@@ -546,7 +546,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
           (cause) =>
             new AcpRegistryOperationError({
               reason: "probe_failed",
-              message: "Could not prepare temporary history for the DeepSeek Harness probe.",
+              message: "Could not prepare temporary history for the DeepSeek Resolver probe.",
               cause,
             }),
         ),

@@ -115,7 +115,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg`Update Harness on ${{ host: descriptor.label }} manually; it cannot update itself.`,
+          msg`Update Resolver on ${{ host: descriptor.label }} manually; it cannot update itself.`,
         ),
       });
     }
@@ -237,7 +237,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg`${{ host: descriptor.label }} did not come back on a compatible Harness version.`,
+          msg`${{ host: descriptor.label }} did not come back on a compatible Resolver version.`,
         ),
       });
     }

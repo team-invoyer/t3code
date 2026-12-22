@@ -1,3 +1,4 @@
+import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -10,12 +11,20 @@ export class HarnessEngineError extends Schema.TaggedError<HarnessEngineError>()
   { operation: Schema.String, detail: Schema.String },
 ) {
   override get message(): string {
-    return `Harness engine ${this.operation} failed: ${this.detail}.`;
+    return `Resolver engine ${this.operation} failed: ${this.detail}.`;
   }
 }
 
+/** The Waiting-on-you item a session's PushNotification raises; the owner's next turn there ends it. */
+export const pushNoticeTopic = (threadId: string) => `push:${threadId}`;
+
 /** Where an injected message came from; the gate tags it so it is never taken as the owner's. */
-export type InjectedKind = "continueAfterLimit" | "handoffRequest" | "scheduled" | "nightQueue";
+export type InjectedKind =
+  | "continueAfterLimit"
+  | "handoffRequest"
+  | "scheduled"
+  | "nightQueue"
+  | "ownerMerged";
 
 export interface QueuedUnit {
   readonly id: string;
@@ -68,6 +77,17 @@ export class HarnessEngine extends Context.Service<
       readonly folder: string;
       readonly unattended: boolean;
     }) => Run<string>;
+    /** Each ticket's open coordinator: its newest unarchived root session. */
+    readonly ticketCoordinators: () => Run<ReadonlyArray<HarnessTicketCoordinator>>;
+    /**
+     * The ticket's open coordinator (`reopened`), else a new owner session as
+     * `startTicketSession` starts one. Serialised per ticket, so two clicks never start two.
+     */
+    readonly continueTicketSession: (input: {
+      readonly code: string;
+      readonly title: string;
+      readonly folder: string;
+    }) => Run<{ readonly threadId: string; readonly reopened: boolean }>;
     /** Lists the item under Waiting on you; it never goes into a thread. */
     readonly notifyOwner: (item: WaitingItem) => Run;
     /** The item's wait is over: it leaves Waiting on you. */

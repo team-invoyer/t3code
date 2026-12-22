@@ -21,7 +21,7 @@ const NAV_ROWS = [
   "Tickets",
   "Projects",
   "Sessions",
-  "Smoke runs",
+  "Testing runs",
   "Council",
   "Accounts & usage",
   "1 · Brainstorm",
@@ -47,7 +47,7 @@ function currentRows(container: HTMLElement) {
   );
 }
 
-describe("Harness shell", () => {
+describe("Resolver shell", () => {
   it("marks Settings with a warning dot only while an MCP server failed to start", async () => {
     for (const failed of [true, false]) {
       const registry = AtomRegistry.make({
@@ -66,7 +66,7 @@ describe("Harness shell", () => {
 
   it("renders every nav row and follows the route with the active row", async () => {
     await using screen = await render(<HarnessSidebar />, { router: "/sessions" });
-    const nav = page.getByRole("navigation", { name: "Harness" });
+    const nav = page.getByRole("navigation", { name: "Resolver" });
     await expect.element(nav).toBeVisible();
     const rows = [...screen.container.querySelectorAll("[data-harness-nav]")].map(
       (row) => row.textContent,
@@ -91,6 +91,10 @@ describe("Harness shell", () => {
     await userEvent.click(nav.getByRole("link", { name: "Council", exact: true }));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/council"));
     expect(currentRows(screen.container)).toEqual(["Council"]);
+
+    await userEvent.click(nav.getByRole("link", { name: "2 · Coding" }));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/parts/coding"));
+    expect(currentRows(screen.container)).toEqual(["2 · Coding"]);
   });
 
   it("opens the command palette from the top bar search and its shortcut", async () => {
@@ -113,5 +117,18 @@ describe("Harness shell", () => {
 
     await userEvent.keyboard("{Control>}k{/Control}");
     await vi.waitFor(() => expect(useCommandPaletteStore.getState().open).toBe(true));
+  });
+
+  it("leaves the title bars undraggable in a browser", async () => {
+    await using screen = await render(
+      <>
+        <HarnessSidebar />
+        <HarnessTopBar title="Sessions" />
+      </>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Search" })).toBeVisible();
+    expect(screen.container.querySelector("[data-harness-topbar]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-harness-sidebar-title]")).not.toBeNull();
+    expect(screen.container.querySelector(".drag-region")).toBeNull();
   });
 });

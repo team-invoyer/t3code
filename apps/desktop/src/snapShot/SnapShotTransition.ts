@@ -114,7 +114,7 @@ function createWindow(
     resizable: false,
     show: false,
     skipTaskbar: true,
-    title: "Harness Snapshot Animation",
+    title: "Resolver Snapshot Animation",
     transparent: true,
     webPreferences: {
       backgroundThrottling: false,

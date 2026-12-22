@@ -77,6 +77,8 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
       sshUser: NodePath.join(root, "ssh"),
       sshSystem: NodePath.join(root, "etc-ssh"),
       home: root,
+      worktreesDir: "/nowhere/worktrees",
+      tempDir: "/tmp",
       logFile: NodePath.join(root, "gate-log.jsonl"),
     }),
   ).pipe(Layer.provide(Layer.mergeAll(memoryLedgerLayer, NodeServices.layer)));

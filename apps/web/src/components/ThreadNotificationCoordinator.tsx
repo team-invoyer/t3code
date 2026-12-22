@@ -46,6 +46,7 @@ import {
 } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
+import { notifyNewOwnerNotices, showOwnerNotification } from "./ccdOwnerNotification";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectSnapshots,
@@ -292,6 +293,36 @@ export function startThreadNotifications(
     }
   };
 
+  // A session's PushNotification, from any thread, open or not; sub-sessions included.
+  const raiseOwnerNotice = (
+    environmentId: EnvironmentId,
+    rawThread: OrchestrationV2ThreadShell,
+  ) => {
+    const notice = rawThread.latestOwnerNotice;
+    notifyNewOwnerNotices(
+      threadKey({ environmentId, threadId: rawThread.id }),
+      notice === undefined ? [] : [{ itemId: notice.id, message: notice.message }],
+      (message) => {
+        showOwnerNotification({
+          mode: getClientSettings().notificationMode,
+          title: rawThread.title,
+          body: message,
+          threadOnScreen:
+            activeThread().environmentId === environmentId &&
+            activeThread().threadId === rawThread.id,
+          onClick: () => {
+            const threadRef = { environmentId, threadId: rawThread.id };
+            if (revealThreadPopout(threadRef)) return;
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId, threadId: rawThread.id },
+            });
+          },
+        });
+      },
+    );
+  };
+
   const observeThreads = (
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
@@ -306,6 +337,7 @@ export function startThreadNotifications(
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
+      raiseOwnerNotice(environmentId, rawThread);
       if (
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },

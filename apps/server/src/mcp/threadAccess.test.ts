@@ -21,7 +21,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
-import { assertTargetWithinLimits, readThread } from "./threadAccess.ts";
+import { assertSendableThread, assertTargetWithinLimits, readThread } from "./threadAccess.ts";
 
 const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
 const claudeCode: McpInvocationContext.McpClientCaller = {
@@ -86,6 +86,33 @@ const readBare = (
     Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
     Effect.provide(makeThreadsLayer()),
   );
+
+// Harness `send_message`: `start_session` children are app-owned subagents created over MCP.
+it.effect(
+  "lets start_session children reach their parent and each other, not native subagents",
+  () =>
+    Effect.gen(function* () {
+      const parent = liveThreadShell(ThreadId.make("thread-coordinator"));
+      const child = (id: string, creationSource: "mcp" | "provider") => ({
+        ...liveThreadShell(ThreadId.make(id)),
+        creationSource,
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent" as const,
+        },
+      });
+      const a = child("thread-child-a", "mcp");
+      const b = child("thread-child-b", "mcp");
+      yield* assertSendableThread(parent, a.id);
+      yield* assertSendableThread(b, a.id);
+      yield* assertSendableThread(a, parent.id);
+      const native = yield* assertSendableThread(child("thread-native", "provider"), a.id).pipe(
+        Effect.flip,
+      );
+      expect(native.code).toBe("thread_not_sendable");
+    }),
+);
 
 it.effect("points a bare uuid at the mcp: thread it belongs to", () =>
   Effect.gen(function* () {

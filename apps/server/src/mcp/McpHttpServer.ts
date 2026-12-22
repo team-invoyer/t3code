@@ -128,6 +128,9 @@ import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import * as HarnessHandlers from "../harness/mcp/handlers.ts";
+import * as CcdHandlers from "../harness/ccd/handlers.ts";
+import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "../harness/ccd/tools.ts";
+import { CCD_MCP_HTTP_PATH, type CcdMcpServer } from "@t3tools/contracts/harnessCcd";
 import { HarnessToolkit } from "../harness/mcp/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
@@ -160,7 +163,7 @@ const unauthorized = (input: {
   return HttpServerResponse.jsonUnsafe(
     {
       error: "invalid_mcp_credential",
-      message: "A valid Harness MCP credential is required.",
+      message: "A valid Resolver MCP credential is required.",
     },
     {
       status: 401,
@@ -1734,7 +1737,7 @@ export const layerInProcessMcpServer = McpServer.middleware<{
 
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
-    name: "Harness",
+    name: "Resolver",
     version: packageJson.version,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
@@ -1834,7 +1837,7 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
     tool: new McpSchema.Tool({
       name: McpToolExposure.TOOL_CALL,
       description:
-        "Invoke any Harness MCP tool by exact name (find schemas with tool_search first).",
+        "Invoke any Resolver MCP tool by exact name (find schemas with tool_search first).",
       inputSchema: {
         type: "object",
         properties: {
@@ -2048,8 +2051,43 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
+/**
+ * One endpoint per Claude Code desktop server (`ccd_session`, ...), each its own MCP server
+ * listing only its tools, behind the same auth as /mcp. Fresh, so no registration is shared.
+ */
+const layerCcdTransport = <RA, RE, RR>(
+  server: CcdMcpServer,
+  registrations: Layer.Layer<RA, RE, RR>,
+) =>
+  Layer.fresh(
+    McpServer.layerHttp({
+      name: server,
+      version: packageJson.version,
+      path: `${CCD_MCP_HTTP_PATH}/${server}`,
+      protocols: mcpProtocols,
+      allowSessionTermination: true,
+      registrations: registrations.pipe(Layer.provide(ToolFailures.layer)),
+    }).pipe(Layer.provide(layerMcpAuthMiddleware)),
+  );
+
+export const layerCcd = Layer.mergeAll(
+  layerCcdTransport(
+    "ccd_session",
+    toolkitRegistration(CcdSessionToolkit, CcdHandlers.sessionLayer),
   ),
+  layerCcdTransport(
+    "ccd_session_mgmt",
+    toolkitRegistration(CcdSessionMgmtToolkit, CcdHandlers.sessionMgmtLayer),
+  ),
+  layerCcdTransport("ccd_turn", toolkitRegistration(CcdTurnToolkit, CcdHandlers.turnLayer)),
+);
+
+export const layer = Layer.mergeAll(
+  layerMcpTransport(
+    Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+      Layer.provide(ToolFailures.layer),
+    ),
+  ),
+  // /mcp's toolkit provides this layer too; one build shares it by reference.
+  layerCcd.pipe(Layer.provide(OrchestratorMcpService.layer)),
 );

@@ -53,7 +53,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>Harness</MessageAuthorHeading>
+        <MessageAuthorHeading>Resolver</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}
@@ -142,11 +142,24 @@ export function HomeWidgetTimelineRow() {
         </p>
         <p className="text-muted-foreground text-xs">
           <T>
-            Home Screen widgets aren't supported on this platform. The next version of the Harness
+            Home Screen widgets aren't supported on this platform. The next version of the Resolver
             phone app can add this widget.
           </T>
         </p>
       </div>
+    </div>
+  );
+}
+
+/** A chapter a Harness session marked with `mark_chapter`, as a separator in the thread. */
+export function ChapterTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "chapter" }> }) {
+  return (
+    <div className="flex items-center gap-3 px-1 py-1" role="separator" aria-label={row.title}>
+      <span className="h-px grow bg-border" />
+      <span className="max-w-2/3 truncate text-xs font-medium text-muted-foreground">
+        {row.title}
+      </span>
+      <span className="h-px grow bg-border" />
     </div>
   );
 }
@@ -161,7 +174,7 @@ export function SentMessageTimelineRow({
 
   return (
     <div className="min-w-0 px-1 py-0.5">
-      <MessageAuthorHeading>Harness</MessageAuthorHeading>
+      <MessageAuthorHeading>Resolver</MessageAuthorHeading>
       {/* Sent messages have no message id; citations name their turn item instead. */}
       <AssistantCitationSource
         messageId={MessageId.make(row.id)}

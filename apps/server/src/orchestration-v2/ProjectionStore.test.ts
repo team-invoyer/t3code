@@ -2224,6 +2224,82 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("SQL and memory shells carry the latest run's last owner notice only", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("owner-notice");
+    const initial = yield* store.getThreadProjection(threadId);
+    const at = initial.updatedAt;
+    const run = initial.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0]!;
+    const baseItem = initial.turnItems.find((item) => item.type === "command_execution")!;
+    let ordinal = 1_000;
+    const tool = (id: string, toolName: string, input: unknown) =>
+      store.apply({
+        id: EventId.make(`event:owner-notice:${id}`),
+        type: "turn-item.updated",
+        threadId,
+        runId: run.id,
+        driver,
+        occurredAt: at,
+        payload: {
+          ...baseItem,
+          providerThreadId: baseItem.providerThreadId ?? null,
+          providerTurnId: baseItem.providerTurnId ?? null,
+          nativeItemRef: null,
+          parentItemId: null,
+          id: TurnItemId.make(`item:owner-notice:${id}`),
+          runId: run.id,
+          ordinal: (ordinal += 1),
+          type: "dynamic_tool",
+          toolName,
+          input,
+          output: { ok: true },
+          status: "completed",
+          completedAt: at,
+        },
+      });
+    const notices = Effect.fnUntraced(function* () {
+      const fromGet = yield* store.getThreadShell(threadId);
+      const fromSnapshot = (yield* store.getShellSnapshot()).threads.find(
+        (row) => row.id === threadId,
+      );
+      const fromMemory = ProjectionStore.threadShellFromProjection(
+        yield* store.getThreadProjection(threadId),
+      );
+      return [fromGet, fromSnapshot, fromMemory].map((shell) =>
+        shell?.latestOwnerNotice === undefined
+          ? null
+          : { id: shell.latestOwnerNotice.id, message: shell.latestOwnerNotice.message },
+      );
+    });
+
+    assert.deepEqual(yield* notices(), [null, null, null]);
+    yield* tool("first", "mcp__ccd_session__PushNotification", { message: "Ready for Part 3" });
+    yield* tool("other", "mcp__t3__send_to_user", { message: "not a notice" });
+    yield* tool("second", "mcp__ccd_session__PushNotification", {
+      message: "x".repeat(400),
+    });
+    const second = { id: "item:owner-notice:second", message: "x".repeat(300) };
+    assert.deepEqual(yield* notices(), [second, second, second]);
+
+    // A newer run presents its own items: the older notice was raised already.
+    yield* store.apply({
+      id: EventId.make("event:owner-notice:next-run"),
+      type: "run.created",
+      threadId,
+      occurredAt: at,
+      payload: {
+        ...run,
+        id: RunId.make("run:owner-notice:next"),
+        ordinal: run.ordinal + 1,
+        status: "running",
+        completedAt: null,
+      },
+    });
+    assert.deepEqual(yield* notices(), [null, null, null]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 const addOrphanedRecoveryCandidate = Effect.fn("addOrphanedRecoveryCandidate")(function* (
   suffix: string,
 ) {
@@ -9466,7 +9542,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect.each([
-    ["Harness's idle compaction", "agent", "server", undefined, true, "/compact"],
+    ["Resolver's idle compaction", "agent", "server", undefined, true, "/compact"],
     ["compacting on return", "user", "web", "onReturn", true, "/compact"],
     ["a typed /compact", "user", "mobile", undefined, false, "/compact"],
   ] as const)(

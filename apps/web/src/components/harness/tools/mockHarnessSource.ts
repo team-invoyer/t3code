@@ -121,7 +121,13 @@ export const mockHarnessSource: HarnessSource = {
     }),
   runningSession: (code) =>
     Promise.resolve(code.toUpperCase() === "BRC-118" ? "thread-brc-118" : null),
-  startSession: (code) => Promise.resolve({ threadId: `thread-${code.toLowerCase()}` }),
+  continueSession: (code) =>
+    Promise.resolve({
+      threadId: `thread-${code.toLowerCase()}`,
+      reopened: code.toUpperCase() === "BRC-118",
+    }),
+  coordinators: () =>
+    Promise.resolve([{ code: "BRC-118", threadId: "thread-brc-118", state: "working" }]),
   openSession: () => {},
 
   projects: () =>
@@ -317,7 +323,7 @@ export const mockHarnessSource: HarnessSource = {
       },
       {
         taskId: "s2",
-        title: "Weekly smoke of checkout",
+        title: "Weekly testing of checkout",
         prompt:
           "Open https://staging.kasdar.lt/checkout with headless Playwright. Add the test product to the cart, go to the payment step and stop before paying. Report each step as PASS or FAIL with a screenshot. Change no data and send no e-mail.",
         enabled: false,

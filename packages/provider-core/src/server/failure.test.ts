@@ -10,6 +10,7 @@ import {
   ProviderTurnId,
   RunId,
   ThreadId,
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -112,7 +113,7 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
     new ProviderSetupError({
       instanceId: ProviderInstanceId.make("codex"),
       operation: "runtime",
-      detail: "Codex 0.144.3 does not work with this Harness release.",
+      detail: "Codex 0.144.3 does not work with this Resolver release.",
     }),
   ]) {
     const cause = new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -134,6 +135,27 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
     }).message,
     unanswered.message,
   );
+});
+
+it("names the unapproved Claude settings, not a generic start failure", () => {
+  const pending = {
+    _tag: "HarnessSettingsPending",
+    message:
+      "The owner has not approved the Claude settings in /work/app (.claude/settings.local.json). The session waits in Waiting on you.",
+  };
+  const failure = makeProviderFailure({
+    cause: Cause.fail(
+      new ProviderAdapter.ProviderAdapterTurnStartError({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        threadId: ThreadId.make("thread:settings"),
+        providerThreadId: ProviderThreadId.make("provider-thread:settings"),
+        runId: RunId.make("run:settings"),
+        cause: { _tag: "ClaudeAgentSdkQueryRunnerError", cause: pending },
+      }),
+    ),
+  });
+  assert.equal(failure.message, pending.message);
+  assert.equal(failure.code, HARNESS_SETTINGS_PENDING_ERROR_CODE);
 });
 
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {

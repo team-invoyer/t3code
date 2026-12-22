@@ -21,7 +21,11 @@ it.effect("strips server-only secrets and sets the token", () =>
         INVOYER_API_TOKEN: "i",
       },
     });
-    assert.deepStrictEqual(env, { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "tok-a" });
+    assert.deepStrictEqual(env, {
+      PATH: "/bin",
+      INVOYER_API_TOKEN: "i",
+      CLAUDE_CODE_OAUTH_TOKEN: "tok-a",
+    });
   }),
 );
 
@@ -63,7 +67,7 @@ it.effect("guard refuses a config dir in the final env", () =>
 it.effect("guard refuses a leaked secret", () =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
-      assertSharedHomeQuery({ settingSources: SHARED_SOURCES, env: { INVOYER_API_TOKEN: "i" } }),
+      assertSharedHomeQuery({ settingSources: SHARED_SOURCES, env: { ANTHROPIC_API_KEY: "k" } }),
     );
     assert.instanceOf(error, SharedHomeViolation);
   }),

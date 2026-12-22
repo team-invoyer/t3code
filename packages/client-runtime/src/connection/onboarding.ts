@@ -304,7 +304,7 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
       }
       if (!supportsDirectPairing(prepared.descriptor)) {
         return yield* directPairingError(
-          msg("Update Harness on this environment to pair directly."),
+          msg("Update Resolver on this environment to pair directly."),
         );
       }
       return yield* executeConnectedEnvironmentHttpRequest({

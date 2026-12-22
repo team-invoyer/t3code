@@ -39,6 +39,10 @@ import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 
 import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
+import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
+import { PullRequestSyncReactor } from "../orchestration-v2/PullRequestSyncReactor.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -997,7 +1001,17 @@ it.effect(
       const handlers = ticketRpcHandlers({
         sessionId: "owner",
         scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope],
-      }).pipe(Layer.provide(TicketService.layer.pipe(Layer.provide(Layer.merge(http, host)))));
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            TicketService.layer.pipe(Layer.provide(Layer.merge(http, host))),
+            Layer.succeed(ThreadManagementService, {} as never),
+            Layer.succeed(PullRequestService.PullRequestService, {} as never),
+            Layer.succeed(HarnessEngine, {} as never),
+            Layer.succeed(PullRequestSyncReactor, {} as never),
+          ),
+        ),
+      );
       const comment = { code: "INVR-595", text: "Ready for review." };
 
       const reader = yield* RpcTest.makeClient(group).pipe(
@@ -1005,6 +1019,15 @@ it.effect(
       );
       expect(
         yield* reader[TICKET_WS_METHODS.ticketsPostComment](comment).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+      expect(
+        yield* reader[TICKET_WS_METHODS.ticketsMergePullRequest]({
+          code: "INVR-595",
+          threadId: "thread-1",
+        }).pipe(Effect.flip),
       ).toMatchObject({
         _tag: "EnvironmentAuthorizationError",
         requiredPermission: AuthAccessWriteScope,

@@ -81,7 +81,7 @@ export function NewProjectScreen() {
           </select>
         </div>
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-label-secondary">{gt`Name in Harness`}</span>
+          <span className="text-xs font-medium text-label-secondary">{gt`Name in Resolver`}</span>
           <div className={`${FIELD} border-input text-label-primary`}>{chosen?.name}</div>
           <p className="text-xs text-label-tertiary">{gt`Filled from Invoyer.`}</p>
         </div>

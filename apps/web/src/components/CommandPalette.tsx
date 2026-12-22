@@ -1634,7 +1634,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:triage",
       searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
       title: gt`Triage an issue`,
-      description: gt`An agent investigates a Harness problem and helps file an issue`,
+      description: gt`An agent investigates a Resolver problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
@@ -2048,7 +2048,7 @@ function OpenCommandPaletteDialog(props: {
       "openclaw",
       "hermes",
     ],
-    title: gt`Use Harness in another app (MCP)`,
+    title: gt`Use Resolver in another app (MCP)`,
     icon: <PlugIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       openUseInAnotherApp(
@@ -2158,7 +2158,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const rootGroups = [
-    { value: "harness", label: gt`Harness`, items: harness.items },
+    { value: "harness", label: gt`Resolver`, items: harness.items },
     ...buildRootGroups({ actionItems, recentThreadItems }, messages),
   ];
   const sourceSelectionViewValue =

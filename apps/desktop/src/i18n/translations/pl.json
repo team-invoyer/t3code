@@ -1,5 +1,5 @@
 {
-  "b27a04c6de933852": "Nie udało się uruchomić Harness",
+  "97699e006131f63a": "Nie udało się uruchomić Resolver",
   "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
   "0ce4afa127b42905": [
@@ -17,7 +17,7 @@
     ["requestedApp"],
     " samodzielnie."
   ],
-  "af9c218c3b29878b": "Podaj główny adres URL działającego serwera deweloperskiego Harness na tym urządzeniu, w sieci LAN lub w sieci Tailscale.",
+  "c84024f42ae21600": "Podaj główny adres URL działającego serwera deweloperskiego Resolver na tym urządzeniu, w sieci LAN lub w sieci Tailscale.",
   "be9c862bf6362cf6": "Podaj pełną ścieżkę do folderu kompilacji z plikiem index.html.",
   "2fcf62b16083c240": "Nie udało się zapisać wyboru interfejsu",
   "e65bbe9fcd576a10": "OK",
@@ -28,31 +28,31 @@
   "c94fd55a1205c79a": ["Pobieranie wersji ", ["version"], " (", ["percent"], "%)."],
   "542df728e6d87def": "Sprawdź dostępne aktualizacje na stronie wydań.",
   "c53bda742e62e95f": "Otwórz stronę wydań",
-  "7df22b657b6b8025": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie Harness. Przekaż poniższe szczegóły administratorowi IT.",
+  "8abb58597c01102d": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie Resolver. Przekaż poniższe szczegóły administratorowi IT.",
   "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
   "36376190a4b2e0fa": "Zakończ",
   "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
-  "6970a9e0586f27f3": "Ta wersja Harness nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
+  "235c3f5ef1723a6f": "Ta wersja Resolver nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
   "4b99117c06a10209": ["Wersja ", ["version"], ". Dzienniki: ", ["logDir"]],
-  "f55f76946d522ce7": [
+  "202a8be6593ff6b5": [
     "Wersja ",
     ["version"],
-    ". Harness spróbuje ponownie w tle. Dzienniki: ",
+    ". Resolver spróbuje ponownie w tle. Dzienniki: ",
     ["logDir"]
   ],
-  "2de08a377bcdd037": "Nie udało się uruchomić Harness",
+  "1bd7818d544d3305": "Nie udało się uruchomić Resolver",
   "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
-  "565008e3935aa603": "Przy tym uruchomieniu Harness użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
+  "1e7b11b6935433f6": "Przy tym uruchomieniu Resolver użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
-  "4bb2b08bd8ffa912": "Przechodzimy na backend Windows, aby Harness mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
-  "c89e0adfd397204b": "Inny serwer Harness, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym T3 usługi. Następnie otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
-  "1e4962da645fe370": [
-    "Inny serwer Harness, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `",
+  "e88db3ec32a5d8b0": "Przechodzimy na backend Windows, aby Resolver mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
+  "6b6790e9d7985405": "Inny serwer Resolver, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym T3 usługi. Następnie otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
+  "4b5778c3a2cb802e": [
+    "Inny serwer Resolver, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `",
     ["flag"],
-    "`. Następnie otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "`. Następnie otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "c54e568b289af58e": [
-    "Usługa w tle Harness korzysta z tego katalogu domowego T3 (PID ",
+  "7b49b81d37139614": [
+    "Usługa w tle Resolver korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -60,32 +60,32 @@
     ["version"],
     "). Zatrzymaj ją poleceniem `",
     ["command"],
-    "`, a następnie otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "`, a następnie otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "4e05cc849be61875": [
-    "Usługa w tle Harness korzysta z tego katalogu domowego T3 (PID ",
+  "34bac9435d395f73": [
+    "Usługa w tle Resolver korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
     "). Zatrzymaj ją poleceniem `",
     ["command"],
-    "`, a następnie otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "`, a następnie otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "8708e72b61673057": [
-    "Inny serwer Harness (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
+  "e6d77df2ed2eee99": [
+    "Inny serwer Resolver (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", wersja ",
     ["version"],
-    "). Jeśli aplikacja Harness na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "). Jeśli aplikacja Resolver na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "311ecd18071e27b0": [
-    "Inny serwer Harness (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
+  "7b8368b284049c8f": [
+    "Inny serwer Resolver (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Jeśli aplikacja Harness na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Harness ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "). Jeśli aplikacja Resolver na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Resolver ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
   "8d0e24a49eef1cd1": "Sprawdź serwer deweloperski i spróbuj ponownie.",
   "84da4a267b180590": "Zbuduj aplikację webową do tego folderu. Okno przeładuje się, gdy pojawi się index.html.",
@@ -96,17 +96,17 @@
   "bec9cd92b8557fb9": "Skonfiguruj dostępność",
   "b4083a48aa3b4572": "Skonfiguruj pełny dostęp do dysku",
   "399c67c8d01fcfa7": "Zamknij pomocnika uprawnień",
-  "ffba569e8ac4bd7f": "↑ Przeciągnij Harness na powyższą listę",
-  "b0de25fe9988c320": "Przeciągnij Harness do Ustawień systemowych albo kliknij, aby pokazać go w Finderze",
+  "451bc99186d4b371": "↑ Przeciągnij Resolver na powyższą listę",
+  "e5326d80da9168d4": "Przeciągnij Resolver do Ustawień systemowych albo kliknij, aby pokazać go w Finderze",
   "8930286b4c6e67d8": "Tego certyfikatu nie wydał żaden zaufany urząd.",
   "fafa28a9a0c86ad8": "Ten certyfikat nie jest przeznaczony dla tego adresu.",
   "534feb3050ddeb82": "Ten certyfikat wygasł albo jeszcze nie obowiązuje.",
   "b5c3a0e2519a5be0": [["origin"], " chce korzystać z Twojej kamery i mikrofonu"],
   "b1ae3d5ae4066f18": [["origin"], " chce korzystać z Twojego mikrofonu"],
   "fae6dfa023d0a4a4": [["origin"], " chce korzystać z Twojej kamery"],
-  "8b99652296c21844": "macOS zablokował Harness możliwość korzystania z kamery i mikrofonu",
-  "93fb3d8c472ffb19": "macOS zablokował Harness możliwość korzystania z mikrofonu",
-  "c05e056c614c2435": "macOS zablokował Harness możliwość korzystania z kamery",
+  "30ba65dfd91523ee": "macOS zablokował Resolver możliwość korzystania z kamery i mikrofonu",
+  "a909059ebb0c1c5d": "macOS zablokował Resolver możliwość korzystania z mikrofonu",
+  "b997444e9a33e1b5": "macOS zablokował Resolver możliwość korzystania z kamery",
   "c345d00924a92be1": "Otwórz",
   "744985ab3a0d1e4e": "Anuluj",
   "7fbe6d61df6b59b8": ["Otworzyć ten link ", ["protocol"], "?"],
@@ -119,12 +119,12 @@
   "b6885e2f5a4dda1a": ["Odcisk: ", ["fingerprint"]],
   "adb80c5e0028772a": "Zaufaj, tylko jeśli wiesz, że ten certyfikat należy do tej witryny. Wyczyszczenie plików cookie tego profilu przeglądarki spowoduje utratę zaufania.",
   "08b5d738539b7463": ["Nie udało się oznaczyć certyfikatu dla ", ["host"], " jako zaufanego"],
-  "63575b71bf359898": "Harness nie mógł zapisać tej zgody, więc strona pozostaje zablokowana. Sprawdź, czy dysk nie jest pełny i czy folder danych umożliwia zapis, a następnie spróbuj ponownie.",
+  "6070e3aab7a362c2": "Resolver nie mógł zapisać tej zgody, więc strona pozostaje zablokowana. Sprawdź, czy dysk nie jest pełny i czy folder danych umożliwia zapis, a następnie spróbuj ponownie.",
   "68efd8afc5acda41": "Zezwól",
   "b99b41c2bbd45a69": "Zablokuj",
   "50f30c68d9047924": [["origin"], " chce poznać Twoją lokalizację"],
   "d2531b5fc19c58b3": [["origin"], " chce zobaczyć tekst i obrazy skopiowane do schowka"],
-  "d2ed4543e03b39ef": "Zezwól Harness w Ustawieniach systemowych › Prywatność i ochrona, a następnie uruchom Harness ponownie.",
+  "eb81c0317e79c5d6": "Zezwól Resolver w Ustawieniach systemowych › Prywatność i ochrona, a następnie uruchom Resolver ponownie.",
   "3dc72d36f773ee32": "Opuść",
   "21da1557b49dac2b": "Zostań",
   "91e43e48467582a4": "Opuścić tę stronę?",
@@ -137,19 +137,19 @@
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stabilna",
   "401d077e95c45668": "Masz najnowszą wersję!",
-  "dea1f1ea06aa7416": ["Harness ", ["version"], " to obecnie najnowsza dostępna wersja."],
+  "6565a638f4d69d0a": ["Resolver ", ["version"], " to obecnie najnowsza dostępna wersja."],
   "bc180ba81f137d59": "Dostępna aktualizacja",
-  "4c649e17f0c0fccf": "Dostępna jest nowa wersja Harness.",
-  "51c67157ddb9769f": ["Korzystasz z Harness ", ["version"], "."],
+  "66fd24dbc1f18903": "Dostępna jest nowa wersja Resolver.",
+  "a8b52360bdc9329f": ["Korzystasz z Resolver ", ["version"], "."],
   "716c7a6c7bba40ad": "Pobierz",
   "e821adbeb7085e2f": "Później",
   "6b1b0f96f8c91702": "Pobieranie aktualizacji",
-  "c21ffe4853652ea4": "Nowa wersja Harness już się pobiera.",
-  "07127370871783c3": ["Harness ", ["version"], " już się pobiera."],
+  "c504ffa47f9916ab": "Nowa wersja Resolver już się pobiera.",
+  "d10c6ec1f97776e2": ["Resolver ", ["version"], " już się pobiera."],
   "e53efea34895f488": "Aktualizacja gotowa",
-  "f66f95496f225fbd": "Nowa wersja Harness jest gotowa do instalacji.",
-  "254ce89daafe75cc": ["Harness ", ["version"], " jest gotowy do instalacji."],
-  "56d15c4299253c02": "Harness uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
+  "4d874432a473fbd0": "Nowa wersja Resolver jest gotowa do instalacji.",
+  "79f05b92f5451892": ["Resolver ", ["version"], " jest gotowy do instalacji."],
+  "6550a892d55b066c": "Resolver uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
   "2a756fa33474e953": "Uruchom ponownie",
   "ff98238d55935e08": "Nie udało się sprawdzić aktualizacji",
   "fd5639b545281ae6": "Nie można sprawdzić aktualizacji.",
@@ -210,7 +210,7 @@
   "212f81a832f97856": "Umieść wszystkie na wierzchu",
   "b6cdad5a66a21f36": "Pomoc",
   "cfbdf75fdb0c8102": "Własny interfejs",
-  "7a315ae558288127": "Harness wczyta ten interfejs przy uruchomieniu. W każdej chwili możesz wrócić do wbudowanego interfejsu w menu Widok.",
+  "1fd7f16613a5fe5d": "Resolver wczyta ten interfejs przy uruchomieniu. W każdej chwili możesz wrócić do wbudowanego interfejsu w menu Widok.",
   "8186594f19285dea": "Adres URL serwera deweloperskiego lub folder kompilacji",
   "d0e24bc088b596e9": "Przeglądaj…",
   "823f1de841139edb": "Używaj tylko zaufanego kodu.",
@@ -230,7 +230,7 @@
   "a99041bf11de0677": "Konfiguracja pulpitu",
   "4188ef53a7b02ef1": "Obrazy",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
-  "49484b55f55eedc4": ["Dostępny jest Harness ", ["version"], "."],
+  "b3fdeee96f38b953": ["Dostępny jest Resolver ", ["version"], "."],
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania"
 }

@@ -15,6 +15,8 @@ import { ServerConfig } from "../../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as Keychain from "../accounts/keychain.ts";
+import { confinable, confined, type WorkRoots } from "./confined.ts";
+import { changesOutside, fileOutside } from "./outside.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 import {
   OWNER_SECRET,
@@ -27,15 +29,24 @@ import * as SshConfig from "./sshConfig.ts";
 
 /** Said to an agent that tries to work in a git worktree, whichever tool it uses for it. */
 export const NO_WORKSPACE =
-  "This app works on a git branch in the project folder, not in a worktree or any second working folder. Commit or stash here and switch branch; if the changes here are not yours, ask the owner.";
+  "This app works on a git branch in the project folder. Do not make a worktree or a second working folder yourself: a sub-session in its own worktree comes only from mcp__ccd_session__start_session. Commit or stash here and switch branch; if the changes here are not yours, ask the owner.";
+/** T3's tool that moves a thread into a new worktree, outside the units board. */
+const WORKTREE_HANDOFF_TOOL = "mcp__t3-code__t3_worktree_handoff";
+/** T3's merge tool; merging may deploy production, so only the owner's Merge click merges. */
+const PULL_REQUEST_MERGE_TOOL = "mcp__t3-code__pull_request_merge";
+export const OWNER_MERGE_ONLY =
+  "Only the owner merges, with the Merge button in the session. Tell the owner the pull request is ready to merge.";
+const WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 /** The tools that read or write a file by path; none may touch the owner's secrets. */
-const FILE_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
+const FILE_TOOLS = ["Read", ...WRITE_TOOLS, "Grep", "Glob"];
 export const HOOK_MATCHER = [
   "Bash",
   "Monitor",
   "Agent",
   "Task",
   "EnterWorktree",
+  WORKTREE_HANDOFF_TOOL,
+  PULL_REQUEST_MERGE_TOOL,
   ...FILE_TOOLS,
 ].join("|");
 /** The hook's limit in the CLI; when a hook runs out of time the CLI may let the command through. */
@@ -43,6 +54,7 @@ export const HOOK_SECONDS = 3600;
 const PATIENCE_MS = 3590_000;
 const NO_ANSWER = "The owner did not answer in time, so the command was not run.";
 const LOG_ROWS = 200;
+const CONFINED = "It stays in the project, its worktrees and temp folders.";
 
 export type GateVerdict =
   | { readonly behavior: "allow" }
@@ -56,6 +68,8 @@ export interface GateQuestion {
   readonly hosts: ReadonlyArray<string>;
   /** Why the command is asked even on a trusted host. */
   readonly destructive: string | undefined;
+  /** What it changes outside the project, its worktrees and temp folders, or `UNKNOWN_TARGET`. */
+  readonly outside: string | undefined;
   /** Whether "allow for this session" may be offered: every host is named and its SSH configuration is plain. */
   readonly sessionAllowed: boolean;
 }
@@ -185,6 +199,10 @@ export class HarnessGate extends Context.Service<
       readonly threadId: string;
       readonly toolName: string;
       readonly toolInput: unknown;
+      /** The session's folder; work confined to it, its project's worktrees and temp is not asked. */
+      readonly cwd?: string | undefined;
+      /** Where its shell stands now, when that is not `cwd`. */
+      readonly shellCwd?: string | undefined;
       readonly ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>;
     }) => Effect.Effect<GateVerdict | undefined>;
     /** A new process of the session starts with no allowances. */
@@ -227,6 +245,13 @@ const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
 
+const writtenFile = (toolInput: unknown): string | undefined => {
+  if (toolInput === null || typeof toolInput !== "object") return undefined;
+  const { file_path, notebook_path } = toolInput as Record<string, unknown>;
+  const file = file_path ?? notebook_path;
+  return typeof file === "string" ? file : undefined;
+};
+
 const commandOf = (toolInput: unknown): unknown =>
   toolInput !== null && typeof toolInput === "object"
     ? (toolInput as Record<string, unknown>).command
@@ -238,6 +263,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   readonly home: string;
   /** Append-only gate log file; none keeps it in memory. */
   readonly logFile?: string;
+  /** Where sessions' worktrees live, one folder per project. */
+  readonly worktreesDir: string;
+  /** `$TMPDIR` as sessions see it. */
+  readonly tempDir: string;
 }) {
   const ledger = yield* GateLedger;
   // one read-modify-write of a ledger at a time, so no owner's mark is lost
@@ -319,9 +348,30 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     });
   });
 
+  const workRoots = (cwd: string, shellCwd = cwd): WorkRoots => {
+    const holds = (folder: string, inner: string) => {
+      const relative = path.relative(folder, inner);
+      return relative !== ".." && !relative.startsWith(`..${path.sep}`);
+    };
+    const folder = path.resolve(cwd);
+    const worktrees = path.resolve(input.worktreesDir);
+    const project =
+      folder !== worktrees && holds(worktrees, folder)
+        ? path.relative(worktrees, folder).split(path.sep)[0]!
+        : path.basename(folder);
+    return {
+      cwd: path.resolve(shellCwd),
+      // a folder that holds the home folder is no project
+      roots: holds(folder, input.home) ? [] : [folder, path.join(worktrees, project)],
+      tempDir: input.tempDir,
+      home: input.home,
+    };
+  };
+
   const request = Effect.fn("HarnessGate.request")(function* (
     threadId: string,
     command: string,
+    roots: WorkRoots | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
     const secret = secretCommandRefusal(command);
@@ -334,7 +384,14 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
     }
     const hits = gateHits(command);
+    const outside = roots === undefined ? undefined : changesOutside(command, roots);
+    if (outside !== undefined) return yield* askOwner(threadId, command, hits, outside, ask);
     if (hits.length === 0) return undefined;
+    // the owner's ruling: work that stays in the project, its worktrees and temp is not asked
+    if (roots !== undefined && confinable(hits) && confined(command, roots)) {
+      yield* record({ threadId, command, hosts: [], status: "auto_allowed", reason: CONFINED });
+      return { behavior: "allow" } satisfies GateVerdict;
+    }
     const pairs = pairsOf(hits);
     const reason = destructive(command);
     let allowed = readsGitOnly(command, hits);
@@ -349,13 +406,26 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       yield* record({ threadId, command, hosts, status: "auto_allowed", reason: null });
       return { behavior: "allow" } satisfies GateVerdict;
     }
+    return yield* askOwner(threadId, command, hits, undefined, ask);
+  });
+
+  const askOwner = Effect.fn("HarnessGate.askOwner")(function* (
+    threadId: string,
+    command: string,
+    hits: ReadonlyArray<GateHit>,
+    outside: string | undefined,
+    ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
+  ) {
+    const hosts = hostsOf(hits);
     const question: GateQuestion = {
       threadId,
       command,
       hits,
       hosts,
-      destructive: reason,
-      sessionAllowed: sessionAllowed(hits),
+      destructive: destructive(command),
+      outside,
+      // an allowance names servers, so it cannot cover a change on this Mac
+      sessionAllowed: outside === undefined && sessionAllowed(hits),
     };
     const answered = yield* ask(question).pipe(
       Effect.timeoutOption(PATIENCE_MS),
@@ -397,7 +467,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     if (answer.type === "session" && question.sessionAllowed) {
       const own = allows.get(threadId) ?? new Map<string, string>();
       const current = stamp();
-      for (const pair of pairs) own.set(pair, current);
+      for (const pair of pairsOf(hits)) own.set(pair, current);
       allows.set(threadId, own);
       yield* record({ threadId, command, hosts, status: "allowed_for_session", reason: null });
     } else {
@@ -410,11 +480,18 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     threadId,
     toolName,
     toolInput,
+    cwd,
+    shellCwd,
     ask,
   }: Parameters<HarnessGate["Service"]["preToolUse"]>[0]) {
     {
       // the app works on a branch in the project folder: no tool may open a second working folder
-      if (toolName === "EnterWorktree") return { behavior: "deny", reason: NO_WORKSPACE } as const;
+      if (toolName === "EnterWorktree" || toolName === WORKTREE_HANDOFF_TOOL) {
+        return { behavior: "deny", reason: NO_WORKSPACE } as const;
+      }
+      if (toolName === PULL_REQUEST_MERGE_TOOL) {
+        return { behavior: "deny", reason: OWNER_MERGE_ONLY } as const;
+      }
       if (toolName === "Agent" || toolName === "Task") {
         const isolation =
           toolInput !== null && typeof toolInput === "object"
@@ -426,7 +503,13 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       }
       if (FILE_TOOLS.includes(toolName)) {
         const secretPath = secretFilePath(toolInput, input.home, toolName === "Glob");
-        if (secretPath === undefined) return undefined;
+        if (secretPath === undefined) {
+          const file = WRITE_TOOLS.includes(toolName) ? writtenFile(toolInput) : undefined;
+          if (file === undefined || cwd === undefined) return undefined;
+          const outside = fileOutside(file, workRoots(cwd, shellCwd));
+          if (outside === undefined) return undefined;
+          return yield* askOwner(threadId, `${toolName} ${outside}`, [], outside, ask);
+        }
         yield* record({
           threadId,
           command: `${toolName} ${secretPath}`,
@@ -454,7 +537,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         yield* record({ threadId, command, hosts: [], status: "refused", reason: secret });
         return { behavior: "deny", reason: secret } as const;
       }
-      return yield* request(threadId, command, ask);
+      return yield* request(
+        threadId,
+        command,
+        cwd === undefined ? undefined : workRoots(cwd, shellCwd),
+        ask,
+      );
     }
   });
 
@@ -547,6 +635,8 @@ export const layer = Layer.effect(
       sshSystem: "/etc/ssh",
       home,
       logFile: path.join(config.stateDir, "harness-gate-log.jsonl"),
+      worktreesDir: config.worktreesDir,
+      tempDir: (yield* HostProcess.Environment).TMPDIR ?? "/tmp",
     });
   }),
 ).pipe(Layer.provide(keychainLedgerLayer));

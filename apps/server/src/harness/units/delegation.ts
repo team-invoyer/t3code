@@ -90,7 +90,7 @@ export const reconcileWorking = Effect.fn("HarnessUnits.reconcileWorking")(funct
         ? {
             unitId: unit.id,
             end: "cancelled",
-            report: "It never started: Harness restarted before it was delegated again.",
+            report: "It never started: Resolver restarted before it was delegated again.",
           }
         : {
             unitId: unit.id,
@@ -125,7 +125,7 @@ export const layerUnitEnds = Layer.effectDiscard(
     // Forked: ending a unit may launch the next, which waits for the engine to be bound.
     yield* forkParked(
       reconcileWorking(engine, atBoot).pipe(
-        Effect.catchCause((cause) => Effect.logError("Harness unit reconcile failed", cause)),
+        Effect.catchCause((cause) => Effect.logError("Resolver unit reconcile failed", cause)),
       ),
     );
     yield* forkParked(
@@ -138,14 +138,14 @@ export const layerUnitEnds = Layer.effectDiscard(
             .dropThread(event.payload.id)
             .pipe(
               Effect.catch((error) =>
-                Effect.logWarning("Harness placement not dropped", { error }),
+                Effect.logWarning("Resolver placement not dropped", { error }),
               ),
             );
         }
         const ended = endedUnit(event);
         return ended === null ? Effect.void : onUnitEnded(ended);
       }).pipe(
-        Effect.catchCause((cause) => Effect.logError("Harness unit-end watch stopped", cause)),
+        Effect.catchCause((cause) => Effect.logError("Resolver unit-end watch stopped", cause)),
       ),
     );
   }),

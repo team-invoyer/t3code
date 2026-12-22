@@ -2,6 +2,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 
 import { harnessNavIcons } from "./HarnessNavIcons";
@@ -103,21 +104,9 @@ function NavRow({
       : "text-label-primary hover:bg-secondary",
   );
   const ariaCurrent = active ? ("page" as const) : undefined;
-  const target = item.target;
-  return target.kind === "route" ? (
+  return (
     <Link
-      to={target.to}
-      activeOptions={{ exact: true }}
-      aria-current={ariaCurrent}
-      className={className}
-      data-harness-nav={item.id}
-    >
-      {content}
-    </Link>
-  ) : (
-    <Link
-      to="/soon/$screen"
-      params={{ screen: target.screen }}
+      to={item.target.to}
       activeOptions={{ exact: true }}
       aria-current={ariaCurrent}
       className={className}
@@ -181,11 +170,7 @@ function StatusCard({ status }: { readonly status: HarnessSidebarStatus }) {
             <div className="flex items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE[status.units.tone])} />
               <span className="grow text-label-primary">{status.units.text}</span>
-              <Link
-                to="/soon/$screen"
-                params={{ screen: "units" }}
-                className="text-accent-text hover:underline"
-              >
+              <Link to="/units" className="text-accent-text hover:underline">
                 {gt({ context: "verb, opens the units board" })`Open`}
               </Link>
             </div>
@@ -254,63 +239,53 @@ export function HarnessSidebar({
   const pathname = useLocation({ select: (location) => location.pathname });
   const activeId = resolveActiveHarnessNavId(pathname);
   return (
-    <nav
-      aria-label={gt`Harness`}
-      className="m-2.5 me-0 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-harness-panel border border-card bg-muted px-2 pt-3 pb-2 text-xs text-label-primary antialiased"
-      data-harness-sidebar=""
-    >
-      {titlebarInset ? <div className="drag-region h-6 shrink-0" /> : null}
-      <div className="flex items-center gap-2.5 px-1.5 pb-2.5">
-        <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 16 16"
-            className="size-3.5 text-primary-foreground"
-            fill="none"
-          >
-            <path
-              d="M3 4.5L6.5 8L3 11.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path d="M8.5 11.5H13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <p className="text-harness-nav font-semibold">Harness</p>
+    <>
+      <div className={cn("h-2.5 shrink-0", isElectron && "drag-region")} />
+      <nav
+        aria-label={gt`Resolver`}
+        className="ms-2.5 mb-2.5 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-harness-panel border border-card bg-muted px-2 pt-3 pb-2 text-xs text-label-primary antialiased"
+        data-harness-sidebar=""
+      >
+        <div
+          className={cn(
+            "-mx-2 -mt-3 flex shrink-0 flex-col px-3.5 pt-3 pb-2.5",
+            titlebarInset && "pt-10",
+            isElectron && "drag-region",
+          )}
+          data-harness-sidebar-title=""
+        >
+          <p className="text-harness-nav font-semibold">Resolver</p>
           {hostLabel ? <p className="truncate text-2xs text-label-secondary">{hostLabel}</p> : null}
         </div>
-      </div>
-      <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
-      <NavGroup
-        label={gt`Parts`}
-        items={HARNESS_PARTS_NAV}
-        activeId={activeId}
-        badges={badges}
-        dots={dots}
-      />
-      <NavGroup
-        label={gt`Tools`}
-        items={HARNESS_TOOLS_NAV}
-        activeId={activeId}
-        badges={badges}
-        dots={dots}
-      />
-      <div className="min-h-4 grow" />
-      {status ? <StatusCard status={status} /> : null}
-      <NavGroup items={HARNESS_FOOTER_NAV} activeId={activeId} badges={badges} dots={dots} />
-      {userName ? (
-        <div className="flex h-6.5 shrink-0 items-center gap-2 px-2 text-harness-nav">
-          <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-secondary text-harness-avatar font-semibold text-label-secondary">
-            {initials(userName)}
-          </span>
-          <span className="truncate">
-            <Var>{userName}</Var>
-          </span>
-        </div>
-      ) : null}
-    </nav>
+        <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
+        <NavGroup
+          label={gt`Parts`}
+          items={HARNESS_PARTS_NAV}
+          activeId={activeId}
+          badges={badges}
+          dots={dots}
+        />
+        <NavGroup
+          label={gt`Tools`}
+          items={HARNESS_TOOLS_NAV}
+          activeId={activeId}
+          badges={badges}
+          dots={dots}
+        />
+        <div className="min-h-4 grow" />
+        {status ? <StatusCard status={status} /> : null}
+        <NavGroup items={HARNESS_FOOTER_NAV} activeId={activeId} badges={badges} dots={dots} />
+        {userName ? (
+          <div className="flex h-6.5 shrink-0 items-center gap-2 px-2 text-harness-nav">
+            <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-secondary text-harness-avatar font-semibold text-label-secondary">
+              {initials(userName)}
+            </span>
+            <span className="truncate">
+              <Var>{userName}</Var>
+            </span>
+          </div>
+        ) : null}
+      </nav>
+    </>
   );
 }

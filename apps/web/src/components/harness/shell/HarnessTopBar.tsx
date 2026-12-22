@@ -6,6 +6,8 @@ import { openCommandPalette } from "~/commandPaletteBus";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+import { HarnessTitleBar } from "./HarnessTitleBar";
+
 export interface HarnessTopBarProps {
   readonly title: ReactNode;
   readonly subtitle?: ReactNode;
@@ -19,10 +21,7 @@ export function HarnessTopBar({ title, subtitle, action }: HarnessTopBarProps) {
   const shortcut = shortcutLabelForCommand(keybindings, "commandPalette.toggle");
   const searchLabel = gt`Ticket, session or branch`;
   return (
-    <header
-      className="flex h-11 shrink-0 items-center gap-2.5 rounded-harness-panel border border-card bg-muted ps-4 pe-2.25 text-xs antialiased"
-      data-harness-topbar=""
-    >
+    <HarnessTitleBar className="gap-2.5" data-harness-topbar="">
       <h1 className="shrink-0 text-harness-title font-semibold text-label-primary">{title}</h1>
       <p className="min-w-0 grow truncate text-label-secondary">{subtitle}</p>
       <button
@@ -51,6 +50,6 @@ export function HarnessTopBar({ title, subtitle, action }: HarnessTopBarProps) {
         ) : null}
       </button>
       {action}
-    </header>
+    </HarnessTitleBar>
   );
 }

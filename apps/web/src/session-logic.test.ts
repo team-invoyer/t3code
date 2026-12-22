@@ -1287,6 +1287,25 @@ describe("HTML renders in the timeline", () => {
     expect(turn(send("running")).some((entry) => entry.kind === "sent-message")).toBe(false);
   });
 
+  it("shows a marked chapter as its own row through the turn fold", () => {
+    const chapter = (status: OrchestrationV2TurnItem["status"]): OrchestrationV2TurnItem => ({
+      ...base("chapter", 2),
+      status,
+      type: "dynamic_tool",
+      toolName: "mcp__ccd_session__mark_chapter",
+      input: { title: "Testing" },
+      output: { ok: true, event: { type: "turn.chapter", title: "Testing" } },
+    });
+    const entries = turn(chapter("completed"));
+    expect(entries.find((entry) => entry.kind === "chapter")).toMatchObject({
+      id: "chapter",
+      runId,
+      title: "Testing",
+    });
+    expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "chapter", "message"]);
+    expect(turn(chapter("running")).some((entry) => entry.kind === "chapter")).toBe(false);
+  });
+
   it("hosts a captured MCP app after its tool row, from any provider's tool", () => {
     const mcpApp = {
       attachmentId: "render-thread-app-html",

@@ -878,7 +878,7 @@ function ConfiguredCloudLinkRow({
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt`Run \`t3 connect link\` on the host, then restart Harness there.`}
+          description={gt`Run \`t3 connect link\` on the host, then restart Resolver there.`}
         />
       )}
       {signedOut && showSwitch ? null : (

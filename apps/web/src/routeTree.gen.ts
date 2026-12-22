@@ -43,7 +43,6 @@ import { Route as ChatTicketsIndexRouteImport } from './routes/_chat.tickets.ind
 import { Route as ChatSmokeRunsIndexRouteImport } from './routes/_chat.smoke-runs.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatTicketsCodeRouteImport } from './routes/_chat.tickets.$code'
-import { Route as ChatSoonScreenRouteImport } from './routes/_chat.soon.$screen'
 import { Route as ChatSmokeRunsRunIdRouteImport } from './routes/_chat.smoke-runs.$runId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -74,6 +73,10 @@ import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.setti
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatProjectsNewRouteImport } from './routes/_chat.projects_.new'
+import { Route as ChatPartsTestingRouteImport } from './routes/_chat.parts.testing'
+import { Route as ChatPartsCodingRouteImport } from './routes/_chat.parts.coding'
+import { Route as ChatPartsBrainstormRouteImport } from './routes/_chat.parts.brainstorm'
+import { Route as ChatPartsBlockedRouteImport } from './routes/_chat.parts.blocked'
 import { Route as ChatHarnessUsageRouteImport } from './routes/_chat.harness.usage'
 import { Route as ChatHarnessSettingsRouteImport } from './routes/_chat.harness.settings'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
@@ -250,11 +253,6 @@ const ChatTicketsCodeRoute = ChatTicketsCodeRouteImport.update({
   path: '/tickets/$code',
   getParentRoute: () => ChatRoute,
 } as any)
-const ChatSoonScreenRoute = ChatSoonScreenRouteImport.update({
-  id: '/soon/$screen',
-  path: '/soon/$screen',
-  getParentRoute: () => ChatRoute,
-} as any)
 const ChatSmokeRunsRunIdRoute = ChatSmokeRunsRunIdRouteImport.update({
   id: '/smoke-runs/$runId',
   path: '/smoke-runs/$runId',
@@ -409,6 +407,26 @@ const ChatProjectsNewRoute = ChatProjectsNewRouteImport.update({
   path: '/projects/new',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatPartsTestingRoute = ChatPartsTestingRouteImport.update({
+  id: '/parts/testing',
+  path: '/parts/testing',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatPartsCodingRoute = ChatPartsCodingRouteImport.update({
+  id: '/parts/coding',
+  path: '/parts/coding',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatPartsBrainstormRoute = ChatPartsBrainstormRouteImport.update({
+  id: '/parts/brainstorm',
+  path: '/parts/brainstorm',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatPartsBlockedRoute = ChatPartsBlockedRouteImport.update({
+  id: '/parts/blocked',
+  path: '/parts/blocked',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatHarnessUsageRoute = ChatHarnessUsageRouteImport.update({
   id: '/harness/usage',
   path: '/harness/usage',
@@ -473,6 +491,10 @@ export interface FileRoutesByFullPath {
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/harness/settings': typeof ChatHarnessSettingsRoute
   '/harness/usage': typeof ChatHarnessUsageRoute
+  '/parts/blocked': typeof ChatPartsBlockedRoute
+  '/parts/brainstorm': typeof ChatPartsBrainstormRoute
+  '/parts/coding': typeof ChatPartsCodingRoute
+  '/parts/testing': typeof ChatPartsTestingRoute
   '/projects/new': typeof ChatProjectsNewRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
@@ -503,7 +525,6 @@ export interface FileRoutesByFullPath {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
-  '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/smoke-runs/': typeof ChatSmokeRunsIndexRoute
@@ -544,6 +565,10 @@ export interface FileRoutesByTo {
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/harness/settings': typeof ChatHarnessSettingsRoute
   '/harness/usage': typeof ChatHarnessUsageRoute
+  '/parts/blocked': typeof ChatPartsBlockedRoute
+  '/parts/brainstorm': typeof ChatPartsBrainstormRoute
+  '/parts/coding': typeof ChatPartsCodingRoute
+  '/parts/testing': typeof ChatPartsTestingRoute
   '/projects/new': typeof ChatProjectsNewRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
@@ -574,7 +599,6 @@ export interface FileRoutesByTo {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
-  '/soon/$screen': typeof ChatSoonScreenRoute
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/smoke-runs': typeof ChatSmokeRunsIndexRoute
@@ -617,6 +641,10 @@ export interface FileRoutesById {
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/harness/settings': typeof ChatHarnessSettingsRoute
   '/_chat/harness/usage': typeof ChatHarnessUsageRoute
+  '/_chat/parts/blocked': typeof ChatPartsBlockedRoute
+  '/_chat/parts/brainstorm': typeof ChatPartsBrainstormRoute
+  '/_chat/parts/coding': typeof ChatPartsCodingRoute
+  '/_chat/parts/testing': typeof ChatPartsTestingRoute
   '/_chat/projects_/new': typeof ChatProjectsNewRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
@@ -647,7 +675,6 @@ export interface FileRoutesById {
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/_chat/smoke-runs/$runId': typeof ChatSmokeRunsRunIdRoute
-  '/_chat/soon/$screen': typeof ChatSoonScreenRoute
   '/_chat/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/smoke-runs/': typeof ChatSmokeRunsIndexRoute
@@ -690,6 +717,10 @@ export interface FileRouteTypes {
     | '/draft/$draftId'
     | '/harness/settings'
     | '/harness/usage'
+    | '/parts/blocked'
+    | '/parts/brainstorm'
+    | '/parts/coding'
+    | '/parts/testing'
     | '/projects/new'
     | '/settings/about'
     | '/settings/access'
@@ -720,7 +751,6 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/worktrees'
     | '/smoke-runs/$runId'
-    | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/smoke-runs/'
@@ -761,6 +791,10 @@ export interface FileRouteTypes {
     | '/draft/$draftId'
     | '/harness/settings'
     | '/harness/usage'
+    | '/parts/blocked'
+    | '/parts/brainstorm'
+    | '/parts/coding'
+    | '/parts/testing'
     | '/projects/new'
     | '/settings/about'
     | '/settings/access'
@@ -791,7 +825,6 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/worktrees'
     | '/smoke-runs/$runId'
-    | '/soon/$screen'
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/smoke-runs'
@@ -833,6 +866,10 @@ export interface FileRouteTypes {
     | '/_chat/draft/$draftId'
     | '/_chat/harness/settings'
     | '/_chat/harness/usage'
+    | '/_chat/parts/blocked'
+    | '/_chat/parts/brainstorm'
+    | '/_chat/parts/coding'
+    | '/_chat/parts/testing'
     | '/_chat/projects_/new'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
@@ -863,7 +900,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
     | '/_chat/smoke-runs/$runId'
-    | '/_chat/soon/$screen'
     | '/_chat/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/_chat/smoke-runs/'
@@ -1121,13 +1157,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatTicketsCodeRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/soon/$screen': {
-      id: '/_chat/soon/$screen'
-      path: '/soon/$screen'
-      fullPath: '/soon/$screen'
-      preLoaderRoute: typeof ChatSoonScreenRouteImport
-      parentRoute: typeof ChatRoute
-    }
     '/_chat/smoke-runs/$runId': {
       id: '/_chat/smoke-runs/$runId'
       path: '/smoke-runs/$runId'
@@ -1338,6 +1367,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatProjectsNewRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/parts/testing': {
+      id: '/_chat/parts/testing'
+      path: '/parts/testing'
+      fullPath: '/parts/testing'
+      preLoaderRoute: typeof ChatPartsTestingRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/parts/coding': {
+      id: '/_chat/parts/coding'
+      path: '/parts/coding'
+      fullPath: '/parts/coding'
+      preLoaderRoute: typeof ChatPartsCodingRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/parts/brainstorm': {
+      id: '/_chat/parts/brainstorm'
+      path: '/parts/brainstorm'
+      fullPath: '/parts/brainstorm'
+      preLoaderRoute: typeof ChatPartsBrainstormRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/parts/blocked': {
+      id: '/_chat/parts/blocked'
+      path: '/parts/blocked'
+      fullPath: '/parts/blocked'
+      preLoaderRoute: typeof ChatPartsBlockedRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/harness/usage': {
       id: '/_chat/harness/usage'
       path: '/harness/usage'
@@ -1471,9 +1528,12 @@ interface ChatRouteChildren {
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatHarnessSettingsRoute: typeof ChatHarnessSettingsRoute
   ChatHarnessUsageRoute: typeof ChatHarnessUsageRoute
+  ChatPartsBlockedRoute: typeof ChatPartsBlockedRoute
+  ChatPartsBrainstormRoute: typeof ChatPartsBrainstormRoute
+  ChatPartsCodingRoute: typeof ChatPartsCodingRoute
+  ChatPartsTestingRoute: typeof ChatPartsTestingRoute
   ChatProjectsNewRoute: typeof ChatProjectsNewRoute
   ChatSmokeRunsRunIdRoute: typeof ChatSmokeRunsRunIdRoute
-  ChatSoonScreenRoute: typeof ChatSoonScreenRoute
   ChatTicketsCodeRoute: typeof ChatTicketsCodeRoute
   ChatSmokeRunsIndexRoute: typeof ChatSmokeRunsIndexRoute
   ChatTicketsIndexRoute: typeof ChatTicketsIndexRoute
@@ -1509,9 +1569,12 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatHarnessSettingsRoute: ChatHarnessSettingsRoute,
   ChatHarnessUsageRoute: ChatHarnessUsageRoute,
+  ChatPartsBlockedRoute: ChatPartsBlockedRoute,
+  ChatPartsBrainstormRoute: ChatPartsBrainstormRoute,
+  ChatPartsCodingRoute: ChatPartsCodingRoute,
+  ChatPartsTestingRoute: ChatPartsTestingRoute,
   ChatProjectsNewRoute: ChatProjectsNewRoute,
   ChatSmokeRunsRunIdRoute: ChatSmokeRunsRunIdRoute,
-  ChatSoonScreenRoute: ChatSoonScreenRoute,
   ChatTicketsCodeRoute: ChatTicketsCodeRoute,
   ChatSmokeRunsIndexRoute: ChatSmokeRunsIndexRoute,
   ChatTicketsIndexRoute: ChatTicketsIndexRoute,

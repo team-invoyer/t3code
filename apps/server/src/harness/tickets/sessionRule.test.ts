@@ -26,10 +26,10 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { ThreadLaunchError } from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as SessionRule from "./sessionRule.ts";
-import { refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
+import { clientCreationSource, refusesNonOwnerAnswer } from "./ownerConfirmation.ts";
 
 describe("launchErrorMessage", () => {
-  it("shows the Harness refusal through the launch error chain, else the generic text", () => {
+  it("shows the Resolver refusal through the launch error chain, else the generic text", () => {
     for (const reason of SessionRule.HarnessSessionRuleReason.literals) {
       const refusal = new SessionRule.HarnessSessionRuleError({ reason });
       const launch = new ThreadLaunchError({
@@ -48,7 +48,7 @@ describe("launchErrorMessage", () => {
       SessionRule.launchErrorMessage(
         new SessionRule.HarnessSessionRuleError({ reason: "ticket_code_required" }),
       ),
-      "A Harness session needs an Invoyer task code.",
+      "A Resolver session needs an Invoyer task code.",
     );
     assert.strictEqual(
       SessionRule.launchErrorMessage(new Error("disk full")),
@@ -199,7 +199,7 @@ const issuesOf = (threadId: string) =>
     return (yield* store.getThread(ThreadId.make(threadId))).issues ?? [];
   });
 
-describe("thread.create under the Harness session rule", () => {
+describe("thread.create under the Resolver session rule", () => {
   it.effect("refuses a thread without a task code", () =>
     Effect.gen(function* () {
       const exit = yield* Effect.exit(create("thread:free"));
@@ -378,7 +378,7 @@ describe("thread.create under the Harness session rule", () => {
 });
 
 describe("refusesNonOwnerAnswer", () => {
-  it("refuses an answer from a connection without access:write, only in Harness", () => {
+  it("refuses an answer from a connection without access:write, only in Resolver", () => {
     const answer = "runtime-request.respond";
     assert.isTrue(
       refusesNonOwnerAnswer({
@@ -403,6 +403,36 @@ describe("refusesNonOwnerAnswer", () => {
         scopes: [AuthOrchestrationReadScope],
         commandType: answer,
       }),
+    );
+  });
+});
+
+describe("clientCreationSource", () => {
+  it("makes a non-owner connection's message the app's in Resolver only", () => {
+    const reader = [AuthOrchestrationReadScope];
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: reader, requested: "mobile" }),
+      "server",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [AuthAccessWriteScope], requested: "mobile" }),
+      "mobile",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [AuthAccessWriteScope], requested: undefined }),
+      "web",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: false, scopes: reader, requested: undefined }),
+      "web",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: false, scopes: reader, requested: "mobile" }),
+      "mobile",
+    );
+    assert.strictEqual(
+      clientCreationSource({ harness: true, scopes: [], requested: "web" }),
+      "server",
     );
   });
 });

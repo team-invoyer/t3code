@@ -141,7 +141,7 @@ const make = Effect.gen(function* () {
 
   const quietly = <E>(what: string, effect: Effect.Effect<void, E>) =>
     effect.pipe(
-      Effect.catchCause((cause) => Effect.logError(`Harness supervisor: ${what}`, cause)),
+      Effect.catchCause((cause) => Effect.logError(`Resolver supervisor: ${what}`, cause)),
     );
 
   const background = <E>(what: string, effect: Effect.Effect<void, E>) =>
@@ -280,7 +280,7 @@ const make = Effect.gen(function* () {
         Effect.catch((reason) =>
           Effect.gen(function* () {
             thread(id).failedAt = fill;
-            yield* Effect.logWarning("Harness rollover failed", {
+            yield* Effect.logWarning("Resolver rollover failed", {
               threadId: id,
               reason: typeof reason === "string" ? reason : reason.message,
             });
@@ -378,7 +378,7 @@ const make = Effect.gen(function* () {
       .waits()
       .pipe(
         Effect.catch((error) =>
-          Effect.logError("Harness supervisor: waits unreadable", { error }).pipe(Effect.as({})),
+          Effect.logError("Resolver supervisor: waits unreadable", { error }).pipe(Effect.as({})),
         ),
       ),
   )) {

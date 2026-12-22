@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
+import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -1641,6 +1642,44 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "hasActionableProposedPlan"
   >;
 
+type OwnerNotice = NonNullable<OrchestrationV2ThreadShell["latestOwnerNotice"]>;
+const OWNER_NOTICE_TOOL = CCD_TOOL_NAMES.pushNotification;
+// Shell rows stream to every client; the text is an alert, not a transcript.
+const OWNER_NOTICE_MAX_CHARS = 300;
+
+/** The last completed `PushNotification` among one run's items. */
+function latestOwnerNoticeOf(items: ReadonlyArray<OrchestrationV2TurnItem>): OwnerNotice | null {
+  let latest: OrchestrationV2TurnItem | null = null;
+  for (const item of items) {
+    if (item.type !== "dynamic_tool" || item.status !== "completed") continue;
+    if (item.toolName !== OWNER_NOTICE_TOOL) continue;
+    if (latest === null || item.ordinal > latest.ordinal) latest = item;
+  }
+  if (latest === null || latest.type !== "dynamic_tool") return null;
+  const message =
+    typeof latest.input === "object" && latest.input !== null
+      ? Reflect.get(latest.input, "message")
+      : undefined;
+  return typeof message === "string"
+    ? { id: latest.id, message: message.slice(0, OWNER_NOTICE_MAX_CHARS), at: latest.updatedAt }
+    : null;
+}
+
+const OwnerNoticeRow = Schema.Struct({
+  id: Schema.String,
+  message: Schema.String,
+  at: Schema.String,
+});
+const decodeOwnerNoticeRow = Schema.decodeUnknownOption(Schema.fromJsonString(OwnerNoticeRow));
+
+function ownerNoticeFromRow(json: string | null): OwnerNotice | null {
+  if (json === null) return null;
+  const row = decodeOwnerNoticeRow(json);
+  return row._tag === "Some"
+    ? { id: row.value.id, message: row.value.message, at: DateTime.makeUnsafe(row.value.at) }
+    : null;
+}
+
 type ShellThreadRow = {
   readonly thread_id: string;
   readonly payload_json: string;
@@ -1676,6 +1715,7 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
+  readonly latest_owner_notice_json: string | null;
 };
 
 type ShellForkRow = {
@@ -2378,6 +2418,10 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
   });
+  const latestOwnerNotice =
+    latestRun == null
+      ? null
+      : latestOwnerNoticeOf(projection.turnItems.filter((item) => item.runId === latestRun.id));
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2469,6 +2513,7 @@ export function threadShellFromProjection(
     ...(runningSubagentCount > 0 || pendingBackgroundTasks.some((task) => task.kind === "subagent")
       ? { runningSubagentCount }
       : {}),
+    ...(latestOwnerNotice === null ? {} : { latestOwnerNotice }),
     providerInstanceHistory: providerInstanceHistoryForShell({
       threadId: projection.thread.id,
       providerThreads: projection.providerThreads,
@@ -2658,6 +2703,7 @@ type ShellThreadState = {
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
+  readonly latestOwnerNotice: OwnerNotice | null;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
   readonly itemCount: number;
@@ -2758,6 +2804,9 @@ function shellFromState(input: {
     (input.state.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false)
       ? { runningSubagentCount: input.state.runningSubagentCount }
       : {}),
+    ...(input.state.latestOwnerNotice === null
+      ? {}
+      : { latestOwnerNotice: input.state.latestOwnerNotice }),
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
     itemCount: input.state.itemCount,
@@ -11911,7 +11960,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE plan.thread_id = t.thread_id
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
-              ) AS has_actionable_proposed_plan
+              ) AS has_actionable_proposed_plan,
+              ${
+                awarenessOnly
+                  ? sql`NULL`
+                  : sql`(
+                SELECT json_object(
+                  'id', notice.turn_item_id,
+                  'message', substr(json_extract(notice.payload_json, '$.input.message'), 1, ${OWNER_NOTICE_MAX_CHARS}),
+                  'at', notice.updated_at
+                )
+                -- Only the presented run's items: a run's own index keeps this bounded.
+                FROM orchestration_v2_projection_turn_items notice
+                  INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                WHERE notice.run_id = presented.run_id
+                  AND notice.type = 'dynamic_tool' AND notice.status = 'completed'
+                  AND json_extract(notice.payload_json, '$.toolName') = ${OWNER_NOTICE_TOOL}
+                  AND json_type(notice.payload_json, '$.input.message') = 'text'
+                ORDER BY notice.ordinal DESC
+                LIMIT 1
+              )`
+              } AS latest_owner_notice_json
             FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
@@ -12718,6 +12787,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,
+          latestOwnerNotice: ownerNoticeFromRow(row.latest_owner_notice_json),
           providerInstanceHistory: providerInstanceHistoryForShell({
             threadId: thread.id,
             providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],

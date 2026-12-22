@@ -30,6 +30,11 @@ export const ticketPostComment = createEnvironmentRpcCommand(connectionAtomRunti
   tag: TICKET_WS_METHODS.ticketsPostComment,
 });
 
+export const ticketMergePullRequest = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:tickets:merge-pull-request",
+  tag: TICKET_WS_METHODS.ticketsMergePullRequest,
+});
+
 export const ticketUnitsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-units:ticket",
   tag: HARNESS_UNIT_WS_METHODS.ticket,

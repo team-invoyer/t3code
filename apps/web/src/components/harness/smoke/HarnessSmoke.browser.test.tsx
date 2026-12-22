@@ -36,7 +36,7 @@ async function desktopViewport(): Promise<AsyncDisposable> {
   return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
 }
 
-describe("Harness smoke", () => {
+describe("Resolver smoke", () => {
   it("answers the current step with clicks only", async () => {
     await using _viewport = await desktopViewport();
     await using screen = await render(<SessionSmokeTab run={SMOKE_RUN_SESSION_FIXTURE} />);
@@ -101,7 +101,7 @@ describe("Harness smoke", () => {
       .element(
         page
           .getByRole("alert")
-          .getByText("Your Chrome isn't connected. Smoke steps only run in your real Chrome."),
+          .getByText("Your Chrome isn't connected. Testing steps only run in your real Chrome."),
       )
       .toBeVisible();
     expect(stepState(screen.container, 8)).toBe("paused");
@@ -193,7 +193,7 @@ describe("Live Chrome mirror", () => {
 
     await mirror.emit({ _tag: "state", state: "unavailable" });
     await expect
-      .element(page.getByText("The Harness extension in your Chrome is not connected."))
+      .element(page.getByText("The Resolver extension in your Chrome is not connected."))
       .toBeVisible();
     expect(page.getByRole("img", { name: "Create company" }).elements()).toHaveLength(0);
   });

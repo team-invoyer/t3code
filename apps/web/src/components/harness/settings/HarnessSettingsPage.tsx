@@ -5,6 +5,13 @@ import { useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import {
@@ -17,7 +24,7 @@ import { cn } from "~/lib/utils";
 
 import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
 import { HarnessPage } from "../accounts/HarnessParts";
-import { useHarnessSettingsClient } from "./harnessSettingsClient";
+import { useHarnessSettingsClient, type ClaudeModelChoice } from "./harnessSettingsClient";
 
 const SECTIONS = [
   "claude",
@@ -163,8 +170,47 @@ function SecretReplace(props: {
   );
 }
 
+const CLAUDE_DEFAULT = "claude-default";
+
+function ClaudeModelSelect(props: {
+  readonly choice: ClaudeModelChoice;
+  readonly onChange: (model: string | null) => void;
+}) {
+  const gt = useGT();
+  const { selected, models } = props.choice;
+  // A saved model the server no longer lists stays visible rather than reading as the default.
+  const options =
+    selected === null || models.some((model) => model.slug === selected)
+      ? models
+      : [...models, { slug: selected, name: selected }];
+  const label = (value: string) =>
+    value === CLAUDE_DEFAULT
+      ? gt`Claude default`
+      : (options.find((model) => model.slug === value)?.name ?? value);
+  return (
+    <Select
+      value={selected ?? CLAUDE_DEFAULT}
+      onValueChange={(value) => {
+        if (typeof value === "string") props.onChange(value === CLAUDE_DEFAULT ? null : value);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-56" aria-label={gt`Session model`}>
+        <SelectValue>{(value: string) => label(value)}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {[CLAUDE_DEFAULT, ...options.map((model) => model.slug)].map((value) => (
+          <SelectItem key={value} hideIndicator value={value}>
+            {label(value)}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
 function ClaudeSection() {
   const gt = useGT();
+  const client = useHarnessSettingsClient();
   const accounts = useHarnessAccountsClient().accounts;
   const names =
     accounts.kind === "ready" ? accounts.value.accounts.map((account) => account.label) : [];
@@ -185,6 +231,11 @@ function ClaudeSection() {
         <Link to="/accounts" className="shrink-0 text-accent-text hover:underline">
           <T>Accounts & usage →</T>
         </Link>
+      </Row>
+      <Row label={gt`Session model`} note={gt`Ticket sessions and night runs start on this model.`}>
+        <NotServed state={client.claudeModel}>
+          {(choice) => <ClaudeModelSelect choice={choice} onChange={client.setClaudeModel} />}
+        </NotServed>
       </Row>
     </Section>
   );
@@ -471,7 +522,7 @@ function NotificationsSection() {
     >
       <Row
         label={gt`Push when something waits on you`}
-        note={gt`Parked question batches, smoke steps, PR review, merge and deploy OKs.`}
+        note={gt`Parked question batches, testing steps, PR review, merge and deploy OKs.`}
       >
         <Switch
           aria-label={gt`Push when something waits on you`}
@@ -522,7 +573,7 @@ function PhoneAlertsSection() {
       />
       <TextSettingRow
         label={gt`iOS bundle id`}
-        note={gt`The Harness app's bundle id.`}
+        note={gt`The Resolver app's bundle id.`}
         value={push.apnsBundleId}
         placeholder="com.example.harness"
         onSave={save("apnsBundleId")}

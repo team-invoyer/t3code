@@ -79,7 +79,7 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
   const start = (preview: HarnessSessionPreview) => {
     setStarting(true);
     setStartError(null);
-    source.startSession(preview.code).then(
+    source.continueSession(preview.code).then(
       ({ threadId }) => {
         setStarting(false);
         source.openSession(threadId);
@@ -105,7 +105,7 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
     >
       <PageHeading
         title={gt`Which task?`}
-        description={gt`Type a task code. Harness reads the ticket, picks the part from its stage and opens the folder its project is linked to.`}
+        description={gt`Type a task code. Resolver reads the ticket, picks the part from its stage and opens the folder its project is linked to.`}
       />
       <form className="flex w-130 flex-col gap-1" onSubmit={submit} noValidate>
         <label htmlFor="harness-task-code" className="text-xs font-medium text-label-secondary">

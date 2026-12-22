@@ -223,8 +223,8 @@ export function serverWaitingItems(
             item.signoff === "push-confirm"
               ? gt`Push waits for your click`
               : item.signoff === "prod-smoke-pass"
-                ? gt`Production smoke passed · confirm it`
-                : gt`Smoke passed · confirm to unlock push`,
+                ? gt`Production testing passed · confirm it`
+                : gt`Testing passed · confirm to unlock push`,
           detail: item.token,
           since: item.since,
           urgent: true,
@@ -251,7 +251,7 @@ export function serverWaitingItems(
           icon: "lock",
           ticket: null,
           title: gt`Chrome not connected`,
-          detail: gt`Smoke runs and 1Password fills wait for the Harness extension`,
+          detail: gt`Testing runs and 1Password fills wait for the Resolver extension`,
           since: null,
           urgent: false,
           action: { type: "route", label: gt`Open settings`, to: "/harness/settings" },

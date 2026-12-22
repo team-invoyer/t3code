@@ -7,6 +7,7 @@ import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import { harnessQueryOptions } from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
+import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { onQueryPlaced } from "../units/Supervisor.ts";
 
 type ThreadFacts = Pick<
@@ -42,11 +43,19 @@ const threadParents = (thread: ThreadFacts): ReadonlyArray<string | null> => [
 /** The owner's own message makes an unattended thread attended: it gets Chrome again. */
 export const harnessOwnerMessage = Effect.fn("HarnessAccounts.ownerMessage")(function* (
   threadId: string,
-  createdBy: string,
+  message: { readonly createdBy: string; readonly creationSource: string },
 ) {
-  if (createdBy !== "user") return;
+  if (message.createdBy !== "user") return;
   const router = yield* Effect.serviceOption(AccountRouter);
   if (Option.isSome(router)) yield* router.value.markAttended(threadId);
+  // The owner's turn in the thread answers its PushNotification, as it answers other waits.
+  const engine = yield* Effect.serviceOption(HarnessEngine);
+  if (
+    Option.isSome(engine) &&
+    (message.creationSource === "web" || message.creationSource === "mobile")
+  ) {
+    yield* engine.value.withdrawOwnerNotice(pushNoticeTopic(threadId));
+  }
 });
 
 /**
@@ -59,7 +68,7 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
   const router = yield* Effect.serviceOption(AccountRouter);
   if (Option.isNone(router)) {
     if (Option.isNone(yield* Effect.serviceOption(HarnessSessionRule))) return base;
-    return yield* new AccountRefused({ detail: "the Harness account router is not running" });
+    return yield* new AccountRefused({ detail: "the Resolver account router is not running" });
   }
   const placement = yield* router.value.placeThread({
     threadId: thread.id,
@@ -81,7 +90,7 @@ export const harnessGateOrRefuse = Effect.fn("HarnessAccounts.gateOrRefuse")(fun
   const gate = yield* Effect.serviceOption(HarnessGate);
   if (Option.isNone(gate) && Option.isSome(yield* Effect.serviceOption(HarnessSessionRule))) {
     return yield* new HarnessGateError({
-      detail: "The Harness gate is not running, so this session may not start.",
+      detail: "The Resolver gate is not running, so this session may not start.",
     });
   }
   return gate;

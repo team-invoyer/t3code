@@ -55,6 +55,28 @@ describe("parseHandoff", () => {
     assert.strictEqual(real.nextAction, "none yet, then deploy");
   });
 
+  it("reads the coding-start confirmation from CURRENT STATE only", () => {
+    const confirmed = (authorization: string, history = "") =>
+      parseHandoff(
+        `<h2>CURRENT STATE: X</h2><p><strong>Authorization:</strong> ${authorization}</p><h2>SESSION HISTORY</h2>${history}`,
+      ).authorizationConfirmed;
+    assert.isTrue(confirmed("Confirmed; owner said Start coding, 2026-12-21"));
+    assert.isTrue(confirmed("Coding-start confirmation: Confirmed; owner said Start coding"));
+    assert.isTrue(confirmed("coding-start confirmed 2026-12-21"));
+    assert.isFalse(confirmed("Coding-start confirmation: Pending"));
+    assert.isFalse(confirmed("Unknown"));
+    assert.isFalse(confirmed("Unconfirmed"));
+    assert.isFalse(
+      confirmed("[Coding-start confirmation: Confirmed / Pending / Unknown]; [the owner's words]"),
+    );
+    assert.isFalse(confirmed("Pending", "<p>Authorization: Confirmed (an older plan)</p>"));
+    assert.isFalse(
+      parseHandoff("<h2>SESSION HISTORY</h2><p>Authorization: Confirmed</p>")
+        .authorizationConfirmed,
+    );
+    assert.isFalse(parseHandoff(null).authorizationConfirmed);
+  });
+
   it("survives broken input and stays bounded", () => {
     assert.deepStrictEqual(parseHandoff(null).blocks, []);
     assert.strictEqual(parseHandoff("<p>open <b").blocks[0]?.text, "open <b");

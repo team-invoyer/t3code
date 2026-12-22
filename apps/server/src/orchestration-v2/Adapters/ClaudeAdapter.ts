@@ -273,7 +273,14 @@ import {
   type GateVerdict,
   type OwnerAnswer,
 } from "../../harness/gate/HarnessGate.ts";
-import { sanitizeInjected } from "../../harness/gate/injection.ts";
+import {
+  humanTurn,
+  sanitizeInjected,
+  withoutForeignApprovals,
+} from "../../harness/gate/injection.ts";
+import { UNKNOWN_TARGET } from "../../harness/gate/outside.ts";
+import { HarnessSessionRule } from "../../harness/tickets/sessionRule.ts";
+import { CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -2411,15 +2418,15 @@ export const makeClaudeQueryRunner = (
           return yield* openQuery({ ...retry, options: { ...options, sessionId } });
         });
         const servers = input.options.mcpServers ?? {};
-        const userServers = Object.keys(servers).filter((name) => name !== CLAUDE_T3_MCP_SERVER);
+        const userServers = Object.keys(servers).filter((name) => !isClaudeAppMcpServer(name));
         // Claude answers no request while it retries one server's connect, so which server
-        // held registration twice is unknown; the last reopen keeps only T3's own server.
+        // held registration twice is unknown; the last reopen keeps only the app's own servers.
         const withoutUserServers = reopen({
           ...input,
           options: {
             ...input.options,
             mcpServers: Object.fromEntries(
-              Object.entries(servers).filter(([name]) => name === CLAUDE_T3_MCP_SERVER),
+              Object.entries(servers).filter(([name]) => isClaudeAppMcpServer(name)),
             ),
           },
         }).pipe(
@@ -3041,6 +3048,9 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+/** T3's server and Harness's `ccd_*` copies of the desktop tools: the app's, never the user's. */
+const isClaudeAppMcpServer = (name: string): boolean =>
+  name === CLAUDE_T3_MCP_SERVER || (CCD_MCP_SERVERS as ReadonlyArray<string>).includes(name);
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3527,6 +3537,20 @@ function isSupportedClaudeImageMimeType(
 ): mimeType is SupportedClaudeImageMimeType {
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
+
+/** The owner's own turn carries `origin: {kind: "human"}`, which their sign-off hooks trust. */
+const withClaudeHumanOrigin = (message: SDKUserMessage, stamped: boolean): SDKUserMessage =>
+  stamped ? { ...message, origin: { kind: "human" } } : message;
+
+/**
+ * Only in Harness, where the owner's sign-off hooks read the stamp, does the owner's typed turn
+ * go stamped; then the text around their words loses every line that reads as an approval.
+ */
+const harnessStamps = (message: Parameters<typeof humanTurn>[0]) =>
+  Effect.map(
+    Effect.serviceOption(HarnessSessionRule),
+    (rule) => Option.isSome(rule) && humanTurn(message),
+  );
 
 export function makeClaudeUserMessage(input: {
   readonly text: string;
@@ -10308,7 +10332,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             liveQuery.checkMcpStartup = statuses.some((status) => status.status === "pending");
             for (const status of statuses) {
-              if (status.scope === "claudeai" || status.name === CLAUDE_T3_MCP_SERVER) continue;
+              if (status.scope === "claudeai" || isClaudeAppMcpServer(status.name)) continue;
               if (status.status === "connected")
                 yield* mcpSessions.reportStartup(
                   context.input.threadId,
@@ -12825,7 +12849,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               failure: makeProviderFailure({
                 class: "provider_error",
                 code: "claude_mod_ui_unsupported",
-                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Harness cannot show. Disable the mod for sessions run from Harness, or run the task in the Claude Code terminal.`,
+                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Resolver cannot show. Disable the mod for sessions run from Resolver, or run the task in the Claude Code terminal.`,
               }),
             });
             // Closing ends the CLI process and abandons the held tool call
@@ -14890,9 +14914,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             prompt: question.command,
             presentation: {
               reason:
-                question.destructive === undefined
-                  ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
-                  : `Asked even on a trusted server: ${question.destructive}.`,
+                question.outside === UNKNOWN_TARGET
+                  ? "It deletes something, and the target can't be worked out."
+                  : question.outside !== undefined
+                    ? `It changes ${question.outside}, outside the project and temp folders.`
+                    : question.destructive === undefined
+                      ? `It reaches ${question.hosts.join(", ") || "a server the app cannot name"}.`
+                      : `Asked even on a trusted server: ${question.destructive}.`,
               options: question.sessionAllowed
                 ? HARNESS_GATE_OPTIONS
                 : CLAUDE_NO_STANDING_GRANT_OPTIONS,
@@ -14942,7 +14970,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
 
         const harnessGateHook =
-          (gate: HarnessGate["Service"], threadId: string): HookCallback =>
+          (gate: HarnessGate["Service"], threadId: string, cwd: string | undefined): HookCallback =>
           (hookInput, toolUseId, { signal }) =>
             hookInput.hook_event_name !== "PreToolUse"
               ? Promise.resolve({})
@@ -14952,6 +14980,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       threadId,
                       toolName: hookInput.tool_name,
                       toolInput: hookInput.tool_input,
+                      cwd,
+                      shellCwd: hookInput.cwd,
                       ask: (question) =>
                         askGateOwner(question, toolUseId ?? hookInput.tool_use_id, signal).pipe(
                           Effect.catchCause(() =>
@@ -15804,7 +15834,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ...(accountQueryOptions.hooks?.PreToolUse ?? []),
                     {
                       matcher: HARNESS_GATE_MATCHER,
-                      hooks: [harnessGateHook(harnessGate.value, turnInput.threadId)],
+                      hooks: [
+                        harnessGateHook(
+                          harnessGate.value,
+                          turnInput.threadId,
+                          turnInput.runtimePolicy.cwd ?? undefined,
+                        ),
+                      ],
                       timeout: HARNESS_GATE_HOOK_SECONDS,
                     },
                   ],
@@ -16092,16 +16128,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const startTurn = Effect.fn("ClaudeAdapter.startTurn")(
           function* (receivedTurnInput: ProviderAdapter.ProviderAdapterTurnInput) {
-            const turnInput = {
-              ...receivedTurnInput,
-              message: sanitizeInjected(receivedTurnInput.message),
-            };
+            const stamped = yield* harnessStamps(receivedTurnInput.message);
+            const turnInput = stamped
+              ? withoutForeignApprovals(receivedTurnInput)
+              : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
-            yield* harnessOwnerMessage(
-              receivedTurnInput.threadId,
-              receivedTurnInput.message.createdBy,
-            ).pipe(
-              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Resolver attended mark failed", { error }),
+              ),
             );
             modelCatalog = yield* loadModelCatalog;
             const startedAt = yield* DateTime.now;
@@ -16249,7 +16284,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
-                          message,
+                          withClaudeHumanOrigin(message, stamped),
                           unseenClaudeAppContext(appContext, delivered),
                           pdfReservation,
                         );
@@ -16763,16 +16798,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const steerTurn = Effect.fn("ClaudeAdapter.steerTurn")(
           function* (receivedTurnInput: ProviderAdapter.ProviderAdapterSteerInput) {
-            const turnInput = {
-              ...receivedTurnInput,
-              message: sanitizeInjected(receivedTurnInput.message),
-            };
+            const stamped = yield* harnessStamps(receivedTurnInput.message);
+            const turnInput = stamped
+              ? withoutForeignApprovals(receivedTurnInput)
+              : { ...receivedTurnInput, message: sanitizeInjected(receivedTurnInput.message) };
             // The owner writing in an unattended (night) thread gives it Chrome from its next query.
-            yield* harnessOwnerMessage(
-              receivedTurnInput.threadId,
-              receivedTurnInput.message.createdBy,
-            ).pipe(
-              Effect.catch((error) => Effect.logWarning("Harness attended mark failed", { error })),
+            yield* harnessOwnerMessage(receivedTurnInput.threadId, receivedTurnInput.message).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Resolver attended mark failed", { error }),
+              ),
             );
             modelCatalog = yield* loadModelCatalog;
             const existing = yield* Ref.get(queryContext);
@@ -16860,9 +16894,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
             // A second slash in the first word identifies a path, so send it literally.
+            const stampedPrompt = withClaudeHumanOrigin(prompt, stamped);
             const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
-              ? { ...prompt, client_composed: true }
-              : prompt;
+              ? { ...stampedPrompt, client_composed: true }
+              : stampedPrompt;
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =

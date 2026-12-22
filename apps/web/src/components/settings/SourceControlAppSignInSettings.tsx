@@ -11,7 +11,6 @@ import { type M, msg, T, useGT, Var, useMessages } from "gt-react";
 import { CheckIcon, ExternalLinkIcon, CopyIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { T3AppIcon } from "~/components/T3AppIcon";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -40,19 +39,6 @@ function ExternalLink(props: { readonly href: string; readonly children: ReactNo
       {props.children}
       <ExternalLinkIcon aria-hidden className="size-3" />
     </InlineButton>
-  );
-}
-
-function AppMark(props: { readonly signedIn: boolean }) {
-  return (
-    <div className="relative size-10 shrink-0">
-      <T3AppIcon className="size-full" />
-      {props.signedIn ? (
-        <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-success text-white ring-2 ring-card">
-          <CheckIcon aria-hidden className="size-2.5" strokeWidth={3} />
-        </span>
-      ) : null}
-    </div>
   );
 }
 
@@ -225,7 +211,6 @@ export function SourceControlAppSignInSettings({
       )}
     >
       <div className="flex items-center gap-3 p-3">
-        <AppMark signedIn={signedIn} />
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="text-sm font-medium text-foreground">{appSignIn.appName}</p>
           <div className="text-xs text-muted-foreground">{subtitle}</div>
