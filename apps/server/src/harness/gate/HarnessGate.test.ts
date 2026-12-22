@@ -928,6 +928,102 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
+    it.effect("asks before a command that changes something that is no file", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const ask = (command: string) =>
+          gate.preToolUse({ threadId: "t1", cwd: PROJECT, ...bash(command), ask: nobody.ask });
+        const changes: ReadonlyArray<readonly [says: string, commands: ReadonlyArray<string>]> = [
+          [
+            "It merges a pull request.",
+            [
+              "gh pr merge 3",
+              "gh pr -R a/b merge 3 --squash",
+              "bash -c 'gh pr merge 3'",
+              "env GH_TOKEN=x gh pr merge 3",
+              "echo 3 | xargs gh pr merge",
+              "npm test && gh pr merge 3",
+              'M="gh pr merge"; $M 3',
+            ],
+          ],
+          ["It deletes something on GitHub.", ["gh repo delete a/b --yes", "gh release delete v1"]],
+          [
+            "It changes something on GitHub.",
+            [
+              "gh api -X DELETE repos/a/b",
+              "gh api repos/a/b -XPATCH",
+              "gh api --method=PUT repos/a/b",
+              "gh api repos/a/b/issues -f title=x",
+              "gh api graphql -f query='mutation { x }'",
+            ],
+          ],
+          [
+            "It publishes or withdraws a package.",
+            ["npm publish", "pnpm --filter a publish", "npm unpublish a"],
+          ],
+          [
+            "It changes your scheduled jobs.",
+            ["crontab -r", "crontab jobs.txt", "echo x | crontab -"],
+          ],
+          ["It changes background services on this Mac.", ["launchctl bootout gui/501/x"]],
+          [
+            "It changes settings on this Mac.",
+            ["defaults delete com.apple.dock", "defaults -currentHost write a b 1"],
+          ],
+          [
+            "It stops programs by name.",
+            ["killall node", "pkill -f node", "sudo pkill -9 node", "killall -SIGKILL node"],
+          ],
+          ["It stops every program you run.", ["kill -9 -1", "kill -s KILL -1", "kill -- -1"]],
+          [
+            "It erases a disk.",
+            ["diskutil eraseDisk JHFS+ X disk2", "diskutil apfs deleteVolume disk2s1"],
+          ],
+          ["It changes your keychain.", ["security delete-generic-password -s x"]],
+          [
+            "It controls other apps on this Mac.",
+            [`osascript -e 'tell app "Finder" to delete x'`, "osascript a.scpt"],
+          ],
+        ];
+        for (const [says, commands] of changes)
+          for (const command of commands) {
+            assert.strictEqual((yield* ask(command))?.behavior, "deny", command);
+            assert.strictEqual(nobody.asked.at(-1)?.outside?.says, says, command);
+            assert.isFalse(nobody.asked.at(-1)?.sessionAllowed, command);
+          }
+        const asked = nobody.asked.length;
+        for (const command of [
+          "gh pr view 3",
+          "gh pr create -t 'merge it' -b 'gh pr merge 3'",
+          "gh pr merge --help",
+          "gh api repos/a/b/contents/x?ref=delete",
+          "gh api -X GET search/issues -f q=x",
+          "gh api graphql -f query='query { x }'",
+          "npm publish --dry-run",
+          "npm run publish",
+          "crontab -l",
+          "crontab -u me -l",
+          "launchctl list",
+          "launchctl print gui/501/x",
+          "defaults read com.apple.dock",
+          "command -v osascript crontab",
+          "killall -0 node",
+          "pgrep -f node",
+          "kill 123",
+          "kill -9 123",
+          "kill -1 123",
+          "kill %1",
+          "diskutil list",
+          "security find-generic-password -s my-app -w",
+          "git commit -m 'gh pr merge; killall node'",
+          "grep -rn 'npm publish' docs",
+        ])
+          assert.isUndefined(yield* ask(command), command);
+        assert.strictEqual(nobody.asked.length, asked);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
     it.effect("writes a trusted server's answer into temp without a card, and nothing more", () =>
       Effect.gen(function* () {
         const gate = yield* HarnessGate;

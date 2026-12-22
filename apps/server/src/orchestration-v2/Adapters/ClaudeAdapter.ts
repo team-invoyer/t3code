@@ -5190,7 +5190,7 @@ export function harnessGateReason({
     ...(outside === undefined
       ? []
       : outside.path === undefined
-        ? ["It deletes something, and the target can't be worked out."]
+        ? [outside.says ?? "It deletes something, and the target can't be worked out."]
         : outside.root
           ? [`It ${does} the whole folder ${outside.path}.`]
           : [`It ${does} ${outside.path}, outside the project.`]),
