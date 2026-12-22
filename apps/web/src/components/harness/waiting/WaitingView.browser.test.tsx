@@ -408,6 +408,42 @@ describe("Waiting on you", () => {
     expect(visibleWaitingItems(items, "setup")).toHaveLength(3);
   });
 
+  it("counts no decision for sessions that wait and go on by themselves", async () => {
+    const notice = (id: string, threadId: string | null = null): HarnessWaitingServerItem => ({
+      kind: "notice",
+      id,
+      title: id,
+      body: "Its own words.",
+      threadId,
+      since: "2026-12-19T11:00:00.000Z",
+    });
+    const server = [
+      notice("claude_unreachable"),
+      notice("accounts_dry:held", "held"),
+      // The session gave up, or an agent asks: only the owner moves these on.
+      notice("push:held", "held"),
+      notice("thread held: smoke-pass click", "held"),
+    ];
+    let items: ReadonlyArray<WaitingItem> = [];
+    function Probe() {
+      items = serverWaitingItems(server, [], EnvironmentId.make("env-a"), useGT());
+      return null;
+    }
+    await using _screen = await render(<Probe />);
+    expect(items.map((item) => [item.group, item.filter])).toEqual([
+      ["setup", "setup"],
+      ["setup", "setup"],
+      ["coding", "questions"],
+      ["coding", "questions"],
+    ]);
+    const { counts, decisions, setup } = waitingCounts(items);
+    expect([decisions, setup, counts.questions, counts.setup]).toEqual([2, 2, 2, 2]);
+    // Each still leaves on the owner's click.
+    expect(
+      items.map((item) => (item.action.type === "notice" ? item.action.id : item.dismissNotice)),
+    ).toEqual(server.map((item) => item.kind === "notice" && item.id));
+  });
+
   it("an unconfirmed card says to check Invoyer and never books on one click", async () => {
     const onCardAction = vi.fn(async () => {});
     function Probe() {

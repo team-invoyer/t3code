@@ -493,6 +493,38 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
+  it.effect("waits stored by older builds still load, accounts and all", () => {
+    const keychain = fakeKeychain();
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { stateDir } = yield* ServerConfig;
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* fs.writeFileString(
+        `${stateDir}/harness-accounts.json`,
+        JSON.stringify({
+          accounts: [],
+          placements: { limited: { accountId: "main", pinned: false } },
+          waits: {
+            // Until 2026-12-21: a wait for an account, without the run it was for.
+            limited: { ticketCode: "INVR-1", chrome: true },
+            // On 2026-12-22: a wait for Claude, before waits for an account named their run too.
+            offline: { ticketCode: null, chrome: false, cut: { runId: "run-1", tries: 2 } },
+          },
+        }),
+      );
+      const router = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
+      assert.deepStrictEqual(yield* router.waits(), {
+        limited: { ticketCode: "INVR-1", chrome: true },
+        offline: {
+          ticketCode: null,
+          chrome: false,
+          cut: { runId: "run-1", reason: "unreachable", tries: 2 },
+        },
+      });
+      assert.deepStrictEqual(Object.keys(yield* router.placements()), ["limited"]);
+    }).pipe(Effect.provide(testLayer(keychain)));
+  });
+
   it.effect("removing an unknown account deletes no Keychain item", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {

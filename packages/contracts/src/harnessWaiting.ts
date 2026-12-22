@@ -92,6 +92,15 @@ export const HarnessGateLogRow = Schema.Struct({
 });
 export type HarnessGateLogRow = typeof HarnessGateLogRow.Type;
 
+/** The notice of a thread that waits for an account to have room; the thread's id follows. */
+export const ACCOUNTS_DRY_TOPIC = "accounts_dry:";
+/** The one notice for every session that lost Claude in an outage. */
+export const CLAUDE_UNREACHABLE_TOPIC = "claude_unreachable";
+
+/** Whether a notice only informs: its sessions wait and go on without the owner. */
+export const isNoticeWithoutDecision = (noticeId: string) =>
+  noticeId === CLAUDE_UNREACHABLE_TOPIC || noticeId.startsWith(ACCOUNTS_DRY_TOPIC);
+
 /**
  * What else waits on the owner, read from the unit board, thread requests and connections.
  * Each opens its chat; nothing here acts.

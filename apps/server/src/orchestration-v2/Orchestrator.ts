@@ -275,6 +275,7 @@ import {
   ticketCodeOf,
   unlinkDropsTicketCode,
 } from "../harness/tickets/sessionRule.ts";
+import { CutRuns } from "../harness/units/CutRuns.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -4684,6 +4685,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const harnessRules = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
+  const cutRuns = yield* Effect.serviceOption(CutRuns);
   const harnessRefusal = (
     command: { readonly commandId: CommandId; readonly type: string },
     cause: HarnessSessionRuleError,
@@ -8569,7 +8571,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !source ||
         !(
           isRestartContinuationSource(source, projection.providerTurns) ||
-          continuationFailedBeforePrompt(source, projection.providerTurns)
+          continuationFailedBeforePrompt(source, projection.providerTurns) ||
+          (yield* isOnHold(source).pipe(mapDispatchError(command)))
         ) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -17156,10 +17159,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const isPendingRestartContinuation = (effect: EffectOutbox.OrchestrationEffectV2) =>
     effect.status === "pending" || effect.status === "running";
 
-  const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
-    getRestartContinuation(run).pipe(Effect.map(Option.exists(isPendingRestartContinuation)));
+  /** The harness holds a run cut off by a limit or an outage until it goes on, unless Stopped. */
+  const isOnHold = (run: OrchestrationV2Run) =>
+    Option.exists(cutRuns, ({ waits }) => waits({ threadId: run.threadId, runId: run.id }))
+      ? projectionStore
+          .hasRunInterruptRequest(run.threadId, run.id)
+          .pipe(Effect.map((stopped) => !stopped))
+      : Effect.succeed(false);
+
+  const awaitsRestartContinuation = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    const continuation = yield* getRestartContinuation(run);
+    return Option.exists(continuation, isPendingRestartContinuation) || (yield* isOnHold(run));
+  });
 
   const restartBlocksAutoSettlement = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    if (yield* isOnHold(run)) return true;
     const continuation = yield* getRestartContinuation(run);
     if (Option.isSome(continuation)) return isPendingRestartContinuation(continuation.value);
     // A failed start and its retry are committed separately. Give the failure reaction
@@ -19573,11 +19587,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The failure reactor may not have acquired this lock to queue its retry yet.
           const owesContinuation = Option.isSome(continuation)
             ? isPendingRestartContinuation(continuation.value)
-            : run.status === "failed" &&
-              run.restartContinuationOfRunId !== undefined &&
-              (yield* readContinuationStartRetry(command.threadId, run.id).pipe(
-                mapDispatchError(command),
-              )) !== undefined;
+            : (yield* isOnHold(run).pipe(mapDispatchError(command))) ||
+              (run.status === "failed" &&
+                run.restartContinuationOfRunId !== undefined &&
+                (yield* readContinuationStartRetry(command.threadId, run.id).pipe(
+                  mapDispatchError(command),
+                )) !== undefined);
           if (!owesContinuation) return { run };
           if (run.rootNodeId === null || run.providerThreadId === null) {
             return yield* new OrchestratorDispatchError({

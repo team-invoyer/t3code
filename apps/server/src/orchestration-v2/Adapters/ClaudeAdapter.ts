@@ -47,6 +47,7 @@ import {
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
+import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   addClaudeLedgerUsage,
   claudeLedgerDelta,
@@ -5457,6 +5458,27 @@ function isOverloadedResult(result: SDKResultMessage): boolean {
   return result.subtype === "success" && result.api_error_status === 529;
 }
 
+/** The CLI gave up on a request that got no HTTP answer. */
+function isConnectionLostResult(message: SDKResultMessage, retriedWithoutAnswer: boolean): boolean {
+  if (
+    message.subtype !== "success" ||
+    message.terminal_reason !== "api_error" ||
+    message.api_error_status != null
+  )
+    return false;
+  // The SDK leaves `api_error` out of its types. A reply cut off midway leaves only this sign.
+  const apiError: unknown = Reflect.get(message, "api_error");
+  return retriedWithoutAnswer || apiError === "connection_failed" || apiError === "request_timeout";
+}
+
+/** Claude's API gave no HTTP answer, or answered that the fault is its own. */
+function isClaudeUnreachable(failure: OrchestrationV2ProviderFailure): boolean {
+  return (
+    failure.class === "transport_error" ||
+    (failure.class === "provider_error" && /^api_error_5\d\d$/.test(failure.code ?? ""))
+  );
+}
+
 function terminalStatusFromResult(
   message: SDKResultMessage,
   failureHint?: string,
@@ -5669,6 +5691,7 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  retriedWithoutAnswer = false,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -5695,7 +5718,9 @@ function providerFailureFromResult(
   const failureClass =
     (message.subtype === "success" && message.api_error_status === 429) || usageLimited
       ? "usage_limit"
-      : "provider_error";
+      : failureHint === undefined && isConnectionLostResult(message, retriedWithoutAnswer)
+        ? "transport_error"
+        : "provider_error";
   const listedError = resultUserFacingError(message);
   const apiErrorMessage =
     message.subtype === "success" &&
@@ -11493,6 +11518,41 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
           }
 
+          // Only the CLI's own report, or its silence, says Claude is out of reach; a CLI that
+          // died says nothing about it.
+          const unreachable =
+            input.failure !== undefined &&
+            (input.result !== undefined || input.failure === retryBudgetFailure) &&
+            isClaudeUnreachable(input.failure);
+          const limitRefused =
+            input.context.rejectedRateLimitTypes.size > 0 ||
+            input.context.latestAssistantRateLimit !== null;
+          // Asked before the failure goes out: whoever reads it acts on it.
+          const waits =
+            input.status === "failed" &&
+            (yield* HarnessHooks.onTurnFailed({
+              threadId: input.context.input.threadId,
+              runId: input.context.input.runId,
+              needs: threadNeeds(input.context.input.appThread),
+              unreachable,
+              limitRefused,
+              workedMs:
+                DateTime.toEpochMillis(
+                  providerRetry?.startedAt ??
+                    input.context.unansweredRequestSince ??
+                    input.completedAt,
+                ) - DateTime.toEpochMillis(input.context.startedAt),
+              environment: adapterOptions.environment,
+            }));
+          const failure =
+            input.failure !== undefined && unreachable && waits
+              ? {
+                  ...input.failure,
+                  code: WAITS_FOR_PROVIDER_CODE,
+                  message: `${input.failure.class === "transport_error" ? "The connection to Claude was lost." : "Claude's API is failing."} This session waits and continues by itself once Claude answers again.`,
+                }
+              : input.failure;
+
           const threadDisposition = input.threadDisposition ?? "reusable";
           const promptDropped = input.status !== "completed" && input.promptDropped === true;
           const terminalEvent: ProviderAdapter.ProviderAdapterEvent =
@@ -11508,7 +11568,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     `terminal-failure:${input.context.providerTurnId}`,
                   ),
                   status: input.status,
-                  failure: input.failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure: failure ?? makeProviderFailure({ class: "provider_error" }),
                   ...(input.modelCooldown && { modelCooldown: input.modelCooldown }),
                   ...(providerRetry === undefined
                     ? {}
@@ -11723,9 +11783,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             claudeSessionId: input.context.nativeThreadId,
             cwd: input.context.input.runtimePolicy.cwd ?? null,
             authFailed: input.context.authenticationFailureMessage !== undefined,
-            limitRefused:
-              input.context.rejectedRateLimitTypes.size > 0 ||
-              input.context.latestAssistantRateLimit !== null,
+            waits,
             mainSession: isMainSession(input.context.input.appThread),
           });
         });
@@ -14301,6 +14359,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    (yield* Ref.get(providerRetries)).get(context.providerTurnId)?.failure.class ===
+                      "transport_error",
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
@@ -15849,7 +15909,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             t3QueryOptions,
             turnInput.appThread,
             hostEnvironment,
-          ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")));
+          ).pipe(
+            // Refused before it started: like a turn refused midway, it may wait for an account.
+            Effect.tapErrorTag("AccountWait", () =>
+              HarnessHooks.onTurnFailed({
+                threadId: turnInput.threadId,
+                runId: turnInput.runId,
+                needs: threadNeeds(turnInput.appThread),
+                unreachable: false,
+                limitRefused: true,
+                workedMs: 0,
+                environment: adapterOptions.environment,
+              }),
+            ),
+            Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")),
+          );
           const harnessGate = yield* harnessGateOrRefuse().pipe(
             Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")),
           );

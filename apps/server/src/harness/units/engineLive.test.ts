@@ -16,7 +16,10 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
+import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { HarnessPush } from "../push/HarnessPush.ts";
+import type { PushAlert } from "../push/senders.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
 import { make as makeEngine } from "./engineLive.ts";
@@ -73,8 +76,10 @@ const services = (
   /** The launched thread shows in the shells only when the test adds it, as a lagging projection does. */
   lagging = false,
   defaultModelSelection: unknown = { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+  records: unknown = null,
 ) => {
   const dispatched: Array<unknown> = [];
+  const recovered: Array<unknown> = [];
   const launched: Array<Launch> = [];
   const unattended: Array<string> = [];
   const order: Array<string> = [];
@@ -85,8 +90,11 @@ const services = (
           dispatched.push(command);
           return {};
         }),
+      recoverDelegatedTask: (...input: ReadonlyArray<unknown>) =>
+        Effect.sync(() => void recovered.push(input)),
     } as never),
     Layer.succeed(ThreadManagementService, {
+      getThreadRecords: () => Effect.succeed(records),
       getShellSnapshot: () => Effect.sync(() => ({ threads: [...shells] })),
       getThreadShell: (threadId: string) =>
         Effect.sync(() => shells.find((entry) => entry.id === threadId) ?? null),
@@ -127,7 +135,7 @@ const services = (
     } as never),
     OwnerNotices.layer.pipe(Layer.provideMerge(baseLayer("harness-engine-live-test-"))),
   );
-  return { dispatched, launched, unattended, order, layer };
+  return { dispatched, recovered, launched, unattended, order, layer };
 };
 
 describe("live HarnessEngine", () => {
@@ -164,6 +172,33 @@ describe("live HarnessEngine", () => {
         ["parked:INVR-595"],
       );
     }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("an outage is listed but alerts no phone; a session that gave up does", () => {
+    const recorded = services();
+    const alerts: Array<PushAlert> = [];
+    const push = Layer.succeed(HarnessPush, {
+      register: () => Effect.succeed(true),
+      unregister: () => Effect.void,
+      alert: (alert) => Effect.sync(() => void alerts.push(alert)),
+      drain: Effect.void,
+    });
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const notices = yield* OwnerNotices.OwnerNotices;
+      const notice = { body: "Its own words.", threadId: null };
+      // It goes on by itself, and offline an alert could not leave this Mac anyway.
+      yield* engine.notifyOwner({ ...notice, topic: "claude_unreachable", title: "Outage" });
+      yield* engine.notifyOwner({ ...notice, topic: "push:t1", title: "Gave up" });
+      assert.deepStrictEqual(
+        (yield* notices.list()).map(({ id }) => id),
+        ["claude_unreachable", "push:t1"],
+      );
+      assert.deepStrictEqual(
+        alerts.map(({ kind, title }) => [kind, title]),
+        [["waiting", "Gave up"]],
+      );
+    }).pipe(Effect.provide(Layer.merge(recorded.layer, push)));
   });
 
   it.effect("a night-queue session is marked unattended before it launches", () => {
@@ -332,6 +367,190 @@ describe("live HarnessEngine", () => {
         { code: "INVR-2", threadId: "b", state: "waiting" },
         { code: "INVR-3", threadId: "c", state: "idle" },
       ]);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+});
+
+describe("live HarnessEngine, a run cut off from Claude", () => {
+  const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
+  const run = (id: string, ordinal: number, patch: Record<string, unknown> = {}) => ({
+    id,
+    ordinal,
+    status: "failed",
+    startedAt: at(1),
+    completedAt: at(10 + ordinal),
+    activeAttemptId: `${id}-attempt`,
+    providerInstanceId: "claudeAgent",
+    ...patch,
+  });
+  const cutThread = (
+    patch: {
+      readonly thread?: Record<string, unknown>;
+      readonly runs?: ReadonlyArray<unknown>;
+      readonly runtimeRequests?: ReadonlyArray<unknown>;
+      readonly turnItems?: ReadonlyArray<unknown>;
+    } = {},
+  ) => ({
+    thread: {
+      id: "t1",
+      archivedAt: null,
+      deletedAt: null,
+      settledOverride: null,
+      snoozedUntil: null,
+      providerInstanceId: "claudeAgent",
+      lineage: { parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+      ...patch.thread,
+    },
+    runs: patch.runs ?? [run("cut", 1)],
+    runtimeRequests: patch.runtimeRequests ?? [],
+    turnItems: patch.turnItems ?? [],
+    providerTurns: [],
+  });
+  const request = (kind: string, type: string) => ({
+    id: "request-1",
+    kind,
+    status: "pending",
+    responseCapability: { type },
+  });
+  const cut = { threadId: "t1", runId: "cut" };
+
+  it.effect.each([
+    { name: "a cut run", records: cutThread(), expected: "ready" },
+    {
+      name: "a message still queued behind it",
+      records: cutThread({ runs: [run("cut", 1), run("q", 2, { status: "queued" })] }),
+      expected: "ready",
+    },
+    {
+      name: "a failure not written yet",
+      records: cutThread({ runs: [run("cut", 1, { status: "running", completedAt: null })] }),
+      expected: "ending",
+    },
+    {
+      name: "an open question the turn did not wait for",
+      records: cutThread({ runtimeRequests: [request("user_input", "message")] }),
+      expected: "held",
+    },
+    {
+      name: "an open approval",
+      records: cutThread({ runtimeRequests: [request("command", "live")] }),
+      expected: "held",
+    },
+    {
+      name: "an open secret request",
+      records: cutThread({
+        turnItems: [{ type: "secret_request", runId: "cut", secretStatus: "pending" }],
+      }),
+      expected: "held",
+    },
+    {
+      name: "a snoozed thread",
+      records: cutThread({ thread: { snoozedUntil: at(4_000_000_000) } }),
+      expected: "held",
+    },
+    {
+      name: "Stop",
+      records: cutThread({ turnItems: [{ type: "run_interrupt_request", runId: "cut" }] }),
+      expected: "over",
+    },
+    {
+      name: "an archived thread, even with a question open",
+      records: cutThread({
+        thread: { archivedAt: at(20) },
+        runtimeRequests: [request("user_input", "message")],
+      }),
+      expected: "over",
+    },
+    {
+      name: "a deleted thread",
+      records: cutThread({ thread: { deletedAt: at(20) } }),
+      expected: "over",
+    },
+    {
+      name: "a settled thread",
+      records: cutThread({ thread: { settledOverride: "settled" } }),
+      expected: "over",
+    },
+    {
+      name: "a new message from the owner",
+      records: cutThread({
+        runs: [run("cut", 1), run("owner", 2, { status: "running", completedAt: null })],
+      }),
+      expected: "over",
+    },
+    {
+      name: "a restart that continues the run itself",
+      records: cutThread({ runs: [run("cut", 1, { status: "cancelled" })] }),
+      expected: "over",
+    },
+    {
+      name: "a move to another provider",
+      records: cutThread({ thread: { providerInstanceId: "other" } }),
+      expected: "over",
+    },
+  ])("$name leaves the cut run $expected", ({ records, expected }) => {
+    const recorded = services([], false, undefined, records);
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      assert.strictEqual(yield* engine.cutStanding(cut), expected);
+      assert.deepStrictEqual(recorded.dispatched, []);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect.each([
+    {
+      name: "a refused run",
+      runs: [run("done", 1, { status: "completed" }), run("cut", 2)],
+      id: "cut",
+    },
+    {
+      name: "a refused run with a message queued behind it",
+      runs: [run("cut", 1), run("q", 2, { status: "queued" })],
+      id: "cut",
+    },
+    {
+      name: "a run that went on since",
+      runs: [run("cut", 1), run("next", 2, { status: "completed" })],
+      id: null,
+    },
+    { name: "no run", runs: [], id: null },
+  ])("a wait stored without its run finds $name", ({ runs, id }) => {
+    const recorded = services([], false, undefined, cutThread({ runs }));
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      assert.strictEqual(yield* engine.lastFailedRun("t1"), id);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("continues as the server's message, the same one however often it is asked", () => {
+    const recorded = services();
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      yield* engine.continueCut(cut, "unreachable");
+      yield* engine.continueCut(cut, "unreachable");
+      const [first, second] = recorded.dispatched as ReadonlyArray<Record<string, unknown>>;
+      // The orchestrator answers a command id it has seen with its receipt, not a second run.
+      assert.strictEqual(first?.commandId, second?.commandId);
+      assert.strictEqual(first?.messageId, second?.messageId);
+      assert.deepInclude(first, {
+        type: "message.dispatch",
+        threadId: "t1",
+        restartContinuationOfRunId: "cut",
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      assert.match(
+        String(first?.text),
+        /connection to Claude was lost.*confirm it did not take effect/,
+      );
+      yield* engine.continueCut({ ...cut, runId: "refused" }, "limit");
+      assert.deepInclude(recorded.dispatched[2] as object, {
+        text: CONTINUE_AFTER_LIMIT,
+        restartContinuationOfRunId: "refused",
+      });
+      yield* engine.releaseCut(cut);
+      assert.deepStrictEqual(recorded.recovered, [["t1", { sourceRunId: "cut" }]]);
     }).pipe(Effect.provide(recorded.layer));
   });
 });
