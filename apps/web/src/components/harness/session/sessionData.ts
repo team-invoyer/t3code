@@ -24,6 +24,7 @@ import {
   ticketMergePullRequest,
   ticketPostComment,
 } from "../ticket/ticketDetailData";
+import { followedTicketAtom } from "./followedTicket";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -124,12 +125,22 @@ const IDLE = Atom.make(AsyncResult.initial<never, never>()).pipe(
  * The session's ticket from Invoyer, through the same queries as the ticket detail page.
  * Takes null outside a Harness session so the frame keeps one shape and ChatView never remounts.
  */
-export function useSessionTicket(session: HarnessSessionInfo | null) {
+export function useSessionTicket(
+  threadRef: ScopedThreadRef | null,
+  session: HarnessSessionInfo | null,
+  onScreen: boolean,
+) {
   const query =
     session === null
       ? null
       : { environmentId: session.environmentId, input: { code: session.ticketCode } };
-  const detail = useAtomValue(query === null ? IDLE : ticketDetailQuery(query));
+  const detail = useAtomValue(
+    query === null || threadRef === null
+      ? IDLE
+      : onScreen
+        ? followedTicketAtom(threadRef, query.input.code)
+        : ticketDetailQuery(query),
+  );
   const commentsAtom = query === null ? IDLE : ticketCommentsQuery(query);
   const comments = useAtomValue(commentsAtom);
   const refreshComments = useAtomRefresh(commentsAtom);
@@ -147,7 +158,8 @@ export function useSessionTicket(session: HarnessSessionInfo | null) {
             : { kind: "not-confirmed", message: result.value.message };
         };
   return {
-    ticket: detail._tag === "Success" ? detail.value : null,
+    // A failed request keeps the last ticket it read.
+    ticket: AsyncResult.getOrElse(detail, () => null),
     ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
     comments:
       comments._tag === "Success"

@@ -35,7 +35,9 @@ export function HarnessSessionFrame({
   readonly children: ReactNode;
 }) {
   const session = useHarnessSession(threadRef);
-  const ticket = useSessionTicket(session);
+  const background = use(BackgroundThreadContext);
+  const hidden = use(HiddenThreadContext);
+  const ticket = useSessionTicket(threadRef, session, !background && !hidden);
   const answerBox = useAnswerBox(threadRef, session);
   const merge = useSessionMerge(threadRef, session);
   const startTab = useSearch({ strict: false, select: (search) => search.sessionTab });

@@ -50,12 +50,11 @@ export function parseStepToken(
   return { run: match[1]!, n, total };
 }
 
+/** What agents put between a token or ticket code and the text after it. */
+export const LEADING_SEPARATOR = /^[\s·:—–-]+/;
+
 const stepTitle = (question: string) =>
-  question
-    .replace(STEP_TOKEN, "")
-    .replace(/^[\s·:–-]+/, "")
-    .split("\n")[0]!
-    .trim();
+  question.replace(STEP_TOKEN, "").replace(LEADING_SEPARATOR, "").split("\n")[0]!.trim();
 
 /** The owner approves one step at a time, so a request naming several steps counts for none. */
 function soleStep(row: HarnessAskedQuestions) {

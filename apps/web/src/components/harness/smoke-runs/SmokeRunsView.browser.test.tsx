@@ -17,7 +17,7 @@ const ask = (session: string, question: string, answer?: string): HarnessAskedQu
   requests += 1;
   return {
     threadId: ThreadId.make(session),
-    threadTitle: `KAS-042 ${session}`,
+    threadTitle: session === "loose" ? "KAS-042 loose" : `KAS-042 — ${session}`,
     ticketCode: session === "loose" ? null : "KAS-042",
     requestId: RuntimeRequestId.make(`request-${requests}`),
     status: answer === undefined ? "pending" : "answered",

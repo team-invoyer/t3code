@@ -72,6 +72,16 @@ describe("testingRuns", () => {
     expect(states(runs[1]!)).toEqual(["pass", "pending"]);
   });
 
+  it.each(["—", "–", "-", ":", "·"])(
+    "starts a step's title after the %s that follows its token",
+    (mark) => {
+      const [run] = testingRuns([
+        ask(1, `smoke-step d4942fa2 1/3 ${mark} Action: ran ./check-greet.sh`, "Pass"),
+      ]);
+      expect(run!.steps[0]!.title).toBe("Action: ran ./check-greet.sh");
+    },
+  );
+
   it("keeps the last answer of a step that was asked again", () => {
     const [run] = testingRuns(
       newestFirst(

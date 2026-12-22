@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 
-import { testingRuns, type TestingRun } from "../session/testingRun";
+import { LEADING_SEPARATOR, testingRuns, type TestingRun } from "../session/testingRun";
 import { runRows, type RunState } from "./smokeRunsModel";
 
 const STATE_TEXT: Record<RunState["kind"], string> = {
@@ -25,7 +25,7 @@ const STATE_TEXT: Record<RunState["kind"], string> = {
 /** A session's title starts with its ticket code, which the row already shows. */
 const sessionName = ({ ticketCode, threadTitle }: TestingRun) =>
   ticketCode !== null && threadTitle.startsWith(ticketCode)
-    ? threadTitle.slice(ticketCode.length).replace(/^[\s·:–-]+/, "")
+    ? threadTitle.slice(ticketCode.length).replace(LEADING_SEPARATOR, "")
     : threadTitle;
 
 export function SmokeRunsView({

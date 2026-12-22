@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   WS_METHODS,
@@ -14,6 +15,7 @@ import {
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { TICKET_WS_METHODS, TicketError, type TicketDetail } from "@t3tools/contracts/tickets";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -989,20 +991,22 @@ async function appStyles(): Promise<Disposable> {
   return { [Symbol.dispose]: () => style.remove() };
 }
 
-async function openApp(location: string) {
+async function openApp(
+  location: string,
+  router = getRouter(createMemoryHistory({ initialEntries: [location] })),
+) {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
   await router.load();
   // AppRoot brings its own router.
   return render(<AppRoot router={router} />, { router: false });
 }
 
-const harnessThread = (name: string): FakeThread => ({
+const harnessThread = (name: string, code = "KAS-042"): FakeThread => ({
   ...threadWithHistory(name, 1),
-  title: "KAS-042 Marketplace buyer journey",
+  title: `${code} Marketplace buyer journey`,
 });
 
 it("Resolver session: Testing lists every step from the server, and reads them again when a question closes", async () => {
@@ -1125,6 +1129,237 @@ it.each([
     expect(answers()).toHaveLength(1);
   },
 );
+
+const harnessTicket = (code: string, stage: number): TicketDetail => ({
+  code,
+  title: "Marketplace buyer journey",
+  stage,
+  stageLabel: null,
+  blockedReason: null,
+  status: null,
+  project: null,
+  parentCode: null,
+  gameplan: null,
+  scope: null,
+  acceptanceCriteria: null,
+  testQaPlan: null,
+  flowchart: null,
+  estimatedHours: null,
+  loggedHours: null,
+  handoff: { blocks: [], parked: [], deviations: [], nextAction: null },
+});
+
+/**
+ * Invoyer behind the ticket query: its current stage, or down, and every request it got. Tickets
+ * stay cached between tests, so each test here has its own.
+ */
+function fakeInvoyer(stage: number) {
+  const invoyer = {
+    stage,
+    down: false,
+    /** Requests wait here until the test lets them through; like a real one, none answers at once. */
+    gate: Promise.resolve(),
+    requests: 0,
+    open: 0,
+    mostOpen: 0,
+  };
+  const answer = answerRpc(TICKET_WS_METHODS.ticketsGet, (input: { readonly code: string }) =>
+    Effect.gen(function* () {
+      invoyer.requests += 1;
+      invoyer.open += 1;
+      invoyer.mostOpen = Math.max(invoyer.mostOpen, invoyer.open);
+      const { stage: current, down, gate } = invoyer;
+      yield* Effect.promise(() => gate);
+      if (down) {
+        return yield* new TicketError({
+          operation: "get",
+          reason: "unreachable",
+          detail: "Invoyer does not answer",
+        });
+      }
+      return harnessTicket(input.code, current);
+    }).pipe(Effect.ensuring(Effect.sync(() => (invoyer.open -= 1)))),
+  );
+  // The browser moves the real focus when it likes; here only the test's own events count.
+  const ignoreRealFocus = (event: Event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  };
+  window.addEventListener("focus", ignoreRealFocus, true);
+  return Object.assign(invoyer, {
+    [Symbol.dispose]: () => {
+      window.removeEventListener("focus", ignoreRealFocus, true);
+      answer[Symbol.dispose]();
+    },
+  });
+}
+
+/** The thread with one more turn, at work or finished. */
+const withTurn = (thread: FakeThread, status: "running" | "completed"): FakeThread => {
+  const last = thread.runs.at(-1)!;
+  const ordinal = last.ordinal + 1;
+  return {
+    ...thread,
+    runs: [
+      ...thread.runs,
+      {
+        ...last,
+        id: RunId.make(`${thread.id}-turn-${ordinal}`),
+        ordinal,
+        status,
+        completedAt: status === "running" ? null : last.completedAt,
+      },
+    ],
+  };
+};
+
+const focusWindow = () => window.dispatchEvent(new Event("focus"));
+const currentStage = (screen: { readonly container: Element }) =>
+  screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent ??
+  null;
+
+it("Resolver session: the stage and Merge follow Invoyer when a turn ends, and stay when it is down", async () => {
+  const thread: FakeThread = {
+    ...harnessThread("thread-harness-stage", "KAS-101"),
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "team/render",
+        number: 14,
+        url: "https://github.com/team/render/pull/14",
+        source: "created",
+        linkedAt: "2026-03-17T19:12:28.000Z",
+        snapshot: {
+          state: "open",
+          title: "Buyer journey",
+          headBranch: "feature/KAS-042",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-03-17T19:12:28.000Z",
+        },
+        stack: null,
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const merge = page.getByRole("button", { name: "Merge", exact: true });
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+  await expect.element(page.getByText(/Testing confirmed/)).toBeVisible();
+  await expect.element(merge).not.toBeInTheDocument();
+  const chat = screen.container.querySelector("[data-harness-session-chat] > *");
+
+  // Work, a new title and an open turn are no reason to ask.
+  invoyer.stage = 9;
+  updateThread({ ...withTurn(thread, "running"), title: "KAS-101 Renamed journey" });
+  await expect.element(page.getByText("Renamed journey").first()).toBeVisible();
+  expect(invoyer.requests).toBe(1);
+  expect(currentStage(screen)).toBe("Scoping");
+
+  const done = withTurn(thread, "completed");
+  updateThread(done);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+  await expect.element(merge).toBeVisible();
+  expect(invoyer.requests).toBe(2);
+  expect(screen.container.querySelector("[data-harness-session-chat] > *")).toBe(chat);
+
+  invoyer.down = true;
+  updateThread(withTurn(done, "running"));
+  updateThread(withTurn(done, "completed"));
+  await vi.waitFor(() => expect(invoyer.requests).toBe(3));
+  // A request goes out only when none is open, so the fourth shows the failure has landed.
+  const held = Promise.withResolvers<void>();
+  invoyer.gate = held.promise;
+  await vi.waitFor(() => {
+    focusWindow();
+    expect(invoyer.requests).toBe(4);
+  });
+  await act(() => {});
+  expect(currentStage(screen)).toBe("Testing");
+  await expect.element(merge).toBeVisible();
+
+  held.resolve();
+  Object.assign(invoyer, { gate: Promise.resolve(), down: false, stage: 12 });
+  await vi.waitFor(() => {
+    focusWindow();
+    expect(currentStage(screen)).toBe("Verified live");
+  });
+  await expect.element(merge).not.toBeInTheDocument();
+  expect(invoyer.mostOpen).toBe(1);
+});
+
+it("Resolver session: a turn that ends during a ticket request asks once more after it", async () => {
+  const thread = harnessThread("thread-harness-one-request", "KAS-102");
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+
+  const held = Promise.withResolvers<void>();
+  invoyer.gate = held.promise;
+  focusWindow();
+  await vi.waitFor(() => expect(invoyer.requests).toBe(2));
+  // The open request read the stage before this turn moved it.
+  invoyer.stage = 7;
+  updateThread({ ...withTurn(thread, "completed"), title: "KAS-102 Coded journey" });
+  await expect.element(page.getByText("Coded journey").first()).toBeVisible();
+  focusWindow();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(invoyer.requests).toBe(2);
+  expect(currentStage(screen)).toBe("Scoping");
+
+  invoyer.gate = Promise.resolve();
+  held.resolve();
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
+  expect(invoyer.requests).toBe(3);
+  expect(invoyer.mostOpen).toBe(1);
+});
+
+it("Resolver session: out of sight it asks nothing, and catches up once when it is back", async () => {
+  const thread = harnessThread("thread-harness-hidden", "KAS-103");
+  using _environment = installFakeEnvironment([thread]);
+  using invoyer = fakeInvoyer(5);
+  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  await using screen = await openApp(location, router);
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
+
+  await act(() => router.navigate({ to: "/settings/general" }));
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[inert] [data-harness-delivery-strip]")).not.toBeNull(),
+  );
+  invoyer.stage = 7;
+  updateThread({ ...withTurn(thread, "completed"), title: "KAS-103 Coded journey" });
+  await vi.waitFor(() => expect(screen.container.textContent).toContain("Coded journey"));
+  focusWindow();
+  await act(() => {});
+  expect(invoyer.requests).toBe(1);
+
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Coding"));
+  expect(invoyer.requests).toBe(2);
+
+  // The same for a browser tab nobody looks at.
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  invoyer.stage = 8;
+  updateThread({
+    ...withTurn(withTurn(thread, "completed"), "completed"),
+    title: "KAS-103 Tested",
+  });
+  await expect.element(page.getByText("Tested", { exact: true }).first()).toBeVisible();
+  focusWindow();
+  expect(invoyer.requests).toBe(2);
+  visibility.mockRestore();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
+  expect(invoyer.requests).toBe(3);
+});
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
