@@ -65,6 +65,14 @@ export const HOOK_MATCHER = [
 export const HOOK_SECONDS = 3600;
 const PATIENCE_MS = 3590_000;
 const NO_COMMAND = "The server gate found no command in the tool call, so it was not run.";
+const UNREAD_SECRETS =
+  "The app could not check this call for the owner's secrets, so it was not run. Write it in a simpler way.";
+/** Shown for a command that breaks a check: what it does is the owner's to judge. */
+const UNREAD: OutsideChange = {
+  path: undefined,
+  deletes: false,
+  says: "The app can't read this command.",
+};
 const NO_ANSWER = "The owner did not answer in time, so the command was not run.";
 
 export type GateVerdict =
@@ -239,6 +247,16 @@ export class HarnessGate extends Context.Service<
 >()("t3/harness/gate/HarnessGate") {}
 
 const pairKey = (tool: string, host: string) => `${tool.toLowerCase()}|${host.toLowerCase()}`;
+/** What `read` finds in a tool call's text, or `unread` when the text breaks it. The text is not logged. */
+const orUnread = <A, B>(check: string, read: () => A, unread: B) =>
+  Effect.sync(read).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logWarning("The gate could not read a tool call", {
+        check,
+        error: defect instanceof Error ? defect.name : typeof defect,
+      }).pipe(Effect.as(unread)),
+    ),
+  );
 const hostsOf = (hits: ReadonlyArray<GateHit>) =>
   [
     ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [hit.host.toLowerCase()]))),
@@ -248,6 +266,9 @@ const hostKnown = (hits: ReadonlyArray<GateHit>) =>
 /** A push is known by its remote's name, which says neither where it leads nor what it does there. */
 const onceOnly = (hits: ReadonlyArray<GateHit>) =>
   hits.some(({ tool, reads }) => tool === "git" && !reads);
+/** Why a command is asked about even on a trusted host. */
+const changes = (command: string, hits: ReadonlyArray<GateHit>) =>
+  hits.some(({ sends }) => sends) ? "it sends data" : destructive(command);
 const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
@@ -395,27 +416,14 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     };
   };
 
-  const request = Effect.fn("HarnessGate.request")(function* (
+  /** What the text of a command shows. */
+  const judge = (
     threadId: string,
     toolName: string,
     command: string,
     folder: string | undefined,
     roots: WorkRoots | undefined,
-    ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
-  ) {
-    const secret = secretCommandRefusal(command);
-    if (secret !== undefined) return yield* refuseTool(threadId, toolName, "secrets", secret);
-    if (makesWorktree(command)) {
-      yield* record({
-        threadId,
-        command,
-        hosts: [],
-        status: "refused",
-        reason: NO_WORKSPACE,
-        rule: "worktree",
-      });
-      return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
-    }
+  ) => {
     const reached = gateHits(command);
     const repository =
       roots !== undefined && reached.some(({ tool }) => tool === "git")
@@ -428,12 +436,49 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       originIsFree(threadId, toolName, folder, repository);
     const hits = free ? gateHits(command, pushesOrigin) : reached;
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
+    return {
+      worktree: makesWorktree(command),
+      reached,
+      hits,
+      repository,
+      outside,
+      // a trusted host passes only commands that read; what a fetch writes here is judged as outside
+      reads: hits.every((hit) => hit.reads) || changes(command, hits) === undefined,
+    };
+  };
+
+  const request = Effect.fn("HarnessGate.request")(function* (
+    threadId: string,
+    toolName: string,
+    command: string,
+    folder: string | undefined,
+    roots: WorkRoots | undefined,
+    ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
+  ) {
+    const secret = yield* orUnread("secrets", () => secretCommandRefusal(command), UNREAD_SECRETS);
+    if (secret !== undefined) return yield* refuseTool(threadId, toolName, "secrets", secret);
+    const judged = yield* orUnread(
+      "command",
+      () => judge(threadId, toolName, command, folder, roots),
+      undefined,
+    );
+    if (judged === undefined) return yield* askOwner(threadId, command, [], undefined, UNREAD, ask);
+    const { reached, hits, repository, outside, reads } = judged;
+    if (judged.worktree) {
+      yield* record({
+        threadId,
+        command,
+        hosts: [],
+        status: "refused",
+        reason: NO_WORKSPACE,
+        rule: "worktree",
+      });
+      return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
+    }
     if (outside !== undefined)
       return yield* askOwner(threadId, command, hits, repository, outside, ask);
     if (reached.length === 0) return undefined;
     const pairs = pairsOf(hits);
-    // a trusted host passes only commands that read; what a fetch writes here is judged above
-    const reads = hits.every((hit) => hit.reads) || destructive(command) === undefined;
     const allowed =
       hits.length === 0 ||
       readsGitOnly(hits) ||
@@ -473,7 +518,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         const address = hit.tool === "git" ? repository?.remotes.get(hit.host ?? "") : undefined;
         return address === undefined ? hit : { ...hit, host: `${serverOf(address)} (${hit.host})` };
       }),
-      destructive: destructive(command),
+      destructive: yield* orUnread("destructive", () => changes(command, hits), undefined),
       outside,
       // an allowance names servers, so it cannot cover a change on this Mac
       sessionAllowed: outside === undefined && sessionAllowed(hits),
@@ -569,11 +614,22 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
           : undefined;
       }
       if (FILE_TOOLS.includes(toolName)) {
-        const secretPath = secretFilePath(toolInput, input.home, toolName === "Glob");
-        if (secretPath === undefined) {
+        const secret = yield* orUnread(
+          "secrets",
+          () =>
+            secretFilePath(toolInput, input.home, toolName === "Glob") === undefined
+              ? undefined
+              : OWNER_SECRET,
+          UNREAD_SECRETS,
+        );
+        if (secret === undefined) {
           const file = WRITE_TOOLS.includes(toolName) ? writtenFile(toolInput) : undefined;
           if (file === undefined || folder === undefined) return undefined;
-          const written = fileOutside(file, workRoots(folder, shellCwd));
+          const written = yield* orUnread(
+            "file",
+            () => fileOutside(file, workRoots(folder, shellCwd)),
+            { file, change: UNREAD },
+          );
           if (written === undefined) return undefined;
           return yield* askOwner(
             threadId,
@@ -584,7 +640,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             ask,
           );
         }
-        return yield* refuseTool(threadId, toolName, "secrets", OWNER_SECRET);
+        return yield* refuseTool(threadId, toolName, "secrets", secret);
       }
       // the tools that run shell text; a sub-agent's Bash calls reach this hook as `Bash`
       if (toolName !== "Bash" && toolName !== "Monitor") return undefined;
@@ -596,7 +652,13 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         toolInput !== null &&
         typeof toolInput === "object" &&
         (toolInput as Record<string, unknown>).dangerouslyDisableSandbox === true;
-      const secret = unsandboxed ? unsandboxedSecretRefusal(command, input.home) : undefined;
+      const secret = unsandboxed
+        ? yield* orUnread(
+            "secrets",
+            () => unsandboxedSecretRefusal(command, input.home),
+            UNREAD_SECRETS,
+          )
+        : undefined;
       if (secret !== undefined) return yield* refuseTool(threadId, toolName, "secrets", secret);
       return yield* request(
         threadId,

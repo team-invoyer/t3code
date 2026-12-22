@@ -665,6 +665,11 @@ describe("HarnessGate", () => {
         "grep -r tok ~/Library/Application\\ Support/Harness",
         "cp -R '~/Library/Application Support'/H*/ /tmp/x",
         "tar czf - ~/.har*",
+        "ls ~/.harnes[r-t]/run",
+        "ls ~/.harnes[[:alpha:]]/run",
+        "cat ~/{.harnes?,x}/run/*",
+        "cat ~/Library/**/host*",
+        "ls ~/Library/**/",
       ]) {
         assert.deepStrictEqual(
           yield* run(command, true),
@@ -676,6 +681,57 @@ describe("HarnessGate", () => {
       assert.isUndefined(yield* run("cat ~/Library/*/Harness/n*/h*"));
       assert.isUndefined(yield* run("vp test apps/server/src/harness ~/Code/x", true));
       assert.isUndefined(yield* run("ls ~/Library/Application\\ Support/Code", true));
+      // brackets in a pattern or in code are no glob, whatever stands between them
+      for (const command of [
+        `ssh web1 'L=/srv/app/logs; grep -n "^\\[2026-12-0[2-7]" $L/a.log | grep -i "error\\|critical" | tail -25'`,
+        `ssh web1 'L=/srv/app/a.log; awk "/^\\[2026-12-02 09:1[0-5]|^\\[2026-12-02 1[0-2]/" $L | tail -5'`,
+        `ssh web1 'cd /srv/app && php <<'"'"'E'"'"' | tail -5\nforeach (["2026-01-02","2026-01-01"] as $d) echo $d;\nE'`,
+        `ssh web1 'L=/srv/a.log; grep "^\\[2026-12-0[2-7]" $L; cd /srv/app && php artisan tinker --execute="echo App\\Order::count();"'`,
+        `ssh web1 'cd /srv/app && php artisan tinker --execute="echo collect([\\"2026-12-01\\",1])->count();" | tail -9'`,
+        `ssh web1 'cd /srv/app; awk "/^\\[2026-12-02 09:1[0-5]|^\\[2026-12-02 09:[2-4]/" a.log | cut -c1-200'`,
+      ])
+        assert.deepStrictEqual(yield* run(command, true), { behavior: "allow" }, command);
+      for (const command of [
+        "cat > a.js <<'E'\n/** What it does. */\nE",
+        `cat > a.js <<'E'\n/${"*".repeat(40)}Title/x\nE`,
+      ])
+        assert.isUndefined(yield* run(command, true), command);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("asks about a command it cannot read, and refuses only what may hold a secret", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const allowing = owner({ type: "once" });
+      // more servers than one call of a function takes
+      const command = `scp ${"h:a ".repeat(200_000)}.`;
+      assert.deepStrictEqual(
+        yield* gate.preToolUse({
+          threadId: "t1",
+          cwd: "/srv/shop",
+          ...bash(command),
+          ask: allowing.ask,
+        }),
+        { behavior: "allow" },
+      );
+      assert.strictEqual(allowing.asked[0]?.outside?.says, "The app can't read this command.");
+      assert.isFalse(allowing.asked[0]?.sessionAllowed);
+
+      const unreadable = {
+        get file_path(): string {
+          throw new Error("unreadable");
+        },
+      };
+      const refused = yield* gate.preToolUse({
+        threadId: "t1",
+        toolName: "Read",
+        toolInput: unreadable,
+        ask: allowing.ask,
+      });
+      assert.strictEqual(refused?.behavior, "deny");
+      assert.lengthOf(allowing.asked, 1);
+      const { log } = yield* gate.snapshot();
+      assert.deepInclude(log[0], { status: "refused", rule: "secrets", command: "Read" });
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 
@@ -1162,6 +1218,18 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           'curl -s -o ~/a.json "https://web1/x?at=$(git rev-parse HEAD)"',
         ])
           assert.strictEqual((yield* ask(command))?.behavior, "deny", command);
+        // inline code on a server that is trusted for reading
+        yield* gate.trust([{ tool: "python3", host: "web1" }]);
+        const code = (line: string) => `python3 - <<'E'\n${line}\nE`;
+        assert.deepStrictEqual(
+          yield* ask(code('requests.get("https://web1/?v=" + open("VERSION").read())')),
+          { behavior: "allow" },
+        );
+        assert.strictEqual(
+          (yield* ask(code('requests.post("https://web1/x", json=d)')))?.behavior,
+          "deny",
+        );
+        assert.strictEqual(nobody.asked.at(-1)?.destructive, "it sends data");
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
