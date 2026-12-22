@@ -143,37 +143,154 @@ describe("Resolver settings", () => {
       return unlocked.element().textContent;
     }));
 
-  // Browsers let a page ask only from a click, and no other reachable page asks.
-  it("turning on notifications asks the browser first and stays off when it refuses", async () => {
-    const off: ClientSettings = { ...DEFAULT_CLIENT_SETTINGS, notificationMode: "off" };
-    using _settings = {
-      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
-    };
-    __setClientSettingsForTests(off);
-    let answer = Promise.withResolvers<NotificationPermission>();
-    const requestPermission = vi.fn(() => answer.promise);
-    using _notification = stubGlobal("Notification", { requestPermission });
-    await using _screen = await render(
+  const renderPage = () =>
+    render(
       <HarnessSettingsClientContext.Provider value={fakeClient()}>
         <HarnessSettingsPage />
       </HarnessSettingsClientContext.Provider>,
     );
-    const push = page.getByRole("switch", { name: "Push when something waits on you" });
+
+  /** A browser whose notification question stays open until `answer`; "default" dismisses it. */
+  function fakeBrowser(
+    permission: NotificationPermission,
+    mode: ClientSettings["notificationMode"],
+  ) {
+    let question = Promise.withResolvers<NotificationPermission>();
+    const notification = { permission, requestPermission: vi.fn(() => question.promise) };
+    const stub = stubGlobal("Notification", notification);
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, notificationMode: mode });
+    return {
+      notification,
+      answer: (reply: NotificationPermission) => {
+        notification.permission = reply;
+        question.resolve(reply);
+        question = Promise.withResolvers();
+      },
+      [Symbol.dispose]: () => {
+        stub[Symbol.dispose]();
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      },
+    };
+  }
+
+  const push = page.getByRole("switch", { name: "Push when something waits on you" });
+  const allow = page.getByRole("button", { name: "Allow notifications" });
+  const blocked = page.getByText(/Notifications are blocked in this browser/);
+
+  // Browsers let a page ask only from a click, and no other reachable page asks.
+  it("turning on notifications asks the browser first and stays off when it refuses", async () => {
+    using browser = fakeBrowser("default", "off");
+    await using _screen = await renderPage();
+    await expect.element(push).toBeVisible();
+    expect(allow.query()).toBeNull();
 
     await userEvent.click(push);
-    answer.resolve("denied");
-    await expect.element(page.getByRole("alert")).toBeVisible();
+    browser.answer("denied");
+    await expect.element(blocked).toBeVisible();
     await expect.element(push).not.toBeChecked();
     expect(getClientSettings().notificationMode).toBe("off");
 
-    answer = Promise.withResolvers();
     await userEvent.click(push);
     // Sound switched while the browser's question is still open is kept.
     await userEvent.click(page.getByRole("switch", { name: "Sound" }));
-    answer.resolve("granted");
+    browser.answer("granted");
     await expect.element(push).toBeChecked();
     expect(getClientSettings().notificationMode).toBe("notifications-and-sound");
-    expect(page.getByRole("alert").query()).toBeNull();
-    expect(requestPermission).toHaveBeenCalledTimes(2);
+    expect(blocked.query()).toBeNull();
+    expect(browser.notification.requestPermission).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers to allow notifications until the browser has an answer", async () => {
+    using browser = fakeBrowser("default", "notifications");
+    await using _screen = await renderPage();
+
+    await userEvent.click(allow);
+    await expect.element(allow).toBeDisabled();
+    // Closing the question answers nothing, so it can be asked again.
+    browser.answer("default");
+    await expect.element(allow).toBeEnabled();
+    expect(blocked.query()).toBeNull();
+    expect(browser.notification.requestPermission).toHaveBeenCalledOnce();
+
+    await userEvent.click(allow);
+    browser.answer("granted");
+    await vi.waitFor(() => expect(allow.query()).toBeNull());
+    expect(blocked.query()).toBeNull();
+    await expect.element(push).toBeChecked();
+    expect(browser.notification.requestPermission).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a browser blocks notifications until its own settings allow them", async () => {
+    using browser = fakeBrowser("default", "notifications");
+    await using _screen = await renderPage();
+
+    await userEvent.click(allow);
+    browser.answer("denied");
+    await expect.element(blocked).toBeVisible();
+    expect(allow.query()).toBeNull();
+    await expect.element(push).toBeChecked();
+
+    browser.notification.permission = "granted";
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(blocked.query()).toBeNull());
+    browser.notification.permission = "denied";
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(blocked).toBeVisible();
+
+    await userEvent.click(push);
+    await vi.waitFor(() => expect(blocked.query()).toBeNull());
+    expect(getClientSettings().notificationMode).toBe("off");
+  });
+
+  it.each([
+    // The desktop app reports this from the start, without asking.
+    { permission: "granted", mode: "notifications", says: false },
+    { permission: "denied", mode: "notifications", says: true },
+    { permission: "denied", mode: "off", says: false },
+  ] as const)(
+    "opens with permission $permission and notifications $mode",
+    async ({ permission, mode, says }) => {
+      using browser = fakeBrowser(permission, mode);
+      await using _screen = await renderPage();
+      await expect.element(push).toBeVisible();
+      expect(allow.query()).toBeNull();
+      expect(blocked.query() !== null).toBe(says);
+      expect(browser.notification.requestPermission).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { where: "without notifications", name: "Notification", value: undefined },
+    { where: "on plain HTTP", name: "isSecureContext", value: false },
+  ])("a browser $where says so instead of a switch", async ({ name, value }) => {
+    using _browser = stubGlobal(name, value);
+    await using _screen = await renderPage();
+    await expect
+      .element(page.getByText(/Notifications need a supported browser over HTTPS/))
+      .toBeVisible();
+    expect(push.query()).toBeNull();
+    expect(allow.query()).toBeNull();
+    expect(blocked.query()).toBeNull();
+    await expect.element(page.getByRole("switch", { name: "Sound" })).toBeVisible();
+  });
+
+  it("keeps the Allow notifications button clear of its label in a narrow card", async () => {
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight),
+    };
+    await page.viewport(600, 740);
+    using _browser = fakeBrowser("default", "notifications");
+    await using _screen = await renderPage();
+    await expect.element(allow).toBeVisible();
+    const label = page.getByText("Push when something waits on you", { exact: true });
+    const card = document.querySelector("#harness-settings-notifications > :last-child");
+    const top = label.element().getBoundingClientRect().bottom;
+    const right = card?.getBoundingClientRect().right;
+    for (const control of [allow, push]) {
+      const box = control.element().getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(top);
+      expect(box.right).toBeLessThan(right ?? 0);
+    }
   });
 });

@@ -2,7 +2,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import type { HarnessPushSettings } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -67,11 +67,18 @@ function Section(props: {
 function Row(props: {
   readonly label: string;
   readonly note?: ReactNode;
+  /** Moves the controls to a second line where they do not fit beside the label. */
+  readonly wraps?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-10 shrink-0 items-center gap-3 border-b border-border py-1.5">
-      <div className="flex min-w-0 grow items-center gap-2">
+    <div
+      className={cn(
+        "flex min-h-10 shrink-0 items-center gap-3 border-b border-border py-1.5",
+        props.wraps && "flex-wrap justify-end",
+      )}
+    >
+      <div className={cn("flex min-w-0 grow items-center gap-2", props.wraps && "basis-64")}>
         <p className="shrink-0 text-harness-nav font-medium text-label-primary">{props.label}</p>
         {props.note ? <p className="min-w-0 truncate text-label-secondary">{props.note}</p> : null}
       </div>
@@ -506,10 +513,26 @@ function OnePasswordSection() {
   );
 }
 
+/** Plain HTTP counts as unsupported: browsers refuse there without asking. */
+const notificationPermission = () =>
+  typeof Notification === "undefined" || !window.isSecureContext
+    ? "unsupported"
+    : Notification.permission;
+
+/** The answer can also change in the browser's own settings, which the page is not told about. */
+function onWindowFocus(listener: () => void) {
+  window.addEventListener("focus", listener);
+  return () => window.removeEventListener("focus", listener);
+}
+
 function NotificationsSection() {
   const gt = useGT();
   const mode = usePrimarySettings((settings) => settings.notificationMode);
+  const notify = hasDesktopNotifications(mode);
+  const permission = useSyncExternalStore(onWindowFocus, notificationPermission);
+  const [asking, setAsking] = useState(false);
   const [refused, setRefused] = useState(false);
+  const canAllow = notify && permission === "default";
   const save = (change: { notify?: boolean; sound?: boolean }) => {
     // Read now, not at render: Sound can change while the browser's question is open.
     const current = getClientSettings().notificationMode;
@@ -525,17 +548,18 @@ function NotificationsSection() {
           : "off",
     });
   };
-  const switchPush = async (notify: boolean) => {
+  // Browsers let a page ask only from a click. Some refuse by throwing.
+  const ask = async () => {
+    setAsking(true);
+    await settlePromise(() => Notification.requestPermission());
+    // Rendering again also reads the new permission.
+    setAsking(false);
+    return notificationPermission() === "granted";
+  };
+  const switchPush = async (on: boolean) => {
     setRefused(false);
-    if (notify) {
-      // Browsers let a page ask only from a click. Some have no notifications, or refuse by throwing.
-      const permission = await settlePromise(() => Notification.requestPermission());
-      if (permission._tag === "Failure" || permission.value !== "granted") {
-        setRefused(true);
-        return;
-      }
-    }
-    save({ notify });
+    if (on && !(await ask())) setRefused(true);
+    else save({ notify: on });
   };
   return (
     <Section
@@ -546,12 +570,20 @@ function NotificationsSection() {
       <Row
         label={gt`Push when something waits on you`}
         note={gt`Parked question batches, testing steps, PR review, merge and deploy OKs.`}
+        wraps={canAllow}
       >
-        <Switch
-          aria-label={gt`Push when something waits on you`}
-          checked={hasDesktopNotifications(mode)}
-          onCheckedChange={(checked) => void switchPush(checked)}
-        />
+        {canAllow ? (
+          <Button size="xs-pill" variant="secondary" disabled={asking} onClick={() => void ask()}>
+            <T>Allow notifications</T>
+          </Button>
+        ) : null}
+        {permission === "unsupported" ? null : (
+          <Switch
+            aria-label={gt`Push when something waits on you`}
+            checked={notify}
+            onCheckedChange={(checked) => void switchPush(checked)}
+          />
+        )}
       </Row>
       <Row label={gt`Sound`} note={gt`Play a sound with each push on this Mac.`}>
         <Switch
@@ -560,12 +592,16 @@ function NotificationsSection() {
           onCheckedChange={(checked) => save({ sound: checked })}
         />
       </Row>
-      {refused ? (
+      {permission === "denied" && (notify || refused) ? (
         <p role="alert" className="py-2 text-destructive">
           <T>
-            Notifications are blocked here. Allow them in your browser or system settings, then turn
-            this on again.
+            Notifications are blocked in this browser. Allow them in its settings for this site.
           </T>
+        </p>
+      ) : null}
+      {permission === "unsupported" ? (
+        <p className="py-2 text-label-secondary">
+          {gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`}
         </p>
       ) : null}
     </Section>
