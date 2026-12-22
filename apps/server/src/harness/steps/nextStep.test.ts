@@ -40,6 +40,7 @@ const plan = (...statuses: ReadonlyArray<"pending" | "in_progress" | "completed"
 });
 const pullRequest = {
   number: 1,
+  hold: null,
   state: "open",
   isDraft: false,
   mergeability: "mergeable",
@@ -158,6 +159,16 @@ const TABLE: ReadonlyArray<
     true,
   ],
   [
+    "5 but not one that builds on another",
+    {
+      wrapUp: wrapUp("Start the test now?"),
+      ticket: ticket(8),
+      pullRequest: { ...pullRequest, hold: { reason: "buildsOn", on: 2 } },
+    },
+    ASK,
+    true,
+  ],
+  [
     "5 a pull request with conflicts is not offered beside the question",
     {
       wrapUp: wrapUp("Start the test now?"),
@@ -211,13 +222,13 @@ const TABLE: ReadonlyArray<
   [
     "6 conflicts are named",
     { ticket: ticket(9), pullRequest: { ...pullRequest, mergeability: "conflicting" } },
-    { kind: "mergeBlocked", pullRequest: 1, reason: "conflicts" },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "conflicts", on: null },
     true,
   ],
   [
     "6 and so are failed checks",
     { ticket: ticket(9), pullRequest: { ...pullRequest, checksState: "failing" } },
-    { kind: "mergeBlocked", pullRequest: 1, reason: "checks" },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "checks", on: null },
     true,
   ],
   [

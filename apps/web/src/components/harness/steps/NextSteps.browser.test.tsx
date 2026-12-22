@@ -259,6 +259,33 @@ describe("Next step", () => {
     expect(bar?.classList).toContain("bg-warning-subtle");
   });
 
+  it("a pull request that builds on another offers no Merge, and names the one before it", async () => {
+    const blocked = (reason: "buildsOn" | "mergedBase", on: number | null) =>
+      chatStep("ask", { kind: "mergeBlocked", pullRequest: 2, reason, on });
+    const chats = [blocked("buildsOn", 1)];
+    await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    const title = "Pull request 2 can’t be merged yet";
+    const detail = "It builds on pull request 1, which must be merged first.";
+    for (const name of ["waiting", "today"]) {
+      const row = place(name).querySelector("[data-harness-chat-step]")!;
+      expect(row.textContent).toContain(`${title} · ${detail}`);
+      expect(texts(row, "button")).toEqual(["Open chat"]);
+    }
+    expect(
+      place("sidebar").querySelector('[data-harness-sidebar-session="ask"]')?.textContent,
+    ).toContain("Merge PR #1 first");
+    const bar = () => place("chat").querySelector("[data-harness-next-step]");
+    expect(bar()?.textContent).toBe(`Your next step${title}${detail}`);
+    expect(page.getByRole("button", { name: "Merge" }).query()).toBeNull();
+
+    const late = [blocked("mergedBase", null)];
+    await screen.rerender(withChats(late, <FourPlaces chats={late} />));
+    expect(bar()?.textContent).toBe(
+      `Your next step${title}Its base is a branch that is already merged.`,
+    );
+  });
+
   it("draws an agent's words as text, keeps long ones inside, and leaves a question to its card", async () => {
     const long = `<b>Ship</b> ${"a very long question that goes on ".repeat(12)}?`;
     const bar = (step: HarnessNextStep, rest = {}) =>

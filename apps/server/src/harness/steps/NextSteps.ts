@@ -34,6 +34,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { isSnoozed } from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
+import { baseHold, knownPullRequests } from "../tickets/pullRequestBase.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { CutRuns } from "../units/CutRuns.ts";
@@ -149,6 +150,9 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
   const chats = [...shells.values()].filter(isChat);
   const carriers = ticketChats(shells);
   const pullRequests = lastActive(shells.values(), pullRequestKey);
+  const others = knownPullRequests(
+    [...shells.values()].flatMap((shell) => shell.pullRequests ?? []),
+  );
   const running = (shell: Shell) =>
     shell.activeRunId !== null || (shell.activityRunStatus ?? null) !== null;
 
@@ -247,7 +251,15 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         pullRequest:
           link?.snapshot == null || pullRequests.get(pullRequestKey(shell) ?? "") !== shell
             ? null
-            : { number: link.number, ...link.snapshot },
+            : {
+                ...link.snapshot,
+                number: link.number,
+                hold: baseHold(
+                  { number: link.number, baseBranch: link.snapshot.baseBranch },
+                  link.stack?.layers ?? [],
+                  [...(link.stack?.layers ?? []), ...others(link)],
+                ),
+              },
         failed: shell.status === "failed",
         note: noteOf(shell),
         unit: unit

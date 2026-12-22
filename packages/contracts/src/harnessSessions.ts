@@ -120,7 +120,10 @@ export const HarnessNextStep = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("mergeBlocked"),
     pullRequest: Schema.Number,
-    reason: Schema.Literals(["conflicts", "checks"]),
+    /** `mergedBase`: it goes into a branch that was merged already. */
+    reason: Schema.Literals(["conflicts", "checks", "buildsOn", "mergedBase"]),
+    /** For `buildsOn` the pull request whose branch it goes into, which is merged first. */
+    on: Schema.NullOr(Schema.Number),
   }),
   Schema.Struct({ kind: Schema.Literal("unblock"), reason: Schema.NullOr(Schema.String) }),
   /** The chat did not say: taken from the ticket's stage. */

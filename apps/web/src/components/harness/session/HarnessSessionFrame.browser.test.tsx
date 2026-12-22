@@ -561,7 +561,9 @@ describe("Session frame", () => {
                     },
                     // Another chat's, there because GitHub stacks the two.
                     { number: 2, source: "stack", snapshot: { state: "open", headBranch: "x" } },
-                  ],
+                  ].toSorted((a, b) =>
+                    state === "open" ? a.number - b.number : b.number - a.number,
+                  ),
             lineage: { parentThreadId: null, relationshipToParent: null },
           } as never),
           Atom.initialValue(environmentThreadShells.threadWorkspaceAtom(threadRef), {
@@ -588,7 +590,12 @@ describe("Session frame", () => {
       },
     );
     function Branch() {
-      return <p data-branch="">{useHarnessSession(threadRef)?.branch}</p>;
+      const session = useHarnessSession(threadRef);
+      return (
+        <p data-branch="" data-pull-request={session?.pullRequest?.number ?? "none"}>
+          {session?.branch}
+        </p>
+      );
     }
     await using screen = await render(
       <RegistryContext value={registry}>
@@ -596,6 +603,8 @@ describe("Session frame", () => {
       </RegistryContext>,
       { router: false },
     );
-    expect(screen.container.querySelector("[data-branch]")?.textContent).toBe(expected);
+    const shown = screen.container.querySelector<HTMLElement>("[data-branch]")!;
+    expect(shown.textContent).toBe(expected);
+    expect(shown.dataset.pullRequest).toBe(state === null ? "none" : "1");
   });
 });

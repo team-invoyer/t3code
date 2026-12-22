@@ -47,7 +47,13 @@ const shell = (pullRequests: ReadonlyArray<unknown>) => ({
   ],
   pullRequests,
 });
-const link = { host: "github.com", repository: "team/app", number: 42, source: "agent" };
+const link = {
+  host: "github.com",
+  repository: "team/app",
+  number: 42,
+  source: "agent",
+  snapshot: null as object | null,
+};
 
 const setup = (input: {
   readonly stage: number;
@@ -68,6 +74,10 @@ const setup = (input: {
     state: input.state ?? "open",
     headSha: "abc123",
     links: input.links ?? [link],
+    /** What the other chats have. */
+    elsewhere: [] as ReadonlyArray<unknown>,
+    baseBranch: "main",
+    stack: null as object | null,
     chat: {} as object | null,
     reads: Effect.void as Effect.Effect<void>,
   };
@@ -98,18 +108,22 @@ const setup = (input: {
         Layer.succeed(ThreadManagementService, {
           getThreadShell: () =>
             Effect.sync(() => live.chat && { ...shell(live.links), ...live.chat }),
+          getShellSnapshot: () =>
+            Effect.sync(() => ({ threads: [shell(live.links), shell(live.elsewhere)] })),
         } as never),
         Layer.succeed(
           PullRequestService,
           input.pullRequests ??
             ({
               invalidate: () => Effect.void,
-              stack: () => Effect.succeed(null),
+              stack: () => Effect.sync(() => live.stack),
+              mergeLandsStack: () => Effect.succeed(false),
               detail: () =>
                 Effect.suspend(() => live.reads).pipe(
                   Effect.map(() => ({
                     state: live.state,
                     headSha: live.headSha,
+                    baseBranch: live.baseBranch,
                     mergeCommitSha: "def456",
                   })),
                   Effect.tap(Effect.yieldNow),
@@ -347,7 +361,8 @@ describe("tickets.mergePullRequest", () => {
 
   it.live("merges a chat's own layer of a stack, and never another ticket's below it", () =>
     Effect.gen(function* () {
-      const { live, service } = yield* gitHubAt({ headRefOid: "227be71cc6" });
+      const upper = { headRefOid: "227be71cc6", baseRefName: "branch-41" };
+      const { live, service } = yield* gitHubAt(upper);
       const neighbour = { ...link, number: 43, source: "stack" };
       const { head, mergeAt } = setup({
         stage: 9,
@@ -356,13 +371,18 @@ describe("tickets.mergePullRequest", () => {
         links: [link, neighbour],
       });
       live.stack = [41, 42, 43];
-      const below =
-        "Pull request 42 stands on pull request 41, which is not merged yet. Merge that one first.";
-      assert.strictEqual((yield* Effect.flip(head)).message, below);
-      assert.strictEqual((yield* Effect.flip(mergeAt("227be71cc6"))).message, below);
+      for (const [landed, message] of [
+        [[], "It builds on pull request 41, which must be merged first."],
+        [[41], "Its base is a branch that is already merged."],
+      ] as const) {
+        live.landed = landed;
+        assert.strictEqual((yield* Effect.flip(head)).message, message);
+        assert.strictEqual((yield* Effect.flip(mergeAt("227be71cc6"))).message, message);
+      }
       assert.deepStrictEqual(live.merges, []);
 
-      live.landed = [41];
+      // GitHub points it at main once 41 is merged.
+      live.pullRequest = { ...upper, baseRefName: "main" };
       assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
       assert.deepStrictEqual(yield* mergeAt("227be71cc6"), {
         number: 42,
@@ -443,6 +463,48 @@ describe("tickets.mergePullRequest", () => {
       assert.strictEqual((yield* Effect.flip(merge)).detail, changed);
       assert.strictEqual((yield* Effect.flip(head)).detail, changed);
       assert.deepStrictEqual(actions, []);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("refuses what goes into another chat's open branch, also without a stack", () => {
+    const { actions, live, head, merge } = setup({ stage: 9 });
+    live.baseBranch = "greet-check";
+    const other = (state: string, syncedAt: string) => ({
+      ...link,
+      number: 41,
+      snapshot: { state, syncedAt, headBranch: "greet-check", baseBranch: "main" },
+    });
+    return Effect.gen(function* () {
+      const open = other("open", "2026-12-22T10:00:00Z");
+      live.elsewhere = [open];
+      const first = "It builds on pull request 41, which must be merged first.";
+      assert.strictEqual((yield* Effect.flip(head)).message, first);
+      assert.strictEqual((yield* Effect.flip(merge)).message, first);
+      // The chat that holds the older copy was settled and is not synced any more.
+      live.elsewhere = [other("merged", "2026-12-22T11:00:00Z"), open];
+      assert.strictEqual(
+        (yield* Effect.flip(merge)).message,
+        "Its base is a branch that is already merged.",
+      );
+      live.elsewhere = [{ ...open, repository: "team/other" }];
+      assert.include(yield* merge, { number: 42 });
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("reads the next layer again once GitHub had time to point it at main", () => {
+    const { live, synced, merge } = setup({ stage: 9 });
+    const layer = (number: number) => ({ number, headBranch: `branch-${number}`, state: "open" });
+    live.stack = { number: 3, layers: [layer(42), layer(43)] };
+    return Effect.gen(function* () {
+      yield* merge;
+      const key = { host: "github.com", repository: "team/app" };
+      assert.deepStrictEqual(synced, [{ ...key, number: 42 }]);
+      yield* TestClock.adjust("15 seconds");
+      assert.deepStrictEqual(synced, [
+        { ...key, number: 42 },
+        { ...key, number: 43 },
+      ]);
     }).pipe(Effect.scoped);
   });
 

@@ -206,11 +206,32 @@ export const TicketsPullRequestInput = Schema.Struct({
   number: Schema.Number,
 });
 /**
- * A session's own pull request: its newest. One it has only because the host stacks the two is
- * another session's.
+ * A session's own pull request: the newest one it made or the owner linked, else the newest its
+ * agent linked or watches. One it has only because the host stacks the two is another session's.
+ * Of its own that build on each other the lowest open one comes first.
  */
-export const ownPullRequest = (links: ReadonlyArray<ThreadPullRequestLink>) =>
-  links.findLast(({ source }) => source !== "stack" && source !== "stack-dismissed");
+export function ownPullRequest(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): ThreadPullRequestLink | undefined {
+  const made = links.filter(({ source }) => source === "created" || source === "manual");
+  const own = made.length > 0 ? made : links.filter(({ source }) => source === "agent");
+  let first = own.at(-1);
+  // As many steps down as there are links, so that two that name each other end.
+  for (const _ of own) {
+    const { host, repository, snapshot } = first!;
+    const below = own.find(
+      (link) =>
+        link !== first &&
+        link.host === host &&
+        link.repository === repository &&
+        link.snapshot?.state === "open" &&
+        link.snapshot.headBranch === snapshot?.baseBranch,
+    );
+    if (below === undefined) break;
+    first = below;
+  }
+  return first;
+}
 
 export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
 export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;

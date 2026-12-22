@@ -15,6 +15,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { type PullRequestError, PullRequestService } from "../../pullRequest/PullRequestService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
+import { type BaseHold, baseHold, knownPullRequests } from "./pullRequestBase.ts";
 import { ticketCodeOf } from "./sessionRule.ts";
 import { TicketService } from "./TicketService.ts";
 
@@ -33,6 +34,7 @@ const answerOf = (error: PullRequestError) =>
 
 const READ_LIMIT = "20 seconds";
 const MERGE_LIMIT = "1 minute";
+const RETARGETED_AFTER = "15 seconds";
 
 /** The pull requests being merged now, from any window: a second click is told so. */
 const merging = new Set<string>();
@@ -83,39 +85,46 @@ const readNow = Effect.fn("HarnessTickets.readPullRequest")(function* (ref: Ref)
   );
 });
 
-/**
- * What a merge has to name for a pull request that its host stacks: GitHub's plain merge takes
- * none. Merging a layer lands every open one below it, which nobody asked the owner about.
- */
-const readStack = Effect.fn("HarnessTickets.readStack")(function* (ref: Ref, headSha: string) {
+/** The same sentence as the chat's next step has for it. */
+const held = ({ reason, on }: BaseHold) =>
+  refuse(
+    reason === "buildsOn"
+      ? `It builds on pull request ${on}, which must be merged first.`
+      : "Its base is a branch that is already merged.",
+  );
+
+/** The open pull request's commit, and what else its merge has to name or ends up moving. */
+const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
+  const { number, host } = ref;
+  const { state, headSha, baseBranch } = yield* readNow(ref);
+  if (state !== "open") return yield* refuse(`PR #${number} is ${state}, not open.`);
+  if (headSha === undefined) {
+    return yield* refuse(
+      `${host} did not say which commit pull request ${number} stands at. Merge it there.`,
+    );
+  }
   const pullRequests = yield* PullRequestService;
   const stack = yield* fromHost(
     ref,
     pullRequests.stack(ref, { includeDetails: false, bypassCache: true }),
   );
-  const at = stack?.layers.findIndex(({ number }) => number === ref.number) ?? -1;
-  if (stack === null || at < 0) return {};
-  const below = stack.layers.slice(0, at).findLast(({ state }) => state !== "merged");
-  if (below !== undefined) {
-    return yield* refuse(
-      `Pull request ${ref.number} stands on pull request ${below.number}, which is not merged yet. Merge that one first.`,
-    );
-  }
-  return (yield* pullRequests.mergeLandsStack(ref))
-    ? {}
-    : { stackNumber: stack.number, expectedStackHeads: [{ number: ref.number, headSha }] };
-});
-
-/** The open pull request's commit, and how its merge names its stack. */
-const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
-  const { state, headSha } = yield* readNow(ref);
-  if (state !== "open") return yield* refuse(`PR #${ref.number} is ${state}, not open.`);
-  if (headSha === undefined) {
-    return yield* refuse(
-      `${ref.host} did not say which commit pull request ${ref.number} stands at. Merge it there.`,
-    );
-  }
-  return { headSha, stack: yield* readStack(ref, headSha) };
+  const { threads } = yield* (yield* ThreadManagementService)
+    .getShellSnapshot({ location: "active" })
+    .pipe(Effect.mapError((error) => refuse(error.message, "unexpected")));
+  const others = knownPullRequests(threads.flatMap((shell) => shell.pullRequests ?? []));
+  const layers = stack?.layers ?? [];
+  const hold = baseHold({ number, baseBranch }, layers, [...others(ref), ...layers]);
+  if (hold !== null) return yield* held(hold);
+  const at = layers.findIndex((layer) => layer.number === number);
+  if (stack === null || at < 0) return { headSha, layer: {}, above: [] };
+  return {
+    headSha,
+    // GitHub's plain merge takes no pull request of a stack.
+    layer: (yield* pullRequests.mergeLandsStack(ref))
+      ? {}
+      : { stackNumber: stack.number, expectedStackHeads: [{ number, headSha }] },
+    above: layers.slice(at + 1).map((layer) => layer.number),
+  };
 });
 
 /** The commit the owner's Merge would take, for the dialog that asks them. */
@@ -152,13 +161,19 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (
   const outcome = yield* pullRequests
     .runAction({
       ...ref,
-      ...open.stack,
+      ...open.layer,
       action: "merge",
       mergeMethod: "merge",
       expectedHeadSha: headSha,
     })
     .pipe(Effect.timeoutOption(MERGE_LIMIT), Effect.result);
-  yield* (yield* PullRequestSyncReactor).requestSync({ host, repository, number });
+  const { requestSync } = yield* PullRequestSyncReactor;
+  yield* requestSync({ host, repository, number });
+  // GitHub points the next layer at the stack's base a few seconds after the merge.
+  yield* Effect.forEach(open.above, (next) => requestSync({ host, repository, number: next })).pipe(
+    Effect.delay(RETARGETED_AFTER),
+    Effect.forkDetach,
+  );
   if (Result.isFailure(outcome) || Option.isNone(outcome.success)) {
     // The merge can have gone through without its answer: only the pull request itself tells.
     const reason = Result.isFailure(outcome)
