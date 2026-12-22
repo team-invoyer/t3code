@@ -2,7 +2,14 @@ import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
+import {
+  CCD_TOOL_NAMES,
+  CcdTurnEventResult,
+  type CcdTurnEvent,
+} from "@t3tools/contracts/harnessCcd";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import {
   HTML_RENDER_TOOL_NAME,
@@ -31,6 +38,8 @@ const MAX_CONTENT_BLOCKS = 32;
 const MAX_ENVELOPE_DEPTH = 4;
 const MAX_ENVELOPE_NODES = 128;
 const encoder = new TextEncoder();
+const DISPLAY_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CCD_TOOL_NAMES));
+const decodeDisplayAnswer = Schema.decodeUnknownOption(CcdTurnEventResult);
 const NON_ASCII = /[\u0080-\uffff]/;
 const JSON_ENVELOPE_START = /^[\t\n\r ]*[{["]/;
 // Antigravity's terminal tool prefixes an `acp-mcp-call` result's stdout with timestamps and exit status.
@@ -66,6 +75,8 @@ interface CompactToolOutput {
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
   homeWidgetId?: string;
+  ok?: true;
+  event?: CcdTurnEvent;
 }
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
@@ -137,6 +148,15 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
+/** The event clients draw as the plan, the next-step card or a chapter mark. */
+function readDisplayEvent(data: unknown): CcdTurnEvent | undefined {
+  const answer = Option.getOrUndefined(decodeDisplayAnswer(data));
+  return answer?.ok === true &&
+    encoder.encode(JSON.stringify(answer.event)).byteLength <= MAX_PARSED_BYTES
+    ? answer.event
+    : undefined;
+}
+
 // All or nothing: a partial list would make the summary report wrong counts.
 function readEntries<T>(
   value: unknown,
@@ -202,6 +222,8 @@ export function compactDynamicToolOutput(
       Predicate.isObject(data.widget) ? data.widget.id : data.homeWidgetId,
     );
     if (homeWidgetId !== undefined) output.homeWidgetId = homeWidgetId;
+    const event = DISPLAY_TOOL_NAMES.has(toolName ?? "") ? readDisplayEvent(data) : undefined;
+    if (event !== undefined) Object.assign(output, { ok: true, event });
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);

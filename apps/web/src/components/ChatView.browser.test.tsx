@@ -6,6 +6,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WS_METHODS,
   type McpGatewayServers,
   type OrchestrationV2ThreadLaunchInput,
@@ -18,6 +19,11 @@ import {
   type HarnessAskedQuestions,
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
+import {
+  CCD_TOOL_NAMES,
+  CCD_WRAP_UP_MESSAGE_ID_PREFIX,
+  type CcdTurnEvent,
+} from "@t3tools/contracts/harnessCcd";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -61,6 +67,7 @@ import {
   updateServerSettings,
   updateThread,
   withOpenQuestion,
+  withToolResult,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
@@ -1889,6 +1896,64 @@ it("Resolver sub-session without a link: runs under its parent's ticket, unlike 
 
   await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${subagent.id}` }));
   await vi.waitFor(() => expect(sessionHeader(screen)).toBeNull());
+});
+
+it("Resolver session: shows its plan, chapter and next-step card, sends a click, and lets the card go", async () => {
+  let thread = threadWithHistory("thread-wrap-up", 1);
+  const answers: ReadonlyArray<readonly [string, CcdTurnEvent]> = [
+    [CCD_TOOL_NAMES.markChapter, { type: "turn.chapter", title: "Smoke fixes" }],
+    [
+      CCD_TOOL_NAMES.updatePlan,
+      { type: "turn.plan", items: [{ content: "Merge the branch", status: "pending" }] },
+    ],
+    [
+      CCD_TOOL_NAMES.wrapUp,
+      {
+        type: "turn.wrapUp",
+        recap: "The card is built. Nothing is pushed.",
+        ask: "Merge it?",
+        actions: [{ label: "Merge" }, { label: "Not now" }],
+      },
+    ],
+  ];
+  for (const [toolName, event] of answers) {
+    thread = withToolResult(thread, toolName, { ok: true, event });
+  }
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const location = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const card = page.getByRole("region", { name: "Next step" });
+  {
+    await using _first = await openApp(location);
+    await expect.element(card.getByText("Merge it?")).toBeVisible();
+  }
+  // Opened again, it is still there.
+  await using _screen = await openApp(location);
+  await expect.element(card.getByText("Merge it?")).toBeVisible();
+  await expect.element(card.getByText("The card is built. Nothing is pushed.")).toBeVisible();
+  await expect.element(card.getByRole("button", { name: "Not now" })).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Task list" }).getByText("Merge the branch"))
+    .toBeVisible();
+  await expect.element(page.getByText("Smoke fixes")).toBeVisible();
+
+  await userEvent.click(card.getByRole("button", { name: "Merge" }));
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({
+    threadId: thread.id,
+    text: "Merge",
+    messageId: expect.stringContaining(CCD_WRAP_UP_MESSAGE_ID_PREFIX),
+  });
+
+  const prompt = thread.items.find((item) => item.type === "user_message")!;
+  const reply = {
+    ...prompt,
+    id: TurnItemId.make("thread-wrap-up-reply"),
+    ordinal: thread.items.length,
+    text: "Merge",
+  };
+  updateThread({ ...thread, items: [...thread.items, reply] });
+  await expect.element(card).not.toBeInTheDocument();
 });
 
 it.each(["closed", "beside the chat"])(

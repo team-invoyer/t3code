@@ -46,6 +46,7 @@ import type {
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -341,6 +342,32 @@ export function withOpenQuestion(thread: FakeThread, id: string, question: strin
   };
 }
 
+/** The thread after its last run called this tool, with the result as the server stores it. */
+export function withToolResult(thread: FakeThread, toolName: string, result: object): FakeThread {
+  const ordinal = thread.items.length;
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...base(thread.id, thread.runs.at(-1)!.id, `${thread.id}-tool-${ordinal}`, ordinal),
+        type: "dynamic_tool",
+        toolName,
+        input: {},
+        output: { content: JSON.stringify(result), _meta: {}, structuredContent: result },
+      },
+    ],
+  };
+}
+
+/** A tool's result as the server's `projectTurnItemForWire` sends it. */
+function wireItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "dynamic_tool" || item.output === undefined) return item;
+  const { output: stored, ...rest } = item;
+  const output = compactDynamicToolOutput(stored, item.toolName);
+  return { ...rest, ...(output === undefined ? {} : { output }), outputOmitted: true };
+}
+
 const parentOf = (thread: FakeThread) =>
   thread.sideChatOf ?? thread.providerSubagentOf ?? thread.subSessionOf;
 
@@ -403,7 +430,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       visibility: "local",
       sourceThreadId: thread.id,
       sourceItemId: item.id,
-      item,
+      item: wireItem(item),
     }),
   );
   return {

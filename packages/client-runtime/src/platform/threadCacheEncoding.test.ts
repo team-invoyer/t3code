@@ -189,6 +189,14 @@ describe("cooperative thread cache encoding", () => {
           result: "Preview",
           resultOmitted: true,
         },
+        {
+          ...itemBase(3),
+          type: "dynamic_tool",
+          toolName: "mcp__ccd_turn__wrap_up",
+          input: {},
+          output: { ok: true, event: { type: "turn.wrapUp", recap: "Done", actions: [] } },
+          outputOmitted: true,
+        },
       );
       for (const format of ["full", "compact"] as const) {
         const encoded = yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection));
