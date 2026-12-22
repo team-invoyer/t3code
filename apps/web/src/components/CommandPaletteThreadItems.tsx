@@ -16,7 +16,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { MessageSquareIcon } from "lucide-react";
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, type ComponentProps } from "react";
 import { useGT, useMessages } from "gt-react";
 
 import {
@@ -33,6 +33,7 @@ import { primaryServerProvidersAtom } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useAtomCommand } from "../state/use-atom-command";
+import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../state/vcs";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import type { SidebarThreadSummary } from "../types";
@@ -113,6 +114,30 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
   );
 }
 
+/**
+ * The subtitle of a thread that runs in the project folder. The branch recorded on such a
+ * thread goes stale when the folder moves on, so this shows the folder's current one, as the
+ * session header does, and none until it loads. Same status target as `ThreadRowLeadingStatus`,
+ * so the rows of one folder share one subscription.
+ */
+function ProjectFolderThreadSubtitle({
+  environmentId,
+  cwd,
+  ...props
+}: Omit<ComponentProps<typeof ThreadCommandSubtitle>, "branch" | "worktreePath"> & {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string | null;
+}) {
+  const status = useAtomValue(
+    cwd === null
+      ? NO_CHAT_GIT_STATUS_ATOM
+      : chatGitStatusAtom(
+          vcsEnvironment.status({ environmentId, input: { cwd, includeRemote: false } }),
+        ),
+  );
+  return <ThreadCommandSubtitle {...props} branch={status?.refName ?? null} worktreePath={null} />;
+}
+
 function useConnectedThreadSearch(query: string) {
   const { environments } = useEnvironments();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
@@ -186,26 +211,33 @@ function useThreadActionItems(input: {
           providerEntryByEnvironmentAndInstanceId.get(
             `${thread.environmentId}:${modelInstanceId}`,
           ) ?? null;
-        return (
+        const project = projectByKey.get(projectKey) ?? null;
+        const subtitle = {
+          project,
+          projectIconFallbacks: projectIconFallbacksByKey.get(projectKey) ?? [],
+          projectTitle: projectTitle ?? null,
+          environmentLabel:
+            projectEnvironmentLocationById.get(thread.environmentId)?.label ??
+            gt({ context: "machine location" })`Remote`,
+          isCurrent:
+            thread.id === activeThread?.id && thread.environmentId === activeThread.environmentId,
+          driverKind: providerEntry?.driverKind ?? null,
+          providerDisplayName:
+            thread.runtime?.providerName ?? providerEntry?.displayName ?? modelInstanceId,
+          acpRegistryAgentId: providerEntry?.acpRegistryAgentId,
+          acpRegistryIconUrl: providerEntry?.acpRegistryIconUrl,
+        };
+        return thread.worktreePath === null ? (
+          <ProjectFolderThreadSubtitle
+            {...subtitle}
+            environmentId={thread.environmentId}
+            cwd={project?.workspaceRoot ?? null}
+          />
+        ) : (
           <ThreadCommandSubtitle
-            project={projectByKey.get(projectKey) ?? null}
-            projectIconFallbacks={projectIconFallbacksByKey.get(projectKey) ?? []}
-            projectTitle={projectTitle ?? null}
-            environmentLabel={
-              projectEnvironmentLocationById.get(thread.environmentId)?.label ??
-              gt({ context: "machine location" })`Remote`
-            }
+            {...subtitle}
             branch={thread.branch}
             worktreePath={thread.worktreePath}
-            isCurrent={
-              thread.id === activeThread?.id && thread.environmentId === activeThread.environmentId
-            }
-            driverKind={providerEntry?.driverKind ?? null}
-            providerDisplayName={
-              thread.runtime?.providerName ?? providerEntry?.displayName ?? modelInstanceId
-            }
-            acpRegistryAgentId={providerEntry?.acpRegistryAgentId}
-            acpRegistryIconUrl={providerEntry?.acpRegistryIconUrl}
           />
         );
       },
