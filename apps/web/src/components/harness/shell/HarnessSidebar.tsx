@@ -61,6 +61,10 @@ const DOT_TONE: Record<HarnessTone, string> = {
   destructive: "bg-destructive",
 };
 
+export function HarnessDot({ tone }: { readonly tone: HarnessTone }) {
+  return <span className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])} />;
+}
+
 const PART_TONE: Record<NonNullable<HarnessNavItem["partTone"]>, string> = {
   info: "bg-info",
   primary: "bg-primary",
@@ -116,7 +120,7 @@ function NavRow({
           <span className="text-2xs text-label-secondary">{count}</span>
         )
       ) : null}
-      {dot ? <span className={cn("size-2 shrink-0 rounded-full", DOT_TONE[dot])} /> : null}
+      {dot ? <HarnessDot tone={dot} /> : null}
     </>
   );
   const className = cn(ROW, active ? ROW_ACTIVE : ROW_IDLE);

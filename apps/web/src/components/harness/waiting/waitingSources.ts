@@ -10,7 +10,7 @@ import { useGT } from "gt-react";
 
 import { useQuietThreadShells } from "~/state/entities";
 
-import { ownerRequests } from "../shell/sidebarSessions";
+import { ownerRequests, ticketCodeOf } from "../shell/sidebarSessions";
 import type { HarnessWaitingServerData, WaitingItem } from "./waitingModel";
 
 type GT = ReturnType<typeof useGT>;
@@ -33,7 +33,7 @@ function threadWaitingItems(
       group: "coding",
       filter: approval ? "gates" : "questions",
       icon: approval ? "shield" : "question",
-      ticket: shell.issues?.[0]?.displayKey ?? null,
+      ticket: ticketCodeOf(shell),
       title: approval
         ? gt`Approve a command`
         : request === "request"
@@ -163,7 +163,7 @@ export function pullRequestWaitingItems(
               group: "shipping",
               filter: "gates",
               icon: "pullRequest",
-              ticket: shell.issues?.[0]?.displayKey ?? null,
+              ticket: ticketCodeOf(shell),
               title: gt`Pull request waits for your review`,
               detail: [`#${pullRequest.number}`, snapshot.title].join(" · "),
               since: snapshot.updatedAt ?? pullRequest.linkedAt,
@@ -188,9 +188,12 @@ export function serverWaitingItems(
 ): Array<WaitingItem> {
   const thread = (threadId: string) =>
     scopeThreadRef(environmentId, threadId as EnvironmentThreadShell["id"]);
-  const ticketOf = (threadId: string) =>
-    shells.find((shell) => shell.environmentId === environmentId && shell.id === threadId)
-      ?.issues?.[0]?.displayKey ?? null;
+  const ticketOf = (threadId: string) => {
+    const session = shells.find(
+      (shell) => shell.environmentId === environmentId && shell.id === threadId,
+    );
+    return session === undefined ? null : ticketCodeOf(session);
+  };
   return items.map((item): WaitingItem => {
     switch (item.kind) {
       case "parked":

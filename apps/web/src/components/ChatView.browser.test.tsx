@@ -17,7 +17,7 @@ import {
   type HarnessAskedQuestions,
   type HarnessQuestionsListInput,
 } from "@t3tools/contracts/harnessQuestions";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
   TicketError,
@@ -49,6 +49,7 @@ import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRe
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
+  CLAUDE_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -56,6 +57,7 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateServerSettings,
   updateThread,
   withOpenQuestion,
   type FakeDriver,
@@ -639,6 +641,9 @@ it.each([
   ["/settings/access?machine=m1", "/settings/access?machine=m1"],
   ["/settings/devices", "/settings/devices"],
   ["/settings/scheduled-tasks", "/settings/scheduled-tasks"],
+  // Only here can the owner see which MCP server failed.
+  ["/settings/tools", "/settings/tools"],
+  ["/settings/tools?machine=m1", "/settings/tools?machine=m1"],
   ["/settings/voice#voice-raw-audio", "/settings/voice#voice-raw-audio"],
   // The root route sends an interrupted SnapShot setup here.
   ["/settings/snap-shot", "/settings/snap-shot"],
@@ -664,6 +669,53 @@ it.each([
       status: "success",
     });
   });
+});
+
+it("the MCP warning leads from Settings to the failed server, and goes once that is removed", async () => {
+  using _environment = installFakeEnvironment([], {
+    providers: [
+      {
+        ...CLAUDE_PROVIDER,
+        mcpStartupFailures: [
+          { name: "paper", canDisable: true, definedBy: "agent", projectId: null },
+        ],
+      },
+    ],
+  });
+  using _update = answerRpc(
+    WS_METHODS.serverUpdateSettings,
+    ({ patch }: { readonly patch: ServerSettingsPatch }) =>
+      Effect.sync(() => updateServerSettings(patch)),
+  );
+  using _styles = await appStyles();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1440, 900);
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/harness/settings"] }));
+  await using screen = await openApp("/harness/settings", router);
+  const warned = (selector: string) =>
+    screen.container.querySelector(`${selector} .bg-warning`) !== null;
+  const sidebar = '[data-harness-nav="settings"]';
+  const row = "[data-harness-mcp-servers]";
+  const link = page.getByRole("link", { name: "MCP servers →" });
+  await expect.element(link).toBeVisible();
+  await vi.waitFor(() => expect([warned(sidebar), warned(row)]).toEqual([true, true]));
+
+  await userEvent.click(link);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/tools"));
+  await expect.element(page.getByText("Failed to start in", { exact: false })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Remove paper from Resolver" }));
+  await userEvent.click(
+    page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }),
+  );
+  await expect
+    .element(page.getByText("Failed to start in", { exact: false }))
+    .not.toBeInTheDocument();
+  await act(() => router.navigate({ to: "/harness/settings" }));
+  await expect.element(link).toBeVisible();
+  expect([warned(sidebar), warned(row)]).toEqual([false, false]);
 });
 
 it("search lists a session with the branch its folder is on now, not the one it was recorded with", async () => {

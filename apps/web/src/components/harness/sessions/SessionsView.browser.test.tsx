@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
 import type { HarnessSessionAccount } from "@t3tools/contracts/harnessSessions";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -82,6 +82,24 @@ describe("Sessions", () => {
     await expect.element(screen.getByText("88% · moves work at 98%")).toBeVisible();
     await expect.element(screen.getByText("Waits for your approval")).toBeVisible();
     await expect.element(screen.getByText("Unit")).toBeVisible();
+  });
+
+  it("names a session's Invoyer ticket, never another tracker's issue", () => {
+    const github = { tracker: "github", key: "14", displayKey: "#14" } as ThreadIssueLink;
+    const invoyer = {
+      tracker: "invoyer",
+      key: "KAS-042",
+      displayKey: "KAS-042",
+    } as ThreadIssueLink;
+    const [main] = buildSessionGroups(
+      [
+        { ...shell("both", { running: true }), issues: [github, invoyer] },
+        { ...shell("github", { running: true }), issues: [github] },
+      ],
+      ACCOUNTS,
+      [],
+    );
+    expect(main?.rows.map((row) => row.ticket)).toEqual(["KAS-042", null]);
   });
 
   it("archives the ready sessions only on click", async () => {
