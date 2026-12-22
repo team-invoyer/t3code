@@ -9,9 +9,11 @@ import {
 import {
   OrchestrationV2UserInputQuestion,
   ProviderUserInputAnswers,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   ThreadIssueLink,
+  TurnItemId,
   UserInputAttachments,
 } from "@t3tools/contracts";
 import { getQuestionAnswerText } from "@t3tools/shared/questionAnswers";
@@ -19,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { smokeStep } from "../accounts/rollover.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 
 const nullableJson = <S extends Schema.Top>(schema: S) =>
@@ -26,6 +29,8 @@ const nullableJson = <S extends Schema.Top>(schema: S) =>
 
 const Row = Schema.Struct({
   thread_id: ThreadId,
+  run_id: Schema.NullOr(RunId),
+  ordinal: Schema.Int,
   title: Schema.String,
   issues: nullableJson(Schema.Array(ThreadIssueLink)),
   parent_issues: nullableJson(Schema.Array(ThreadIssueLink)),
@@ -58,6 +63,79 @@ function answersOf(row: typeof Row.Type): Record<string, string> | null {
   return Object.keys(answers).length === 0 ? null : answers;
 }
 
+const CHROME = "mcp__claude-in-chrome__";
+const PICTURE_TOOLS = [`${CHROME}computer`, `${CHROME}browser_batch`];
+
+const encodeWindows = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        requestId: RuntimeRequestId,
+        runId: Schema.NullOr(RunId),
+        after: Schema.Int,
+        before: Schema.Int,
+      }),
+    ),
+  ),
+);
+
+/**
+ * The item with the last picture of Chrome before each testing step in `rows` (newest first), by
+ * request. A step's own pictures lie between the step asked before it in its turn and itself.
+ */
+const stepPictures = Effect.fn("HarnessQuestions.stepPictures")(function* (
+  threadId: ThreadId,
+  rows: ReadonlyArray<typeof Row.Type>,
+  truncated: boolean,
+) {
+  const steps = rows.filter(
+    (row) =>
+      row.run_id !== null && row.questions.some(({ question }) => smokeStep(question) !== null),
+  );
+  // Turns of a session never overlap, so only the oldest listed one can miss an earlier step.
+  const cutRun = truncated ? rows.at(-1)?.run_id : null;
+  const windows = steps.flatMap((step, index) => {
+    const previous = steps.slice(index + 1).find((other) => other.run_id === step.run_id);
+    if (previous === undefined && step.run_id === cutRun) return [];
+    return [
+      {
+        requestId: step.request_id,
+        runId: step.run_id,
+        after: previous?.ordinal ?? -1,
+        before: step.ordinal,
+      },
+    ];
+  });
+  if (windows.length === 0) return new Map<string, TurnItemId>();
+  const sql = yield* SqlClient.SqlClient;
+  // Pictures are large: the text searches pass most items by without parsing them.
+  const found = yield* sql<{ readonly request_id: string; readonly item_id: string | null }>`
+    SELECT json_extract(step.value, '$.requestId') AS request_id, (
+      SELECT shot.turn_item_id
+      FROM orchestration_v2_projection_turn_items AS shot
+        INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+      WHERE shot.run_id = json_extract(step.value, '$.runId')
+        AND shot.thread_id = ${threadId}
+        AND shot.ordinal > json_extract(step.value, '$.after')
+        AND shot.ordinal < json_extract(step.value, '$.before')
+        AND shot.type = 'dynamic_tool'
+        AND shot.status = 'completed'
+        AND instr(shot.payload_json, '"type":"image"') > 0
+        AND CASE WHEN instr(shot.payload_json, ${CHROME}) > 0 AND json_valid(shot.payload_json)
+          THEN json_extract(shot.payload_json, '$.toolName') IN ${sql.in(PICTURE_TOOLS)}
+          ELSE 0 END
+      ORDER BY shot.ordinal DESC
+      LIMIT 1
+    ) AS item_id
+    FROM json_each(${encodeWindows(windows)}) AS step
+  `;
+  return new Map(
+    found.flatMap(({ request_id, item_id }) =>
+      item_id === null ? [] : [[request_id, TurnItemId.make(item_id)] as const],
+    ),
+  );
+});
+
 /** Questions sessions asked the owner, newest first, from every session that was not deleted. */
 export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
   input: HarnessQuestionsListInput,
@@ -73,6 +151,8 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
   const found = yield* sql`
     SELECT
       item.thread_id AS thread_id,
+      item.run_id AS run_id,
+      item.ordinal AS ordinal,
       thread.title AS title,
       json_extract(thread.payload_json, '$.issues') AS issues,
       json_extract(parent.payload_json, '$.issues') AS parent_issues,
@@ -106,10 +186,14 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
     LIMIT ${limit + 1}
   `;
   const rows = yield* decodeRows(found.slice(0, limit));
+  const truncated = found.length > limit;
+  const pictures =
+    input.threadId === undefined ? null : yield* stepPictures(input.threadId, rows, truncated);
   return {
-    truncated: found.length > limit,
+    truncated,
     rows: rows.map((row): HarnessAskedQuestions => {
       const answers = answersOf(row);
+      const pictureItemId = pictures?.get(row.request_id);
       return {
         threadId: row.thread_id,
         threadTitle: row.title,
@@ -127,6 +211,7 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
         })),
         answers,
         answeredAt: answers === null ? null : row.resolved_at,
+        ...(pictureItemId === undefined ? {} : { pictureItemId }),
       };
     }),
   };

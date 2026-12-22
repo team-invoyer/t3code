@@ -7,7 +7,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthOrchestrationReadScope } from "./auth.ts";
-import { RuntimeRequestId, ThreadId } from "./baseSchemas.ts";
+import { RuntimeRequestId, ThreadId, TurnItemId } from "./baseSchemas.ts";
 
 export const HARNESS_QUESTIONS_WS_METHODS = {
   list: "harnessQuestions.list",
@@ -48,6 +48,8 @@ export const HarnessAskedQuestions = Schema.Struct({
   /** By question id; a question with no key was not answered. Null unless `answered`. */
   answers: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
   answeredAt: Schema.NullOr(Schema.String),
+  /** The chat's tool call with the last picture of Chrome before this testing step was asked. */
+  pictureItemId: Schema.optional(TurnItemId),
 });
 export type HarnessAskedQuestions = typeof HarnessAskedQuestions.Type;
 

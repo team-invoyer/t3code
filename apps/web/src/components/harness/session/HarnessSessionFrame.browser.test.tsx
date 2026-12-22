@@ -1,10 +1,19 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2GetTurnItemResult,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { use, useRef, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -16,13 +25,16 @@ import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPending
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
+import { assetEnvironment } from "~/state/assets";
 import { environmentProjects } from "~/state/projects";
+import type { TurnItemDetailSource } from "~/state/queries";
+import { environmentSession } from "~/state/session";
 import { environmentThreadShells } from "~/state/threads";
 import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { act, render } from "../../../../test/render";
+import { act, render, type Screen } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
@@ -75,6 +87,7 @@ const asked = (
   minute: number,
   question: string,
   answer: string | null | undefined,
+  picture?: string,
 ): HarnessAskedQuestions => ({
   threadId: ThreadId.make("thread-1"),
   threadTitle: "INVR-596 Harness hello",
@@ -85,6 +98,7 @@ const asked = (
   questions: [{ id: "q", header: "Testing", question, options: ["Pass", "Feedback"] }],
   answers: typeof answer === "string" ? { q: answer } : null,
   answeredAt: typeof answer === "string" ? new Date(2026, 11, 22, 11, minute).toISOString() : null,
+  ...(picture === undefined ? {} : { pictureItemId: TurnItemId.make(picture) }),
 });
 const questionsOf = (
   rows: ReadonlyArray<HarnessAskedQuestions>,
@@ -96,6 +110,7 @@ const frame = (
     readonly session?: HarnessSessionInfo;
     readonly ticket?: SessionTicket;
     readonly questions?: SessionQuestions;
+    readonly pictures?: TurnItemDetailSource;
     readonly answerBox?: boolean;
     readonly startTab?: SessionTab;
     readonly merge?: ThreadMerge | null;
@@ -108,7 +123,12 @@ const frame = (
     ticket={options.ticket ?? loaded}
     answerBox={options.answerBox ?? false}
     renderQuestions={(tab) => (
-      <SessionQuestionsView tab={tab} {...(options.questions ?? questionsOf([]))} />
+      <SessionQuestionsView
+        tab={tab}
+        {...(options.questions ?? questionsOf([]))}
+        environmentId={options.pictures && session.environmentId}
+        {...(options.pictures && { source: options.pictures })}
+      />
     )}
     startTab={options.startTab}
     merge={options.merge ?? null}
@@ -116,6 +136,81 @@ const frame = (
     {options.chat ?? <div />}
   </HarnessSessionView>
 );
+
+/** The button of a testing step; its name also holds the step's number, time and answer. */
+const stepRow = (screen: Screen, title: string) =>
+  screen.getByRole("button", { name: title, exact: false });
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** Chrome pictures as the server hands them out; an address ends in its item. "gone" fails. */
+const chromePictures = (...items: ReadonlyArray<string>) => {
+  const threadId = ThreadId.make("thread-1");
+  const { environmentId } = session;
+  const details = new Map(
+    items.map((item) => [
+      item,
+      Atom.make(
+        AsyncResult.success({
+          item: {
+            id: item,
+            threadId,
+            type: "dynamic_tool",
+            toolName: "mcp__claude-in-chrome__computer",
+            // The first image is not the last one Claude saw.
+            output: [
+              { type: "image", mimeType: "image/png" },
+              { type: "image", mimeType: "image/png" },
+            ],
+          },
+        } as never),
+      ),
+    ]),
+  );
+  const connection = environmentSession.preparedConnectionAtom(environmentId);
+  const gone = Atom.make(
+    AsyncResult.failure<OrchestrationV2GetTurnItemResult, Error>(Cause.fail(new Error("gone"))),
+  );
+  const source = vi.fn<TurnItemDetailSource>(({ itemId }) => details.get(itemId) ?? gone);
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(
+        connection,
+        AsyncResult.success(Option.some({ httpBaseUrl: "http://environment.test" } as never)),
+        { skipInitialRun: true },
+      ),
+      ...items.map((item) =>
+        Atom.initialValue(
+          assetEnvironment.createUrl({
+            environmentId,
+            input: {
+              resource: {
+                _tag: "tool-output-image",
+                threadId,
+                itemId: TurnItemId.make(item),
+                index: 1,
+              },
+            },
+          }),
+          AsyncResult.success({
+            relativeUrl: `${PIXEL}#${item}`,
+            expiresAt: Number.MAX_SAFE_INTEGER,
+          }),
+          { skipInitialRun: true },
+        ),
+      ),
+    ],
+  });
+  // Its value goes away while nothing reads it, and only a drawn picture does.
+  registry.mount(connection);
+  return Object.assign(registry, {
+    source,
+    /** The items asked for, each once, in order. */
+    asked: () => [...new Set(source.mock.calls.map(([target]) => String(target.itemId)))],
+    [Symbol.dispose]: () => registry.dispose(),
+  });
+};
 
 const withPr: HarnessSessionInfo = {
   ...session,
@@ -234,6 +329,93 @@ describe("Session frame", () => {
     ]);
     expect(runs[1]?.textContent).toContain("Logo is old");
     expect(runs[0]?.textContent).not.toContain("Logo is old");
+  });
+
+  it("shows the page Claude saw before the step it asks, and another step's on a click", async () => {
+    using pictures = chromePictures("shot-1", "shot-3");
+    await using screen = await render(
+      <RegistryContext value={pictures}>
+        {frame({
+          startTab: "smoke",
+          pictures: pictures.source,
+          questions: questionsOf([
+            asked(1, "smoke-step 3f9a2c1e 1/4 Cart opens", "Pass", "shot-1"),
+            asked(3, "smoke-step 3f9a2c1e 2/4 Total adds up", "Pass"),
+            asked(5, "smoke-step 3f9a2c1e 3/4 Order is placed", undefined, "shot-3"),
+          ]),
+        })}
+      </RegistryContext>,
+      { router: false },
+    );
+    const region = (n: number) =>
+      screen.getByRole("region", { name: `Step ${n} · last picture before the question` });
+    const image = (n: number) =>
+      region(n).getByAltText(`Step ${n}: the page as Claude saw it`, { exact: true });
+    await expect.element(image(3)).toHaveAttribute("src", `${PIXEL}#shot-3`);
+    expect(pictures.asked()).toEqual(["shot-3"]);
+    expect(pictures.source).toHaveBeenLastCalledWith({
+      threadId: "thread-1",
+      itemId: "shot-3",
+      revision: "request-5",
+    });
+
+    await stepRow(screen, "Cart opens").click();
+    await expect.element(image(1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await expect.element(region(3)).not.toBeInTheDocument();
+
+    await stepRow(screen, "Total adds up").click();
+    await expect.element(region(2).getByText("No picture was taken for this step.")).toBeVisible();
+    expect(pictures.asked()).toEqual(["shot-3", "shot-1"]);
+    // Nothing was asked for the fourth step yet, so there is nothing to open.
+    await expect.element(stepRow(screen, "Not asked yet")).not.toBeInTheDocument();
+  });
+
+  it("opens a step's picture large, and says when it can't be loaded", async () => {
+    using pictures = chromePictures("shot-1");
+    await using screen = await render(
+      <RegistryContext value={pictures}>
+        {frame({
+          startTab: "smoke",
+          pictures: pictures.source,
+          questions: questionsOf([
+            asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "shot-1"),
+            asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "gone"),
+          ]),
+        })}
+      </RegistryContext>,
+      { router: false },
+    );
+    await expect.element(screen.getByText("The picture can't be loaded.")).toBeVisible();
+
+    await stepRow(screen, "Cart opens").click();
+    await screen.getByRole("button", { name: "Preview Step 1: the page as Claude saw it" }).click();
+    const large = page.getByRole("dialog").getByRole("img");
+    await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("loads an older run's picture only when one of its steps is clicked", async () => {
+    using pictures = chromePictures("old-shot", "new-shot");
+    await using screen = await render(
+      <RegistryContext value={pictures}>
+        {frame({
+          startTab: "smoke",
+          pictures: pictures.source,
+          questions: questionsOf([
+            asked(1, "smoke-step aaaaaaaa 1/1 Logo shows", "Logo is old", "old-shot"),
+            asked(3, "smoke-step bbbbbbbb 1/1 Logo is new", "Pass", "new-shot"),
+          ]),
+        })}
+      </RegistryContext>,
+      { router: false },
+    );
+    const images = screen.getByAltText("Step 1: the page as Claude saw it", { exact: true });
+    await expect.element(images).toHaveAttribute("src", `${PIXEL}#new-shot`);
+    expect(pictures.asked()).toEqual(["new-shot"]);
+    await stepRow(screen, "Logo shows").click();
+    await expect.element(images.nth(1)).toHaveAttribute("src", `${PIXEL}#old-shot`);
+    expect(pictures.asked()).toEqual(["new-shot", "old-shot"]);
   });
 
   it("says when older runs are left out, once a run shows", async () => {

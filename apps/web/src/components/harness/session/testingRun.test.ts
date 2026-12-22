@@ -1,4 +1,4 @@
-import { RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -29,6 +29,10 @@ const ask = (
     answeredAt: typeof answer === "string" ? iso(minute + 1) : null,
   };
 };
+const withPicture = (row: HarnessAskedQuestions, item: string): HarnessAskedQuestions => ({
+  ...row,
+  pictureItemId: TurnItemId.make(item),
+});
 const step = (n: number, total: number, title = `Step ${n}`, run = "3f9a2c1e") =>
   `smoke-step ${run} ${n}/${total} ${title}`;
 /** The server lists newest first. */
@@ -82,23 +86,44 @@ describe("testingRuns", () => {
     },
   );
 
-  it("keeps the last answer of a step that was asked again", () => {
+  it("keeps the last answer of a step that was asked again, with the picture it was about", () => {
     const [run] = testingRuns(
       newestFirst(
-        ask(1, step(1, 3), "Feedback"),
+        withPicture(ask(1, step(1, 3), "Feedback"), "old"),
         ask(3, step(2, 3), "Pass"),
-        ask(5, step(3, 3), "Pass"),
+        withPicture(ask(5, step(3, 3), "Pass"), "judged"),
         ask(7, step(1, 3, "Rerun"), "Pass"),
-        ask(9, step(2, 3, "Rerun"), "Total is off"),
+        withPicture(ask(9, step(2, 3, "Rerun"), "Total is off"), "new"),
         // Dismissed: the owner gave no new answer, so the last one stands.
-        ask(11, step(3, 3, "Rerun"), null),
+        withPicture(ask(11, step(3, 3, "Rerun"), null), "dismissed"),
       ),
     );
     expect(run!.steps).toEqual([
       { n: 1, title: "Rerun", state: "pass", at: at(8) },
-      { n: 2, title: "Rerun", state: "feedback", note: "Total is off", at: at(10) },
-      { n: 3, title: "Step 3", state: "pass", at: at(6) },
+      {
+        n: 2,
+        title: "Rerun",
+        state: "feedback",
+        note: "Total is off",
+        at: at(10),
+        picture: { itemId: "new", requestId: "a:9" },
+      },
+      {
+        n: 3,
+        title: "Step 3",
+        state: "pass",
+        at: at(6),
+        picture: { itemId: "judged", requestId: "a:5" },
+      },
     ]);
+    const [again] = testingRuns(
+      newestFirst(
+        ask(1, step(1, 2), "Feedback"),
+        ask(3, step(2, 2), "Pass"),
+        ask(5, step(1, 2), "Pass"),
+      ),
+    );
+    expect(again!.lastAsked).toBe(1);
   });
 
   it("takes only the exact Pass as a pass, like the owner's gate", () => {
