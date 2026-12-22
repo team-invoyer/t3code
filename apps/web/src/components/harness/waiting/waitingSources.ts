@@ -108,22 +108,40 @@ export function cardWaitingItems(
   });
 }
 
+/** The open sessions that cannot start before the owner approves the folder's settings. */
+export const sessionsHeldBy = (
+  card: HarnessSettingsCard,
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  environmentId: EnvironmentId | null,
+): ReadonlyArray<EnvironmentThreadShell> =>
+  shells.filter(
+    (shell) =>
+      shell.environmentId === environmentId &&
+      shell.archivedAt === null &&
+      card.threadIds.includes(shell.id),
+  );
+
 function settingsWaitingItems(
   cards: ReadonlyArray<HarnessSettingsCard>,
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  environmentId: EnvironmentId | null,
   gt: GT,
 ): Array<WaitingItem> {
-  return cards.map((card) => ({
-    id: `settings:${card.folder}`,
-    group: "setup",
-    filter: "setup",
-    icon: "folder",
-    ticket: null,
-    title: gt`Approve the folder's hooks and permissions`,
-    detail: card.folder,
-    since: null,
-    urgent: false,
-    action: { type: "settings", label: gt`Review settings`, card },
-  }));
+  return cards.map((card): WaitingItem => {
+    const held = sessionsHeldBy(card, shells, environmentId);
+    const [ticket = null, ...others] = new Set(held.flatMap((shell) => ticketCodeOf(shell) ?? []));
+    return {
+      id: `settings:${card.folder}`,
+      icon: "folder",
+      ticket,
+      title: gt`Approve the folder's hooks and permissions`,
+      detail: [card.folder, ...(others.length === 0 ? [] : [others.join(", ")])].join(" · "),
+      action: { type: "settings", label: gt`Review settings`, card },
+      ...(held.length === 0
+        ? { group: "setup", filter: "setup", since: null, urgent: false }
+        : { group: "coding", filter: "gates", since: held[0]!.updatedAt, urgent: true }),
+    };
+  });
 }
 
 /** Threads of the primary environment that wait on a request; the server reads only these. */
@@ -275,7 +293,7 @@ export function serverWaitingItems(
         return {
           id: `branch:${item.ticket}:${item.branch}`,
           group: "setup",
-          filter: null,
+          filter: "setup",
           icon: "branch",
           ticket: item.ticket,
           title: gt`Merged branch can be deleted`,
@@ -302,6 +320,6 @@ export function useWaitingItems(
     ...(environmentId === null ? [] : serverWaitingItems(server.items, shells, environmentId, gt)),
     ...pullRequestWaitingItems(shells, gt),
     ...cardWaitingItems(server.cards, gt),
-    ...settingsWaitingItems(server.settings, gt),
+    ...settingsWaitingItems(server.settings, shells, environmentId, gt),
   ];
 }

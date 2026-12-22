@@ -18,6 +18,14 @@ const NONE = new RegExp(
 const PLAN_ITEM = new RegExp(`^${PLAN_LABEL}(.*)$`, "isu");
 /** Text behind "none" that still asks: a lost question is worse than a false one. */
 const ASKS = /\?|\b(?:questions?|parked)\b/iu;
+/** "ANSWERED 2026-12-22 by …", alone or behind "none open."; never "Answered questions do not …". */
+const ANSWERED =
+  /^(?:(?:none|nothing|no questions?)(?: open)?\s*[.,;:-]+\s*)?(?:all )?answered(?=\s*(?:[:.,;(-]|$|\d{4}-|(?:by|on)\b))(.*)$/isu;
+const NONE_OPEN =
+  /\b(?:none|nothing|no questions?)(?: is| are)?(?: still)? open\b|\bno open questions?\b/giu;
+/** An answered entry that may still ask something beside its answers. */
+const STILL_ASKS =
+  /\?\s*$|\b(?:open|unanswered|undecided|pending|parked|waiting|waits)\b|\bnot (?:yet )?answered\b|\b(?:question|options|recommendation)\s*:|\b\d+ of \d+\b/iu;
 /**
  * The line that opens the parked section, never one that merely mentions parking: "Parked…",
  * "2 parked questions:", "Questions parked:" or "Open questions (parked):".
@@ -36,11 +44,21 @@ const plainLine = (line: string) =>
     .replace(/^[\s#>•-]+/u, "")
     .replace(/[\s#>•-]+$/u, "");
 
+const plainDashes = (entry: string) => entry.trim().replace(/[–—]/gu, "-");
+
 /** An entry that says nothing is parked, whatever it adds about decisions or deviations. */
-export function parksNothing(entry: string): boolean {
-  const none = NONE.exec(entry.trim().replace(/[–—]/gu, "-"));
+function saysNone(entry: string): boolean {
+  const none = NONE.exec(plainDashes(entry));
   return none !== null && !ASKS.test(none[1] ?? "");
 }
+
+function saysAnswered(entry: string): boolean {
+  const answers = ANSWERED.exec(plainDashes(entry))?.[1];
+  return answers !== undefined && !STILL_ASKS.test(answers.replace(NONE_OPEN, ""));
+}
+
+/** An entry that leaves nothing for the owner to answer: none parked, or all answered. */
+export const parksNothing = (entry: string): boolean => saysNone(entry) || saysAnswered(entry);
 
 /**
  * The questions a report parks: the text after a "Parked…:" line, and the list items under it.
@@ -54,7 +72,7 @@ export function parkedQuestions(report: string | null): ReadonlyArray<string> {
   const header = plainLine(lines[at]!);
   const colon = header.indexOf(":");
   const inline = colon === -1 ? "" : header.slice(colon + 1).trim();
-  if (parksNothing(inline)) return [];
+  if (saysNone(inline)) return [];
   const items: Array<string> = [];
   for (const line of lines.slice(at + 1)) {
     const item = BULLET.exec(line.replace(/[*_`]/gu, ""))?.[1];
@@ -64,10 +82,10 @@ export function parkedQuestions(report: string | null): ReadonlyArray<string> {
     items.push(item.trim());
   }
   if (items.length > 0) {
-    const asked = inline.includes("?") ? [inline] : [];
+    const asked = inline.includes("?") && !saysAnswered(inline) ? [inline] : [];
     return [...asked, ...items.filter((item) => !parksNothing(item))];
   }
-  if (colon !== -1) return inline === "" ? [] : [inline];
+  if (colon !== -1) return inline === "" || saysAnswered(inline) ? [] : [inline];
   // "Parked 2 questions" without a list still says something waits; a bare heading does not.
   return /\b[1-9]\d*\b/u.test(header) ? [header] : [];
 }

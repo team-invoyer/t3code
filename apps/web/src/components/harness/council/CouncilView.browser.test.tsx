@@ -127,6 +127,18 @@ describe("Council", () => {
     );
   });
 
+  it("shows only the verdict of a plan's fixed finding, which has no commit", async () => {
+    await using screen = await render(
+      <CouncilView
+        reviews={[review({ target: "plan", findings: [finding({ commit: null })] })]}
+        error={null}
+      />,
+      { router: "/council" },
+    );
+    await expect.element(screen.getByText("Replayed webhook pays twice")).toBeInTheDocument();
+    expect(screen.container.querySelector("li")!.textContent).toMatch(/Fixed$/u);
+  });
+
   it("says when a round was recorded in the chosen time format", () =>
     expectTimeFormatFollowed(async () => {
       await using _window = await wideWindow();

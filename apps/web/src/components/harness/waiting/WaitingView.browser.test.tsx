@@ -15,7 +15,7 @@ import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
 import { render } from "../../../../test/render";
-import type { WaitingItem } from "./waitingModel";
+import { visibleWaitingItems, waitingCounts, type WaitingItem } from "./waitingModel";
 import {
   cardWaitingItems,
   pullRequestWaitingItems,
@@ -344,6 +344,68 @@ describe("Waiting on you", () => {
       ["pr", "ISM-131"],
       ["pr", null],
     ]);
+  });
+
+  it("lists settings a session waits on with what holds up coding, under its ticket", async () => {
+    const environmentId = EnvironmentId.make("env-a");
+    const shell = (id: string, code: string, archivedAt: string | null = null) => ({
+      ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: id }),
+      issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
+      archivedAt,
+    });
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, [
+          shell("held", "AKR-052"),
+          shell("held-too", "AKR-053"),
+          shell("closed", "AKR-054", "2026-12-19T11:00:00.000Z"),
+        ]),
+      ],
+    });
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    const card = (folder: string, threadIds: ReadonlyArray<string>) => ({
+      ...settingsCard,
+      folder,
+      threadIds,
+    });
+    const merged: HarnessWaitingServerItem = {
+      kind: "mergedBranch",
+      ticket: "AKR-050",
+      branch: "feature/AKR-050-1",
+      threadId: "held",
+    };
+    let items: ReadonlyArray<WaitingItem> = [];
+    function Probe() {
+      items = useWaitingItems(
+        {
+          cards: [],
+          settings: [
+            card("~/Code/akr", ["closed", "held", "held-too"]),
+            card("~/Code/old", ["closed"]),
+          ],
+          items: [{ kind: "chromeDisconnected" }, merged],
+        } as never,
+        environmentId,
+      );
+      return null;
+    }
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <Probe />
+      </RegistryContext>,
+    );
+    const settings = items.filter((entry) => entry.action.type === "settings");
+    expect(
+      settings.map((entry) => [entry.group, entry.filter, entry.ticket, entry.detail]),
+    ).toEqual([
+      ["coding", "gates", "AKR-052", "~/Code/akr · AKR-053"],
+      ["setup", "setup", null, "~/Code/old"],
+    ]);
+    const { counts, decisions, setup } = waitingCounts(items);
+    expect([decisions, counts.gates]).toEqual([1, 1]);
+    // The filter's number is the number of rows it lists.
+    expect(counts.setup).toBe(setup);
+    expect(visibleWaitingItems(items, "setup")).toHaveLength(3);
   });
 
   it("an unconfirmed card says to check Invoyer and never books on one click", async () => {

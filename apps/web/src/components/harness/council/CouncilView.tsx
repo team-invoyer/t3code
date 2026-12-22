@@ -221,6 +221,7 @@ function TicketCouncil({
                 <Finding
                   key={`${finding.id} ${finding.title}`}
                   finding={finding}
+                  target={review.target}
                   missing={missing}
                 />
               ))}
@@ -260,9 +261,11 @@ function TicketCouncil({
 
 function Finding({
   finding,
+  target,
   missing,
 }: {
   readonly finding: HarnessCouncilFinding;
+  readonly target: HarnessCouncilTarget;
   readonly missing: string;
 }) {
   const gt = useGT();
@@ -301,9 +304,12 @@ function Finding({
         </div>
         {finding.verdict === "fixed" ? (
           <HarnessPill tone="success">
-            {finding.commit === null
-              ? gt`Fixed · commit not recorded`
-              : gt`Fixed · ${{ commit: finding.commit }}`}
+            {/* A plan is not committed, so its fixes have no commit to miss. */}
+            {target === "plan"
+              ? gt`Fixed`
+              : finding.commit === null
+                ? gt`Fixed · commit not recorded`
+                : gt`Fixed · ${{ commit: finding.commit }}`}
           </HarnessPill>
         ) : (
           <HarnessPill tone={rejected ? "destructive" : "warning"}>

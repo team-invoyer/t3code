@@ -46,6 +46,32 @@ describe("Resolver tool screens", () => {
     await vi.waitFor(() => expect(continueSession).toHaveBeenCalledWith("KAS-042"));
   });
 
+  it("says it reads the projects and the plan, and counts neither before they are there", async () => {
+    const answer = Promise.withResolvers<void>();
+    const plan = Promise.withResolvers<void>();
+    const projects = () => answer.promise.then(mockHarnessSource.projects);
+    const today = (date: string) => plan.promise.then(() => mockHarnessSource.today(date));
+    await using screen = await render(withSource({ projects, today }, <ProjectsScreen />));
+    await expect.element(page.getByText("Reading projects…")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/\d+ (not )?linked/u);
+
+    answer.resolve();
+    await expect.element(page.getByText(/^[1-9]\d* linked/u)).toBeInTheDocument();
+    await expect.element(page.getByText("Reading projects…")).not.toBeInTheDocument();
+    expect(screen.container.textContent).not.toMatch(/none planned|No tasks planned/u);
+
+    plan.resolve();
+    await expect.element(page.getByText(/^(none|\d+) planned$/u).first()).toBeVisible();
+  });
+
+  it("counts no projects when they could not be read", async () => {
+    const projects = () =>
+      Promise.reject(new HarnessSourceError("unexpected", "Invoyer did not answer."));
+    await using screen = await render(withSource({ projects }, <ProjectsScreen />));
+    await expect.element(page.getByText("Invoyer did not answer.")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/\d+ (not )?linked/u);
+  });
+
   it("asks before unlinking a project and stops its sessions only on confirm", async () => {
     const unlinkProject = vi.fn(mockHarnessSource.unlinkProject);
     await using _screen = await render(withSource({ unlinkProject }, <ProjectsScreen />));
