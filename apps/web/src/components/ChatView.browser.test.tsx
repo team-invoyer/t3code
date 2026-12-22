@@ -1361,6 +1361,67 @@ it("Resolver session: out of sight it asks nothing, and catches up once when it 
   expect(invoyer.requests).toBe(3);
 });
 
+it.each(["closed", "beside the chat"])(
+  "number keys answer no question under a maximized right panel, and one answer once it is %s",
+  async (after) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    using _styles = await appStyles();
+    const idle = threadWithHistory(`thread-covered-question-${after.length}`, 1);
+    const thread = withOpenQuestion(idle, "covered", "Does the label fit?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const answers = () =>
+      dispatchedCommands().flatMap((command) =>
+        command.type === "runtime-request.respond" ? [command.answers] : [],
+      );
+    const picked = () =>
+      screen.container.querySelectorAll('[data-chat-composer-overlay] [aria-pressed="true"]');
+    const covered = () =>
+      screen.container
+        .querySelector("[data-chat-column]")!
+        .getAttribute("data-chat-column-maximized-away");
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(page.getByText("Does the label fit?").first()).toBeVisible();
+
+    const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    await act(() => {
+      useRightPanelStore.getState().open(threadRef, "diff");
+      useRightPanelStore.getState().setMaximized(threadRef, true);
+    });
+    await vi.waitFor(() => expect(covered()).toBe("true"));
+    await userEvent.keyboard("1");
+    expect(picked()).toHaveLength(0);
+    // The editor can still hold the focus for a moment after the panel covers it.
+    editor.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "¡",
+        code: "Digit1",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await act(() => {});
+    expect(picked()).toHaveLength(0);
+    expect(answers()).toEqual([]);
+
+    if (after === "closed") {
+      await act(() => useRightPanelStore.getState().close(threadRef));
+    } else {
+      await userEvent.keyboard("{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}");
+    }
+    await vi.waitFor(() => expect(covered()).toBe("false"));
+    await userEvent.keyboard("1");
+    await vi.waitFor(() => expect(answers()).toEqual([{ q: "Pass" }]));
+    await userEvent.keyboard("1");
+    expect(answers()).toHaveLength(1);
+  },
+);
+
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
