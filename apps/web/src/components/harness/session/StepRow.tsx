@@ -2,30 +2,54 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
-import type { TestingStep } from "./testingRun";
+import type { TestingStep, TestingStepState } from "./testingRun";
 
-export function StepRow({ step, at }: { readonly step: TestingStep; readonly at?: string }) {
+export function useStepStateLabel(state: TestingStepState): string {
   const gt = useGT();
-  const asking = step.state === "asking";
-  const label = {
+  return {
     pass: gt`Pass`,
     asking: gt`Asking`,
     pending: gt`Pending`,
     feedback: gt`Feedback`,
-  }[step.state];
+  }[state];
+}
+
+const keepInSight = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
+
+export function StepRow({
+  step,
+  at,
+  selected = false,
+  onSelect,
+}: {
+  readonly step: TestingStep;
+  readonly at?: string;
+  readonly selected?: boolean;
+  readonly onSelect?: () => void;
+}) {
+  const asking = step.state === "asking";
+  const label = useStepStateLabel(step.state);
   const withNote = step.note !== undefined;
+  const Row = onSelect === undefined ? "div" : "button";
   return (
-    <div
+    <Row
+      {...(onSelect === undefined
+        ? {}
+        : { type: "button" as const, onClick: onSelect, "aria-pressed": selected })}
+      ref={selected ? keepInSight : undefined}
       className={cn(
         "-mx-1.5 flex shrink-0 flex-col justify-center rounded-md px-1.5",
         withNote ? "h-11" : "h-9",
-        asking && "bg-accent-subtle",
+        onSelect !== undefined &&
+          "cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        // Where a row can be selected, the strong colour says which step is shown.
+        (onSelect === undefined ? asking : selected) && "bg-accent-subtle",
       )}
       data-smoke-step={step.n}
       data-state={step.state}
       aria-current={asking ? "step" : undefined}
     >
-      <div className="flex items-center gap-2">
+      <span className="flex items-center gap-2">
         <span
           className={cn(
             "size-1.5 shrink-0 rounded-full",
@@ -69,10 +93,10 @@ export function StepRow({ step, at }: { readonly step: TestingStep; readonly at?
         >
           {label}
         </span>
-      </div>
+      </span>
       {withNote ? (
-        <p className="truncate ps-7 text-2xs leading-3.5 text-label-tertiary">{step.note}</p>
+        <span className="truncate ps-7 text-2xs leading-3.5 text-label-tertiary">{step.note}</span>
       ) : null}
-    </div>
+    </Row>
   );
 }

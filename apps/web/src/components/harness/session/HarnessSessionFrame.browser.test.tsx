@@ -1,10 +1,19 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2GetTurnItemResult,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { use, useRef, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -14,15 +23,19 @@ import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
+import { removeLocalStorageItem } from "~/hooks/useLocalStorage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
+import { assetEnvironment } from "~/state/assets";
 import { environmentProjects } from "~/state/projects";
+import type { TurnItemDetailSource } from "~/state/queries";
+import { environmentSession } from "~/state/session";
 import { environmentThreadShells } from "~/state/threads";
 import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { act, render } from "../../../../test/render";
+import { act, fakeTimers, render, type Screen } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
@@ -75,6 +88,7 @@ const asked = (
   minute: number,
   question: string,
   answer: string | null | undefined,
+  picture?: string,
 ): HarnessAskedQuestions => ({
   threadId: ThreadId.make("thread-1"),
   threadTitle: "INVR-596 Harness hello",
@@ -85,6 +99,7 @@ const asked = (
   questions: [{ id: "q", header: "Testing", question, options: ["Pass", "Feedback"] }],
   answers: typeof answer === "string" ? { q: answer } : null,
   answeredAt: typeof answer === "string" ? new Date(2026, 11, 22, 11, minute).toISOString() : null,
+  ...(picture === undefined ? {} : { pictureItemId: TurnItemId.make(picture) }),
 });
 const questionsOf = (
   rows: ReadonlyArray<HarnessAskedQuestions>,
@@ -96,6 +111,7 @@ const frame = (
     readonly session?: HarnessSessionInfo;
     readonly ticket?: SessionTicket;
     readonly questions?: SessionQuestions;
+    readonly pictures?: TurnItemDetailSource;
     readonly answerBox?: boolean;
     readonly startTab?: SessionTab;
     readonly merge?: ThreadMerge | null;
@@ -108,7 +124,12 @@ const frame = (
     ticket={options.ticket ?? loaded}
     answerBox={options.answerBox ?? false}
     renderQuestions={(tab) => (
-      <SessionQuestionsView tab={tab} {...(options.questions ?? questionsOf([]))} />
+      <SessionQuestionsView
+        tab={tab}
+        {...(options.questions ?? questionsOf([]))}
+        environmentId={options.pictures && session.environmentId}
+        {...(options.pictures && { source: options.pictures })}
+      />
     )}
     startTab={options.startTab}
     merge={options.merge ?? null}
@@ -116,6 +137,139 @@ const frame = (
     {options.chat ?? <div />}
   </HarnessSessionView>
 );
+
+/** The button of a testing step; its name also holds the step's number, time and answer. */
+const stepRow = (screen: Screen, title: string) =>
+  screen.getByRole("button", { name: title, exact: false });
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+interface SizedPicture {
+  readonly item: string;
+  readonly width: number;
+  readonly height: number;
+  readonly unreadable?: true;
+}
+
+/** Chrome pictures as the server hands them out; an address ends in its item. "gone" fails. */
+const chromePictures = (...pictures: ReadonlyArray<string | SizedPicture>) => {
+  const sizes = new Map(
+    pictures.flatMap((picture) =>
+      typeof picture === "string" ? [] : [[picture.item, picture] as const],
+    ),
+  );
+  const items = pictures.map((picture) => (typeof picture === "string" ? picture : picture.item));
+  const asset = (item: string) => {
+    const size = sizes.get(item);
+    if (size === undefined) return { relativeUrl: `${PIXEL}#${item}` };
+    const { width, height, unreadable } = size;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
+    return {
+      relativeUrl: `data:image/svg+xml,${unreadable ? "" : encodeURIComponent(svg)}#${item}`,
+      imageDimensions: { width, height },
+    };
+  };
+  const threadId = ThreadId.make("thread-1");
+  const { environmentId } = session;
+  const details = new Map(
+    items.map((item) => [
+      item,
+      Atom.make(
+        AsyncResult.success({
+          item: {
+            id: item,
+            threadId,
+            type: "dynamic_tool",
+            toolName: "mcp__claude-in-chrome__computer",
+            // The first image is not the last one Claude saw.
+            output: [
+              { type: "image", mimeType: "image/png" },
+              { type: "image", mimeType: "image/png" },
+            ],
+          },
+        } as never),
+      ),
+    ]),
+  );
+  const connection = environmentSession.preparedConnectionAtom(environmentId);
+  const gone = Atom.make(
+    AsyncResult.failure<OrchestrationV2GetTurnItemResult, Error>(Cause.fail(new Error("gone"))),
+  );
+  const source = vi.fn<TurnItemDetailSource>(({ itemId }) => details.get(itemId) ?? gone);
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(
+        connection,
+        AsyncResult.success(Option.some({ httpBaseUrl: "http://environment.test" } as never)),
+        { skipInitialRun: true },
+      ),
+      ...items.map((item) =>
+        Atom.initialValue(
+          assetEnvironment.createUrl({
+            environmentId,
+            input: {
+              resource: {
+                _tag: "tool-output-image",
+                threadId,
+                itemId: TurnItemId.make(item),
+                index: 1,
+              },
+            },
+          }),
+          AsyncResult.success({ ...asset(item), expiresAt: Number.MAX_SAFE_INTEGER }),
+          { skipInitialRun: true },
+        ),
+      ),
+    ],
+  });
+  // Its value goes away while nothing reads it, and only a drawn picture does.
+  registry.mount(connection);
+  return Object.assign(registry, {
+    source,
+    /** The items asked for, each once, in order. */
+    asked: () => [...new Set(source.mock.calls.map(([target]) => String(target.itemId)))],
+    [Symbol.dispose]: () => registry.dispose(),
+  });
+};
+
+/** The Testing tab with its pictures, as high as the window. */
+const testingTab = (
+  pictures: ReturnType<typeof chromePictures>,
+  rows: ReadonlyArray<HarnessAskedQuestions>,
+  truncated = false,
+) => (
+  <RegistryContext value={pictures}>
+    <div className="flex h-dvh flex-col">
+      {frame({
+        startTab: "smoke",
+        pictures: pictures.source,
+        questions: questionsOf(rows, truncated),
+      })}
+    </div>
+  </RegistryContext>
+);
+
+/** Sizes the window for one test: the run list starts folded in a narrow one. */
+const sized = async (width: number, height = 900) => {
+  const before = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  return { [Symbol.asyncDispose]: () => page.viewport(before.width, before.height) };
+};
+
+const passedSteps = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    asked(index, `smoke-step 3f9a2c1e ${index + 1}/60 Step ${index + 1}`, "Pass"),
+  );
+
+/** Its place as plain numbers: a DOMRect has no keys of its own, so toEqual finds any two equal. */
+const box = (element: Element) => {
+  const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
+  return { left, top, right, bottom, width, height };
+};
+const runList = (screen: Screen) => screen.container.querySelector("[data-harness-testing-list]")!;
+const pictureOf = (screen: Screen, n: number) =>
+  screen.getByRole("button", { name: `Preview Step ${n}: the page as Claude saw it` });
 
 const withPr: HarnessSessionInfo = {
   ...session,
@@ -234,6 +388,383 @@ describe("Session frame", () => {
     ]);
     expect(runs[1]?.textContent).toContain("Logo is old");
     expect(runs[0]?.textContent).not.toContain("Logo is old");
+  });
+
+  it("shows the page Claude saw before the step it asks, and another step's on a click", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures("shot-1", "shot-3");
+    await using screen = await render(
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/4 Cart opens", "Pass", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/4 Total adds up", "Pass"),
+        asked(5, "smoke-step 3f9a2c1e 3/4 Order is placed", undefined, "shot-3"),
+      ]),
+      { router: false },
+    );
+    const region = (n: number) =>
+      screen.getByRole("region", { name: `Step ${n} · last picture before the question` });
+    const image = (n: number) =>
+      region(n).getByAltText(`Step ${n}: the page as Claude saw it`, { exact: true });
+    await expect.element(image(3)).toHaveAttribute("src", `${PIXEL}#shot-3`);
+    expect(pictures.asked()).toEqual(["shot-3"]);
+    expect(pictures.source).toHaveBeenLastCalledWith({
+      threadId: "thread-1",
+      itemId: "shot-3",
+      revision: "request-5",
+    });
+    await expect.element(pictureOf(screen, 3)).toBeVisible();
+    {
+      // The picture fills the tab, so a tooltip with its name would lie over the session header.
+      using _timers = fakeTimers();
+      const tooltip = () => document.querySelector('[data-slot="tooltip-popup"]');
+      const picture = pictureOf(screen, 3).element() as HTMLElement;
+      picture.focus();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(tooltip()).toBeNull();
+      picture.blur();
+      await userEvent.hover(picture);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(tooltip()).toBeNull();
+    }
+
+    await stepRow(screen, "Cart opens").click();
+    await expect.element(image(1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await expect.element(region(3)).not.toBeInTheDocument();
+
+    await stepRow(screen, "Total adds up").click();
+    await expect.element(region(2).getByText("No picture was taken for this step.")).toBeVisible();
+    expect(pictures.asked()).toEqual(["shot-3", "shot-1"]);
+    // Nothing was asked for the fourth step yet, so there is nothing to open.
+    await expect.element(stepRow(screen, "Not asked yet")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "jumps to the next step once it is asked",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "smoke-step 3f9a2c1e 3/3 Order is placed", undefined, "shot-3"),
+      ],
+      3,
+      "shot-3",
+    ],
+    [
+      "jumps to the same step once it is asked again",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "One cent off", "shot-2"),
+        asked(5, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2-again"),
+      ],
+      2,
+      "shot-2-again",
+    ],
+    [
+      "stays on the clicked step while only an answer came in",
+      [asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2")],
+      1,
+      "shot-1",
+    ],
+    [
+      "stays on the clicked step while the run asks for its sign-off",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "smoke-pass 111111111111", undefined),
+      ],
+      1,
+      "shot-1",
+    ],
+    [
+      "stays on the clicked step while the run asks about production",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "prod-smoke-pass 111111111111", undefined),
+      ],
+      1,
+      "shot-1",
+    ],
+  ])("%s", async (_name, later, step, shot) => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures("shot-1", "shot-2", "shot-2-again", "shot-3");
+    const first = asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "shot-1");
+    await using screen = await render(
+      testingTab(pictures, [
+        first,
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2"),
+      ]),
+      { router: false },
+    );
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
+    await stepRow(screen, "Cart opens").click();
+    await pictureOf(screen, 1).click();
+    const large = page.getByRole("dialog").getByRole("img");
+    await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
+
+    await screen.rerender(testingTab(pictures, [first, ...later]));
+    expect(
+      screen.container.querySelector('[aria-pressed="true"]')?.getAttribute("data-smoke-step"),
+    ).toBe(String(step));
+    // The large picture closes with its step, and only then.
+    const seen = shot === "shot-1" ? large : pictureOf(screen, step);
+    await expect.element(seen).toHaveAttribute("src", `${PIXEL}#${shot}`);
+  });
+
+  it("folds the run list to a bar that follows the run, and closes the large picture once another step is asked", async () => {
+    await using _window = await sized(1440);
+    using _fold = { [Symbol.dispose]: () => removeLocalStorageItem("t3code:testing-list-folded") };
+    using pictures = chromePictures("shot-1", "shot-2");
+    const first = (answer?: string) =>
+      asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", answer, "shot-1");
+    await using screen = await render(testingTab(pictures, [first()]), { router: false });
+    await screen.getByRole("button", { name: "Hide" }).click();
+    const bar = (text: string) => screen.getByRole("button", { name: text });
+    await expect.element(bar("Step 1 of 2 · Asking")).toHaveFocus();
+    await expect.element(bar("Step 1 of 2 · Asking")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("[data-smoke-step]")).toBeNull();
+
+    await pictureOf(screen, 1).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    const barText = () => runList(screen).textContent;
+    await screen.rerender(testingTab(pictures, [first("Pass")]));
+    await vi.waitFor(() => expect(barText()).toBe("Step 1 of 2 · Pass"));
+    await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
+
+    await screen.rerender(
+      testingTab(pictures, [
+        first("Pass"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2"),
+      ]),
+    );
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
+    expect(barText()).toBe("Step 2 of 2 · Asking");
+  });
+
+  it("keeps the shown step while the list folds, and stays folded after another tab", async () => {
+    await using _window = await sized(1440);
+    using _fold = { [Symbol.dispose]: () => removeLocalStorageItem("t3code:testing-list-folded") };
+    using pictures = chromePictures("shot-1", "shot-2");
+    await using screen = await render(
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Too slow", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2"),
+      ]),
+      { router: false },
+    );
+    const hide = screen.getByRole("button", { name: "Hide" });
+    await expect.element(hide).toHaveAttribute("aria-expanded", "true");
+    await stepRow(screen, "Cart opens").click();
+    await hide.click();
+    await expect.element(pictureOf(screen, 1)).toBeVisible();
+    await screen.getByRole("button", { name: "Step 1 of 2 · Feedback" }).click();
+    await expect.element(hide).toHaveFocus();
+    await expect.element(stepRow(screen, "Cart opens")).toHaveAttribute("aria-pressed", "true");
+
+    await hide.click();
+    await screen.getByRole("tab", { name: "Interview" }).click();
+    await screen.getByRole("tab", { name: "Testing" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Step 2 of 2 · Asking" }))
+      .toBeVisible();
+    await expect.element(hide).not.toBeInTheDocument();
+  });
+
+  it("starts the run list folded where it has no room, and leaves the remembered choice alone", async () => {
+    await using _window = await sized(700);
+    using pictures = chromePictures("shot-1");
+    await using screen = await render(
+      testingTab(pictures, [asked(1, "smoke-step 3f9a2c1e 1/1 Cart opens", undefined, "shot-1")]),
+      { router: false },
+    );
+    const bar = screen.getByRole("button", { name: "Step 1 of 1 · Asking" });
+    const hide = screen.getByRole("button", { name: "Hide" });
+    await bar.click();
+    await expect.element(stepRow(screen, "Cart opens")).toBeVisible();
+    await hide.click();
+    await expect.element(bar).toBeVisible();
+    await page.viewport(1440, 900);
+    await expect.element(hide).toBeVisible();
+    // Left open in the narrow tab, it still starts folded the next time.
+    await page.viewport(700, 900);
+    await bar.click();
+    await page.viewport(1440, 900);
+    // The list is open in both, so only its place tells that the tab is wide again.
+    await vi.waitFor(() =>
+      expect(getComputedStyle(runList(screen).parentElement!).flexDirection).toBe("row"),
+    );
+    await page.viewport(700, 900);
+    await expect.element(bar).toBeVisible();
+  });
+
+  it("opens a step's picture large, and says when it can't be loaded", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures("shot-1");
+    await using screen = await render(
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "gone"),
+      ]),
+      { router: false },
+    );
+    await expect.element(screen.getByText("The picture can't be loaded.")).toBeVisible();
+
+    await stepRow(screen, "Cart opens").click();
+    await pictureOf(screen, 1).click();
+    const large = page.getByRole("dialog").getByRole("img");
+    await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("fills the tab with the picture in its own shape, and the run list stays over it while it scrolls", async () => {
+    await using _window = await sized(1440);
+    const desktop = { item: "page", width: 1512, height: 860 };
+    const phone = { item: "phone", width: 600, height: 1400 };
+    using pictures = chromePictures(desktop, phone);
+    await using screen = await render(
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "page"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Phone fits", undefined, "phone"),
+      ]),
+      { router: false },
+    );
+    const region = screen.getByRole("region", { name: /last picture before the question/ });
+    const tab = screen.container.querySelector("[data-harness-session-tab] > :last-child")!;
+    const fills = async (n: number, shape: { width: number; height: number }) => {
+      await expect.element(pictureOf(screen, n)).toBeVisible();
+      const room = region.element();
+      const drawn = box(pictureOf(screen, n).element());
+      expect(box(room)).toEqual(box(tab));
+      expect(drawn.left).toBeCloseTo(box(tab).left, 0);
+      expect(drawn.top).toBeCloseTo(box(tab).top, 0);
+      expect(drawn.width).toBeCloseTo(room.clientWidth, 0);
+      expect(drawn.height).toBeCloseTo((drawn.width * shape.height) / shape.width, 0);
+    };
+    await fills(2, phone);
+    await stepRow(screen, "Cart opens").click();
+    await fills(1, desktop);
+    await stepRow(screen, "Phone fits").click();
+    await fills(2, phone);
+    await page.viewport(700, 900);
+    await expect
+      .element(screen.getByRole("button", { name: "Step 2 of 2 · Asking" }))
+      .toBeVisible();
+    await fills(2, phone);
+
+    await page.viewport(1440, 900);
+    await expect.element(screen.getByRole("button", { name: "Hide" })).toBeVisible();
+    const before = { list: box(runList(screen)), picture: box(pictureOf(screen, 2).element()) };
+    region.element().scrollTop = 500;
+    expect(box(pictureOf(screen, 2).element()).top).toBeCloseTo(before.picture.top - 500, 0);
+    expect(box(runList(screen))).toEqual(before.list);
+    // The next page starts at its top.
+    await stepRow(screen, "Cart opens").click();
+    await fills(1, desktop);
+  });
+
+  it("keeps the row of the step shown in sight in a long run", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures();
+    const rows = [
+      ...passedSteps(59),
+      asked(59, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+    ];
+    await using screen = await render(testingTab(pictures, rows), { router: false });
+    const lastInSight = () => {
+      const row = box(screen.container.querySelector('[data-smoke-step="60"]')!);
+      const list = box(runList(screen));
+      return row.top >= list.top && row.bottom <= list.bottom;
+    };
+    await expect.element(stepRow(screen, "Mail arrives")).toBeVisible();
+    expect(lastInSight()).toBe(true);
+    screen.container.querySelector<HTMLElement>('[data-smoke-step="1"]')!.click();
+    await vi.waitFor(() => expect(lastInSight()).toBe(false));
+    await screen.rerender(
+      testingTab(pictures, [
+        ...rows.slice(0, 59),
+        asked(61, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+      ]),
+    );
+    await vi.waitFor(() => expect(lastInSight()).toBe(true));
+  });
+
+  it("never draws a text about the picture under the run list, however long the run is", async () => {
+    await using _window = await sized(1440);
+    const broken = { item: "broken", width: 600, height: 1400, unreadable: true } as const;
+    using pictures = chromePictures(broken);
+    await using screen = await render(
+      testingTab(pictures, [
+        ...passedSteps(58),
+        asked(58, "smoke-step 3f9a2c1e 59/60 Order is placed", "Pass", "broken"),
+        asked(59, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+      ]),
+      { router: false },
+    );
+    const none = screen.getByText("No picture was taken for this step.");
+    const unreadable = screen.getByText(/^Image unavailable/);
+    const hide = screen.getByRole("button", { name: "Hide" });
+    const tab = screen.container.querySelector("[data-harness-session-tab] > :last-child")!;
+    const free = async (text: typeof none) => {
+      await expect.element(text).toBeVisible();
+      const [words, list, room] = [box(text.element()), box(runList(screen)), box(tab)];
+      expect(words.left >= list.right || words.top >= list.bottom).toBe(true);
+      expect(words.left).toBeGreaterThanOrEqual(room.left);
+      expect(words.right).toBeLessThanOrEqual(room.right);
+      expect(words.bottom).toBeLessThanOrEqual(room.bottom);
+      expect(list.bottom).toBeLessThanOrEqual(room.bottom);
+    };
+    for (const [width, height] of [
+      [1440, 900],
+      [760, 500],
+      [700, 500],
+      [340, 400],
+    ] as const) {
+      await page.viewport(width, height);
+      if (width <= 700) {
+        await free(none);
+        await screen.getByRole("button", { name: "Step 60 of 60 · Asking" }).click();
+      }
+      await expect.element(hide).toBeVisible();
+      await free(none);
+      await stepRow(screen, "Order is placed").click();
+      await free(unreadable);
+      await stepRow(screen, "Mail arrives").click();
+      if (width <= 700) await hide.click();
+    }
+  });
+
+  it("shows an older run's step only on a click, until the newest run asks again", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures("old-shot", "new-shot", "next-shot");
+    const rows = [
+      asked(1, "smoke-step aaaaaaaa 1/1 Logo shows", "Logo is old", "old-shot"),
+      asked(3, "smoke-step bbbbbbbb 1/2 Logo is new", "Pass", "new-shot"),
+    ];
+    await using screen = await render(testingTab(pictures, rows, true), { router: false });
+    const image = screen.getByAltText("Step 1: the page as Claude saw it", { exact: true });
+    await expect.element(image).toHaveAttribute("src", `${PIXEL}#new-shot`);
+    await expect.element(stepRow(screen, "Logo shows")).not.toBeInTheDocument();
+    const missing = screen.getByText("Older runs aren't listed.");
+    await expect.element(missing).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Older runs (1)" }).click();
+    await expect.element(stepRow(screen, "Logo shows")).toBeVisible();
+    await expect.element(missing).toBeVisible();
+    expect(pictures.asked()).toEqual(["new-shot"]);
+
+    const pressed = () =>
+      [...screen.container.querySelectorAll('[aria-pressed="true"]')].map((row) => row.textContent);
+    await stepRow(screen, "Logo shows").click();
+    await expect.element(image).toHaveAttribute("src", `${PIXEL}#old-shot`);
+    expect(pictures.asked()).toEqual(["new-shot", "old-shot"]);
+    expect(pressed()).toEqual([expect.stringContaining("Logo shows")]);
+
+    await screen.rerender(
+      testingTab(pictures, [
+        ...rows,
+        asked(5, "smoke-step bbbbbbbb 2/2 Menu opens", undefined, "next-shot"),
+      ]),
+    );
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#next-shot`);
+    expect(pressed()).toEqual([expect.stringContaining("Menu opens")]);
   });
 
   it("says when older runs are left out, once a run shows", async () => {
