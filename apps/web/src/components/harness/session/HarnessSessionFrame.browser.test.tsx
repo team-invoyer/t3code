@@ -144,8 +144,31 @@ const stepRow = (screen: Screen, title: string) =>
 const PIXEL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
+interface SizedPicture {
+  readonly item: string;
+  readonly width: number;
+  readonly height: number;
+  readonly unreadable?: true;
+}
+
 /** Chrome pictures as the server hands them out; an address ends in its item. "gone" fails. */
-const chromePictures = (...items: ReadonlyArray<string>) => {
+const chromePictures = (...pictures: ReadonlyArray<string | SizedPicture>) => {
+  const sizes = new Map(
+    pictures.flatMap((picture) =>
+      typeof picture === "string" ? [] : [[picture.item, picture] as const],
+    ),
+  );
+  const items = pictures.map((picture) => (typeof picture === "string" ? picture : picture.item));
+  const asset = (item: string) => {
+    const size = sizes.get(item);
+    if (size === undefined) return { relativeUrl: `${PIXEL}#${item}` };
+    const { width, height, unreadable } = size;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
+    return {
+      relativeUrl: `data:image/svg+xml,${unreadable ? "" : encodeURIComponent(svg)}#${item}`,
+      imageDimensions: { width, height },
+    };
+  };
   const threadId = ThreadId.make("thread-1");
   const { environmentId } = session;
   const details = new Map(
@@ -193,10 +216,7 @@ const chromePictures = (...items: ReadonlyArray<string>) => {
               },
             },
           }),
-          AsyncResult.success({
-            relativeUrl: `${PIXEL}#${item}`,
-            expiresAt: Number.MAX_SAFE_INTEGER,
-          }),
+          AsyncResult.success({ ...asset(item), expiresAt: Number.MAX_SAFE_INTEGER }),
           { skipInitialRun: true },
         ),
       ),
@@ -480,6 +500,56 @@ describe("Session frame", () => {
     await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("draws a step's picture as wide as its column, in the picture's own shape", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const desktop = { item: "page", width: 1512, height: 860 };
+    const phone = { item: "phone", width: 600, height: 1400 };
+    const broken = { ...phone, item: "broken", unreadable: true } as const;
+    using pictures = chromePictures(desktop, phone, broken);
+    await using screen = await render(
+      <RegistryContext value={pictures}>
+        {frame({
+          startTab: "smoke",
+          pictures: pictures.source,
+          questions: questionsOf([
+            asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "page"),
+            asked(3, "smoke-step 3f9a2c1e 2/3 Phone fits", "Pass", "phone"),
+            asked(5, "smoke-step 3f9a2c1e 3/3 Order is placed", undefined, "broken"),
+          ]),
+        })}
+      </RegistryContext>,
+      { router: false },
+    );
+    const column = screen.getByRole("region", { name: /last picture before the question/ });
+    const list = screen.getByRole("list", { name: "Testing steps" });
+    const run = screen.container.querySelector("[data-harness-testing-run]")!;
+    const box = (element: Element) => element.getBoundingClientRect();
+    for (const [width, beside] of [
+      [1440, true],
+      [700, false],
+    ] as const) {
+      await page.viewport(width, 900);
+      for (const [title, picture, shown] of [
+        ["Cart opens", desktop, () => column.getByRole("button", { name: /^Preview Step 1/ })],
+        ["Phone fits", phone, () => column.getByRole("button", { name: /^Preview Step 2/ })],
+        ["Order is placed", broken, () => column.getByRole("alert")],
+      ] as const) {
+        await stepRow(screen, title).click();
+        await expect.element(shown()).toBeVisible();
+        const drawn = box(shown().element());
+        const room = box(column.element());
+        expect(room.right).toBeCloseTo(box(run).right, 0);
+        expect(room.left > box(list.element().parentElement!).right).toBe(beside);
+        expect(room.width).toBeGreaterThan(480);
+        expect(drawn.width).toBeCloseTo(room.width, 0);
+        expect(drawn.height).toBeCloseTo((room.width * picture.height) / picture.width, -1);
+      }
+    }
   });
 
   it("loads an older run's picture only when one of its steps is clicked", async () => {

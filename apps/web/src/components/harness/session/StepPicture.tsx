@@ -51,7 +51,10 @@ export function StepPicture({
   return (
     <section aria-label={title} className="flex min-w-0 grow basis-80 flex-col gap-2">
       <p className="text-2xs leading-3.5 text-label-secondary">{title}</p>
-      <div className="text-xs text-label-secondary">{shown}</div>
+      {/* Lifts Chat's size cap from the picture and its frame; a style prop would drop the known shape. */}
+      <div className="text-xs text-label-secondary *:max-h-none! *:w-full! *:max-w-full!">
+        {shown}
+      </div>
       {large === null ? null : (
         <ExpandedImageDialog preview={large} onClose={() => setLarge(null)} />
       )}
