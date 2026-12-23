@@ -23,6 +23,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
+import { removeLocalStorageItem } from "~/hooks/useLocalStorage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useDictationSubmissionShortcut } from "~/speech/useDictationSubmissionShortcut";
 import { assetEnvironment } from "~/state/assets";
@@ -232,6 +233,40 @@ const chromePictures = (...pictures: ReadonlyArray<string | SizedPicture>) => {
   });
 };
 
+/** The Testing tab with its pictures, as high as the window. */
+const testingTab = (
+  pictures: ReturnType<typeof chromePictures>,
+  rows: ReadonlyArray<HarnessAskedQuestions>,
+  truncated = false,
+) => (
+  <RegistryContext value={pictures}>
+    <div className="flex h-dvh flex-col">
+      {frame({
+        startTab: "smoke",
+        pictures: pictures.source,
+        questions: questionsOf(rows, truncated),
+      })}
+    </div>
+  </RegistryContext>
+);
+
+/** Sizes the window for one test: the run list starts folded in a narrow one. */
+const sized = async (width: number, height = 900) => {
+  const before = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  return { [Symbol.asyncDispose]: () => page.viewport(before.width, before.height) };
+};
+
+const passedSteps = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    asked(index, `smoke-step 3f9a2c1e ${index + 1}/60 Step ${index + 1}`, "Pass"),
+  );
+
+const box = (element: Element) => element.getBoundingClientRect();
+const runList = (screen: Screen) => screen.container.querySelector("[data-harness-testing-list]")!;
+const pictureOf = (screen: Screen, n: number) =>
+  screen.getByRole("button", { name: `Preview Step ${n}: the page as Claude saw it` });
+
 const withPr: HarnessSessionInfo = {
   ...session,
   pullRequest: {
@@ -352,19 +387,14 @@ describe("Session frame", () => {
   });
 
   it("shows the page Claude saw before the step it asks, and another step's on a click", async () => {
+    await using _window = await sized(1440);
     using pictures = chromePictures("shot-1", "shot-3");
     await using screen = await render(
-      <RegistryContext value={pictures}>
-        {frame({
-          startTab: "smoke",
-          pictures: pictures.source,
-          questions: questionsOf([
-            asked(1, "smoke-step 3f9a2c1e 1/4 Cart opens", "Pass", "shot-1"),
-            asked(3, "smoke-step 3f9a2c1e 2/4 Total adds up", "Pass"),
-            asked(5, "smoke-step 3f9a2c1e 3/4 Order is placed", undefined, "shot-3"),
-          ]),
-        })}
-      </RegistryContext>,
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/4 Cart opens", "Pass", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/4 Total adds up", "Pass"),
+        asked(5, "smoke-step 3f9a2c1e 3/4 Order is placed", undefined, "shot-3"),
+      ]),
       { router: false },
     );
     const region = (n: number) =>
@@ -416,163 +446,282 @@ describe("Session frame", () => {
       "shot-1",
     ],
   ])("%s", async (_name, later, step, shot) => {
+    await using _window = await sized(1440);
     using pictures = chromePictures("shot-1", "shot-2", "shot-2-again", "shot-3");
-    const tab = (...rows: ReadonlyArray<HarnessAskedQuestions>) => (
-      <RegistryContext value={pictures}>
-        {frame({
-          startTab: "smoke",
-          pictures: pictures.source,
-          questions: questionsOf([
-            asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "shot-1"),
-            ...rows,
-          ]),
-        })}
-      </RegistryContext>
-    );
+    const first = asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "shot-1");
     await using screen = await render(
-      tab(asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2")),
+      testingTab(pictures, [
+        first,
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", undefined, "shot-2"),
+      ]),
       { router: false },
     );
-    const image = (n: number) =>
-      screen.getByAltText(`Step ${n}: the page as Claude saw it`, { exact: true });
-    await expect.element(image(2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
     await stepRow(screen, "Cart opens").click();
-    await expect.element(image(1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await expect.element(pictureOf(screen, 1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
 
-    await screen.rerender(tab(...later));
-    await expect.element(image(step)).toHaveAttribute("src", `${PIXEL}#${shot}`);
+    await screen.rerender(testingTab(pictures, [first, ...later]));
+    await expect.element(pictureOf(screen, step)).toHaveAttribute("src", `${PIXEL}#${shot}`);
     expect(
       screen.container.querySelector('[aria-pressed="true"]')?.getAttribute("data-smoke-step"),
     ).toBe(String(step));
   });
 
-  it("closes the large picture once another step is asked, not on an answer", async () => {
+  it("folds the run list to a bar that follows the run, and closes the large picture once another step is asked", async () => {
+    await using _window = await sized(1440);
+    using _fold = { [Symbol.dispose]: () => removeLocalStorageItem("t3code:testing-list-folded") };
     using pictures = chromePictures("shot-1", "shot-2");
-    const tab = (...rows: ReadonlyArray<HarnessAskedQuestions>) => (
-      <RegistryContext value={pictures}>
-        {frame({ startTab: "smoke", pictures: pictures.source, questions: questionsOf(rows) })}
-      </RegistryContext>
-    );
     const first = (answer?: string) =>
       asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", answer, "shot-1");
-    await using screen = await render(tab(first()), { router: false });
-    await screen.getByRole("button", { name: "Preview Step 1: the page as Claude saw it" }).click();
+    await using screen = await render(testingTab(pictures, [first()]), { router: false });
+    await screen.getByRole("button", { name: "Hide" }).click();
+    const bar = (text: string) => screen.getByRole("button", { name: text });
+    await expect.element(bar("Step 1 of 2 · Asking")).toHaveFocus();
+    await expect.element(bar("Step 1 of 2 · Asking")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("[data-smoke-step]")).toBeNull();
+
+    await pictureOf(screen, 1).click();
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
-
-    await screen.rerender(tab(first("Pass")));
-    await vi.waitFor(() =>
-      expect(
-        screen.container.querySelector('[data-smoke-step="1"]')?.getAttribute("data-state"),
-      ).toBe("pass"),
-    );
+    const barText = () => runList(screen).textContent;
+    await screen.rerender(testingTab(pictures, [first("Pass")]));
+    await vi.waitFor(() => expect(barText()).toBe("Step 1 of 2 · Pass"));
     await expect.element(dialog.getByRole("img")).toHaveAttribute("src", `${PIXEL}#shot-1`);
 
     await screen.rerender(
-      tab(first("Pass"), asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2")),
+      testingTab(pictures, [
+        first("Pass"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2"),
+      ]),
     );
     await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
+    expect(barText()).toBe("Step 2 of 2 · Asking");
+  });
+
+  it("keeps the shown step while the list folds, and stays folded after another tab", async () => {
+    await using _window = await sized(1440);
+    using _fold = { [Symbol.dispose]: () => removeLocalStorageItem("t3code:testing-list-folded") };
+    using pictures = chromePictures("shot-1", "shot-2");
+    await using screen = await render(
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Too slow", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "shot-2"),
+      ]),
+      { router: false },
+    );
+    const hide = screen.getByRole("button", { name: "Hide" });
+    await expect.element(hide).toHaveAttribute("aria-expanded", "true");
+    await stepRow(screen, "Cart opens").click();
+    await hide.click();
+    await expect.element(pictureOf(screen, 1)).toBeVisible();
+    await screen.getByRole("button", { name: "Step 1 of 2 · Feedback" }).click();
+    await expect.element(hide).toHaveFocus();
+    await expect.element(stepRow(screen, "Cart opens")).toHaveAttribute("aria-pressed", "true");
+
+    await hide.click();
+    await screen.getByRole("tab", { name: "Interview" }).click();
+    await screen.getByRole("tab", { name: "Testing" }).click();
     await expect
-      .element(screen.getByRole("button", { name: "Preview Step 2: the page as Claude saw it" }))
-      .toHaveAttribute("src", `${PIXEL}#shot-2`);
+      .element(screen.getByRole("button", { name: "Step 2 of 2 · Asking" }))
+      .toBeVisible();
+    await expect.element(hide).not.toBeInTheDocument();
+  });
+
+  it("starts the run list folded where it has no room, and leaves the remembered choice alone", async () => {
+    await using _window = await sized(700);
+    using pictures = chromePictures("shot-1");
+    await using screen = await render(
+      testingTab(pictures, [asked(1, "smoke-step 3f9a2c1e 1/1 Cart opens", undefined, "shot-1")]),
+      { router: false },
+    );
+    const bar = screen.getByRole("button", { name: "Step 1 of 1 · Asking" });
+    const hide = screen.getByRole("button", { name: "Hide" });
+    await bar.click();
+    await expect.element(stepRow(screen, "Cart opens")).toBeVisible();
+    await hide.click();
+    await expect.element(bar).toBeVisible();
+    await page.viewport(1440, 900);
+    await expect.element(hide).toBeVisible();
+    // Left open in the narrow tab, it still starts folded the next time.
+    await page.viewport(700, 900);
+    await bar.click();
+    await page.viewport(1440, 900);
+    await expect.element(hide).toBeVisible();
+    await page.viewport(700, 900);
+    await expect.element(bar).toBeVisible();
   });
 
   it("opens a step's picture large, and says when it can't be loaded", async () => {
+    await using _window = await sized(1440);
     using pictures = chromePictures("shot-1");
     await using screen = await render(
-      <RegistryContext value={pictures}>
-        {frame({
-          startTab: "smoke",
-          pictures: pictures.source,
-          questions: questionsOf([
-            asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "shot-1"),
-            asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "gone"),
-          ]),
-        })}
-      </RegistryContext>,
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "shot-1"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Order is placed", undefined, "gone"),
+      ]),
       { router: false },
     );
     await expect.element(screen.getByText("The picture can't be loaded.")).toBeVisible();
 
     await stepRow(screen, "Cart opens").click();
-    await screen.getByRole("button", { name: "Preview Step 1: the page as Claude saw it" }).click();
+    await pictureOf(screen, 1).click();
     const large = page.getByRole("dialog").getByRole("img");
     await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("draws a step's picture as wide as its column, in the picture's own shape", async () => {
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    await using _viewport = {
-      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
-    };
+  it("fills the tab with the picture in its own shape, and the run list stays over it while it scrolls", async () => {
+    await using _window = await sized(1440);
     const desktop = { item: "page", width: 1512, height: 860 };
     const phone = { item: "phone", width: 600, height: 1400 };
-    const broken = { ...phone, item: "broken", unreadable: true } as const;
-    using pictures = chromePictures(desktop, phone, broken);
+    using pictures = chromePictures(desktop, phone);
     await using screen = await render(
-      <RegistryContext value={pictures}>
-        {frame({
-          startTab: "smoke",
-          pictures: pictures.source,
-          questions: questionsOf([
-            asked(1, "smoke-step 3f9a2c1e 1/3 Cart opens", "Pass", "page"),
-            asked(3, "smoke-step 3f9a2c1e 2/3 Phone fits", "Pass", "phone"),
-            asked(5, "smoke-step 3f9a2c1e 3/3 Order is placed", undefined, "broken"),
-          ]),
-        })}
-      </RegistryContext>,
+      testingTab(pictures, [
+        asked(1, "smoke-step 3f9a2c1e 1/2 Cart opens", "Pass", "page"),
+        asked(3, "smoke-step 3f9a2c1e 2/2 Phone fits", undefined, "phone"),
+      ]),
       { router: false },
     );
-    const column = screen.getByRole("region", { name: /last picture before the question/ });
-    const list = screen.getByRole("list", { name: "Testing steps" });
-    const run = screen.container.querySelector("[data-harness-testing-run]")!;
-    const box = (element: Element) => element.getBoundingClientRect();
-    for (const [width, beside] of [
-      [1440, true],
-      [700, false],
+    const region = screen.getByRole("region", { name: /last picture before the question/ });
+    const tab = screen.container.querySelector("[data-harness-session-tab] > :last-child")!;
+    const fills = async (n: number, shape: { width: number; height: number }) => {
+      await expect.element(pictureOf(screen, n)).toBeVisible();
+      const room = region.element();
+      const drawn = box(pictureOf(screen, n).element());
+      expect(box(room)).toEqual(box(tab));
+      expect(drawn.left).toBeCloseTo(box(tab).left, 0);
+      expect(drawn.top).toBeCloseTo(box(tab).top, 0);
+      expect(drawn.width).toBeCloseTo(room.clientWidth, 0);
+      expect(drawn.height).toBeCloseTo((drawn.width * shape.height) / shape.width, 0);
+    };
+    await fills(2, phone);
+    await stepRow(screen, "Cart opens").click();
+    await fills(1, desktop);
+    await stepRow(screen, "Phone fits").click();
+    await fills(2, phone);
+    await page.viewport(700, 900);
+    await expect
+      .element(screen.getByRole("button", { name: "Step 2 of 2 · Asking" }))
+      .toBeVisible();
+    await fills(2, phone);
+
+    await page.viewport(1440, 900);
+    await expect.element(screen.getByRole("button", { name: "Hide" })).toBeVisible();
+    const before = { list: box(runList(screen)), picture: box(pictureOf(screen, 2).element()) };
+    region.element().scrollTop = 500;
+    expect(box(pictureOf(screen, 2).element()).top).toBeCloseTo(before.picture.top - 500, 0);
+    expect(box(runList(screen))).toEqual(before.list);
+    // The next page starts at its top.
+    await stepRow(screen, "Cart opens").click();
+    await fills(1, desktop);
+  });
+
+  it("keeps the row of the step shown in sight in a long run", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures();
+    const rows = [
+      ...passedSteps(59),
+      asked(59, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+    ];
+    await using screen = await render(testingTab(pictures, rows), { router: false });
+    const lastInSight = () => {
+      const row = box(screen.container.querySelector('[data-smoke-step="60"]')!);
+      const list = box(runList(screen));
+      return row.top >= list.top && row.bottom <= list.bottom;
+    };
+    await expect.element(stepRow(screen, "Mail arrives")).toBeVisible();
+    expect(lastInSight()).toBe(true);
+    screen.container.querySelector<HTMLElement>('[data-smoke-step="1"]')!.click();
+    await vi.waitFor(() => expect(lastInSight()).toBe(false));
+    await screen.rerender(
+      testingTab(pictures, [
+        ...rows.slice(0, 59),
+        asked(61, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+      ]),
+    );
+    await vi.waitFor(() => expect(lastInSight()).toBe(true));
+  });
+
+  it("never draws a text about the picture under the run list, however long the run is", async () => {
+    await using _window = await sized(1440);
+    const broken = { item: "broken", width: 600, height: 1400, unreadable: true } as const;
+    using pictures = chromePictures(broken);
+    await using screen = await render(
+      testingTab(pictures, [
+        ...passedSteps(58),
+        asked(58, "smoke-step 3f9a2c1e 59/60 Order is placed", "Pass", "broken"),
+        asked(59, "smoke-step 3f9a2c1e 60/60 Mail arrives", undefined),
+      ]),
+      { router: false },
+    );
+    const none = screen.getByText("No picture was taken for this step.");
+    const unreadable = screen.getByText(/^Image unavailable/);
+    const hide = screen.getByRole("button", { name: "Hide" });
+    const tab = screen.container.querySelector("[data-harness-session-tab] > :last-child")!;
+    const free = async (text: typeof none) => {
+      await expect.element(text).toBeVisible();
+      const [words, list, room] = [box(text.element()), box(runList(screen)), box(tab)];
+      expect(words.left >= list.right || words.top >= list.bottom).toBe(true);
+      expect(words.left).toBeGreaterThanOrEqual(room.left);
+      expect(words.right).toBeLessThanOrEqual(room.right);
+      expect(words.bottom).toBeLessThanOrEqual(room.bottom);
+      expect(list.bottom).toBeLessThanOrEqual(room.bottom);
+    };
+    for (const [width, height] of [
+      [1440, 900],
+      [760, 500],
+      [700, 500],
+      [340, 400],
     ] as const) {
-      await page.viewport(width, 900);
-      for (const [title, picture, shown] of [
-        ["Cart opens", desktop, () => column.getByRole("button", { name: /^Preview Step 1/ })],
-        ["Phone fits", phone, () => column.getByRole("button", { name: /^Preview Step 2/ })],
-        ["Order is placed", broken, () => column.getByRole("alert")],
-      ] as const) {
-        await stepRow(screen, title).click();
-        await expect.element(shown()).toBeVisible();
-        const drawn = box(shown().element());
-        const room = box(column.element());
-        expect(room.right).toBeCloseTo(box(run).right, 0);
-        expect(room.left > box(list.element().parentElement!).right).toBe(beside);
-        expect(room.width).toBeGreaterThan(480);
-        expect(drawn.width).toBeCloseTo(room.width, 0);
-        expect(drawn.height).toBeCloseTo((room.width * picture.height) / picture.width, -1);
+      await page.viewport(width, height);
+      if (width <= 700) {
+        await free(none);
+        await screen.getByRole("button", { name: "Step 60 of 60 · Asking" }).click();
       }
+      await expect.element(hide).toBeVisible();
+      await free(none);
+      await stepRow(screen, "Order is placed").click();
+      await free(unreadable);
+      await stepRow(screen, "Mail arrives").click();
+      if (width <= 700) await hide.click();
     }
   });
 
-  it("loads an older run's picture only when one of its steps is clicked", async () => {
-    using pictures = chromePictures("old-shot", "new-shot");
-    await using screen = await render(
-      <RegistryContext value={pictures}>
-        {frame({
-          startTab: "smoke",
-          pictures: pictures.source,
-          questions: questionsOf([
-            asked(1, "smoke-step aaaaaaaa 1/1 Logo shows", "Logo is old", "old-shot"),
-            asked(3, "smoke-step bbbbbbbb 1/1 Logo is new", "Pass", "new-shot"),
-          ]),
-        })}
-      </RegistryContext>,
-      { router: false },
-    );
-    const images = screen.getByAltText("Step 1: the page as Claude saw it", { exact: true });
-    await expect.element(images).toHaveAttribute("src", `${PIXEL}#new-shot`);
+  it("shows an older run's step only on a click, until the newest run asks again", async () => {
+    await using _window = await sized(1440);
+    using pictures = chromePictures("old-shot", "new-shot", "next-shot");
+    const rows = [
+      asked(1, "smoke-step aaaaaaaa 1/1 Logo shows", "Logo is old", "old-shot"),
+      asked(3, "smoke-step bbbbbbbb 1/2 Logo is new", "Pass", "new-shot"),
+    ];
+    await using screen = await render(testingTab(pictures, rows, true), { router: false });
+    const image = screen.getByAltText("Step 1: the page as Claude saw it", { exact: true });
+    await expect.element(image).toHaveAttribute("src", `${PIXEL}#new-shot`);
+    await expect.element(stepRow(screen, "Logo shows")).not.toBeInTheDocument();
+    const missing = screen.getByText("Older runs aren't listed.");
+    await expect.element(missing).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Older runs (1)" }).click();
+    await expect.element(stepRow(screen, "Logo shows")).toBeVisible();
+    await expect.element(missing).toBeVisible();
     expect(pictures.asked()).toEqual(["new-shot"]);
+
+    const pressed = () =>
+      [...screen.container.querySelectorAll('[aria-pressed="true"]')].map((row) => row.textContent);
     await stepRow(screen, "Logo shows").click();
-    await expect.element(images.nth(1)).toHaveAttribute("src", `${PIXEL}#old-shot`);
+    await expect.element(image).toHaveAttribute("src", `${PIXEL}#old-shot`);
     expect(pictures.asked()).toEqual(["new-shot", "old-shot"]);
+    expect(pressed()).toEqual([expect.stringContaining("Logo shows")]);
+
+    await screen.rerender(
+      testingTab(pictures, [
+        ...rows,
+        asked(5, "smoke-step bbbbbbbb 2/2 Menu opens", undefined, "next-shot"),
+      ]),
+    );
+    await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#next-shot`);
+    expect(pressed()).toEqual([expect.stringContaining("Menu opens")]);
   });
 
   it("says when older runs are left out, once a run shows", async () => {

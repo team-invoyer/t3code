@@ -2,7 +2,19 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
-import type { TestingStep } from "./testingRun";
+import type { TestingStep, TestingStepState } from "./testingRun";
+
+export function useStepStateLabel(state: TestingStepState): string {
+  const gt = useGT();
+  return {
+    pass: gt`Pass`,
+    asking: gt`Asking`,
+    pending: gt`Pending`,
+    feedback: gt`Feedback`,
+  }[state];
+}
+
+const keepInSight = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
 
 export function StepRow({
   step,
@@ -15,14 +27,8 @@ export function StepRow({
   readonly selected?: boolean;
   readonly onSelect?: () => void;
 }) {
-  const gt = useGT();
   const asking = step.state === "asking";
-  const label = {
-    pass: gt`Pass`,
-    asking: gt`Asking`,
-    pending: gt`Pending`,
-    feedback: gt`Feedback`,
-  }[step.state];
+  const label = useStepStateLabel(step.state);
   const withNote = step.note !== undefined;
   const Row = onSelect === undefined ? "div" : "button";
   return (
@@ -30,13 +36,14 @@ export function StepRow({
       {...(onSelect === undefined
         ? {}
         : { type: "button" as const, onClick: onSelect, "aria-pressed": selected })}
+      ref={selected ? keepInSight : undefined}
       className={cn(
         "-mx-1.5 flex shrink-0 flex-col justify-center rounded-md px-1.5",
         withNote ? "h-11" : "h-9",
         onSelect !== undefined &&
           "cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        selected && "bg-muted",
-        asking && "bg-accent-subtle",
+        // Where a row can be selected, the strong colour says which step is shown.
+        (onSelect === undefined ? asking : selected) && "bg-accent-subtle",
       )}
       data-smoke-step={step.n}
       data-state={step.state}
