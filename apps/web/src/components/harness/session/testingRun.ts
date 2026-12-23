@@ -32,6 +32,8 @@ export interface TestingRun {
   readonly steps: ReadonlyArray<TestingStep>;
   /** The step it last asked: the one being asked, while there is one. */
   readonly lastAsked: number;
+  /** When it asked that step; unlike `askedAt`, a sign-off question leaves this alone. */
+  readonly stepAskedAt: number;
   /** The owner's `smoke-pass` answer. */
   readonly signOff: TestingSignOff | null;
   /** The owner's `prod-smoke-pass` answer, on a run that checked production. */
@@ -102,6 +104,7 @@ interface OpenRun {
   row: HarnessAskedQuestions;
   readonly firstStep: number;
   lastAsked: number;
+  stepAskedAt: number;
   total: number;
   readonly steps: Map<number, TestingStep>;
   signOff: TestingSignOff | null;
@@ -165,6 +168,7 @@ export function testingRuns(
         row,
         firstStep: step.n,
         lastAsked: step.n,
+        stepAskedAt: 0,
         total: 0,
         steps: new Map(),
         signOff: null,
@@ -172,6 +176,7 @@ export function testingRuns(
       };
       run.total = Math.max(run.total, step.total);
       run.lastAsked = step.n;
+      run.stepAskedAt = Date.parse(row.askedAt);
       askStep(run, row, step.n, step.question);
       // A step asked again means the work changed after the sign-off.
       run.signOff = null;
@@ -210,6 +215,7 @@ export function testingRuns(
           run.steps.get(index + 1) ?? { n: index + 1, title: "", state: "pending", at: null },
       ),
       lastAsked: run.lastAsked,
+      stepAskedAt: run.stepAskedAt,
       signOff: run.signOff,
       production: run.production,
     }))

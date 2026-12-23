@@ -35,7 +35,7 @@ import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 
 import { toastManager } from "~/components/ui/toast";
 
-import { act, render, type Screen } from "../../../../test/render";
+import { act, fakeTimers, render, type Screen } from "../../../../test/render";
 import { HarnessSessionView } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
@@ -262,7 +262,11 @@ const passedSteps = (count: number) =>
     asked(index, `smoke-step 3f9a2c1e ${index + 1}/60 Step ${index + 1}`, "Pass"),
   );
 
-const box = (element: Element) => element.getBoundingClientRect();
+/** Its place as plain numbers: a DOMRect has no keys of its own, so toEqual finds any two equal. */
+const box = (element: Element) => {
+  const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
+  return { left, top, right, bottom, width, height };
+};
 const runList = (screen: Screen) => screen.container.querySelector("[data-harness-testing-list]")!;
 const pictureOf = (screen: Screen, n: number) =>
   screen.getByRole("button", { name: `Preview Step ${n}: the page as Claude saw it` });
@@ -408,6 +412,20 @@ describe("Session frame", () => {
       itemId: "shot-3",
       revision: "request-5",
     });
+    await expect.element(pictureOf(screen, 3)).toBeVisible();
+    {
+      // The picture fills the tab, so a tooltip with its name would lie over the session header.
+      using _timers = fakeTimers();
+      const tooltip = () => document.querySelector('[data-slot="tooltip-popup"]');
+      const picture = pictureOf(screen, 3).element() as HTMLElement;
+      picture.focus();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(tooltip()).toBeNull();
+      picture.blur();
+      await userEvent.hover(picture);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(tooltip()).toBeNull();
+    }
 
     await stepRow(screen, "Cart opens").click();
     await expect.element(image(1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
@@ -445,6 +463,24 @@ describe("Session frame", () => {
       1,
       "shot-1",
     ],
+    [
+      "stays on the clicked step while the run asks for its sign-off",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "smoke-pass 111111111111", undefined),
+      ],
+      1,
+      "shot-1",
+    ],
+    [
+      "stays on the clicked step while the run asks about production",
+      [
+        asked(3, "smoke-step 3f9a2c1e 2/3 Total adds up", "Pass", "shot-2"),
+        asked(5, "prod-smoke-pass 111111111111", undefined),
+      ],
+      1,
+      "shot-1",
+    ],
   ])("%s", async (_name, later, step, shot) => {
     await using _window = await sized(1440);
     using pictures = chromePictures("shot-1", "shot-2", "shot-2-again", "shot-3");
@@ -458,13 +494,17 @@ describe("Session frame", () => {
     );
     await expect.element(pictureOf(screen, 2)).toHaveAttribute("src", `${PIXEL}#shot-2`);
     await stepRow(screen, "Cart opens").click();
-    await expect.element(pictureOf(screen, 1)).toHaveAttribute("src", `${PIXEL}#shot-1`);
+    await pictureOf(screen, 1).click();
+    const large = page.getByRole("dialog").getByRole("img");
+    await expect.element(large).toHaveAttribute("src", `${PIXEL}#shot-1`);
 
     await screen.rerender(testingTab(pictures, [first, ...later]));
-    await expect.element(pictureOf(screen, step)).toHaveAttribute("src", `${PIXEL}#${shot}`);
     expect(
       screen.container.querySelector('[aria-pressed="true"]')?.getAttribute("data-smoke-step"),
     ).toBe(String(step));
+    // The large picture closes with its step, and only then.
+    const seen = shot === "shot-1" ? large : pictureOf(screen, step);
+    await expect.element(seen).toHaveAttribute("src", `${PIXEL}#${shot}`);
   });
 
   it("folds the run list to a bar that follows the run, and closes the large picture once another step is asked", async () => {
@@ -547,7 +587,10 @@ describe("Session frame", () => {
     await page.viewport(700, 900);
     await bar.click();
     await page.viewport(1440, 900);
-    await expect.element(hide).toBeVisible();
+    // The list is open in both, so only its place tells that the tab is wide again.
+    await vi.waitFor(() =>
+      expect(getComputedStyle(runList(screen).parentElement!).flexDirection).toBe("row"),
+    );
     await page.viewport(700, 900);
     await expect.element(bar).toBeVisible();
   });

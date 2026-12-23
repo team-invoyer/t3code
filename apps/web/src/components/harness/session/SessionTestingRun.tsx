@@ -85,14 +85,17 @@ function RunsOverPicture({
   const [clicked, setClicked] = useState<{
     readonly run: string;
     readonly n: number;
-    readonly askedAt: number;
+    readonly stepAskedAt: number;
   } | null>(null);
   const [olderOpen, setOlderOpen] = useState(false);
   const newest = runs[0]!;
   const older = runs.slice(1);
-  // A click holds until the newest run asks again: nobody judges a step beside another one's picture.
+  // A click holds until the newest run asks a step: nobody judges one beside another one's picture.
+  // A long chat's list drops its oldest questions, and with them maybe the clicked step.
   const held =
-    clicked?.askedAt === newest.askedAt ? runs.find(({ id }) => id === clicked.run) : undefined;
+    clicked?.stepAskedAt === newest.stepAskedAt
+      ? runs.find(({ id, steps }) => id === clicked.run && clicked.n <= steps.length)
+      : undefined;
   const run = held ?? newest;
   const n = held === undefined || clicked === null ? newest.lastAsked : clicked.n;
   const step = run.steps[n - 1]!;
@@ -102,7 +105,7 @@ function RunsOverPicture({
     <RunSteps
       run={listed}
       shown={listed === run ? n : null}
-      onShow={(next) => setClicked({ run: listed.id, n: next, askedAt: newest.askedAt })}
+      onShow={(next) => setClicked({ run: listed.id, n: next, stepAskedAt: newest.stepAskedAt })}
     />
   );
   return (

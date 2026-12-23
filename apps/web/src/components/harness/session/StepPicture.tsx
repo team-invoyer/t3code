@@ -57,6 +57,7 @@ export function StepPicture({
           environmentId={environmentId}
           resource={image}
           alt={gt`Step ${{ n: step.n }}: the page as Claude saw it`}
+          showTooltip={false}
           onImageExpand={setLarge}
         />
       ) : (
