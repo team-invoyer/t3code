@@ -65,6 +65,8 @@ export interface Simple {
   sure: boolean;
   /** Written in a function's body, which runs after what follows it. */
   later: boolean;
+  /** The operator behind it: `&&`, `|`, a line's end. */
+  after: string;
   /** The subshells it runs in, outermost first; each has a working folder of its own. */
   subshells: ReadonlyArray<number>;
   /** The subshell in its arguments: `bash <(…)`. */
@@ -310,6 +312,7 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     from,
     sure: true,
     later: false,
+    after: "",
     subshells: [],
   });
   let current = fresh();
@@ -328,6 +331,7 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     current.sure =
       subshells.length === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
     current.later = functionAt !== undefined;
+    current.after = operator;
     current.subshells = subshells;
     if (CLOSES.includes(current.words[0] ?? "")) {
       blocks -= 1;
@@ -485,15 +489,23 @@ export const filledIn = (raw: string, state: State) =>
       (text, bare, braced) => lookup(bare ?? braced, state) ?? text,
     );
 
-/** The absolute path a word names, or `undefined`; a known value is filled in wherever it stands. */
-export function place(raw: string, subs: ReadonlyArray<string>, state: State): string | undefined {
+/**
+ * The absolute path a word names, or `undefined`; a known value is filled in wherever it stands.
+ * `resolved` says what a `..` in it does.
+ */
+export function place(
+  raw: string,
+  subs: ReadonlyArray<string>,
+  state: State,
+  resolved: (from: string, word: string) => string = NodePath.resolve,
+): string | undefined {
   let word = filledIn(raw, state).replace(
     MARK,
     (text, index) => substituted(subs[Number(index)]!, state) ?? text,
   );
   if (word === "~" || word.startsWith("~/")) word = `${state.where.home}${word.slice(1)}`;
   if (word.startsWith("~") || (state.cwd === undefined && !word.startsWith("/"))) return undefined;
-  const resolve = (known: string) => NodePath.resolve(state.cwd ?? "/", plain(known));
+  const resolve = (known: string) => resolved(state.cwd ?? "/", plain(known));
   const unknown = word.search(/[$\u0000]/);
   if (unknown < 0) return resolve(word);
   if (unknown === 0 || word.slice(unknown).split("/").includes("..")) return undefined;
