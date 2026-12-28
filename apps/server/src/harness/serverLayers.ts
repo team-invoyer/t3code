@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as AccountLogins from "./accounts/AccountLogins.ts";
 import { AccountRouter } from "./accounts/AccountRouter.ts";
 import * as Keychain from "./accounts/keychain.ts";
@@ -26,6 +27,7 @@ import * as PushEvents from "./push/events.ts";
 import * as HarnessPush from "./push/HarnessPush.ts";
 import * as PushTransport from "./push/transport.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
+import * as ProjectRepositories from "./projects/ProjectRepositories.ts";
 import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
 import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
@@ -314,4 +316,7 @@ export const layerRuntime = Layer.mergeAll(
   PushEvents.layer,
   NextSteps.layer,
   AccountLogins.layer,
-).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));
+).pipe(
+  Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
+  Layer.provideMerge(ProjectRepositories.layer.pipe(Layer.provide(TaskFolderStore.layer))),
+);
