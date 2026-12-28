@@ -386,9 +386,17 @@ function ItemRow({
   const gt = useGT();
   const setup = item.group === "setup";
   const notice = item.dismissNotice;
+  // Nowhere else can a notice be read, so it is never cut. One line of it is as high as any row.
+  const whole = notice !== undefined || item.action.type === "notice";
+  const line = whole && "mt-1";
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-2.5 border-b border-border px-3 last:border-b-0"
+      className={cn(
+        "flex shrink-0 gap-2.5 border-b border-border px-3 last:border-b-0",
+        whole
+          ? "min-h-9 flex-wrap content-center items-start gap-y-1.5 py-1.25"
+          : "h-9 items-center",
+      )}
       data-harness-waiting-item={item.id}
     >
       <span
@@ -403,14 +411,18 @@ function ItemRow({
         className={cn(
           "w-23 shrink-0 font-mono text-xs",
           setup ? "text-label-tertiary" : "font-medium text-accent-text",
+          line,
+          whole && item.ticket === null && "max-lg:hidden",
         )}
       >
         {item.ticket ?? ""}
       </p>
       <p
         className={cn(
-          "min-w-0 grow truncate text-harness-nav text-label-primary",
+          "min-w-0 grow text-harness-nav text-label-primary",
           !setup && "font-medium",
+          whole ? "basis-60 wrap-break-word" : "truncate",
+          line,
         )}
       >
         {item.title}
@@ -429,11 +441,12 @@ function ItemRow({
         className={cn(
           "w-18 shrink-0 text-right text-xs max-lg:hidden",
           setup ? "text-label-tertiary" : "text-label-secondary",
+          line,
         )}
       >
         {age}
       </p>
-      <div className="flex shrink-0 justify-end gap-1.5 lg:min-w-52">
+      <div className="ms-auto flex shrink-0 justify-end gap-1.5 lg:min-w-52">
         {notice === undefined ? null : (
           <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onDismiss(notice)}>
             {gt`Dismiss`}

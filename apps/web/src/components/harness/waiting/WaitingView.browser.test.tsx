@@ -427,6 +427,71 @@ describe("Waiting on you", () => {
     expect(onDismissNotice).not.toHaveBeenCalled();
   });
 
+  it("a notice can be read whole at any width, and other rows stay one line", async () => {
+    const notice = (id: string, body: string, threadId: string | null = null) =>
+      ({
+        kind: "notice",
+        id,
+        title: `KAS-042: ${id}`,
+        body,
+        threadId,
+        since: "2026-12-19T11:00:00.000Z",
+      }) satisfies HarnessWaitingServerItem;
+    const long = `The folder of KAS-042 stays: ${"shop-admin has changes that are not committed; ".repeat(4)}`;
+    const items: ReadonlyArray<HarnessWaitingServerItem> = [
+      notice("long", long),
+      notice("chat", long, "thread-1"),
+      notice("short", "Why."),
+      { kind: "parked", ticket: "KAS-045", questions: 3, units: [long], threadId: "thread-2" },
+    ];
+    function Probe() {
+      const gt = useGT();
+      return (
+        <WaitingView
+          answer="told"
+          chats={[]}
+          aside={[]}
+          settings={[]}
+          items={serverWaitingItems(items, [], [], EnvironmentId.make("env-1"), gt)}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={async () => {}}
+          onDismissNotice={async () => {}}
+        />
+      );
+    }
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await using screen = await render(<Probe />, { router: "/waiting" });
+    const textOf = (id: string) => {
+      const row = screen.container.querySelector(`[data-harness-waiting-item="${id}"]`)!;
+      const text = [...row.querySelectorAll("p")].find((p) => p.textContent.includes(" · "))!;
+      const at = text.getBoundingClientRect();
+      return {
+        cut: text.scrollWidth > text.clientWidth,
+        height: row.getBoundingClientRect().height,
+        width: at.width,
+        top: at.top - row.getBoundingClientRect().top,
+      };
+    };
+    // The second is the smallest the app's window gets.
+    for (const width of [1440, 400]) {
+      await page.viewport(width, 900);
+      for (const id of ["notice:long", "notice:chat"]) {
+        const { cut, height, width: read } = textOf(id);
+        expect([id, cut], `${width}`).toEqual([id, false]);
+        expect(height).toBeGreaterThan(36);
+        expect(read).toBeGreaterThanOrEqual(240);
+      }
+      expect(textOf("parked:KAS-045")).toMatchObject({ cut: true, height: 36 });
+    }
+    await page.viewport(1440, 900);
+    const { height, top } = textOf("parked:KAS-045");
+    expect(textOf("notice:short")).toMatchObject({ cut: false, height, top });
+  });
+
   it("dismisses a chat's notice only from its own Dismiss button", async () => {
     const onDismissNotice = vi.fn(async () => {});
     const notice: HarnessWaitingServerItem = {
