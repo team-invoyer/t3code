@@ -1,5 +1,6 @@
-import { ClaudeSettings, ProviderInstanceId, ProviderSetupError } from "@t3tools/contracts";
-import type { ProviderAuthState } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSetupError, type ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as HostProcess from "@t3tools/shared/HostProcess";

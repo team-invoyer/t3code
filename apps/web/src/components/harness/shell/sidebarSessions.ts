@@ -5,7 +5,9 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import { isListedThreadLineage, type ScopedThreadRef, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import {
   type HarnessChatStep,
   isSubSession as isDelegated,

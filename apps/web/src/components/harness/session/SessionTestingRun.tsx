@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
 import { ChevronRightIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";

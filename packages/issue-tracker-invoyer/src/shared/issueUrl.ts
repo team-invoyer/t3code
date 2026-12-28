@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@t3tools/contracts";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
 
 export const INVOYER_KIND = IssueTrackerKind.make("invoyer");
 export const INVOYER_HOST = "invoyer.cloud";

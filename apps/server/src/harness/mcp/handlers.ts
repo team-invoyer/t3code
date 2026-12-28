@@ -1,8 +1,6 @@
-import {
-  OrchestratorMcpFailure,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { TICKET_STAGE_READY_FOR_TESTING, type TicketDetail } from "@t3tools/contracts/tickets";
 import { taskCode } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import * as Effect from "effect/Effect";

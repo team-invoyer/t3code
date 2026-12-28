@@ -1,4 +1,4 @@
-import type { ThreadPullRequestSnapshot } from "@t3tools/contracts";
+import type { ThreadPullRequestSnapshot } from "@t3tools/contracts/threadPullRequest";
 import type { CcdPlanItem } from "@t3tools/contracts/harnessCcd";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import {

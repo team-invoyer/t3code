@@ -2,9 +2,9 @@ import * as NodeSqlite from "node:sqlite";
 
 import {
   ModelSelection,
-  type ScheduledTaskUpsertSchedule,
   type ModelSelection as ModelSelectionType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/modelSelection";
+import type { ScheduledTaskUpsertSchedule } from "@t3tools/contracts/scheduledTask";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

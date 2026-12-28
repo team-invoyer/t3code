@@ -1,4 +1,4 @@
-import type { TaskFolder } from "@t3tools/contracts";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

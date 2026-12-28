@@ -5,11 +5,8 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
-  RpcScopeAuthorization,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 import { HARNESS_GATE_WS_METHODS, HarnessGateRpcs } from "@t3tools/contracts/harnessGate";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

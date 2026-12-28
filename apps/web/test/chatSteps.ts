@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 
 import { type ChatSteps, keyOf } from "../src/components/harness/steps/nextSteps";

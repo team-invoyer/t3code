@@ -1,8 +1,8 @@
+import type { PullRequestState } from "@t3tools/contracts/pullRequest";
 import type {
-  PullRequestState,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadPullRequest";
 
 /** What another pull request says about the branch this one goes into. */
 export interface OtherPullRequest {

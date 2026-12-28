@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts";
+import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts/threadSearch";
 
 import { isSession, ticketCodeOf, ticketLinkOf } from "../shell/sidebarSessions";
 import type { HarnessArchivedThread, HarnessSearchHit } from "./harnessSource";

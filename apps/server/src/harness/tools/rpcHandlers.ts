@@ -1,4 +1,4 @@
-import type { AuthEnvironmentScope } from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import {
   HARNESS_TOOLS_WS_METHODS as M,
   HarnessToolsError,

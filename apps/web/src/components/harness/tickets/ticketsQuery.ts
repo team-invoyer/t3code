@@ -1,5 +1,6 @@
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import { isListedThreadLineage, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { Atom } from "effect/reactivity";
 

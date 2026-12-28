@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { CcdPlanItem, CcdSessionRow, CcdTurnEventResult } from "@t3tools/contracts/harnessCcd";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as McpSchema from "effect/ai/McpSchema";

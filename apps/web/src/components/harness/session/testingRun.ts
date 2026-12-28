@@ -1,4 +1,4 @@
-import type { RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 
 export type TestingStepState = "pass" | "asking" | "pending" | "feedback";

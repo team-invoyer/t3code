@@ -2171,13 +2171,13 @@ function OpenCommandPaletteDialog(props: {
     },
     messages,
   );
-  // A typed task code always offers its ticket, after every real match.
+  // A typed task code always offers its ticket, before every other match.
   const openTicketGroups =
     harness.openTicket !== null && currentView === null
       ? [{ value: "harness-open", label: gt`Tickets`, items: [harness.openTicket] }]
       : [];
   // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
-  const filteredGroups = [...searchedGroups, ...openTicketGroups].map((group) => {
+  const filteredGroups = [...openTicketGroups, ...searchedGroups].map((group) => {
     if (group.value !== NEW_THREAD_IN_GROUP) return group;
     const jumpItems = new Map(
       enumerateCommandPaletteItems(

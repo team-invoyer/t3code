@@ -470,10 +470,17 @@ const migrationEntries = [
     "TimelineHistoryReadIndexes",
     () => import("./Migrations/161_TimelineHistoryReadIndexes.ts"),
   ],
-  [1001, "HarnessImportArchive", () => import("./Migrations/1001_HarnessImportArchive.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
+
+// The migrator skips every id below the highest recorded one, so the fork's changes keep their own
+// record: in T3's table they would hide each later T3 change.
+const OWN_MIGRATION_TABLE = "harness_sql_migrations";
+export const FIRST_OWN_MIGRATION_ID = 1001;
+export const ownMigrationEntries = [
+  [1001, "HarnessImportArchive", () => import("./Migrations/1001_HarnessImportArchive.ts")],
+] as const;
 
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
@@ -507,10 +514,13 @@ const prefetchMigrationPages = Effect.fn("prefetchMigrationPages")(function* () 
   );
 }, Effect.ignore);
 
-const makeMigrationLoader = (throughId?: number): Migrator.Loader<never> =>
+const makeMigrationLoader = (
+  entries: typeof migrationEntries | typeof ownMigrationEntries,
+  throughId: number,
+): Migrator.Loader<never> =>
   Effect.succeed(
-    migrationEntries
-      .filter(([id]) => throughId === undefined || id <= throughId)
+    entries
+      .filter(([id]) => id <= throughId)
       .map(([id, name, load]) => [id, name, Effect.promise(load)] as const),
   );
 
@@ -522,12 +532,13 @@ type MigrationRow = { readonly id: number; readonly name: string };
 // A track switch is safe only when this build knows the recorded V2 history. Older
 // databases can have site-local migrations before V2, so those remain warnings.
 export function checkMigrationHistory(
-  recorded: ReadonlyArray<MigrationRow>,
+  recordedRows: ReadonlyArray<MigrationRow>,
   throughId = BUILD_MIGRATION_HEAD,
+  manifest: ReadonlyArray<readonly [id: number, name: string]> = migrationManifest,
 ) {
-  const unknown = recorded.findLast(
-    ({ id }) => id >= FIRST_V2_MIGRATION_ID && !manifestNames.has(id),
-  );
+  const recorded = recordedRows.filter(({ id }) => id < FIRST_OWN_MIGRATION_ID);
+  const known = new Set(manifest.map(([id]) => id));
+  const unknown = recorded.findLast(({ id }) => id >= FIRST_V2_MIGRATION_ID && !known.has(id));
   if (unknown) {
     return {
       reason: `This Resolver build does not support database migration ${unknown.id}_${unknown.name}. Its latest migration is ${BUILD_MIGRATION_HEAD}. Start the build that wrote the database or update to a release that includes this migration.`,
@@ -545,7 +556,7 @@ export function checkMigrationHistory(
   }
   const latest = history.at(-1)?.id ?? 0;
   const names = new Map(history.map(({ id, name }) => [id, name]));
-  for (const [id, name] of migrationManifest) {
+  for (const [id, name] of manifest) {
     if (id < FIRST_V2_MIGRATION_ID || id > latest || id > throughId) continue;
     const actual = names.get(id);
     if (actual !== name) {
@@ -557,12 +568,26 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded };
 }
 
+const pendingOwnMigrations = Effect.fn("pendingOwnMigrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${OWN_MIGRATION_TABLE}
+  `;
+  if (tables.length === 0) return ownMigrationEntries;
+  const recorded = yield* sql<{ readonly id: number }>`
+    SELECT migration_id AS id FROM ${sql(OWN_MIGRATION_TABLE)}
+  `;
+  return ownMigrationEntries.filter(([id]) => !recorded.some((row) => row.id === id));
+});
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) {
+    return { latest: 0, preview: false, ownMisplaced: false, ownPending: true };
+  }
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -579,7 +604,13 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  const ownMisplaced = recorded.some(({ id }) => id >= FIRST_OWN_MIGRATION_ID);
+  return {
+    latest: result.latest,
+    preview: result.preview,
+    ownMisplaced,
+    ownPending: ownMisplaced || (yield* pendingOwnMigrations()).length > 0,
+  };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -607,6 +638,39 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
 
 const run = Migrator.make({});
 
+// Earlier builds recorded the fork's changes in T3's table.
+const moveOwnMigrationRecord = Effect.fn("moveOwnMigrationRecord")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`
+        CREATE TABLE IF NOT EXISTS ${sql(OWN_MIGRATION_TABLE)} (
+          migration_id integer PRIMARY KEY NOT NULL,
+          created_at datetime NOT NULL DEFAULT current_timestamp,
+          name VARCHAR(255) NOT NULL
+        )
+      `;
+      yield* sql`
+        INSERT OR IGNORE INTO ${sql(OWN_MIGRATION_TABLE)} (migration_id, created_at, name)
+        SELECT migration_id, created_at, name FROM effect_sql_migrations
+        WHERE migration_id >= ${FIRST_OWN_MIGRATION_ID}
+      `;
+      yield* sql`
+        DELETE FROM effect_sql_migrations WHERE migration_id >= ${FIRST_OWN_MIGRATION_ID}
+      `;
+      const left = yield* sql`
+        SELECT 1 FROM effect_sql_migrations WHERE migration_id >= ${FIRST_OWN_MIGRATION_ID}
+      `;
+      if (left.length > 0) {
+        return yield* new Migrator.MigrationError({
+          kind: "Failed",
+          message: `Resolver could not move its own migration record out of effect_sql_migrations, so later database changes would be skipped. The database was not changed.`,
+        });
+      }
+    }),
+  );
+});
+
 export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
 }
@@ -615,16 +679,29 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const {
+    latest: latestRecordedId,
+    preview,
+    ownMisplaced,
+  } = yield* checkMigrations(toMigrationInclusive);
+  if (ownMisplaced) yield* moveOwnMigrationRecord();
+  const ownMigrations = toMigrationInclusive === undefined ? yield* pendingOwnMigrations() : [];
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (
+    preview ||
+    latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD) ||
+    ownMigrations.length > 0
+  ) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
-  const pending = migrationEntries.filter(
-    ([id]) =>
-      id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
-  );
+  const pending = [
+    ...migrationEntries.filter(
+      ([id]) =>
+        id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
+    ),
+    ...ownMigrations,
+  ];
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
@@ -649,7 +726,13 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
           }),
         );
       }
-      executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
+      executedMigrations.push(
+        ...(yield* run(
+          id >= FIRST_OWN_MIGRATION_ID
+            ? { loader: makeMigrationLoader(ownMigrationEntries, id), table: OWN_MIGRATION_TABLE }
+            : { loader: makeMigrationLoader(migrationEntries, id) },
+        )),
+      );
     }
   }).pipe(
     Effect.scoped,

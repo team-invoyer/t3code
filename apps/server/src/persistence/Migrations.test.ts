@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts";
 import {
@@ -17,9 +18,17 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import { databaseMigrationHead } from "./databaseMigrationHead.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrationHistory,
+  migrationManifest,
+  ownMigrationEntries,
+  runMigrations,
+} from "./Migrations.ts";
 
-const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
+const ownManifest = ownMigrationEntries.map(([id, name]) => [id, name] as const);
+const v2Migrations = [...migrationManifest.filter(([id]) => id >= 55), ...ownManifest];
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
 
 const history = Effect.gen(function* () {
@@ -230,6 +239,45 @@ describe("runMigrations", () => {
   );
 });
 
+describe("the fork's record beside T3's list", () => {
+  const head = BUILD_MIGRATION_HEAD;
+  const own = { id: 1001, name: "HarnessImportArchive" };
+  const recorded = migrationManifest.map(([id, name]) => ({ id, name }));
+
+  it("accepts T3's later changes on a database that recorded 1001", () => {
+    const later = [...migrationManifest, [head + 1, "LaterUpstreamChange"] as const];
+    const result = checkMigrationHistory([...recorded, own], head + 1, later);
+
+    assert.isUndefined(result.reason);
+    assert.strictEqual(result.latest, head);
+  });
+
+  it("still refuses a database from a newer T3 build", () => {
+    const newer = { id: head + 1, name: "FromNewerBuild" };
+    const { reason } = checkMigrationHistory([...recorded, newer, own]);
+
+    assert.include(reason, `does not support database migration ${newer.id}_${newer.name}`);
+  });
+
+  it.effect("databaseMigrationHead ignores ids >= 1001", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dbPath = path.join(yield* fs.makeTempDirectoryScoped(), "statev2.sqlite");
+      const db = new NodeSqlite.DatabaseSync(dbPath);
+      db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
+      const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const { id, name } of [...recorded, own]) insert.run(id, name);
+
+      assert.strictEqual(databaseMigrationHead(dbPath), head);
+
+      insert.run(head + 1, "FromNewerBuild");
+      db.close();
+      assert.strictEqual(databaseMigrationHead(dbPath), head + 1);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
 // The npm launcher reads the highest migration id from these file names.
 it.effect("registers every migration file", () =>
   Effect.gen(function* () {
@@ -242,7 +290,7 @@ it.effect("registers every migration file", () =>
     });
     assert.deepStrictEqual(
       files.toSorted(([a], [b]) => a - b),
-      migrationManifest,
+      [...migrationManifest, ...ownManifest],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );

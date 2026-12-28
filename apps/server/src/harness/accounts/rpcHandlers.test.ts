@@ -1,11 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthAccessWriteScope,
-  AuthOrchestrationReadScope,
-  CLIENT_GUARDED_RPC_SCOPES,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import {
   HARNESS_ACCOUNT_RPC_SCOPES,
   HARNESS_ACCOUNT_WS_METHODS,
