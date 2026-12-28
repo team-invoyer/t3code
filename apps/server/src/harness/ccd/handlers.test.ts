@@ -31,6 +31,8 @@ import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { ProjectRepositories, ProjectRepositoriesError } from "../projects/ProjectRepositories.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
@@ -117,7 +119,11 @@ interface Seen {
   readonly delegated: Array<{
     readonly input: OrchestratorMcpDelegateTaskInput;
     readonly worktree:
-      | { readonly branch?: string | undefined; readonly baseRef?: string | undefined }
+      | {
+          readonly branch?: string | undefined;
+          readonly baseRef?: string | undefined;
+          readonly repository?: { readonly path: string; readonly copy: string } | undefined;
+        }
       | undefined;
   }>;
   readonly sent: Array<{ readonly threadId: string; readonly message: string }>;
@@ -132,7 +138,10 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly merged: boolean;
   /** What `rev-parse --abbrev-ref HEAD` prints in the coordinator's folder. */
   readonly head?: string;
+  /** A project with several repositories, `api` and `web`: the ticket's copies, null in no folder. */
+  readonly several?: ReadonlyArray<string> | null;
 }) {
+  const repository = (name: string) => ({ name, folder: `/repo/${name}` });
   const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [], board: [] };
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
@@ -227,6 +236,24 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
       orchestrator,
       gitLayer,
       Layer.succeed(HarnessEngine, engine.engine),
+      Layer.succeed(ProjectRepositories, {
+        several: () => Effect.succeed(git.several !== undefined),
+        resolve: (_projectId: ProjectId, named: string) => {
+          const name = named.split("/").at(-1)!;
+          return name === "api" || name === "web"
+            ? Effect.succeed(repository(name))
+            : Effect.fail(
+                new ProjectRepositoriesError({ detail: `"${named}" is not here: api, web.` }),
+              );
+        },
+      } as unknown as ProjectRepositories["Service"]),
+      Layer.succeed(TicketCopies, {
+        list: () =>
+          Effect.succeed(
+            git.several?.map((name) => ({ repository: repository(name), path: `/t/${name}` })) ??
+              null,
+          ),
+      } as unknown as TicketCopies["Service"]),
       Layer.succeed(
         ProjectService.ProjectService,
         ProjectService.ProjectService.of({
@@ -364,6 +391,119 @@ describe("ccd_session", () => {
         assert.isNotNull(refusal(result), JSON.stringify(params));
       }
       assert.deepStrictEqual(seen.delegated, []);
+    }),
+  );
+
+  it.effect("start_session refuses an own copy it can't place, before anything starts", () =>
+    Effect.gen(function* () {
+      const inFolder = { status: "", merged: true, several: ["api"] };
+      const NAME_IT =
+        "This project has several repositories. Name the one the session works on with cwd, one of: api.";
+      for (const [git, params, sentence] of [
+        [inFolder, {}, NAME_IT],
+        [inFolder, { cwd: "apii" }, '"apii" is not here: api, web.'],
+        [
+          inFolder,
+          { cwd: "web" },
+          "This ticket has no copy of web yet. Call add_repository first.",
+        ],
+        [
+          { ...inFolder, several: [] },
+          {},
+          "This ticket has no copy of a repository yet. Call add_repository first.",
+        ],
+        [
+          inFolder,
+          { cwd: "api", source_branch: "feature/typo" },
+          "source_branch feature/typo does not exist in api.",
+        ],
+        [
+          inFolder,
+          { cwd: "api", branch_name: "feature/INVR-595-2" },
+          "Branch feature/INVR-595-2 already exists. Name a new branch, or leave branch_name out.",
+        ],
+        ...[{}, { cwd: "api" }].map(
+          (params) =>
+            [
+              { ...inFolder, several: null },
+              params,
+              "This chat works in the project's main folder, so it can't have copies. Archive it and start INVR-595 again.",
+            ] as const,
+        ),
+      ] as const) {
+        const { call, seen } = yield* makeCcd(git);
+        const result = yield* call("session", "start_session", { prompt: "x", ...params });
+        assert.strictEqual(refusal(result), sentence);
+        assert.deepStrictEqual(seen.delegated, []);
+      }
+    }),
+  );
+
+  it.effect("start_session's own copy is cut from the ticket's branch or the one it names", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true, several: ["api", "web"] });
+      const repository = { path: "/repo/api", copy: "/t/api" };
+      for (const cwd of ["api", "/t/api"]) {
+        yield* call("session", "start_session", { prompt: "x", cwd, branch_name: "unit/one" });
+      }
+      assert.deepStrictEqual(
+        seen.delegated.map(({ worktree }) => worktree),
+        Array.from({ length: 2 }, () => ({
+          branch: "unit/one",
+          baseRef: "feature/INVR-595-2",
+          repository,
+        })),
+      );
+      // Names are checked where the copy is, and the task itself stays as it was written.
+      assert.include(seen.git, "/t/api check-ref-format --branch unit/one");
+      assert.isFalse(seen.git.some((line) => line.startsWith("/repo ")));
+      assert.strictEqual(seen.delegated[0]?.input.task, "x");
+    }),
+  );
+
+  it.effect("a session that shares the folder needs no cwd, and is told of the one it gets", () =>
+    Effect.gen(function* () {
+      const shared = { prompt: "Read only.", use_worktree: false };
+      const inFolder = yield* makeCcd({ status: "", merged: true, several: ["api"] });
+      yield* inFolder.call("session", "start_session", shared);
+      yield* inFolder.call("session", "start_session", { ...shared, cwd: "api" });
+      yield* inFolder.call("session", "start_session", { ...shared, cwd: "web" });
+      assert.deepStrictEqual(
+        inFolder.seen.delegated.map(({ input, worktree }) => [
+          input.task,
+          input.isolation,
+          worktree,
+        ]),
+        [
+          ["Read only.", "shared", {}],
+          ["Work on api, in /t/api.\n\nRead only.", "shared", {}],
+          ["Look at web, in /repo/web: read it, never change it.\n\nRead only.", "shared", {}],
+        ],
+      );
+      assert.strictEqual(
+        refusal(yield* inFolder.call("session", "start_session", { ...shared, cwd: "apii" })),
+        '"apii" is not here: api, web.',
+      );
+    }),
+  );
+
+  it.effect("with one repository cwd may name the project itself and nothing else", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true });
+      for (const cwd of [".", "/repo", "/repo/", "repo"]) {
+        yield* call("session", "start_session", { prompt: "x", cwd });
+      }
+      assert.deepStrictEqual(
+        seen.delegated.map(({ worktree }) => worktree),
+        Array.from({ length: 4 }, () => ({ branch: undefined, baseRef: undefined })),
+      );
+      for (const cwd of ["/elsewhere", "src", "/repo/src"]) {
+        assert.strictEqual(
+          refusal(yield* call("session", "start_session", { prompt: "x", cwd })),
+          "Resolver starts sessions only in this project on this computer; cwd is not supported. Leave it out.",
+        );
+      }
+      assert.lengthOf(seen.delegated, 4);
     }),
   );
 

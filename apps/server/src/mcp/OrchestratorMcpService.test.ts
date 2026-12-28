@@ -3043,6 +3043,136 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  it.effect("start_session's cwd names the one repository its unit gets a copy of", () =>
+    Effect.gen(function* () {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const requests: Array<UnitRequest> = [];
+      const askedForAll: Array<string> = [];
+      const board = Layer.succeed(
+        UnitBoard,
+        UnitBoard.of({
+          request: (unit) =>
+            Effect.sync(() => {
+              requests.push(unit);
+              return "started" as const;
+            }),
+          ended: () => Effect.void,
+          threadResumed: () => Effect.void,
+          threadArchived: () => Effect.void,
+          markMerged: () => Effect.void,
+          answerParked: () => Effect.void,
+          board: () => Effect.succeed([]),
+          records: () => Effect.succeed([]),
+        }),
+      );
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+      });
+      const repository = { path: "/work/acme/admin", copy: "/worktrees/acme/ACME-7/admin" };
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const start = (title: string) =>
+          service.delegateTask(scope, {
+            task: `Build ${title}.`,
+            title,
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: title,
+          });
+        const named = (worktree: { readonly branch?: string; readonly baseRef?: string }) =>
+          Effect.provideService(OrchestratorMcpService.DelegatedWorktree, {
+            ...worktree,
+            repository,
+          });
+        yield* start("U1").pipe(named({ branch: "unit/one" }));
+        yield* start("U2").pipe(named({ branch: "unit/two", baseRef: "unit/one" }));
+        yield* start("U3");
+        const strategies = commands.map(
+          (command) => (command as { workspaceStrategy?: unknown }).workspaceStrategy,
+        );
+        const one = { type: "worktree", repositories: [{ path: "/work/acme/admin" }] };
+        assert.deepEqual(strategies, [
+          { ...one, branch: "unit/one", baseRef: "feature/ACME-7" },
+          { ...one, branch: "unit/two", baseRef: "unit/one" },
+          // delegate_task names none: it gets every repository of the folder, as before.
+          { type: "worktree", baseRef: "feature/ACME-7", repositories: [{ path: "/work/acme/a" }] },
+        ]);
+        assert.deepEqual(askedForAll, ["/worktrees/acme/ACME-7"]);
+        // Merged and Ready to archive look in the ticket's copy; delegate_task's as before.
+        assert.deepEqual(
+          requests.map(({ folder, worktree }) => [folder, worktree]),
+          [
+            [repository.copy, true],
+            [repository.copy, true],
+            ["/worktrees/acme/ACME-7", false],
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.sync(() => {
+                      if (threadId !== parentThreadId) return childProjection;
+                      const parent = parentProjection(commands.length > 0 ? [task] : []);
+                      return {
+                        ...parent,
+                        thread: {
+                          ...parent.thread,
+                          worktreePath: "/worktrees/acme/ACME-7",
+                          branch: "feature/ACME-7",
+                          issues: [
+                            invoyerIssueLink({
+                              code: "ACME-7",
+                              projectId,
+                              createdBy: "user",
+                              linkedAt: "2026-12-28T00:00:00.000Z",
+                            }),
+                          ],
+                        },
+                      };
+                    }),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+              wrapThreadLaunch: (real) =>
+                ThreadLaunchService.ThreadLaunchService.of({
+                  ...real,
+                  isNonGitProject: () => Effect.succeed(true),
+                  childWorktreeRepositories: ({ parentWorktreePath }) =>
+                    Effect.sync(() => {
+                      askedForAll.push(parentWorktreePath!);
+                      return [{ path: "/work/acme/a" }];
+                    }),
+                }),
+            }),
+            board,
+          ),
+        ),
+      );
+    }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository starts from the thread's base branch
   // where it has one, so the child's launch has to carry the parent's branch, not only its commit.
   it.effect(

@@ -89,6 +89,10 @@ export const isBranchName = Effect.fn("TicketCopies.isBranchName")(function* (
   );
 });
 
+/** Said to a chat of a project with several repositories that works in none of its ticket folders. */
+export const mainFolderRefusal = (ticket: string | null) =>
+  `This chat works in the project's main folder, so it can't have copies. Archive it and start ${ticket ?? "its ticket"} again.`;
+
 const refuse = (detail: string) => new TicketCopiesError({ detail });
 const failed = (cause: { readonly message: string }) =>
   new TicketCopiesError({ detail: cause.message, cause });
@@ -223,9 +227,7 @@ const make = Effect.gen(function* () {
     }
     const folder = yield* folderAt(shell.worktreePath);
     if (folder === null) {
-      return yield* refuse(
-        `This chat works in the project's main folder, so it can't have copies. Archive it and start ${ticketCodeOf(shell) ?? "its ticket"} again.`,
-      );
+      return yield* refuse(mainFolderRefusal(ticketCodeOf(shell)));
     }
     const repository = yield* repositories
       .resolve(shell.projectId, input.repository)

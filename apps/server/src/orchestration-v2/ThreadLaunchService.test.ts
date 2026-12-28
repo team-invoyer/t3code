@@ -1048,3 +1048,91 @@ it.live.each([
     { ticketSessions: true, inRepository },
   ),
 );
+
+it.live("two sub-sessions at once each get a copy of the one repository they name", () =>
+  withSeveralRepositories(
+    "launch-units-",
+    ({ umbrella, command, fixture, taskFolders }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const api = path.join(umbrella, "api");
+        const ticket = yield* launches.launch({
+          ...launchInput({
+            command: "launch:coordinator",
+            thread: "thread:coordinator",
+            message: "ACME-7",
+            workspace: {
+              type: "worktree",
+              baseRef: "HEAD",
+              branch: "feature/ACME-7",
+              repositories: [{ path: api }, { path: path.join(umbrella, "web") }],
+            },
+          }),
+          modelSelection: claudeSelection,
+          ticketCode: "ACME-7",
+        });
+        const { thread, runs } = yield* preparationSettled(ticket.threadId);
+        const folder = thread.worktreePath!;
+        // The ticket has work the main folder does not have.
+        const copy = path.join(folder, "api");
+        yield* command(copy, "commit", "--allow-empty", "-m", "ticket work");
+        const tip = yield* command(copy, "rev-parse", "HEAD");
+
+        const unit = Effect.fnUntraced(function* (name: string) {
+          const commandId = CommandId.make(`delegate:${name}`);
+          const { storedEvents } = yield* threads.dispatch({
+            type: "delegated_task.request",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId,
+            parentThreadId: ticket.threadId,
+            parentRunId: runs[0]!.id,
+            parentNodeId: runs[0]!.rootNodeId!,
+            task: name,
+            title: name,
+            modelSelection: claudeSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            // As start_session with cwd asks for it.
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: "feature/ACME-7",
+              branch: `unit/${name}`,
+              repositories: [{ path: api }],
+            },
+            completionWake: "always",
+          });
+          const created = storedEvents.find(
+            ({ event }) => event.type === "run.created" && event.threadId !== ticket.threadId,
+          )!.event;
+          assert(created.type === "run.created");
+          const { threadId, payload } = created;
+          yield* launches.prepareRun({ commandId, threadId, runId: payload.id });
+          return (yield* preparationSettled(threadId)).thread;
+        });
+        const units = yield* Effect.all([unit("one"), unit("two")], { concurrency: "unbounded" });
+
+        assert.lengthOf(new Set(units.map(({ worktreePath }) => worktreePath)), 2);
+        for (const [index, child] of units.entries()) {
+          const root = child.worktreePath!;
+          assert.equal(child.branch, `unit/${["one", "two"][index]}`);
+          // Only the ticket's own folder is called like the ticket.
+          assert.notInclude(path.basename(root), "ACME-7");
+          assert.deepEqual((yield* fs.readDirectory(root)).toSorted(), ["api", "docs"]);
+          const own = path.join(root, "api");
+          assert.equal(yield* command(own, "rev-parse", "HEAD"), tip);
+          assert.equal(yield* command(own, "symbolic-ref", "--short", "HEAD"), child.branch);
+        }
+        // Each is prepared from the ticket's copies, before its first turn.
+        const ticketFolder = yield* taskFolders.find(folder);
+        assert.deepEqual(
+          fixture.copySetups.map(({ parentFolder }) => parentFolder),
+          [null, ticketFolder, ticketFolder],
+        );
+      }).pipe(Effect.provide(fixture.layer)),
+    { ticketSessions: true },
+  ),
+);

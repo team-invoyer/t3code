@@ -221,10 +221,16 @@ type TerminalTaskStatus = Extract<
 
 /**
  * Harness `start_session`: the new worktree's branch name and the branch it is cut from, given
- * around a `delegateTask` call so the MCP tool's own input stays as it is.
+ * around a `delegateTask` call so the MCP tool's own input stays as it is. `repository` is the one
+ * the session named in a project with several: its main folder, and the ticket's copy of it.
  */
 export class DelegatedWorktree extends Context.Reference<
-  { readonly branch?: string | undefined; readonly baseRef?: string | undefined } | undefined
+  | {
+      readonly branch?: string | undefined;
+      readonly baseRef?: string | undefined;
+      readonly repository?: { readonly path: string; readonly copy: string } | undefined;
+    }
+  | undefined
 >("t3/mcp/OrchestratorMcpService/DelegatedWorktree", { defaultValue: () => undefined }) {}
 
 export interface OrchestratorMcpServiceShape {
@@ -3445,9 +3451,13 @@ const make = Effect.gen(function* () {
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
-        (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
+        (worktree?.repository !== undefined ||
+          (yield* threadLaunch.isNonGitProject(parent.thread.projectId)))
       ) {
-        const repositories = yield* childRepositories();
+        const repositories =
+          worktree?.repository === undefined
+            ? yield* childRepositories()
+            : { repositories: [{ path: worktree.repository.path }] };
         // A plain project folder has no commit of its own: each repository starts from the
         // parent's branch where it has it, and `HEAD` leaves it on its default branch.
         workspaceStrategy = {
@@ -3518,7 +3528,7 @@ const make = Effect.gen(function* () {
             })
           : null;
       if (Option.isSome(board) && ticket !== null && unitId !== null) {
-        const folder = yield* parentWorkspaceCwd(parent);
+        const folder = worktree?.repository?.copy ?? (yield* parentWorkspaceCwd(parent));
         const slot = yield* board.value
           .request({
             id: unitId,
