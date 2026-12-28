@@ -152,7 +152,7 @@ const NotifyUserTool = Tool.make("notify_user", {
 
 const ProposeTimeEntryTool = Tool.make("propose_time_entry", {
   description:
-    "Propose a time entry. The owner sees a card and books, adjusts or skips it; this call books nothing.",
+    "Propose a time entry of all unbooked hours; it replaces the ticket's open one. Only the owner books.",
   parameters: Schema.Struct({
     ticketCode: Schema.optional(TicketCode),
     hours: Schema.Number.annotate({ description: "Hours, above 0 and at most 24, e.g. 1.5." }),
@@ -170,7 +170,14 @@ const ProposeTimeEntryTool = Tool.make("propose_time_entry", {
       }),
     ),
   }),
-  success: Schema.Struct({ cardId: Schema.String, booked: Schema.Boolean, note: Schema.String }),
+  success: Schema.Struct({
+    cardId: Schema.String,
+    booked: Schema.Boolean,
+    replaced: Schema.Int.annotate({
+      description: "How many open cards of the ticket it took the place of.",
+    }),
+    note: Schema.String,
+  }),
   failure: HarnessToolError,
   dependencies,
 })

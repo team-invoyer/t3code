@@ -116,7 +116,7 @@ const make = Effect.gen(function* () {
         `${result.pending} ${what} of this session wait for the owner already; propose more after they are decided.`,
       );
     }
-    return result.card;
+    return result;
   });
 
   const projectFor = Effect.fn("HarnessToolkit.projectFor")(function* (
@@ -234,7 +234,7 @@ const make = Effect.gen(function* () {
         if (timeEntryHours(input.hours) === null) {
           return yield* invalid("hours must be a number above 0 and at most 24.");
         }
-        const card = yield* propose(
+        const { card, replaced } = yield* propose(
           thread.id,
           ticket,
           {
@@ -249,6 +249,7 @@ const make = Effect.gen(function* () {
         return {
           cardId: card.id,
           booked: false,
+          replaced,
           note: "The owner sees a card and decides. Nothing is booked until they click Book.",
         };
       }),
@@ -257,7 +258,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { thread, code } = yield* caller();
         const ticket = yield* codeOr(input.ticketCode, code);
-        const card = yield* propose(
+        const { card } = yield* propose(
           thread.id,
           ticket,
           { kind: "clientDraft", label: input.label ?? "client comment", text: input.text },
@@ -276,7 +277,7 @@ const make = Effect.gen(function* () {
         const parentCode =
           input.parentCode === undefined ? undefined : yield* codeOr(input.parentCode, code);
         const project = yield* projectFor(code, parentCode, input.project);
-        const card = yield* propose(
+        const { card } = yield* propose(
           thread.id,
           code,
           {

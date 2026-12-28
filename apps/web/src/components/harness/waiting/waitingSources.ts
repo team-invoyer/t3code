@@ -22,7 +22,7 @@ export function cardWaitingItems(
   gt: GT,
 ): Array<WaitingItem> {
   return cards.map((card): WaitingItem => {
-    // A write Invoyer did not confirm: the owner checks there before acting, never on one click.
+    // A write Invoyer did not confirm: the owner checks there before acting.
     const unconfirmed =
       card.unconfirmedAt === null
         ? null
@@ -43,11 +43,7 @@ export function cardWaitingItems(
           detail:
             unconfirmed ??
             [`${proposal.hours}h`, proposal.runningTotal].filter(Boolean).join(" · "),
-          action: {
-            type: unconfirmed === null ? "book" : "card",
-            label: gt`Book ${{ hours: proposal.hours }}h`,
-            card,
-          },
+          action: { type: "card", label: gt`Review entry`, card },
         };
       case "clientDraft":
         return {

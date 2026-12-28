@@ -59,7 +59,8 @@ const accept = (tickets: TicketService["Service"], owner: OwnerConfirmation, car
 
 /**
  * Waiting-on-you handlers for one connection. A card leaves the store before its write, so a
- * second click finds nothing to book twice; a failed or unconfirmed write puts it back.
+ * second click finds nothing to book twice; a failed or unconfirmed write puts it back, unless it
+ * failed and a newer time entry took its place.
  */
 export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
   function* (currentSession: {
@@ -100,7 +101,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
         return yield* new HarnessWaitingError({
           operation: "actOnCard",
           reason: "not-found",
-          detail: "The card was already decided.",
+          detail: "The card is gone: it was decided already, or a newer one took its place.",
         });
       }
       if (action === "dismiss") return null;

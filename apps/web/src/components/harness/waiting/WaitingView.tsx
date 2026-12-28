@@ -137,9 +137,6 @@ export function WaitingView({
       case "route":
         void navigate({ to: action.to });
         return;
-      case "book":
-        void run(action.card.id, () => onCardAction(action.card, "accept"));
-        return;
       case "card":
         setDialog({ type: "card", card: action.card });
         return;

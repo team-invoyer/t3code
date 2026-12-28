@@ -33,6 +33,8 @@ const READER = { sessionId: "reader", scopes: [AuthOrchestrationReadScope] };
 /** Real TicketService over a fake Invoyer; `fail` answers every write with a 500 (not confirmed). */
 const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
   readonly fail: boolean;
+  /** What `fail` answers instead of a 500; a 4xx means Invoyer refused the write. */
+  readonly status?: number;
   /** Holds every write until `release`, after telling `started`. */
   readonly hold?: {
     readonly started: Deferred.Deferred<void>;
@@ -53,7 +55,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
         HttpClientResponse.fromWeb(
           request,
           options.fail
-            ? Response.json({ message: "down" }, { status: 500 })
+            ? Response.json({ message: "down" }, { status: options.status ?? 500 })
             : Response.json({ success: true, data: {} }),
         ),
       );
@@ -99,7 +101,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
     ),
   );
   const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
-  const proposed = yield* cards.propose({
+  const proposal: Parameters<typeof cards.propose>[0] = {
     threadId: "thread-1",
     ticketCode: "BRC-2497",
     maxPending: 20,
@@ -110,14 +112,20 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
       chain: null,
       runningTotal: null,
     },
-  });
+  };
+  const proposed = yield* cards.propose(proposal);
   assert.strictEqual(proposed._tag, "proposed");
+  /** Another chat of the same ticket proposes a second later; answers the new card's id. */
+  const proposeNewer = TestClock.adjust("1 second").pipe(
+    Effect.andThen(cards.propose({ ...proposal, threadId: "thread-2" })),
+    Effect.map((newer) => (newer._tag === "proposed" ? newer.card.id : "")),
+  );
   const handlers = (session: typeof OWNER | typeof READER) =>
     makeHarnessWaitingHandlers(session).pipe(Effect.provideContext(context));
   const id = proposed._tag === "proposed" ? proposed.card.id : "";
   const seen = proposed._tag === "proposed" ? HarnessCards.cardDigest(proposed.card) : "";
   const notices = yield* OwnerNotices.OwnerNotices.pipe(Effect.provideContext(context));
-  return { writes, cards, notices, handlers, id, seen };
+  return { writes, cards, notices, handlers, id, seen, proposeNewer };
 });
 
 describe("Waiting on you handlers", () => {
@@ -185,6 +193,124 @@ describe("Waiting on you handlers", () => {
       yield* Fiber.join(interrupting);
       assert.strictEqual(writes.length, 1);
       assert.deepStrictEqual(yield* cards.list, []);
+    }),
+  );
+
+  it.effect("a click on a replaced card books nothing and says why", () =>
+    Effect.gen(function* () {
+      const { writes, cards, handlers, id, seen, proposeNewer } = yield* setup({ fail: false });
+      const newer = yield* proposeNewer;
+      const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+      const refused = yield* Effect.flip(act({ id, action: "accept", seen }));
+      assert.strictEqual(refused.reason, "not-found");
+      assert.strictEqual(
+        refused.detail,
+        "The card is gone: it was decided already, or a newer one took its place.",
+      );
+      assert.deepStrictEqual(writes, []);
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [newer],
+      );
+    }),
+  );
+
+  /** The owner books the first card, and a newer one comes before Invoyer answers `status`. */
+  const newerDuringBooking = Effect.fn("newerDuringBooking")(function* (status: number) {
+    const hold = { started: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+    const { cards, handlers, id, seen, proposeNewer } = yield* setup({ fail: true, status, hold });
+    const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+    const booking = yield* Effect.forkChild(Effect.exit(act({ id, action: "accept", seen })));
+    yield* Deferred.await(hold.started);
+    const newer = yield* proposeNewer;
+    yield* Deferred.succeed(hold.release, undefined);
+    const booked = yield* Fiber.join(booking);
+    const open = (yield* cards.list).map((card) => [card.id, card.unconfirmedAt !== undefined]);
+    return { booked, id, newer, open };
+  });
+
+  it.effect("a refused booking does not bring its card back beside a newer one", () =>
+    Effect.gen(function* () {
+      const { booked, newer, open } = yield* newerDuringBooking(422);
+      assert.isTrue(Exit.isFailure(booked));
+      assert.deepStrictEqual(open, [[newer, false]]);
+    }),
+  );
+
+  it.effect("a booking Invoyer did not confirm comes back marked, beside a newer card", () =>
+    Effect.gen(function* () {
+      const { booked, id, newer, open } = yield* newerDuringBooking(500);
+      assert.isTrue(Exit.isSuccess(booked));
+      assert.deepStrictEqual(open, [
+        [newer, false],
+        [id, true],
+      ]);
+    }),
+  );
+
+  it.effect("a refused booking stays gone when the newer card is unconfirmed by then", () =>
+    Effect.gen(function* () {
+      const { cards, id, proposeNewer } = yield* setup({ fail: false });
+      const older = yield* cards.take(id);
+      const newer = yield* cards.take(yield* proposeNewer);
+      assert.isTrue(older !== null && older !== "stale" && newer !== null && newer !== "stale");
+      if (older === null || older === "stale" || newer === null || newer === "stale") return;
+      yield* cards.restore({ ...newer, unconfirmedAt: newer.createdAt });
+      yield* cards.restore(older);
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [newer.id],
+      );
+    }),
+  );
+
+  it.effect("a refused booking comes back beside an older unconfirmed card", () =>
+    Effect.gen(function* () {
+      const { cards, handlers, id, proposeNewer } = yield* setup({ fail: true, status: 422 });
+      const older = yield* cards.take(id);
+      assert.isTrue(older !== null && older !== "stale");
+      if (older === null || older === "stale") return;
+      yield* cards.restore({ ...older, unconfirmedAt: older.createdAt });
+      const newer = yield* proposeNewer;
+      const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+      const clicked = (yield* cards.list).find((card) => card.id === newer);
+      const refused = yield* Effect.flip(
+        act({ id: newer, action: "accept", seen: HarnessCards.cardDigest(clicked!) }),
+      );
+      assert.strictEqual(refused.reason, "write-failed");
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [id, newer],
+      );
+    }),
+  );
+
+  it.effect("a newer card of another ticket or kind keeps no card from coming back", () =>
+    Effect.gen(function* () {
+      const { cards } = yield* setup({ fail: false });
+      const propose = (ticketCode: string, kind: "timeEntry" | "clientDraft") =>
+        TestClock.adjust("1 second").pipe(
+          Effect.andThen(
+            cards.propose({
+              threadId: "thread-1",
+              ticketCode,
+              maxPending: 20,
+              proposal:
+                kind === "timeEntry"
+                  ? { kind, hours: 1, description: "Work.", chain: null, runningTotal: null }
+                  : { kind, label: "client comment", text: "Hello." },
+            }),
+          ),
+          Effect.map((made) => (made._tag === "proposed" ? made.card.id : "")),
+        );
+      const entry = yield* propose("ACME-1", "timeEntry");
+      const draft = yield* propose("ACME-2", "clientDraft");
+      const taken = [yield* cards.take(entry), yield* cards.take(draft)];
+      yield* propose("ACME-1", "clientDraft");
+      yield* propose("ACME-2", "timeEntry");
+      for (const card of taken) if (card !== null && card !== "stale") yield* cards.restore(card);
+      const open = (yield* cards.list).map((card) => card.id);
+      assert.includeMembers(open, [entry, draft]);
     }),
   );
 

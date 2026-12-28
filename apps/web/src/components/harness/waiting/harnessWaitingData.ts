@@ -1,7 +1,9 @@
 import {
+  type AtomCommandResult,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
@@ -97,6 +99,16 @@ const dismissNoticeCommand = createEnvironmentRpcCommand(connectionAtomRuntime, 
   tag: HARNESS_WAITING_WS_METHODS.dismissNotice,
 });
 
+/** The dialog closes either way, so without this a refusal looks like it worked. */
+function showRefusal(result: AtomCommandResult<unknown, unknown>): void {
+  if (result._tag === "Success") return;
+  const error = squashAtomCommandFailure(result);
+  toastManager.add({
+    type: "error",
+    title: error instanceof Error ? error.message : String(error),
+  });
+}
+
 /** Owner cards, settings cards and the board, notice and connection items. */
 export function useHarnessWaitingServerData(): HarnessWaitingServerData {
   const environmentId = usePrimaryEnvironmentId();
@@ -123,19 +135,25 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
         input: { id: card.id, action, seen: card.seen },
       });
       cards.refresh();
+      showRefusal(result);
       if (result._tag === "Success" && result.value?.outcome === "not_confirmed") {
         toastManager.add({ type: "warning", title: result.value.message });
       }
     },
     approveSettings: async (card) => {
       if (environmentId === null) return;
-      await approveSettings({ environmentId, input: { folder: card.folder, seen: card.seen } });
+      const result = await approveSettings({
+        environmentId,
+        input: { folder: card.folder, seen: card.seen },
+      });
       settings.refresh();
+      showRefusal(result);
     },
     dismissNotice: async (id) => {
       if (environmentId === null) return;
-      await dismissNotice({ environmentId, input: { id } });
+      const result = await dismissNotice({ environmentId, input: { id } });
       items.refresh();
+      showRefusal(result);
     },
   };
 }
