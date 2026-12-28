@@ -13,8 +13,8 @@ import type {
 
 import { ticketCodeOf } from "../shell/sidebarSessions";
 
-/** The signed-in account; threads with no placement run on it. */
-const MAIN_ACCOUNT_ID = "main";
+/** The account of the shared ~/.claude; threads with no placement run on it. */
+export const MAIN_ACCOUNT_ID = "main";
 
 export interface SessionRow {
   readonly key: string;

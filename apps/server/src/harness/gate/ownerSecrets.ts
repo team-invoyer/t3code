@@ -1,14 +1,16 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a tool call's input; no IO.
 import * as NodePath from "node:path";
 
+import { SHARED_FOLDERS } from "../accounts/linkedHome.ts";
 import { braces } from "./outside.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
-// (accounts' tokens, the gate's ledgers) and the native host's secret and socket, which hand
-// out plaintext fills. An agent's tools are refused them outright, never asked about.
+// (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and
+// socket, which hand out plaintext fills, and the files that say who an extra login is signed in
+// as. An agent's tools are refused them outright, never asked about.
 
 export const OWNER_SECRET =
-  "That is one of the owner's secrets (a Resolver Keychain item or the 1Password native host), which agents may not touch.";
+  "That is one of the owner's secrets (a Resolver Keychain item, the 1Password native host or an account's sign-in), which agents may not touch.";
 
 // A folder that holds them counts too: a recursive search reads what is inside.
 const SECRET_NAMES = [
@@ -18,19 +20,39 @@ const SECRET_NAMES = [
   "application support/harness",
 ];
 // Harness Keychain services: `harness-account-*`, `gate-trusted-hosts`, `gate-project-settings`.
-const KEYCHAIN_SERVICE = /(harness|gate)-/i;
+// Claude Code keeps Main's token as `Claude Code-credentials`, a login's with a hash behind it.
+const KEYCHAIN_SERVICE = /(harness|gate)-|code-credentials/i;
 const KEYCHAIN_DUMPS = ["dump-keychain", "export"];
 const FILE_FIELDS = ["file_path", "notebook_path", "path"];
 
+/** A login's own files in ~/.claude-logins/<login>/.claude; the rest there is shared. */
+const LOGIN_FILES =
+  /\.claude-logins\/[^/\s]+\/\.claude\/(\.credentials\.json|\.claude\.json|backups)/;
+/** The folders that hold those files, for a search. */
+const LOGIN_HOLDER = /\.claude-logins(\/[^/]+(\/\.claude)?)?\/?$/;
+const LOGINS = ".claude-logins";
+/** Below a folder a login shares; the CLI hands its chats such paths. Never the link itself. */
+const LOGIN_SHARED = new RegExp(
+  `\\.claude-logins/[^/]+/\\.claude/(${SHARED_FOLDERS.join("|")})/(?=[^/\\s])`,
+  "g",
+);
+
+/** Doubled slashes, `/./` and a last `/.` name the same path. */
+const plainSlashes = (text: string) => text.replace(/\/(\.?\/)+/gu, "/").replace(/\/\.$/u, "/");
+
 const namesSecret = (text: string) => {
   const lower = text.toLowerCase();
-  return SECRET_NAMES.some((name) => lower.includes(name));
+  return SECRET_NAMES.some((name) => lower.includes(name)) || LOGIN_FILES.test(plainSlashes(lower));
 };
 
-/** Why a shell command is refused, or undefined. Quotes and escapes do not hide a name. */
-export function secretCommandRefusal(command: string): string | undefined {
+/**
+ * Why a shell command is refused, or undefined. Quotes, escapes and a glob from the home folder do
+ * not hide a name; one built at runtime, or a `cd` there in steps, still passes: best effort.
+ */
+export function secretCommandRefusal(command: string, home: string): string | undefined {
   const plain = command.replace(/["'\\]/g, "");
   if (namesSecret(plain)) return OWNER_SECRET;
+  if (commandPaths(command, home).some((path) => reachesLogin(path, home))) return OWNER_SECRET;
   for (const part of plain.split(/[;&|()\n`]|\$\(/)) {
     const words = part.split(/\s+/u).filter((word) => word.length > 0);
     const at = words.findIndex((word) => word.slice(word.lastIndexOf("/") + 1) === "security");
@@ -116,25 +138,45 @@ const globNames = (glob: string, path: string): boolean => {
   return reached.has(path.length);
 };
 
+/** What a command's words may name: `~`, `$HOME` and `{a,b}` written out, behind `=` and `:` too. */
+const commandPaths = (command: string, home: string): ReadonlyArray<string> =>
+  shellWords(command)
+    .flatMap((word) => (/[=:]/u.test(word) ? [word, ...word.split(/[=:]/u)] : [word]))
+    .flatMap((word) =>
+      braces(
+        word.replace(/^~(?=\/|$)/u, home).replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home),
+      ),
+    )
+    .map(plainSlashes);
+
+/** Whether a path reaches a login's folder outside what it shares: whoever does is that account. */
+const reachesLogin = (path: string, home: string): boolean => {
+  const lower = path.toLowerCase();
+  if (lower.includes(LOGINS)) {
+    return lower.includes("/..") || lower.replace(LOGIN_SHARED, "").includes(LOGINS);
+  }
+  const logins = `${home}/${LOGINS}`.toLowerCase();
+  const parts = lower.split("/");
+  // The shell matches a leading dot only when it is written, so `~/*` does not count.
+  return parts.some(
+    (part, at) => /^\..*[*?[]/u.test(part) && globNames(parts.slice(0, at + 1).join("/"), logins),
+  );
+};
+
 /**
  * Why an unsandboxed shell command is refused, or undefined. Outside the sandbox the read-deny
  * list does not hold, so a glob or a `~`/`$HOME` path that reaches the native host's folders, or
- * a Harness folder above them, is refused too. Names built at runtime still pass: best effort.
+ * a Harness folder above them, is refused too.
  */
 export function unsandboxedSecretRefusal(command: string, home: string): string | undefined {
-  const refused = secretCommandRefusal(command);
+  const refused = secretCommandRefusal(command, home);
   if (refused !== undefined) return refused;
   const targets = unsandboxedTargets(home);
-  for (const raw of shellWords(command)) {
-    const word = raw
-      .replace(/^~(?=\/|$)/u, home)
-      .replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home);
-    if (!word.includes("/")) continue;
-    for (const path of braces(word.replace(/\/{2,}/gu, "/"))) {
-      // `**/` ends in the slash that makes it reach into folders
-      const glob = path.length > 1 ? path.replace(/(?<!\*\*)\/$/u, "") : path;
-      if (targets.some((target) => globNames(glob, target))) return OWNER_SECRET;
-    }
+  for (const path of commandPaths(command, home)) {
+    if (!path.includes("/")) continue;
+    // `**/` ends in the slash that makes it reach into folders
+    const glob = path.length > 1 ? path.replace(/(?<!\*\*)\/$/u, "") : path;
+    if (targets.some((target) => globNames(glob, target))) return OWNER_SECRET;
   }
   return undefined;
 }
@@ -156,10 +198,11 @@ const holdsSecret = (raw: string, home: string) => {
   const path = absolute(raw, home);
   return (
     path !== null &&
-    secretFolders(home).some((folder) => {
-      const relative = NodePath.relative(path, folder);
-      return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
-    })
+    (LOGIN_HOLDER.test(path.toLowerCase()) ||
+      secretFolders(home).some((folder) => {
+        const relative = NodePath.relative(path, folder);
+        return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
+      }))
   );
 };
 
@@ -178,7 +221,9 @@ export function secretFilePath(
   const fields = toolInput as Record<string, unknown>;
   for (const field of FILE_FIELDS) {
     const value = fields[field];
-    if (typeof value === "string" && (namesSecret(value) || holdsSecret(value, home))) return value;
+    if (typeof value !== "string") continue;
+    if (namesSecret(value) || namesSecret(NodePath.normalize(value)) || holdsSecret(value, home))
+      return value;
   }
   const pattern = fields.pattern;
   if (

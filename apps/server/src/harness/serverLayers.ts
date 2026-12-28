@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import * as AccountLogins from "./accounts/AccountLogins.ts";
 import { AccountRouter } from "./accounts/AccountRouter.ts";
 import * as Keychain from "./accounts/keychain.ts";
 import { KEYCHAIN_SIGNING } from "./accounts/keychainSigning.ts";
@@ -225,6 +226,9 @@ const layerEnginePort = Layer.effectContext(
       reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {
         return yield* (yield* engine).reopenSession(threadId);
       }),
+      closeSession: Effect.fn("HarnessEngine.closeSession")(function* (input) {
+        return yield* (yield* engine).closeSession(input);
+      }),
       startRolledThread: Effect.fn("HarnessEngine.startRolledThread")(function* (input) {
         return yield* (yield* engine).startRolledThread(input);
       }),
@@ -309,4 +313,5 @@ export const layerRuntime = Layer.mergeAll(
   UnitMerges.layer,
   PushEvents.layer,
   NextSteps.layer,
+  AccountLogins.layer,
 ).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));

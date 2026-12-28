@@ -25,7 +25,10 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CONTINUE_PROMPT, cutRunStanding } from "../../orchestration-v2/RestartContinuation.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
-import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import {
+  isActiveRun,
+  ThreadManagementService,
+} from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
@@ -91,6 +94,20 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.asVoid, Effect.mapError(failWith(`send ${label}`)));
   };
 
+  /**
+   * After a failed launch: a thread that never came to be leaves nothing behind. One that did may
+   * be in its first turn, and keeps its Chrome or its mark as an unattended run.
+   */
+  const forgetUnlaunched = Effect.fn("HarnessEngine.forgetUnlaunched")(
+    function* (threadId: ThreadId) {
+      if (Option.isNone(router) || (yield* threads.getThreadShell(threadId)) !== null) return;
+      yield* router.value.dropThread(threadId);
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("Resolver: a thread that failed to launch was not forgotten", { error }),
+    ),
+  );
+
   const startTicketSession = Effect.fn("HarnessEngine.startTicketSession")(function* (input: {
     readonly code: string;
     readonly title: string;
@@ -135,7 +152,10 @@ export const make = Effect.gen(function* () {
           ? { createdBy: "agent" as const, creationSource: "server" as const }
           : { createdBy: "user" as const, creationSource: "web" as const }),
       })
-      .pipe(Effect.mapError(failWith("startTicketSession")));
+      .pipe(
+        Effect.onError(() => forgetUnlaunched(threadId)),
+        Effect.mapError(failWith("startTicketSession")),
+      );
     return launched.threadId as string;
   });
 
@@ -204,12 +224,43 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.asVoid, Effect.mapError(failWith("reopenSession")));
     }),
 
+    closeSession: Effect.fn("HarnessEngine.closeSession")(function* ({ threadId, force }) {
+      const shell = yield* threads
+        .getThreadShell(ThreadId.make(threadId))
+        .pipe(Effect.mapError(failWith("closeSession")));
+      if (shell === null) return true;
+      const projection = yield* thread(threadId, "closeSession");
+      if (!force && projection.runs.some(isActiveRun)) return false;
+      const providerSessionId = projection.providerThreads.find(
+        (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+      )?.providerSessionId;
+      // `releaseUnlessBusy` answers false for a session that is not there, as for a busy one.
+      if (providerSessionId == null || !(yield* sessions.isLive(providerSessionId))) return true;
+      const input = {
+        providerSessionId,
+        reason: "manual_shutdown",
+        detail: "Claude sign-in changed.",
+      } as const;
+      return yield* (
+        force
+          ? sessions.release(input).pipe(Effect.as(true))
+          : sessions.releaseUnlessBusy({ ...input, ownProviderThreadIds: [], throughRunOrdinal: 0 })
+      ).pipe(Effect.mapError(failWith("closeSession")));
+    }),
+
     startRolledThread: Effect.fn("HarnessEngine.startRolledThread")(function* (input) {
       const from = (yield* thread(input.fromThreadId, "startRolledThread")).thread;
       const code = ticketCodeOf(from);
+      const threadId = ThreadId.make(`thread:harness-rollover:${NodeCrypto.randomUUID()}`);
+      if (Option.isSome(router)) {
+        yield* router.value
+          .carryChrome(from.id, threadId)
+          .pipe(Effect.mapError(failWith("startRolledThread")));
+      }
       const launched = yield* launches
         .launch({
           commandId: CommandId.make(`harness:rollover:${NodeCrypto.randomUUID()}`),
+          threadId,
           projectId: from.projectId,
           title: from.title,
           modelSelection: from.modelSelection,
@@ -228,7 +279,10 @@ export const make = Effect.gen(function* () {
           createdBy: "agent",
           creationSource: "server",
         })
-        .pipe(Effect.mapError(failWith("startRolledThread")));
+        .pipe(
+          Effect.onError(() => forgetUnlaunched(threadId)),
+          Effect.mapError(failWith("startRolledThread")),
+        );
       return launched.threadId as string;
     }),
 

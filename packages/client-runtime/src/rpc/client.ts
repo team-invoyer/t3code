@@ -17,6 +17,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
 } from "@t3tools/contracts";
+import type { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
 import type { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import type { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
 import * as Cause from "effect/Cause";
@@ -62,6 +63,7 @@ export type EnvironmentRpcTag = keyof WsRpcProtocolClient & string;
 type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
+  | typeof HARNESS_ACCOUNT_WS_METHODS.watchLogin
   | typeof HARNESS_CHROME_WS_METHODS.mirror
   | typeof HARNESS_SESSIONS_WS_METHODS.nextSteps
   | typeof WS_METHODS.providerAuthSubscribe

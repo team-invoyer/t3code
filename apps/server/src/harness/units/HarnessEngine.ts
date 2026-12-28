@@ -64,6 +64,14 @@ export class HarnessEngine extends Context.Service<
      * new account placement; the provider session (and transcript) resumes, as Harness did.
      */
     readonly reopenSession: (threadId: string) => Run;
+    /**
+     * Ends the thread's Claude process, so its next turn is placed and verified anew. Without
+     * `force` it answers false, and ends nothing, while a run is active or starting.
+     */
+    readonly closeSession: (input: {
+      readonly threadId: string;
+      readonly force: boolean;
+    }) => Run<boolean>;
     /** A fresh thread for the same ticket, folder, pin and parent, first message `prompt`. */
     readonly startRolledThread: (input: {
       readonly fromThreadId: string;

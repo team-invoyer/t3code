@@ -2,11 +2,15 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AccountRouter, MAIN_ACCOUNT_ID } from "../accounts/AccountRouter.ts";
+import { EMPTY_METER } from "../accounts/meter.ts";
 import { HANDOFF_REQUEST } from "../accounts/rollover.ts";
+import type { Account } from "../accounts/router.ts";
+import { testHome } from "../accounts/testHome.testkit.ts";
 import { CutRuns } from "./CutRuns.ts";
 import { pushNoticeTopic } from "./HarnessEngine.ts";
 import {
@@ -120,7 +124,7 @@ describe("HarnessSupervisor", () => {
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
       assert.deepStrictEqual(recorded.cuts.reasons, ["limit"]);
       const now = yield* router.placeThread({ threadId: "t1", needs });
-      assert.deepStrictEqual(now, { accountId: second.id, token: "tok-2", needs });
+      assert.deepStrictEqual(now, { accountId: second.id, token: "tok-2", needs, login: null });
       const main = (yield* router.list()).find((account) => account.id === MAIN_ACCOUNT_ID);
       assert.strictEqual(main?.meter.status, "dry");
     }).pipe(Effect.provide(testLayer(recorded)));
@@ -219,7 +223,8 @@ describe("HarnessSupervisor", () => {
         const prompt = recorded.rolled[0]!.prompt;
         assert.include(prompt, "Handoff:\nGoal: X. Next: Y.");
         assert.include(prompt, "Ticket: INVR-1");
-        assert.include(prompt, "/home/owner/.claude/projects/-work-invr/claude-1.jsonl");
+        const home = yield* testHome;
+        assert.include(prompt, `${home}/.claude/projects/-work-invr/claude-1.jsonl`);
         assert.deepStrictEqual(recorded.stopped, ["t1"]);
         // The old thread never rolls over twice.
         yield* supervisor.onTurnSettled(turn({ fill: 0.9, needs: mainNeeds, mainSession: true }));
@@ -579,6 +584,149 @@ describe("HarnessSupervisor while Claude is out of reach", () => {
       yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
     }).pipe(Effect.provide(testLayer(recorded, outage)));
+  });
+});
+
+/** An open login with room, confirmed as an account its folder is not signed in as. */
+const workLogin: Account = {
+  id: "login-work",
+  label: "Work",
+  kind: "signedIn",
+  reservedFor: null,
+  identity: { email: "me@work.example", organizationId: "org-work" },
+  meter: EMPTY_METER,
+};
+
+describe("HarnessSupervisor with extra logins", () => {
+  const otherSignedIn = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = `${yield* testHome}/.claude-logins/work/.claude`;
+    yield* fs.makeDirectory(dir, { recursive: true });
+    yield* fs.writeFileString(
+      `${dir}/.claude.json`,
+      JSON.stringify({ oauthAccount: { emailAddress: "else@x.example", organizationUuid: "o" } }),
+    );
+  });
+  const onLogin = Effect.gen(function* () {
+    const { router, supervisor } = yield* setUp;
+    yield* router.saveLogin(workLogin);
+    yield* otherSignedIn;
+    yield* supervisor.onQueryPlaced({ threadId: "t1", accountId: workLogin.id });
+    return { router, supervisor };
+  });
+
+  it.effect("a login signed in as someone else stops its chat when the turn has ended", () => {
+    const recorded = recordingEngine();
+    // The run still counts as active when its turn settles.
+    recorded.closing.push(false, false);
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* onLogin;
+      yield* supervisor.onTurnSettled(turn({ fill: 0.9, mainSession: true, needs: mainNeeds }));
+      yield* TestClock.adjust("2 seconds");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(
+        recorded.closed,
+        Array.from({ length: 3 }, () => ({ threadId: "t1", force: false })),
+      );
+      const status = (yield* router.list()).find(({ id }) => id === workLogin.id)?.meter.status;
+      assert.strictEqual(status, "needsSignIn");
+      // Neither a rollover nor a move goes out on the wrong account.
+      assert.deepStrictEqual([recorded.sent, recorded.reopened], [[], []]);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a turn that runs on under the wrong account is cut after ten seconds", () => {
+    const recorded = recordingEngine();
+    recorded.closing.push(...Array.from({ length: 10 }, () => false));
+    return Effect.gen(function* () {
+      const { supervisor } = yield* onLogin;
+      yield* supervisor.onTurnSettled(turn({ isError: true, result: "x" }));
+      yield* TestClock.adjust("9 seconds");
+      assert.isFalse(recorded.closed.some(({ force }) => force));
+      yield* TestClock.adjust("1 second");
+      yield* supervisor.idle;
+      assert.deepStrictEqual(recorded.closed.at(-1), { threadId: "t1", force: true });
+      assert.lengthOf(recorded.closed, 11);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  // Held for the limit, but the login is no longer the owner's account: no reset brings it back.
+  it.effect.each(["limit", "unreachable"] as const)(
+    "a turn held for a %s on a login that is somebody else's now ends in a notice",
+    (reason) => {
+      const recorded = recordingEngine();
+      return Effect.gen(function* () {
+        const router = yield* AccountRouter;
+        const supervisor = yield* HarnessSupervisor;
+        yield* router.saveLogin(workLogin);
+        yield* otherSignedIn;
+        yield* router.setPin("t1", workLogin.id);
+        yield* supervisor.onQueryPlaced({ threadId: "t1", accountId: workLogin.id });
+        yield* router.recordRateLimit(workLogin.id, {
+          status: "rejected",
+          rateLimitType: "five_hour",
+          utilization: 1,
+          resetsAt: 10_000_000,
+        });
+        const waits = yield* supervisor.onTurnFailed(
+          failed("t1", {
+            needs: mainNeeds,
+            limitRefused: reason === "limit",
+            unreachable: reason === "unreachable",
+          }),
+        );
+        assert.isTrue(waits);
+        yield* supervisor.onTurnSettled(turn({ isError: true, waits, needs: mainNeeds }));
+        yield* look(recorded, "2 minutes", () => recorded.cuts.released.length === 1);
+        yield* supervisor.idle;
+        assert.deepStrictEqual(recorded.cuts.continued, []);
+        assert.strictEqual(recorded.notified.at(-1)?.topic, pushNoticeTopic("t1"));
+        assert.notProperty(yield* router.waits(), "t1");
+      }).pipe(Effect.provide(testLayer(recorded)));
+    },
+  );
+
+  it.effect("a Chrome answer is kept for the account the chat runs on", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const { router, supervisor } = yield* onLogin;
+      const tool = "mcp__claude-in-chrome__navigate";
+      const said = (threadId: string, output: string, isError = false) =>
+        supervisor.onChromeTool({ threadId, tool, output, isError });
+      yield* said("t1", "Navigated");
+      // A chat without an account, and an error that says nothing, record nothing.
+      yield* said("t2", "Navigated");
+      yield* said("t1", "Navigation timed out", true);
+      const seen = yield* router.chromeSeen();
+      assert.deepStrictEqual(Object.keys(seen), [workLogin.id]);
+      assert.strictEqual(seen[workLogin.id]?.state, "answered");
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it.effect("a Chrome chat at its limit goes on waiting while another login has room", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const supervisor = yield* HarnessSupervisor;
+      yield* router.placeThread({ threadId: "t1", needs: mainNeeds });
+      yield* supervisor.onQueryPlaced({ threadId: "t1", accountId: MAIN_ACCOUNT_ID });
+      yield* router.saveLogin(workLogin);
+      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
+        status: "rejected",
+        rateLimitType: "five_hour",
+        utilization: 1,
+        resetsAt: 200,
+      });
+      assert.isTrue(yield* refuse("t1", { needs: mainNeeds }, { needs: mainNeeds }));
+      for (let asked = 1; asked <= 6; asked++) {
+        yield* look(recorded, HALF_MINUTE, () => recorded.cuts.chosen.length === asked);
+      }
+      assert.deepStrictEqual(new Set(recorded.cuts.chosen), new Set(["Wait"]));
+      assert.deepStrictEqual(recorded.cuts.continued, []);
+      yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
+      assert.deepStrictEqual(recorded.cuts.continued, ["t1-run"]);
+      assert.strictEqual((yield* router.placements()).t1?.accountId, MAIN_ACCOUNT_ID);
+    }).pipe(Effect.provide(testLayer(recorded)));
   });
 });
 

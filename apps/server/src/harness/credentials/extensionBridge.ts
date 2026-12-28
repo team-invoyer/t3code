@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -17,6 +18,7 @@ import type * as Scope from "effect/Scope";
 // Server half of the U22 contract: the Chrome native host connects to a Unix socket and speaks
 // newline-delimited JSON. Values leave the server only inside a `fill` line to that host.
 // v3 mirror: the same authenticated host carries tab frames up and start/stop down.
+// Chrome starts one host per profile that has the extension, so several can be connected.
 
 export type FieldKind = "username" | "password" | "otp";
 
@@ -75,6 +77,8 @@ export const layerUnavailable = Layer.succeed(
 /** A mirror frame line (base64 JPEG ≤ 900 000 chars) fits; anything longer closes the host. */
 const MAX_LINE = 1024 * 1024;
 const REPLY_TIMEOUT = "15 seconds";
+/** A browser that has not said within this time that it has the tab does not get the values. */
+const CLAIM_TIMEOUT = "2 seconds";
 
 const Kind = Schema.Literals(["username", "password", "otp"]);
 const HostMessage = Schema.Union([
@@ -102,6 +106,7 @@ const HostMessage = Schema.Union([
     state: Schema.Literals(["paused", "closed"]),
   }),
 ]);
+type HostReply = Extract<typeof HostMessage.Type, { type: "fill_result" }>;
 const decodeHostMessage = Schema.decodeUnknownOption(Schema.fromJsonString(HostMessage));
 const FillLine = Schema.Struct({
   type: Schema.Literal("fill"),
@@ -117,8 +122,9 @@ const MirrorLine = Schema.Union([
 ]);
 const encodeMirrorLine = Schema.encodeEffect(Schema.fromJsonString(MirrorLine));
 const READY_LINE = '{"type":"ready"}\n';
+const MIRROR_STOP_LINE = '{"type":"mirror_stop"}\n';
 
-const toReply = (message: Extract<typeof HostMessage.Type, { type: "fill_result" }>): FillReply =>
+const toReply = (message: HostReply): FillReply =>
   message.status === "filled"
     ? { status: "filled", filled: message.filled ?? [] }
     : message.status === "tab_not_found"
@@ -242,19 +248,72 @@ export const layerUnixSocket = (
     ExtensionBridge,
     Effect.gen(function* () {
       const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-      let host: NodeNet.Socket | null = null;
-      const pending = new Map<string, (reply: FillReply) => void>();
+      /** Every accepted host with its own open requests; null answers one whose host is gone. */
+      const hosts = new Map<NodeNet.Socket, Map<string, (reply: HostReply | null) => void>>();
+      /** The tab the relay asked for, the host that shows it and those that say it is closed. */
+      let watched: {
+        readonly tabId: number;
+        readonly startLine: string;
+        keeper: NodeNet.Socket | null;
+        readonly closedIn: Set<NodeNet.Socket>;
+      } | null = null;
       const mirrorListeners = new Set<(event: MirrorHostEvent) => void>();
       const emitMirror = (event: MirrorHostEvent) => {
         for (const listener of mirrorListeners) listener(event);
       };
 
+      const closedEverywhere = (closedIn: ReadonlySet<NodeNet.Socket>) =>
+        [...hosts.keys()].every((socket) => closedIn.has(socket));
+
+      const onMirrorLine = (
+        socket: NodeNet.Socket,
+        event: Exclude<MirrorHostEvent, { type: "host" }>,
+      ) => {
+        // Nothing asked for: the relay drops it.
+        if (watched === null) return emitMirror(event);
+        if (event.tabId !== watched.tabId) return;
+        if (watched.keeper !== null && watched.keeper !== socket) return;
+        if (event.type === "mirror_state" && event.state === "closed") {
+          watched.closedIn.add(socket);
+          const counts = watched.keeper === socket || closedEverywhere(watched.closedIn);
+          watched.keeper = null;
+          if (counts) emitMirror(event);
+          return;
+        }
+        if (watched.keeper === null) {
+          watched.keeper = socket;
+          for (const other of hosts.keys()) if (other !== socket) other.write(MIRROR_STOP_LINE);
+        }
+        emitMirror(event);
+      };
+
+      const acceptHost = (socket: NodeNet.Socket) => {
+        const first = hosts.size === 0;
+        if (!hosts.has(socket)) hosts.set(socket, new Map());
+        socket.write(READY_LINE);
+        // The relay asks for its tab again when the first host comes, and only then.
+        if (first) emitMirror({ type: "host", connected: true });
+        else if (watched !== null) socket.write(watched.startLine);
+      };
+
       const dropHost = (socket: NodeNet.Socket) => {
-        if (host !== socket) return;
-        host = null;
-        for (const resolve of pending.values()) resolve(UNAVAILABLE);
-        pending.clear();
-        emitMirror({ type: "host", connected: false });
+        const pending = hosts.get(socket);
+        if (pending === undefined) return;
+        hosts.delete(socket);
+        for (const resolve of pending.values()) resolve(null);
+        if (hosts.size === 0) {
+          watched = null;
+          emitMirror({ type: "host", connected: false });
+          return;
+        }
+        if (watched === null) return;
+        const { tabId } = watched;
+        if (watched.keeper === socket) {
+          watched.keeper = null;
+          emitMirror({ type: "mirror_state", tabId, state: "paused" });
+        } else if (watched.keeper === null && closedEverywhere(watched.closedIn)) {
+          emitMirror({ type: "mirror_state", tabId, state: "closed" });
+        }
       };
 
       const onConnection = (socket: NodeNet.Socket) => {
@@ -272,7 +331,7 @@ export const layerUnixSocket = (
             if (Option.isNone(message)) continue;
             if (message.value.type === "hello") {
               const check = checkHello(secretPath, message.value.secret);
-              // The current host stays: a rejected hello must not knock out the real one.
+              // The accepted hosts stay: a rejected hello must not knock out a real one.
               const reject = (reason: string) => {
                 runSync(Effect.logWarning("credentials host rejected", { reason }));
                 socket.destroy();
@@ -289,10 +348,7 @@ export const layerUnixSocket = (
                   checking = false;
                   if (socket.destroyed) return;
                   if (!isHost) return reject("peer is not started by Google Chrome");
-                  if (host !== null && host !== socket) host.destroy();
-                  host = socket;
-                  socket.write(READY_LINE);
-                  emitMirror({ type: "host", connected: true });
+                  acceptHost(socket);
                   // Lines that came with the hello wait in the buffer; read them now.
                   drain();
                   socket.resume();
@@ -301,15 +357,15 @@ export const layerUnixSocket = (
               );
               return;
             }
-            if (host !== socket) continue;
+            const pending = hosts.get(socket);
+            if (pending === undefined) continue;
             if (message.value.type === "mirror_frame" || message.value.type === "mirror_state") {
-              emitMirror(message.value);
+              onMirrorLine(socket, message.value);
               continue;
             }
             const resolve = pending.get(message.value.id);
-            if (resolve === undefined) continue;
             pending.delete(message.value.id);
-            resolve(toReply(message.value));
+            resolve?.(message.value);
           }
         };
         socket.on("data", (chunk: string) => {
@@ -339,7 +395,7 @@ export const layerUnixSocket = (
         }),
         (server) =>
           Effect.callback<void>((resume) => {
-            host?.destroy();
+            for (const socket of hosts.keys()) socket.destroy();
             server.close(() => {
               NodeFS.rmSync(socketPath, { force: true });
               resume(Effect.void);
@@ -347,9 +403,12 @@ export const layerUnixSocket = (
           }),
       );
 
-      const send = Effect.fn("ExtensionBridge.send")(function* (request: FillRequest) {
-        const socket = host;
-        if (socket === null) return UNAVAILABLE;
+      /** One `fill` line to one host; null when the host goes or stays silent for `limit`. */
+      const ask = Effect.fn("ExtensionBridge.ask")(function* (
+        socket: NodeNet.Socket,
+        request: FillRequest,
+        limit: Duration.Input,
+      ) {
         const id = NodeCrypto.randomUUID();
         const json = yield* encodeFillLine({
           type: "fill",
@@ -362,22 +421,51 @@ export const layerUnixSocket = (
           })),
         }).pipe(Effect.option);
         // A schema error would quote the values, so it is dropped, never logged.
-        if (Option.isNone(json)) return UNAVAILABLE;
+        if (Option.isNone(json)) return null;
         const line = `${json.value}\n`;
-        const reply = yield* Effect.callback<FillReply>((resume) => {
+        const reply = yield* Effect.callback<HostReply | null>((resume) => {
+          const pending = hosts.get(socket);
+          if (pending === undefined) return resume(Effect.succeed(null));
           pending.set(id, (answer) => resume(Effect.succeed(answer)));
           socket.write(line);
           return Effect.sync(() => pending.delete(id));
-        }).pipe(Effect.timeoutOption(REPLY_TIMEOUT));
-        return Option.getOrElse(reply, () => UNAVAILABLE);
+        }).pipe(Effect.timeoutOption(limit));
+        return Option.getOrNull(reply);
+      });
+
+      const send = Effect.fn("ExtensionBridge.send")(function* (request: FillRequest) {
+        let owners = [...hosts.keys()];
+        if (owners.length > 1) {
+          // Without values first: only the one browser that has the tab may see them.
+          const question = { ...request, fields: [] };
+          const claims = yield* Effect.forEach(
+            owners,
+            (socket) =>
+              ask(socket, question, CLAIM_TIMEOUT).pipe(
+                Effect.map((claim) =>
+                  claim === null || claim.status === "tab_not_found" ? [] : [socket],
+                ),
+              ),
+            { concurrency: "unbounded" },
+          );
+          owners = claims.flat();
+          if (owners.length !== 1) return { status: "origin_mismatch" } satisfies FillReply;
+        }
+        const [owner] = owners;
+        if (owner === undefined) return UNAVAILABLE;
+        const reply = yield* ask(owner, request, REPLY_TIMEOUT);
+        return reply === null ? UNAVAILABLE : toReply(reply);
       });
 
       const mirror = Effect.fn("ExtensionBridge.mirror")(function* (command: MirrorCommand) {
-        const socket = host;
-        if (socket === null) return false;
         const json = yield* encodeMirrorLine(command).pipe(Effect.option);
-        if (Option.isNone(json)) return false;
-        socket.write(`${json.value}\n`);
+        if (Option.isNone(json) || hosts.size === 0) return false;
+        const line = `${json.value}\n`;
+        watched =
+          command.type === "mirror_start"
+            ? { tabId: command.tabId, startLine: line, keeper: null, closedIn: new Set() }
+            : null;
+        for (const socket of hosts.keys()) socket.write(line);
         return true;
       });
 

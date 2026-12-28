@@ -182,6 +182,13 @@ describe("ClientSettings notifications", () => {
 });
 
 describe("ClientSettings quit confirmation", () => {
+  it("quits on a second press by default and keeps a saved choice", () => {
+    expect(decodeClientSettings({}).confirmQuit).toBe("double-click");
+    for (const saved of ["direct", "hold"] as const) {
+      expect(decodeClientSettings({ confirmQuit: saved }).confirmQuit).toBe(saved);
+    }
+  });
+
   it.each([
     [true, "hold"],
     [false, "direct"],

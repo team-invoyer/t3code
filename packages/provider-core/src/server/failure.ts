@@ -161,6 +161,8 @@ function curatedCauseMessages(cause: unknown): {
             ...(code === undefined ? {} : { code }),
           };
         }
+        // Raised by Resolver's account router: it says which login to sign in or repair.
+        case "AccountRefused":
         case "AcpModelSelectionError":
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
         case "ClaudeAppendSystemPromptFileError":

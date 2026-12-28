@@ -66,8 +66,10 @@ function AccountMeters({
     { label: gt`7 days`, window: account.meter.sevenDay },
   ];
   return (
-    <div className="flex grow basis-0 flex-col gap-2 rounded-harness-card border border-border p-3">
-      <p className="text-harness-nav font-semibold text-label-primary">{account.label}</p>
+    <div className="flex min-w-0 flex-col gap-2 rounded-harness-card border border-border p-3">
+      <p className="text-harness-nav font-semibold wrap-anywhere text-label-primary">
+        {account.label}
+      </p>
       {rows.map((row) => {
         const share = windowShare(row.window, nowSeconds);
         const tone = share >= 0.98 ? "destructive" : share >= 0.85 ? "warning" : "success";
@@ -256,7 +258,7 @@ export function HarnessUsagePage() {
         </div>
         <AccountsBody state={accounts}>
           {(list) => (
-            <div className="flex gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
               {list.accounts.map((account) => (
                 <AccountMeters key={account.id} account={account} nowSeconds={nowSeconds} />
               ))}

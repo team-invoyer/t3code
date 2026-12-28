@@ -12,7 +12,10 @@ import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
 import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
+import {
+  HARNESS_ACCOUNT_WS_METHODS,
+  HarnessAccountError,
+} from "@t3tools/contracts/harnessAccounts";
 import { HARNESS_ARCHIVE_WS_METHODS } from "@t3tools/contracts/harnessArchive";
 import { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_GATE_WS_METHODS } from "@t3tools/contracts/harnessGate";
@@ -20,6 +23,8 @@ import { HARNESS_PROJECT_WS_METHODS } from "@t3tools/contracts/harnessProjects";
 import { HARNESS_TOOLS_WS_METHODS, harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { useNavigate } from "@tanstack/react-router";
+import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { useContext, type ReactNode } from "react";
 
@@ -31,10 +36,12 @@ import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 
+import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import {
   HarnessAccountsClientContext,
   type HarnessAccountsClient,
   type HarnessDataState,
+  type HarnessLoginsClient,
 } from "./accounts/harnessAccountsClient";
 import { HarnessGateClientContext, type HarnessGateClient } from "./servers/harnessGateClient";
 import { ChromeMirrorSourceContext, type ChromeMirrorSource } from "./smoke/LiveChromeMirror";
@@ -60,6 +67,12 @@ const OLD_HARNESS_PAGE = 50;
 const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-chrome:mirror",
   tag: HARNESS_CHROME_WS_METHODS.mirror,
+  idleTtlMs: 0,
+});
+// idleTtlMs 0: the state holds the sign-in link, which must not outlive the dialog that shows it.
+const loginState = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: label(HARNESS_ACCOUNT_WS_METHODS.watchLogin),
+  tag: HARNESS_ACCOUNT_WS_METHODS.watchLogin,
   idleTtlMs: 0,
 });
 const command = {
@@ -199,6 +212,30 @@ const command = {
     label: label(HARNESS_ACCOUNT_WS_METHODS.markSignedIn),
     tag: HARNESS_ACCOUNT_WS_METHODS.markSignedIn,
   }),
+  accountsList: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: `${label(HARNESS_ACCOUNT_WS_METHODS.list)}:now`,
+    tag: HARNESS_ACCOUNT_WS_METHODS.list,
+  }),
+  accountsAddLogin: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.addLogin),
+    tag: HARNESS_ACCOUNT_WS_METHODS.addLogin,
+  }),
+  accountsStartLogin: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.startLogin),
+    tag: HARNESS_ACCOUNT_WS_METHODS.startLogin,
+  }),
+  accountsCompleteLogin: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.completeLogin),
+    tag: HARNESS_ACCOUNT_WS_METHODS.completeLogin,
+  }),
+  accountsCancelLogin: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.cancelLogin),
+    tag: HARNESS_ACCOUNT_WS_METHODS.cancelLogin,
+  }),
+  accountsConfirmLogin: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.confirmLogin),
+    tag: HARNESS_ACCOUNT_WS_METHODS.confirmLogin,
+  }),
   gateDistrust: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_GATE_WS_METHODS.distrust),
     tag: HARNESS_GATE_WS_METHODS.distrust,
@@ -244,8 +281,12 @@ const credentialsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRunti
   refreshIntervalMs: 30_000,
 });
 
+const isAccountError = Schema.is(HarnessAccountError);
+
 /** A refusal keeps the server's `reason` so screens can pick their copy. */
 function sourceError(failure: unknown): Error {
+  // Account refusals are whole sentences for the owner; the message puts the operation in front.
+  if (isAccountError(failure)) return new Error(failure.detail);
   if (failure instanceof Error && "reason" in failure && typeof failure.reason === "string") {
     return new HarnessSourceError(
       failure.reason as ConstructorParameters<typeof HarnessSourceError>[0],
@@ -439,7 +480,8 @@ function HarnessLiveProviders(props: {
   });
 
   const accounts = useEnvironmentQuery(accountsQuery({ environmentId, input: {} }));
-  const canMarkSignedIn = useAtomValue(command.accountsMarkSignedIn.permissionAtom(environmentId));
+  // One right for every account write and every login method.
+  const canWriteAccounts = useAtomValue(command.accountsMarkSignedIn.permissionAtom(environmentId));
   const gate = useEnvironmentQuery(gateQuery({ environmentId, input: {} }));
   const projectList = useEnvironmentQuery(projectsQuery({ environmentId, input: {} }));
   const credentials = useEnvironmentQuery(credentialsQuery({ environmentId, input: {} }));
@@ -461,24 +503,81 @@ function HarnessLiveProviders(props: {
     return result;
   };
 
+  const watchLogin: HarnessLoginsClient["watch"] = useStableCallback(
+    (accountId, onState, onFailed) =>
+      registry.subscribe(
+        loginState({ environmentId, input: { accountId } }),
+        (result) => {
+          if (result._tag === "Success") onState(result.value);
+          if (result._tag === "Failure") onFailed(sourceError(Cause.squash(result.cause)).message);
+        },
+        { immediate: true },
+      ),
+  );
+  const fetchAccounts: HarnessLoginsClient["fetchList"] = useStableCallback(async () => {
+    const list = await write(command.accountsList, { environmentId, input: {} }, accounts.refresh);
+    return list.accounts;
+  });
+  const servesLogins =
+    accounts.data?.accounts.some((account) => account.signedInAs !== undefined) ?? false;
+  const loginsClient: HarnessLoginsClient = {
+    add: (input) => write(command.accountsAddLogin, { environmentId, input }, accounts.refresh),
+    start: async (accountId) => {
+      const callbackMode = readProviderAuthCallbackMode(environmentId);
+      await write(
+        command.accountsStartLogin,
+        { environmentId, input: { accountId, callbackMode } },
+        accounts.refresh,
+      );
+    },
+    complete: async (accountId, flowId, callbackUrl) => {
+      await call(registry, command.accountsCompleteLogin, {
+        environmentId,
+        input: { accountId, flowId, callbackUrl },
+      });
+    },
+    cancel: async (accountId, flowId) => {
+      await write(
+        command.accountsCancelLogin,
+        { environmentId, input: { accountId, flowId } },
+        accounts.refresh,
+      );
+    },
+    confirm: async (accountId, email) => {
+      await write(
+        command.accountsConfirmLogin,
+        { environmentId, input: { accountId, email } },
+        accounts.refresh,
+      );
+    },
+    watch: watchLogin,
+    fetchList: fetchAccounts,
+  };
+
   const accountsClient: HarnessAccountsClient = {
     accounts: dataState(accounts),
-    add: (input) => write(command.accountsAdd, { environmentId, input }, accounts.refresh),
-    remove: async (accountId) => {
-      await write(
-        command.accountsRemove,
-        { environmentId, input: { accountId } },
-        accounts.refresh,
-      );
-    },
-    setIdentity: async (accountId, identity) => {
-      await write(
-        command.accountsSetIdentity,
-        { environmentId, input: { accountId, identity } },
-        accounts.refresh,
-      );
-    },
-    markSignedIn: canMarkSignedIn
+    add: canWriteAccounts
+      ? (input) => write(command.accountsAdd, { environmentId, input }, accounts.refresh)
+      : null,
+    remove: canWriteAccounts
+      ? async (accountId) => {
+          await write(
+            command.accountsRemove,
+            { environmentId, input: { accountId } },
+            accounts.refresh,
+          );
+        }
+      : null,
+    setIdentity: canWriteAccounts
+      ? async (accountId, identity) => {
+          await write(
+            command.accountsSetIdentity,
+            { environmentId, input: { accountId, identity } },
+            accounts.refresh,
+          );
+        }
+      : null,
+    markSignedIn: canWriteAccounts
       ? async (accountId) => {
           await write(
             command.accountsMarkSignedIn,
@@ -487,6 +586,7 @@ function HarnessLiveProviders(props: {
           );
         }
       : null,
+    logins: canWriteAccounts && servesLogins ? loginsClient : null,
   };
 
   const gateClient: HarnessGateClient = {

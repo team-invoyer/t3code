@@ -52,6 +52,22 @@ describe("handleFill", () => {
     expect(await handleFill(fillMessage, api)).toEqual({ status: "tab_not_found" });
   });
 
+  // The server sends this to find the browser that has the tab, before any value goes out.
+  it("answers a question without fields for a tab it has, and only then", async () => {
+    const asked = { ...fillMessage, fields: [] };
+    // What the page answers when it is given nothing to fill.
+    const { api, executeScript } = fakeChrome("https://staging.example.com/", {
+      status: "field_not_found",
+      filled: [],
+    });
+    expect(await handleFill(asked, api)).toEqual({ status: "field_not_found" });
+    expect(executeScript).toHaveBeenCalledOnce();
+    api.tabs.get = vi.fn(async () => {
+      throw new Error("No tab with id: 7");
+    });
+    expect(await handleFill(asked, api)).toEqual({ status: "tab_not_found" });
+  });
+
   it("passes the page's refusal through without a filled list", async () => {
     const { api } = fakeChrome("https://staging.example.com/", {
       status: "origin_mismatch",

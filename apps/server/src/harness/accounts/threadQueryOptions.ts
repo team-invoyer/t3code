@@ -83,14 +83,29 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
     parents: threadParents(thread),
   });
   yield* onQueryPlaced({ threadId: thread.id, accountId: placement.accountId });
+  const onMain = placement.login === null && placement.token === null;
+  // Main and every login, by account id: with Main alone there is no other Chrome to mix up.
+  const signedInAs = onMain && placement.needs.chrome ? yield* router.value.signedInAs() : {};
+  const mainEmail =
+    Object.keys(signedInAs).length > 1 ? (signedInAs[placement.accountId] ?? null) : null;
   const options = yield* harnessQueryOptions(base, {
     token: placement.token,
     mainSession: isMainSession(thread),
     chrome: placement.needs.chrome,
     shell: router.value.agentShell,
     hostEnvironment,
+    login: placement.login,
+    mainEmail,
   });
   return pinsPlan(thread) ? withPlanReminder(options) : options;
+});
+
+/** Whether a thread's live session may take another turn on the account it was started on. */
+export const harnessSessionHolds = Effect.fn("HarnessAccounts.sessionHolds")(function* (
+  threadId: string,
+) {
+  const router = yield* Effect.serviceOption(AccountRouter);
+  return Option.isNone(router) || (yield* router.value.mayGoOn(threadId));
 });
 
 /** The gate; in Harness mode a session without it is refused instead of running ungated. */

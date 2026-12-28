@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import type { HarnessPushSettings } from "@t3tools/contracts/settings";
+import type { HarnessPushSettings, QuitConfirmationMode } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 
@@ -16,6 +16,7 @@ import {
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { isElectron } from "~/env";
 import {
   getClientSettings,
   updateClientSettings,
@@ -23,7 +24,7 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
@@ -686,6 +687,41 @@ function PhoneAlertsSection() {
   );
 }
 
+function QuitShortcutRow() {
+  const gt = useGT();
+  const confirmQuit = usePrimarySettings((settings) => settings.confirmQuit);
+  const shortcut = isMacPlatform(navigator.platform) ? "⌘Q" : "Ctrl+Q";
+  const notes: Record<QuitConfirmationMode, string> = {
+    "double-click": gt`Press ${{ shortcut }} twice, quickly, to quit.`,
+    hold: gt`Hold ${{ shortcut }} for about a second to quit.`,
+    direct: gt`One press of ${{ shortcut }} quits.`,
+  };
+  return (
+    <Row label={gt`Quit shortcut`} note={notes[confirmQuit]} wraps>
+      <ToggleGroup
+        aria-label={gt`Quit shortcut`}
+        value={[confirmQuit]}
+        onValueChange={(next) => {
+          const value = next[0];
+          if (value === "double-click" || value === "hold" || value === "direct") {
+            void updateClientSettings({ confirmQuit: value });
+          }
+        }}
+      >
+        <Toggle value="double-click">
+          <T>Press twice</T>
+        </Toggle>
+        <Toggle value="hold">
+          <T>Hold</T>
+        </Toggle>
+        <Toggle value="direct">
+          <T>At once</T>
+        </Toggle>
+      </ToggleGroup>
+    </Row>
+  );
+}
+
 function AppearanceSection() {
   const gt = useGT();
   const { appearanceMode } = useTheme();
@@ -732,6 +768,7 @@ function AppearanceSection() {
           </Toggle>
         </ToggleGroup>
       </Row>
+      {isElectron ? <QuitShortcutRow /> : null}
     </Section>
   );
 }

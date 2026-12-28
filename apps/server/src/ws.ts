@@ -348,6 +348,7 @@ import { harnessWaitingRpcHandlers } from "./harness/waiting/rpcHandlers.ts";
 import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
 import type { NightQueue } from "./harness/scheduled/NightQueue.ts";
 import type { SealedTasks } from "./harness/scheduled/SealedTasks.ts";
+import type { AccountLogins } from "./harness/accounts/AccountLogins.ts";
 import type { NextSteps } from "./harness/steps/NextSteps.ts";
 import type { TicketService } from "./harness/tickets/TicketService.ts";
 import type { HarnessRuns } from "./harness/runs/HarnessRuns.ts";
@@ -5264,6 +5265,7 @@ export const layer = Layer.unwrap(
       | HarnessRuns
       | UnitMerges
       | NextSteps
+      | AccountLogins
     >();
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(

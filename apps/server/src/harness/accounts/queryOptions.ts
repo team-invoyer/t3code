@@ -1,4 +1,4 @@
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -8,7 +8,12 @@ import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCc
 
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
-import { assertSharedHomeQuery, buildAccountEnvironment, SERVER_ONLY_ENV } from "./sharedHome.ts";
+import {
+  assertSharedHomeQuery,
+  buildAccountEnvironment,
+  LOGIN_SHELL_MARK,
+  SERVER_ONLY_ENV,
+} from "./sharedHome.ts";
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
 
@@ -52,8 +57,33 @@ const nativeHostFolders = (home: string) => [
   `${home}/.harness/run`,
 ];
 
+const loginFolders = (home: string) => `${home}/.claude-logins`;
+/** Who a login is signed in as, its sign-in when the Keychain refused it, and copies of both. */
+const LOGIN_SECRETS = [".credentials.json", ".claude.json*", "backups"] as const;
+
+/**
+ * Keeps every session's tools off what is a login's own in its folder; deny rules hold in bypass
+ * mode too. Not the whole folder: the rest are links every chat can reach anyway, and the CLI
+ * keeps a login's memory and tool results below it. `Edit` covers Write; `//` starts a full path.
+ */
+const loginFileRules = (home: string): ReadonlyArray<string> => {
+  const own = `/${loginFolders(home)}/*/.claude`;
+  const secrets = LOGIN_SECRETS.map((name) => (name === "backups" ? "backups/**" : name));
+  return [
+    ...secrets.flatMap((name) => [`Read(${own}/${name})`, `Edit(${own}/${name})`]),
+    `Edit(${own}/chrome/**)`,
+    `Edit(${own}/CLAUDE.md)`,
+  ];
+};
+
 const SHELL_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin"] as const;
-const unsetLine = `unset ${SERVER_ONLY_ENV.join(" ")}\n`;
+/**
+ * One profile serves every account. Without its own folder an extra login's `claude` would fall
+ * back to Main, so there it gets one that cannot exist: "Not logged in", and no account is used.
+ */
+const dropLines =
+  `unset ${SERVER_ONLY_ENV.join(" ")}\n` +
+  `if [ -n "$${LOGIN_SHELL_MARK}" ]; then export CLAUDE_CONFIG_DIR=/var/empty/resolver-extra-login; fi\n`;
 
 export interface AgentShell {
   /** ZDOTDIR for the agent's zsh: each file reads the owner's own, then drops server-only keys. */
@@ -77,13 +107,30 @@ export const writeAgentShell = Effect.fn("HarnessAccounts.writeAgentShell")(func
     const own = shellQuote(path.join(input.home, name));
     yield* fileSystem.writeFileString(
       path.join(zdotdir, name),
-      `[ -r ${own} ] && . ${own}\n${unsetLine}`,
+      `[ -r ${own} ] && . ${own}\n${dropLines}`,
     );
   }
   const envFile = path.join(input.dir, "session-env.sh");
-  yield* fileSystem.writeFileString(envFile, unsetLine);
+  yield* fileSystem.writeFileString(envFile, dropLines);
   return { zdotdir, envFile } satisfies AgentShell;
 });
+
+/** What a session on an extra login needs; Main and token accounts have none. */
+export interface LoginLaunch {
+  /** Its Claude folder, verified for this start. */
+  readonly configDir: string;
+  readonly label: string;
+  readonly email: string;
+  /** The owner's own servers, which the login's folder does not have. */
+  readonly mcpServers: Record<string, McpServerConfig>;
+}
+
+const chromeRules = (label: string, email: string) =>
+  ` Chrome for this chat is the window signed in as ${email}. ` +
+  "If the Chrome tools say the extension is not connected, tell the owner exactly: " +
+  `"Chrome for ${label} is not connected. Open the ${label} Chrome window and sign the Claude extension in as ${email}." ` +
+  "Do not try another browser.";
+const NO_CLAUDE_COMMAND = " The `claude` command does not work in this chat's shell.";
 
 export type HarnessQueryFields = Pick<
   Options,
@@ -141,10 +188,9 @@ const withCcdMcpServers = (servers: Options["mcpServers"]): Options["mcpServers"
 };
 
 /**
- * Turns T3's query options into a Harness session on the shared ~/.claude: the account's env,
- * the owner's user settings, bypass mode (the gate decides), Chrome only for a ticket's main
- * session, the session rules and no worktree tools. Fails when the result would run without
- * the owner's hooks or carry a server-only secret.
+ * Turns T3's query options into a Harness session: the account's env, the owner's user settings,
+ * bypass mode (the gate decides), Chrome only for a ticket's main session, and the session rules.
+ * Fails when the result would run without the owner's hooks or carry a server-only secret.
  */
 export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOptions")(function* <
   O extends HarnessQueryFields,
@@ -159,11 +205,17 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     readonly shell: AgentShell;
     /** Used when T3 set no env: the SDK would hand the agent the server's own process.env. */
     readonly hostEnvironment: Record<string, string | undefined>;
+    /** Required, so that a forgotten login never means Main. */
+    readonly login: LoginLaunch | null;
+    /** Who Main is signed in as, for a chat on Main while logins have a Chrome of their own. */
+    readonly mainEmail?: string | null;
   },
 ) {
+  const { login } = input;
   const env = yield* buildAccountEnvironment({
     token: input.token,
     base: { ...(base.env ?? input.hostEnvironment) },
+    configDir: login?.configDir ?? null,
   });
   // Units and night runs never start Chrome, whatever T3 inferred for the machine.
   if (!input.chrome) delete env.CLAUDE_CODE_ENABLE_CFC;
@@ -171,6 +223,16 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   env.CLAUDE_ENV_FILE = input.shell.envFile;
   const home = yield* HostProcess.HomeDirectory;
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
+  // The owner's servers first, so none of them takes the place of one of the app's.
+  const mcpServers = login === null ? base.mcpServers : { ...login.mcpServers, ...base.mcpServers };
+  const rules = input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES;
+  const chromeRule = !input.chrome
+    ? ""
+    : login !== null
+      ? chromeRules(login.label, login.email) + NO_CLAUDE_COMMAND
+      : input.mainEmail
+        ? chromeRules("Main", input.mainEmail)
+        : "";
   const options: O & { readonly env: Record<string, string | undefined> } = {
     ...base,
     env,
@@ -178,11 +240,8 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     permissionMode: "bypassPermissions",
     allowDangerouslySkipPermissions: true,
     extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
-    systemPrompt: appendRules(
-      base.systemPrompt,
-      input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES,
-    ),
-    ...(base.mcpServers === undefined ? {} : { mcpServers: withCcdMcpServers(base.mcpServers) }),
+    systemPrompt: appendRules(base.systemPrompt, rules + chromeRule),
+    ...(mcpServers === undefined ? {} : { mcpServers: withCcdMcpServers(mcpServers) }),
     ...(base.allowedTools === undefined
       ? {}
       : {
@@ -195,11 +254,19 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
       filesystem: {
         ...base.sandbox?.filesystem,
         denyRead: [
-          ...new Set([...(base.sandbox?.filesystem?.denyRead ?? []), ...nativeHostFolders(home)]),
+          ...new Set([
+            ...(base.sandbox?.filesystem?.denyRead ?? []),
+            ...nativeHostFolders(home),
+            ...LOGIN_SECRETS.map((name) => `${loginFolders(home)}/*/.claude/${name}`),
+          ]),
         ],
         // No agent command may replace the server's socket there with its own.
         denyWrite: [
-          ...new Set([...(base.sandbox?.filesystem?.denyWrite ?? []), `${home}/.harness/run`]),
+          ...new Set([
+            ...(base.sandbox?.filesystem?.denyWrite ?? []),
+            `${home}/.harness/run`,
+            loginFolders(home),
+          ]),
         ],
       },
     },
@@ -208,9 +275,10 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
         ...(base.disallowedTools ?? []),
         ...DISALLOWED_TOOLS,
         ...(input.mainSession ? MAIN_SESSION_DISALLOWED_TOOLS : []),
+        ...loginFileRules(home),
       ]),
     ],
   };
-  yield* assertSharedHomeQuery(options);
+  yield* assertSharedHomeQuery(options, login?.configDir ?? null);
   return options;
 });

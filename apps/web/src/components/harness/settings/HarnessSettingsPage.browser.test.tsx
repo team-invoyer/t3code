@@ -150,6 +150,12 @@ describe("Resolver settings", () => {
       </HarnessSettingsClientContext.Provider>,
     );
 
+  it("a browser, which the quit shortcut does not reach, does not offer it", async () => {
+    await using _screen = await renderPage();
+    await expect.element(page.getByRole("group", { name: "Time format" })).toBeVisible();
+    expect(page.getByText("Quit shortcut").query()).toBeNull();
+  });
+
   /** A browser whose notification question stays open until `answer`; "default" dismisses it. */
   function fakeBrowser(
     permission: NotificationPermission,

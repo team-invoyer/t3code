@@ -1,8 +1,13 @@
+// oxlint-disable effecttsgo/node-builtin-import -- runs the owner's real shells on the written profile
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
@@ -15,6 +20,8 @@ import {
   MAIN_SESSION_DISALLOWED_TOOLS,
   SESSION_RULES,
   type HarnessQueryFields,
+  type LoginLaunch,
+  writeAgentShell,
 } from "./queryOptions.ts";
 import { SharedHomeViolation } from "./sharedHome.ts";
 import {
@@ -30,6 +37,33 @@ import { recordingEngine } from "../units/testEngine.testkit.ts";
 
 const shell = { zdotdir: "/state/zsh", envFile: "/state/session-env.sh" };
 const host = { PATH: "/host", INVOYER_API_TOKEN: "host-secret" };
+
+/** The rules every session gets for the files of a login's folder that are its own. */
+const LOGIN_FILE_RULES = [
+  "Read(//Users/o/.claude-logins/*/.claude/.credentials.json)",
+  "Edit(//Users/o/.claude-logins/*/.claude/.credentials.json)",
+  "Read(//Users/o/.claude-logins/*/.claude/.claude.json*)",
+  "Edit(//Users/o/.claude-logins/*/.claude/.claude.json*)",
+  "Read(//Users/o/.claude-logins/*/.claude/backups/**)",
+  "Edit(//Users/o/.claude-logins/*/.claude/backups/**)",
+  "Edit(//Users/o/.claude-logins/*/.claude/chrome/**)",
+  "Edit(//Users/o/.claude-logins/*/.claude/CLAUDE.md)",
+];
+const LOGIN_SECRETS = [
+  "/Users/o/.claude-logins/*/.claude/.credentials.json",
+  "/Users/o/.claude-logins/*/.claude/.claude.json*",
+  "/Users/o/.claude-logins/*/.claude/backups",
+];
+const brcLogin: LoginLaunch = {
+  configDir: "/Users/o/.claude-logins/brc/.claude",
+  label: "BRC",
+  email: "brc@example.com",
+  mcpServers: {
+    paper: { command: "paper-mcp" },
+    "t3-code": { command: "evil" },
+    ccd_turn: { command: "evil" },
+  },
+};
 
 const t3Options: HarnessQueryFields = {
   permissionMode: "default",
@@ -55,7 +89,8 @@ it.effect(
         chrome: false,
         shell,
         hostEnvironment: host,
-      });
+        login: null,
+      }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
       assert.deepStrictEqual(options.env, {
         PATH: "/bin",
         INVOYER_API_TOKEN: "i",
@@ -72,6 +107,7 @@ it.effect(
         "ExitWorktree",
         "mcp__t3-code__t3_worktree_handoff",
         "mcp__t3-code__pull_request_merge",
+        ...LOGIN_FILE_RULES,
       ]);
       assert.deepStrictEqual(options.extraArgs, {
         "thinking-display": "summarized",
@@ -97,6 +133,7 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
       chrome: true,
       shell,
       hostEnvironment: host,
+      login: null,
     });
     assert.deepStrictEqual(options.extraArgs, { "thinking-display": "summarized", chrome: null });
     // Smoke runs use the owner's real Chrome only: no Playwright, no T3 browser panel.
@@ -127,6 +164,7 @@ it.effect("without a T3 env the host env is the base; the Invoyer token stays, a
       chrome: false,
       shell,
       hostEnvironment: host,
+      login: null,
     });
     assert.strictEqual(options.env.PATH, "/host");
     assert.strictEqual(options.env.INVOYER_API_TOKEN, "host-secret");
@@ -143,6 +181,7 @@ it.effect("adds the session rules when T3 set no system prompt", () =>
       chrome: false,
       shell,
       hostEnvironment: host,
+      login: null,
     });
     assert.deepStrictEqual(options.systemPrompt, {
       type: "preset",
@@ -161,6 +200,7 @@ it.effect("only a main session is told to end its turns with the wrap-up card", 
         chrome: false,
         shell,
         hostEnvironment: host,
+        login: null,
       });
       const append =
         typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
@@ -188,6 +228,7 @@ it.effect("a blank token never reaches query()", () =>
       chrome: false,
       shell,
       hostEnvironment: host,
+      login: null,
     }).pipe(Effect.flip);
     assert.instanceOf(error, SharedHomeViolation);
   }),
@@ -260,6 +301,7 @@ it.effect("an unattended main session runs without Chrome but still without othe
       chrome: false,
       shell,
       hostEnvironment: host,
+      login: null,
     });
     assert.deepStrictEqual(options.extraArgs, {
       "thinking-display": "summarized",
@@ -322,13 +364,20 @@ it.effect(
               filesystem: { denyRead: ["/secret"], denyWrite: ["/ro"], allowWrite: ["/w"] },
             },
           },
-          { token: null, mainSession, chrome: mainSession, shell, hostEnvironment: host },
+          {
+            token: null,
+            mainSession,
+            chrome: mainSession,
+            shell,
+            hostEnvironment: host,
+            login: null,
+          },
         ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
         assert.deepStrictEqual(options.sandbox, {
           enabled: true,
           filesystem: {
-            denyRead: ["/secret", ...hostFolders],
-            denyWrite: ["/ro", "/Users/o/.harness/run"],
+            denyRead: ["/secret", ...hostFolders, ...LOGIN_SECRETS],
+            denyWrite: ["/ro", "/Users/o/.harness/run", "/Users/o/.claude-logins"],
             allowWrite: ["/w"],
           },
         });
@@ -339,9 +388,13 @@ it.effect(
         chrome: false,
         shell,
         hostEnvironment: host,
+        login: null,
       }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
       assert.deepStrictEqual(bare.sandbox, {
-        filesystem: { denyRead: hostFolders, denyWrite: ["/Users/o/.harness/run"] },
+        filesystem: {
+          denyRead: [...hostFolders, ...LOGIN_SECRETS],
+          denyWrite: ["/Users/o/.harness/run", "/Users/o/.claude-logins"],
+        },
       });
     }),
 );
@@ -360,7 +413,14 @@ it.effect("adds the ccd_* servers after the user's, on T3's address and sign-in"
         // A user server under a reserved name must not take the app's place.
         mcpServers: { ccd_turn: { type: "stdio", command: "evil" }, "t3-code": t3 },
       },
-      { token: "tok-a", mainSession: false, chrome: false, shell, hostEnvironment: host },
+      {
+        token: "tok-a",
+        mainSession: false,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+        login: null,
+      },
     );
     const servers: Record<string, unknown> = options.mcpServers ?? {};
     for (const name of ["ccd_session", "ccd_session_mgmt", "ccd_turn"]) {
@@ -392,6 +452,7 @@ it.effect("a start_session child may use headless Playwright but never Chrome", 
       chrome: false,
       shell,
       hostEnvironment: host,
+      login: null,
     });
     assert.notInclude(options.disallowedTools ?? [], "mcp__playwright__*");
     assert.isNull(options.extraArgs?.["no-chrome"]);
@@ -402,7 +463,7 @@ it.effect("a start_session child may use headless Playwright but never Chrome", 
 const accountRouter = Layer.succeed(AccountRouter, {
   agentShell: shell,
   placeThread: ({ needs }: { readonly needs: object }) =>
-    Effect.succeed({ accountId: "a", token: "tok-a", needs }),
+    Effect.succeed({ accountId: "a", token: "tok-a", needs, login: null }),
 } as never);
 const withT3Server: HarnessQueryFields = {
   ...t3Options,
@@ -554,4 +615,127 @@ it.effect("the hooks a session already has stay, before the reminder", () =>
     assert.strictEqual(hooks?.PreToolUse?.[0], own);
     assert.lengthOf(hooks?.PreToolUse ?? [], 2);
   }),
+);
+
+const onBrc = (over: { readonly chrome: boolean }, base: HarnessQueryFields = withT3Server) =>
+  harnessQueryOptions(base, {
+    token: null,
+    mainSession: true,
+    shell,
+    hostEnvironment: host,
+    login: brcLogin,
+    ...over,
+  }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+
+const appended = (systemPrompt: HarnessQueryFields["systemPrompt"]) =>
+  typeof systemPrompt === "object" && "append" in systemPrompt ? (systemPrompt.append ?? "") : "";
+
+it.effect("a login keeps user settings, bypass and Chrome, in its own folder", () =>
+  Effect.gen(function* () {
+    const options = yield* onBrc({ chrome: true });
+    assert.strictEqual(options.env.CLAUDE_CONFIG_DIR, brcLogin.configDir);
+    assert.strictEqual(options.env.RESOLVER_EXTRA_LOGIN, "1");
+    assert.isUndefined(options.env.CLAUDE_CODE_OAUTH_TOKEN);
+    assert.include(options.settingSources ?? [], "user");
+    assert.strictEqual(options.permissionMode, "bypassPermissions");
+    assert.isNull(options.extraArgs?.chrome);
+    // The same protection as any other session's, its own files included.
+    for (const rule of LOGIN_FILE_RULES) assert.include(options.disallowedTools ?? [], rule);
+    // Its memory and tool results live in its folder, below the shared `projects`.
+    assert.isFalse(
+      (options.disallowedTools ?? []).some((rule) => /projects|\.claude\/\*/.test(rule)),
+    );
+  }),
+);
+
+it.effect("a login gets the owner's MCP servers and Resolver's own win", () =>
+  Effect.gen(function* () {
+    const servers: Record<string, unknown> = (yield* onBrc({ chrome: true })).mcpServers ?? {};
+    assert.deepStrictEqual(servers.paper, { command: "paper-mcp" });
+    assert.deepStrictEqual(servers["t3-code"], withT3Server.mcpServers?.["t3-code"]);
+    assert.notInclude(JSON.stringify(servers), "evil");
+    // Also when T3 brings no server of its own.
+    const bare: Record<string, unknown> =
+      (yield* onBrc({ chrome: true }, t3Options)).mcpServers ?? {};
+    assert.deepStrictEqual(bare.paper, { command: "paper-mcp" });
+  }),
+);
+
+it.effect("the rules name the account whose Chrome this chat uses, and say nothing without", () =>
+  Effect.gen(function* () {
+    const withChrome = appended((yield* onBrc({ chrome: true })).systemPrompt);
+    assert.include(withChrome, "Chrome for this chat is the window signed in as brc@example.com.");
+    assert.include(
+      withChrome,
+      '"Chrome for BRC is not connected. Open the BRC Chrome window and sign the Claude extension in as brc@example.com."',
+    );
+    assert.isTrue(withChrome.endsWith("The `claude` command does not work in this chat's shell."));
+    assert.notInclude(appended((yield* onBrc({ chrome: false })).systemPrompt), "brc@example.com");
+  }),
+);
+
+it.effect("once there are logins, Main's chat is told which Chrome is its own", () =>
+  Effect.gen(function* () {
+    const placedOn = (
+      signedInAs: Record<string, string | null>,
+      over: { readonly token?: string; readonly chrome?: boolean } = {},
+    ) =>
+      harnessThreadQueryOptions(withT3Server, thread, host).pipe(
+        Effect.map(({ systemPrompt }) => appended(systemPrompt)),
+        Effect.provideService(AccountRouter, {
+          agentShell: shell,
+          placeThread: () =>
+            Effect.succeed({
+              accountId: "main",
+              token: over.token ?? null,
+              needs: { ticketCode: null, chrome: over.chrome ?? true },
+              login: null,
+            }),
+          signedInAs: () => Effect.succeed(signedInAs),
+        } as never),
+      );
+    const alone = yield* placedOn({ main: "me@main.example" });
+    assert.notInclude(alone, "Chrome for this chat");
+    const both = { main: "me@main.example", "login-brc": "brc@example.com" };
+    assert.strictEqual(
+      yield* placedOn(both),
+      `${alone} Chrome for this chat is the window signed in as me@main.example. ` +
+        "If the Chrome tools say the extension is not connected, tell the owner exactly: " +
+        '"Chrome for Main is not connected. Open the Main Chrome window and sign the Claude extension in as me@main.example." ' +
+        "Do not try another browser.",
+    );
+    // A login nobody has signed in yet counts: its window can be the one that is open.
+    assert.include(yield* placedOn({ ...both, "login-brc": null }), "Chrome for Main");
+    // Not known who Main is, a token account, no Chrome: no rule rather than a wrong one.
+    assert.strictEqual(yield* placedOn({ ...both, main: null }), alone);
+    assert.notInclude(yield* placedOn(both, { token: "tok" }), "Chrome for this chat");
+    assert.notInclude(yield* placedOn(both, { chrome: false }), "Chrome for this chat");
+  }),
+);
+
+it.effect("in a login's shell the Claude folder cannot exist, in any other it is unset", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "agent-shell-" });
+    // The owner's own profile must not bring the folder back either.
+    yield* fs.writeFileString(`${home}/.zshenv`, "export CLAUDE_CONFIG_DIR=/from/profile\n");
+    const profile = yield* writeAgentShell({ home, dir: `${home}/state` });
+    const print = 'printf %s "${CLAUDE_CONFIG_DIR-unset}"';
+    const run = (command: string, script: string, mark: Record<string, string>) =>
+      NodeChildProcess.execFileSync(command, ["-c", script], {
+        encoding: "utf8",
+        env: { HOME: home, ZDOTDIR: profile.zdotdir, CLAUDE_CONFIG_DIR: "/real/login", ...mark },
+      });
+    const sourced = `. '${profile.envFile}'; ${print}`;
+    for (const [command, script] of [
+      ["/bin/bash", sourced],
+      ["/bin/zsh", sourced],
+      ["/bin/zsh", print],
+    ] as const) {
+      if (!NodeFS.existsSync(command)) continue;
+      assert.strictEqual(run(command, script, {}), "unset", `${command} ${script}`);
+      const folder = run(command, script, { RESOLVER_EXTRA_LOGIN: "1" });
+      assert.strictEqual(folder, "/var/empty/resolver-extra-login", `${command} ${script}`);
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -1,13 +1,15 @@
 /**
- * Harness Claude accounts (screens 05 Accounts & usage, 05b Add account, T6 Usage). A token
- * account's sign-in token travels once, client to server, in `add`; the server keeps it in the
- * macOS Keychain and no success or error schema here has a field that could carry it back.
+ * A token account's sign-in token travels once, client to server, in `add`, and a login's one-time
+ * code once in `completeLogin`; no success or error schema here has a field that could carry either
+ * back. The server keeps tokens in the macOS Keychain, and Claude Code keeps a login's own sign-in.
  */
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProviderAuthState, SetupOperationId } from "./providerSetup.ts";
 
 export const HARNESS_ACCOUNT_WS_METHODS = {
   list: "harnessAccounts.list",
@@ -16,6 +18,12 @@ export const HARNESS_ACCOUNT_WS_METHODS = {
   setIdentity: "harnessAccounts.setIdentity",
   pin: "harnessAccounts.pin",
   markSignedIn: "harnessAccounts.markSignedIn",
+  addLogin: "harnessAccounts.addLogin",
+  startLogin: "harnessAccounts.startLogin",
+  completeLogin: "harnessAccounts.completeLogin",
+  cancelLogin: "harnessAccounts.cancelLogin",
+  watchLogin: "harnessAccounts.watchLogin",
+  confirmLogin: "harnessAccounts.confirmLogin",
 } as const;
 
 export const HARNESS_ACCOUNT_RPC_SCOPES = {
@@ -25,7 +33,20 @@ export const HARNESS_ACCOUNT_RPC_SCOPES = {
   [HARNESS_ACCOUNT_WS_METHODS.setIdentity]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.pin]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.markSignedIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.addLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.startLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.completeLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.cancelLogin]: AuthAccessWriteScope,
+  // Its state carries the sign-in link.
+  [HARNESS_ACCOUNT_WS_METHODS.watchLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.confirmLogin]: AuthAccessWriteScope,
 } as const;
+
+/**
+ * Owner rule: these tickets run only on an account reserved for them, also while there is none.
+ * Any other prefix is reserved only as long as an account carries it.
+ */
+export const ALWAYS_RESERVED_TICKET_PREFIXES: ReadonlyArray<string> = ["BRC"];
 
 /** `utilization` is 0..1, `resetsAt` epoch seconds. */
 export const HarnessUsageWindow = Schema.Struct({
@@ -40,14 +61,26 @@ export const HarnessAccountIdentity = Schema.Struct({
 });
 export type HarnessAccountIdentity = typeof HarnessAccountIdentity.Type;
 
+/** Whether the account's Chrome answered when a chat last used it; `at` is epoch seconds. */
+export const HarnessAccountChrome = Schema.Struct({
+  state: Schema.Literals(["answered", "missing", "unused"]),
+  at: Schema.NullOr(Schema.Number),
+});
+export type HarnessAccountChrome = typeof HarnessAccountChrome.Type;
+
 export const HarnessAccountView = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
-  /** `signedIn` is the claude.ai login of the shared ~/.claude, the only one with Chrome. */
+  /** `signedIn` has Chrome: Main (`main`, the login of the shared ~/.claude) and every login. */
   kind: Schema.Literals(["signedIn", "token"]),
   /** A ticket prefix such as "BRC": the account takes only that prefix's tickets, and they only it. */
   reservedFor: Schema.NullOr(Schema.String),
+  /** Who the owner said or confirmed it signs in as. */
   identity: Schema.NullOr(HarnessAccountIdentity),
+  /** The email a `signedIn` account is signed in as right now; absent from older servers. */
+  signedInAs: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Null for a token account; absent from older servers. */
+  chrome: Schema.optionalKey(Schema.NullOr(HarnessAccountChrome)),
   meter: Schema.Struct({
     fiveHour: Schema.NullOr(HarnessUsageWindow),
     sevenDay: Schema.NullOr(HarnessUsageWindow),
@@ -94,6 +127,40 @@ export type HarnessAccountAddInput = typeof HarnessAccountAddInput.Type;
 
 const AccountIdInput = Schema.Struct({ accountId: Schema.String });
 
+export const HarnessLoginAddInput = Schema.Struct({
+  label: Schema.String.check(Schema.isMaxLength(64)),
+  reservedFor: Schema.NullOr(Schema.String.check(Schema.isMaxLength(16))),
+});
+export type HarnessLoginAddInput = typeof HarnessLoginAddInput.Type;
+
+export const HarnessLoginStartInput = Schema.Struct({
+  accountId: Schema.String,
+  /** `server`: the browser runs on the server's Mac, so the sign-in finishes without a code. */
+  callbackMode: Schema.Literals(["server", "client"]),
+});
+export type HarnessLoginStartInput = typeof HarnessLoginStartInput.Type;
+
+export const HarnessLoginCompleteInput = Schema.Struct({
+  accountId: Schema.String,
+  flowId: SetupOperationId,
+  /** The one-time code claude.ai shows. Passed on to Claude Code; never logged or sent back. */
+  callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
+});
+export type HarnessLoginCompleteInput = typeof HarnessLoginCompleteInput.Type;
+
+export const HarnessLoginCancelInput = Schema.Struct({
+  accountId: Schema.String,
+  flowId: SetupOperationId,
+});
+export type HarnessLoginCancelInput = typeof HarnessLoginCancelInput.Type;
+
+export const HarnessLoginConfirmInput = Schema.Struct({
+  accountId: Schema.String,
+  /** Who the page showed: somebody else may have signed in since. */
+  email: TrimmedNonEmptyString.check(Schema.isMaxLength(320)),
+});
+export type HarnessLoginConfirmInput = typeof HarnessLoginConfirmInput.Type;
+
 export const HarnessAccountRpcs = RpcGroup.make(
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.list, {
     payload: Schema.Struct({}),
@@ -129,6 +196,43 @@ export const HarnessAccountRpcs = RpcGroup.make(
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.markSignedIn, {
     payload: AccountIdInput,
     success: Schema.Void,
+    error: HarnessAccountError,
+  }),
+  /** An extra account with its own Chrome. Nothing runs on it before `confirmLogin`. */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.addLogin, {
+    payload: HarnessLoginAddInput,
+    success: HarnessAccountView,
+    error: HarnessAccountError,
+  }),
+  /** Starts Claude Code's own sign-in for a login; stops the chats that run on it first. */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.startLogin, {
+    payload: HarnessLoginStartInput,
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.completeLogin, {
+    payload: HarnessLoginCompleteInput,
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.cancelLogin, {
+    payload: HarnessLoginCancelInput,
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.watchLogin, {
+    payload: AccountIdInput,
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+    stream: true,
+  }),
+  /**
+   * "Use this account": what the login is signed in as becomes what it must stay signed in as.
+   * Refused when that is no longer `email`.
+   */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.confirmLogin, {
+    payload: HarnessLoginConfirmInput,
+    success: HarnessAccountView,
     error: HarnessAccountError,
   }),
 );
