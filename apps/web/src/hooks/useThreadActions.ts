@@ -38,7 +38,6 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
-import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
   readArchivedProjects,
@@ -428,7 +427,6 @@ export function useThreadActions() {
   const clearTerminalUiState = useTerminalUiStateStore((state) => state.clearTerminalUiState);
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);
   const router = useRouter();
-  const handleNewThread = useNewThreadHandler();
 
   const resolveThreadTarget = (target: ScopedThreadRef) => {
     const thread = readThreadShell(target);
@@ -486,7 +484,7 @@ export function useThreadActions() {
     }
 
     const currentRouteThreadRef = getCurrentRouteThreadRef();
-    const shouldNavigateToDraft =
+    const wasOpen =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
     let navigatedDuringArchive = false;
@@ -514,13 +512,13 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      undo: () => unarchiveThread(threadRef, { navigate: wasOpen }),
       failureTitle: msg("Failed to undo archive"),
     });
 
-    if (shouldNavigateToDraft && !navigatedDuringArchive) {
+    if (wasOpen && !navigatedDuringArchive) {
       const navigationResult = await settlePromise(() =>
-        handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
+        router.navigate({ to: "/today", replace: true }),
       );
       if (navigationResult._tag === "Failure") {
         return navigationResult;
