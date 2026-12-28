@@ -46,6 +46,8 @@ const CHILD_B = ThreadId.make("thread-child-b");
 const STRANGER = ThreadId.make("thread-stranger");
 const ASKING = ThreadId.make("thread-child-asking");
 const IN_MY_FOLDER = ThreadId.make("thread-child-in-my-folder");
+const NO_BRANCH = ThreadId.make("thread-no-branch");
+const CHILD_NO_BRANCH = ThreadId.make("thread-child-no-branch");
 
 const shell = (
   id: ThreadId,
@@ -91,6 +93,12 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
   }),
   [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/INVR-595-2-u1" }),
   [STRANGER]: shell(STRANGER),
+  [NO_BRANCH]: shell(NO_BRANCH, { code: "INVR-595" }),
+  [CHILD_NO_BRANCH]: shell(CHILD_NO_BRANCH, {
+    parent: NO_BRANCH,
+    working: false,
+    worktreePath: "/wt/d",
+  }),
   [ASKING]: shell(ASKING, { parent: COORD, working: false, asking: true, worktreePath: "/wt/c" }),
   [IN_MY_FOLDER]: shell(IN_MY_FOLDER, {
     parent: COORD,
@@ -100,6 +108,7 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
 };
 const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = {
   [COORD]: [CHILD_A, CHILD_B, ASKING, IN_MY_FOLDER],
+  [NO_BRANCH]: [CHILD_NO_BRANCH],
 };
 
 const scopeFor = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
@@ -472,6 +481,20 @@ describe("ccd_session", () => {
     }),
   );
 
+  it.effect("a coordinator without a branch has to name the one to cut from", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true, several: ["api"] });
+      const start = (params: object) =>
+        call("session", "start_session", { prompt: "x", cwd: "api", ...params }, NO_BRANCH);
+      assert.strictEqual(
+        refusal(yield* start({})),
+        "Your chat has no branch to cut from. Name one with source_branch.",
+      );
+      yield* start({ source_branch: "feature/INVR-595-2" });
+      assert.lengthOf(seen.delegated, 1);
+    }),
+  );
+
   it.effect("a session that shares the folder needs no cwd, and is told of the one it gets", () =>
     Effect.gen(function* () {
       const shared = { prompt: "Read only.", use_worktree: false };
@@ -654,6 +677,14 @@ describe("ccd_session_mgmt", () => {
         assert.deepStrictEqual(seen.removed, [`folder of ${CHILD_A}`]);
         assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
       }
+      const { call } = yield* makeCcd(several);
+      const unnamed = yield* call(
+        "mgmt",
+        "archive_session",
+        { session_id: CHILD_NO_BRANCH },
+        NO_BRANCH,
+      );
+      assert.strictEqual(unnamed.note, "Its worktree was removed.");
     }),
   );
 

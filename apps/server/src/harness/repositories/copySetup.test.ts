@@ -123,6 +123,13 @@ describe("prepareCopy", () => {
           "vendor comes from the main folder, but composer.lock differs. Run composer install in the copy.";
         const input = { mainFolder: main, from: main, copy };
         assert.deepStrictEqual(yield* CopySetup.prepareCopy(input), [note]);
+        // A sub-session's comes from the ticket's copy, and the note does not claim otherwise.
+        const unit = yield* worktree("unit");
+        yield* commit(unit, "composer.lock", "three\n");
+        assert.deepStrictEqual(
+          yield* CopySetup.prepareCopy({ mainFolder: main, from: copy, copy: unit }),
+          ["vendor was copied, but composer.lock differs. Run composer install in the copy."],
+        );
         // Nothing was cloned this time, so there is nothing to say about it.
         assert.deepStrictEqual(yield* CopySetup.prepareCopy(input), []);
       }),

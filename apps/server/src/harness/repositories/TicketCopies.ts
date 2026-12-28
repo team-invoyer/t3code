@@ -596,17 +596,16 @@ export const tidyArchived = Effect.fn("TicketCopies.tidyArchived")(function* (
   const { parentThreadId } = thread.lineage;
   if (thread.worktreePath === null) return;
   const threads = yield* ThreadManagementService;
-  if (parentThreadId !== null) {
-    const parent = yield* threads.getThreadShell(parentThreadId);
-    if (parent?.worktreePath !== thread.worktreePath) return;
-  }
+  const parent = parentThreadId === null ? null : yield* threads.getThreadShell(parentThreadId);
+  if (parentThreadId !== null && parent?.worktreePath !== thread.worktreePath) return;
   const { removed, reasons } = yield* (yield* TicketCopies).tidy(thread.id);
   const notices = yield* OwnerNotices;
   const topic = `ticket-folder:${thread.worktreePath}`;
   if (removed) return yield* notices.withdraw(topic);
   if (reasons.length === 0) return;
   const shell = yield* threads.getThreadShell(thread.id);
-  const ticket = (shell === null ? null : ticketCodeOf(shell)) ?? "the ticket";
+  const codeOf = (chat: typeof shell) => (chat === null ? null : ticketCodeOf(chat));
+  const ticket = codeOf(shell) ?? codeOf(parent) ?? "the ticket";
   yield* notices.put({
     topic,
     title: `${ticket}: its folder stays`,

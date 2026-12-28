@@ -44,7 +44,10 @@ const ticketFolderRule = (
   if (ownCopies.length > 0) {
     const on = input.branch === null ? "" : `, on the branch ${input.branch}`;
     const copies = ownCopies.map((name) => `Your copy of ${name} is ./${name}${on}.`);
-    return `${copies.join(" ")} Work only there; run git there, not in this folder.`;
+    return (
+      `${copies.join(" ")} Work only there; run git there, not in this folder. ` +
+      "If vendor or node_modules is missing there or does not fit its lock file, install it there; if .env is missing, say so in your final report."
+    );
   }
   const project =
     `This project has several repositories: ${repositories.join(", ")}. ` +

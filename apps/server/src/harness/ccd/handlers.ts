@@ -100,6 +100,11 @@ export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
   return branch === "" || branch === "HEAD" ? null : branch;
 });
 
+const removedNote = (branch: string | null) =>
+  branch === null
+    ? "Its worktree was removed."
+    : `Its worktree was removed; its branch ${branch} is kept.`;
+
 /**
  * F8: an archived session's worktree goes only when nothing lives only there: clean, no ignored
  * dotfile, and what it has checked out merged into the coordinator's branch. The branch itself is
@@ -149,10 +154,7 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
     ? kept(`Git did not remove its worktree at ${path}, so it was kept.`)
     : {
         worktree: "removed" as const,
-        note:
-          input.branch === null
-            ? "Its worktree was removed."
-            : `Its worktree was removed; its branch ${input.branch} is kept.`,
+        note: removedNote(input.branch),
       };
 });
 
@@ -301,8 +303,12 @@ const makeSession = Effect.gen(function* () {
       source: input.source_branch,
     });
     if (refusal !== null) return yield* invalid(refusal);
+    const wanted = input.source_branch ?? self.branch;
+    if (wanted === null) {
+      return yield* invalid("Your chat has no branch to cut from. Name one with source_branch.");
+    }
     // T3 starts from another branch when it does not find this one, so it has to be there.
-    const source = (input.source_branch ?? self.branch ?? "").replace(/^origin\//u, "");
+    const source = wanted.replace(/^origin\//u, "");
     const found = yield* Effect.findFirst(
       [`refs/heads/${source}`, `refs/remotes/origin/${source}`],
       (ref) =>
@@ -453,7 +459,7 @@ const makeSessionMgmt = Effect.gen(function* () {
     return removed
       ? {
           worktree: "removed" as const,
-          note: `Its worktree was removed; its branch ${target.branch} is kept.`,
+          note: removedNote(target.branch),
         }
       : {
           worktree: "kept" as const,

@@ -99,11 +99,9 @@ export const prepareCopy = Effect.fn("HarnessRepositories.prepareCopy")(function
       const why = Option.isNone(cloned) ? "took too long to copy" : "could not be copied";
       return [`${name} ${why}. Run ${install} in the copy.`];
     }
-    return name === "vendor" && (yield* lockOf(input.from)) !== (yield* lockOf(input.copy))
-      ? [
-          "vendor comes from the main folder, but composer.lock differs. Run composer install in the copy.",
-        ]
-      : [];
+    if (name !== "vendor" || (yield* lockOf(input.from)) === (yield* lockOf(input.copy))) return [];
+    const came = input.from === input.mainFolder ? "comes from the main folder" : "was copied";
+    return [`vendor ${came}, but composer.lock differs. Run composer install in the copy.`];
   });
 
   const notes = yield* Effect.all([linkEnv, ...CLONED_FOLDERS.map(clone)], {

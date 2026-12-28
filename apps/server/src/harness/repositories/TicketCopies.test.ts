@@ -45,6 +45,8 @@ interface Chat {
   branch: string | null;
   archived?: boolean;
   parent?: ThreadId;
+  /** A chat without a task code of its own. */
+  codeless?: boolean;
 }
 
 /** A project folder with `api` and `web`, each with an origin, and a ticket's chat in its folder. */
@@ -119,14 +121,17 @@ const makeTicket = Effect.gen(function* () {
           archivedAt: chat.archived === true ? DateTime.makeUnsafe(1) : null,
           deletedAt: null,
           lineage: { parentThreadId: chat.parent ?? null },
-          issues: [
-            invoyerIssueLink({
-              code: "T-1",
-              projectId: ProjectId.make("project-1"),
-              createdBy: "user",
-              linkedAt: "2026-12-28T00:00:00.000Z",
-            }),
-          ],
+          issues:
+            chat.codeless === true
+              ? []
+              : [
+                  invoyerIssueLink({
+                    code: "T-1",
+                    projectId: ProjectId.make("project-1"),
+                    createdBy: "user",
+                    linkedAt: "2026-12-28T00:00:00.000Z",
+                  }),
+                ],
         };
       }),
     dispatch: (command: { type: string; threadId: ThreadId; branch?: string }) =>
@@ -980,10 +985,23 @@ describe("merged, archived, tidied", () => {
             threadId: null,
           },
         ]);
-        yield* run(api, "push", originOf("shop/api"), `${BRANCH}:main`);
-        // The last chat that shared the folder is archived after the ticket's own.
+        // The last chat that shared the folder is archived after the ticket's own. It is a
+        // sub-session without a code, and the notice still names the ticket.
         const shared = ThreadId.make("thread:shared");
-        chats.set(shared, { worktreePath: folder, branch: BRANCH, parent: TICKET });
+        chats.set(shared, {
+          worktreePath: folder,
+          branch: BRANCH,
+          parent: TICKET,
+          codeless: true,
+          archived: true,
+        });
+        yield* TicketCopies.tidyArchived(archived(shared));
+        assert.deepStrictEqual(
+          (yield* told).map(({ title }) => title),
+          ["T-1: its folder stays"],
+        );
+        chats.get(shared)!.archived = false;
+        yield* run(api, "push", originOf("shop/api"), `${BRANCH}:main`);
         yield* TicketCopies.tidyArchived(archived(TICKET));
         assert.isTrue(yield* fileSystem.exists(path.join(folder, "api")));
         archive(shared);

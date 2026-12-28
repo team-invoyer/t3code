@@ -796,7 +796,8 @@ it.effect("a sub-session is told of its own copy, and one that shares the folder
     );
     assert.include(
       own,
-      "Your copy of shop-admin is ./shop-admin, on the branch fix/one. Work only there; run git there, not in this folder. ",
+      "Your copy of shop-admin is ./shop-admin, on the branch fix/one. Work only there; run git there, not in this folder. " +
+        "If vendor or node_modules is missing there or does not fit its lock file, install it there; if .env is missing, say so in your final report. Never",
     );
     assert.notInclude(own, "several repositories");
     assert.notInclude(own, ONE_REPOSITORY);
