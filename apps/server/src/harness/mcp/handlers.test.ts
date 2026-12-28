@@ -215,6 +215,8 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     }),
     list: () => Effect.succeed(null),
     tidy: () => Effect.succeed({ removed: false, reasons: [] }),
+    archiving: (_threadId, archive) => archive,
+    tidiedByCaller: () => Effect.succeed(false),
   });
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,

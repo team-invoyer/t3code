@@ -20,7 +20,8 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import {
-  copyHold,
+  checkedOutBranch,
+  copyHolds,
   type GitRun,
   isBranchName,
   mainFolderRefusal,
@@ -88,17 +89,7 @@ function nextPlan(
   return items;
 }
 
-/** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
-export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
-  run: GitRun,
-  cwd: string | undefined,
-) {
-  if (cwd === undefined) return null;
-  const head = yield* run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.option);
-  if (head._tag === "None" || head.value.exitCode !== 0) return null;
-  const branch = head.value.stdout.trim();
-  return branch === "" || branch === "HEAD" ? null : branch;
-});
+export { checkedOutBranch };
 
 const removedNote = (branch: string | null) =>
   branch === null
@@ -121,26 +112,27 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
   const kept = (note: string) => ({ worktree: "kept" as const, note });
   const path = input.worktreePath;
   if (path === null) return { worktree: "none" as const, note: "It had no worktree of its own." };
-  const hold = yield* copyHold({
+  const holds = yield* copyHolds({
     run: input.run,
     copy: path,
     savedIn: input.parentBranch === null ? null : `refs/heads/${input.parentBranch}`,
   });
-  switch (hold?.kind) {
-    case "unread":
-      return kept(`Its worktree at ${path} could not be read, so it was kept.`);
-    case "changes":
-      return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
-    case "files":
-      return kept(`Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`);
-    case "unknown":
-      return kept(
-        `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
-      );
-    case "unsaved":
-      return kept(
-        `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
-      );
+  if (holds.length > 0) {
+    const said = holds.map((hold) => {
+      switch (hold.kind) {
+        case "unread":
+          return `Its worktree at ${path} could not be read, so it was kept.`;
+        case "changes":
+          return `Its worktree at ${path} has changes that are not committed, so it was kept.`;
+        case "files":
+          return `Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`;
+        case "unknown":
+          return `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`;
+        case "unsaved":
+          return `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`;
+      }
+    });
+    return kept(said.join(" "));
   }
   const common = yield* input
     .run(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -558,8 +550,11 @@ const makeSessionMgmt = Effect.gen(function* () {
           const commandId = CommandId.make(
             `ccd:archive:${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`,
           );
-          yield* threads
-            .dispatch({ type: "thread.archive", commandId, threadId: target.id })
+          yield* ticketCopies
+            .archiving(
+              target.id,
+              threads.dispatch({ type: "thread.archive", commandId, threadId: target.id }),
+            )
             .pipe(Effect.mapError(unavailable));
         }
         // The session is archived by now, so what can't be read only keeps its folder.

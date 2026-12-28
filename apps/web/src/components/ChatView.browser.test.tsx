@@ -27,6 +27,7 @@ import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
 import {
   HARNESS_WAITING_WS_METHODS,
   type HarnessSettingsCard,
+  type HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
@@ -52,6 +53,7 @@ import { AppRoot } from "~/AppRoot";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { refreshProjects } from "~/components/harness/HarnessDataProviders";
 import { refreshTicketsToday } from "~/components/harness/tickets/ticketsQuery";
+import { refreshWaitingItems } from "~/components/harness/waiting/harnessWaitingData";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -66,6 +68,7 @@ import {
   CLAUDE_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
+  announceWaitingItems,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
@@ -722,6 +725,59 @@ it("counts and lists settings that hold a session as soon as it is held, and no 
   updateSteps([]);
   await vi.waitFor(() => expect(row()).toBeNull());
   expect(badge()).toBe("Waiting on you");
+});
+
+it("a finished chat is archived from its bar as with the command, and the app goes to Today", async () => {
+  const thread = harnessThread("thread-finished");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const path = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets", path] }));
+  await using _app = await openApp(path, router);
+  const bar = page.getByRole("region", { name: "Next step" });
+  const archive = bar.getByRole("button", { name: "Archive chat" });
+  updateSteps([
+    chatStep(thread.id, { kind: "none", recap: "Nothing to do here", reportsTo: null }),
+  ]);
+  await expect.element(bar.getByText("Nothing to do here")).toBeVisible();
+  await expect.element(archive).not.toBeInTheDocument();
+
+  updateSteps([chatStep(thread.id, { kind: "done" })]);
+  await expect.element(bar.getByText("Nothing is left to do here.")).toBeVisible();
+  await userEvent.dblClick(archive);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/today"));
+  const archived = dispatchedCommands().filter(({ type }) => type === "thread.archive");
+  expect(archived).toMatchObject([{ threadId: thread.id }]);
+  // The archived chat is no place to come back to.
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/tickets"));
+});
+
+it("a notice shows on its page as soon as it is put, and goes when it is taken back", async () => {
+  using _environment = installFakeEnvironment([]);
+  let items: ReadonlyArray<HarnessWaitingServerItem> = [];
+  using _items = answerRpc(HARNESS_WAITING_WS_METHODS.items, () => Effect.succeed(items));
+  await using _app = await openApp("/waiting");
+  const notice = page.getByText(/^KAS-042: its folder stays/u);
+  // An earlier test may have left the shared list cached.
+  refreshWaitingItems();
+  await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
+
+  items = [
+    {
+      kind: "notice",
+      id: "ticket-folder:/worktrees/KAS-042",
+      title: "KAS-042: its folder stays",
+      body: "The folder of KAS-042 stays: api has changes that are not committed.",
+      threadId: null,
+      since: "2026-12-28T09:00:00.000Z",
+    },
+  ];
+  // No chat starts or ends a turn meanwhile.
+  announceWaitingItems();
+  await expect.element(notice).toBeVisible();
+  items = [];
+  announceWaitingItems();
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
 // A new Invoyer token calls refreshTicketsToday; every mounted reader of the plan must ask again.

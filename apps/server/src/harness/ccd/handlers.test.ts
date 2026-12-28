@@ -138,6 +138,8 @@ interface Seen {
       | undefined;
   }>;
   readonly sent: Array<{ readonly threadId: string; readonly message: string }>;
+  /** Chats whose folder archive_session said it tidies itself, and before which command. */
+  readonly claimed: Array<string>;
   readonly dispatched: Array<{ readonly type: string; readonly threadId?: string }>;
   readonly git: Array<string>;
   readonly removed: Array<string>;
@@ -155,7 +157,15 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly kept?: ReadonlyArray<string>;
 }) {
   const repository = (name: string) => ({ name, folder: `/repo/${name}` });
-  const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [], board: [] };
+  const seen: Seen = {
+    delegated: [],
+    sent: [],
+    dispatched: [],
+    git: [],
+    removed: [],
+    board: [],
+    claimed: [],
+  };
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
@@ -261,6 +271,11 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
         },
       } as unknown as ProjectRepositories["Service"]),
       Layer.succeed(TicketCopies, {
+        archiving: <A, E>(threadId: ThreadId, archive: Effect.Effect<A, E>) =>
+          Effect.suspend(() => {
+            seen.claimed.push(`${threadId} before ${seen.dispatched.length + 1}`);
+            return archive;
+          }),
         list: () =>
           Effect.succeed(
             git.several?.map((name) => ({ repository: repository(name), path: `/t/${name}` })) ??
@@ -619,6 +634,8 @@ describe("ccd_session_mgmt", () => {
         [{ type: "thread.archive", threadId: CHILD_A }],
       );
       assert.deepStrictEqual(seen.removed, ["/wt/a"]);
+      // The coordinator reads the result here: the watch of the archive leaves this chat alone.
+      assert.deepStrictEqual(seen.claimed, [`${CHILD_A} before 1`]);
       // The coordinator's branch is read from git in its folder, not from its stale shell.
       assert.include(seen.git, "/repo rev-parse --abbrev-ref HEAD");
       assert.include(
@@ -879,6 +896,39 @@ describe("disposeWorktree", () => {
         );
         NodeFS.rmSync(NodePath.join(worktree, file));
       }
+      // Claude Code's sandbox makes this in every repository an agent writes in, also where a rule
+      // names the whole folder. An own file beside it still keeps the worktree.
+      const rules = NodePath.join(repo, ".git", "info", "exclude");
+      const local = ".claude/settings.local.json";
+      NodeFS.mkdirSync(NodePath.join(worktree, ".claude", ".cc-writes"), { recursive: true });
+      for (const [rule, named] of [
+        [`**/.claude/.cc-writes/\n${local}\n`, local],
+        [".claude/\n", ".claude"],
+      ] as const) {
+        NodeFS.writeFileSync(rules, rule);
+        write(local);
+        assert.strictEqual(
+          (yield* dispose).note,
+          `Its worktree at ${worktree} was kept: ignored files: ${named}.`,
+        );
+        NodeFS.rmSync(NodePath.join(worktree, local));
+        assert.strictEqual((yield* dispose).worktree, "removed");
+        assert.deepStrictEqual(removed.splice(0), [worktree]);
+      }
+      // Every reason is said, the commits that would be lost first.
+      write("b.txt");
+      git(worktree, "add", "b.txt");
+      git(worktree, ...as, "commit", "-q", "-m", "b");
+      write("draft.txt");
+      write(".env");
+      assert.strictEqual(
+        (yield* dispose).note,
+        `What its worktree at ${worktree} has checked out is not merged into main, so it was kept. ` +
+          `Its worktree at ${worktree} has changes that are not committed, so it was kept. ` +
+          `Its worktree at ${worktree} was kept: ignored files: .env.`,
+      );
+      for (const file of ["draft.txt", ".env"]) NodeFS.rmSync(NodePath.join(worktree, file));
+      git(repo, "merge", "-q", "--ff-only", "unit");
       // An answer git's driver cut off or gave up on never lets a worktree go.
       broken = new GitCommandError({
         operation: "t",

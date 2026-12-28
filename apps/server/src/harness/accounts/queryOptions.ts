@@ -8,6 +8,7 @@ import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCc
 
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import type { CopyGitData } from "../repositories/gitData.ts";
 import type { TicketFolder } from "../units/HarnessEngine.ts";
 import {
   assertSharedHomeQuery,
@@ -18,7 +19,7 @@ import {
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
 
-const T3_MCP_SERVER = "t3-code";
+export const T3_MCP_SERVER = "t3-code";
 
 const WORK_IN_REPOSITORY = "Work in this folder, on a git branch of this repository.";
 
@@ -146,6 +147,44 @@ export const writeAgentShell = Effect.fn("HarnessAccounts.writeAgentShell")(func
   yield* fileSystem.writeFileString(envFile, dropLines);
   return { zdotdir, envFile } satisfies AgentShell;
 });
+
+/**
+ * What git writes in a main repository for its copies. The whole `.git` with exceptions can't be
+ * given: refusing the other copies' folders in it would refuse the chat's own copy too.
+ */
+const GIT_WRITES = [
+  "objects",
+  "refs",
+  "logs",
+  "packed-refs",
+  "packed-refs.lock",
+  "packed-refs.new",
+] as const;
+
+/**
+ * Lets sandboxed commands commit and merge in these copies. Claude Code gives a chat that works in
+ * a git worktree the same by itself, but a ticket folder is none.
+ */
+export const withGitData = (
+  sandbox: Options["sandbox"],
+  gitData: ReadonlyArray<CopyGitData>,
+): NonNullable<Options["sandbox"]> => {
+  const { allowWrite = [], denyWrite = [] } = sandbox?.filesystem ?? {};
+  const writes = gitData.flatMap(({ common, worktree }) => [
+    ...GIT_WRITES.map((name) => `${common}/${name}`),
+    worktree,
+  ]);
+  // Both would run code outside the sandbox, whatever else the owner's settings let it write.
+  const never = gitData.flatMap(({ common }) => [`${common}/config`, `${common}/hooks`]);
+  return {
+    ...sandbox,
+    filesystem: {
+      ...sandbox?.filesystem,
+      allowWrite: [...new Set([...allowWrite, ...writes])],
+      denyWrite: [...new Set([...denyWrite, ...never])],
+    },
+  };
+};
 
 /** What a session on an extra login needs; Main and token accounts have none. */
 export interface LoginLaunch {
@@ -331,6 +370,9 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
       ]),
     ],
   };
+  if (ticketFolder !== null && ticketFolder.gitData.length > 0) {
+    options.sandbox = withGitData(options.sandbox, ticketFolder.gitData);
+  }
   yield* assertSharedHomeQuery(options, login?.configDir ?? null);
   return options;
 });

@@ -81,9 +81,9 @@ export class TicketCopies extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<TicketCopy> | null, TicketCopiesError>;
     /**
-     * Removes the folder an archived chat worked in, once everything in it is safe elsewhere: a
-     * sub-session's work on the ticket's branch, the ticket's on the main branch of the remote.
-     * `reasons` says what keeps it; none when another chat works there or it has no such folder.
+     * Removes the folder an archived chat had to itself, a sub-session's worktree included, once its
+     * work is safe: a sub-session's on the ticket's branch, a ticket's on the remote's main branch.
+     * `reasons` says what keeps it; none when another chat works there or there is no such folder.
      * Branches always stay, and the folder's record too, so the chat can come back to it.
      */
     readonly tidy: (
@@ -92,6 +92,13 @@ export class TicketCopies extends Context.Service<
       { readonly removed: boolean; readonly reasons: ReadonlyArray<string> },
       TicketCopiesError
     >;
+    /** Archives a chat whose folder the caller tidies and reports: `tidyArchived` leaves it alone. */
+    readonly archiving: <A, E>(
+      threadId: ThreadId,
+      archive: Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E>;
+    /** Whether the chat was archived so. Asked once per archive. */
+    readonly tidiedByCaller: (threadId: ThreadId) => Effect.Effect<boolean>;
   }
 >()("t3/harness/repositories/TicketCopies") {}
 
@@ -114,6 +121,18 @@ export const isBranchName = Effect.fn("TicketCopies.isBranchName")(function* (
   );
 });
 
+/** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
+export const checkedOutBranch = Effect.fn("TicketCopies.checkedOutBranch")(function* (
+  run: GitRun,
+  cwd: string | undefined,
+) {
+  if (cwd === undefined) return null;
+  const head = yield* run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.option);
+  if (head._tag === "None" || head.value.exitCode !== 0) return null;
+  const branch = head.value.stdout.trim();
+  return branch === "" || branch === "HEAD" ? null : branch;
+});
+
 /** Why a copy may not be removed. */
 export type CopyHold =
   | { readonly kind: "unread" | "changes" | "unknown" | "unsaved" }
@@ -121,42 +140,90 @@ export type CopyHold =
   | { readonly kind: "files"; readonly names: ReadonlyArray<string> };
 
 /**
- * What only a copy holds, or null when it may go: nothing changed or untracked, no ignored
- * dotfile, and what it has checked out contained in `savedIn`. Owner ruling: build output such as
- * node_modules and tool caches may go; any other ignored dotfile (.env) may not, unless `shared`.
+ * All that only a copy holds, unsaved commits first; it may go when there is nothing. Owner ruling:
+ * build output such as node_modules and tool caches may go; any other ignored dotfile (.env, or a
+ * file in a dot folder) may not, unless `shared`.
  */
-export const copyHold = Effect.fn("TicketCopies.copyHold")(function* (input: {
+export const copyHolds = Effect.fn("TicketCopies.copyHolds")(function* (input: {
   readonly run: GitRun;
   readonly copy: string;
   /** A commit or a full ref name; null when it is not known. */
   readonly savedIn: string | null;
   /** Whether an ignored dotfile only leads to a file that stays. */
   readonly shared?: (entry: string) => Effect.Effect<boolean>;
-}): Effect.fn.Return<CopyHold | null> {
-  const status = yield* input.run(input.copy, STATUS_IN_FULL).pipe(Effect.option);
-  if (Option.isNone(status) || status.value.exitCode !== 0) return { kind: "unread" };
-  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
-  if (entries.some((line) => !line.startsWith("!! "))) return { kind: "changes" };
-  const names = yield* Effect.filter(
-    entries
-      .map((line) => line.slice(3).replace(/\/$/u, ""))
-      .filter((entry) => {
-        const name = entry.split("/").at(-1) ?? "";
-        return name.startsWith(".") && name !== FINDER_FILE && !TOOL_CACHES.has(name);
-      }),
-    (entry) =>
-      input.shared === undefined
-        ? Effect.succeed(true)
-        : input.shared(entry).pipe(Effect.map((shared) => !shared)),
-  );
-  if (names.length > 0) return { kind: "files", names };
-  if (input.savedIn === null) return { kind: "unknown" };
+}): Effect.fn.Return<ReadonlyArray<CopyHold>> {
+  const git = (...args: ReadonlyArray<string>) => input.run(input.copy, args).pipe(Effect.option);
   // HEAD, not the recorded branch: the copy may be detached or on another branch by now.
-  const saved = yield* input
-    .run(input.copy, ["merge-base", "--is-ancestor", "HEAD", input.savedIn])
-    .pipe(Effect.option);
-  return Option.isSome(saved) && saved.value.exitCode === 0 ? null : { kind: "unsaved" };
+  const saved =
+    input.savedIn === null
+      ? null
+      : yield* git("merge-base", "--is-ancestor", "HEAD", input.savedIn).pipe(
+          Effect.map((answer) => (Option.isSome(answer) ? answer.value.exitCode : null)),
+        );
+  const status = yield* git(...STATUS_IN_FULL);
+  if (Option.isNone(status) || status.value.exitCode !== 0) {
+    return [...(saved === 1 ? [{ kind: "unsaved" } as const] : []), { kind: "unread" }];
+  }
+  /** Named as a whole by a rule, a folder is one entry, also when all in it may go. */
+  const holdsNothing = Effect.fnUntraced(function* (entry: string) {
+    if (!entry.endsWith("/") || entry.startsWith('"')) return false;
+    const only = `:(literal)${entry}`;
+    const listed = yield* git(
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "-z",
+      "--",
+      only,
+    );
+    return (
+      Option.isSome(listed) &&
+      listed.value.exitCode === 0 &&
+      listed.value.stdout.split("\0").every((file) => file === "" || mayGo(file))
+    );
+  });
+  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
+  const kept = yield* Effect.filter(
+    entries
+      .filter((line) => line.startsWith("!! "))
+      .map((line) => ({ entry: line.slice(3), name: nameOf(line.slice(3)) }))
+      .filter(({ name }) => DOT_NAME.test(name) && !mayGo(name)),
+    ({ entry, name }) =>
+      Effect.gen(function* () {
+        if (yield* holdsNothing(entry)) return false;
+        return input.shared === undefined || !(yield* input.shared(name));
+      }),
+  );
+  return [
+    ...(saved === null
+      ? [{ kind: "unknown" } as const]
+      : saved === 0
+        ? []
+        : [{ kind: "unsaved" } as const]),
+    ...(entries.some((line) => !line.startsWith("!! ")) ? [{ kind: "changes" } as const] : []),
+    ...(kept.length > 0 ? [{ kind: "files", names: kept.map(({ name }) => name) } as const] : []),
+  ];
 });
+
+const reasonOf = (
+  name: string,
+  hold: CopyHold,
+  saved: { readonly unsaved: string; readonly comparedWith: string },
+) => {
+  switch (hold.kind) {
+    case "unread":
+      return `${name} could not be read`;
+    case "changes":
+      return `${name} has changes that are not committed`;
+    case "files":
+      return `${name} has files only it holds: ${hold.names.join(", ")}`;
+    case "unknown":
+      return `${name} could not be compared with ${saved.comparedWith}`;
+    case "unsaved":
+      return `${name} has ${saved.unsaved}`;
+  }
+};
 
 /** Said to a chat of a project with several repositories that works in none of its ticket folders. */
 export const mainFolderRefusal = (ticket: string | null) =>
@@ -164,14 +231,21 @@ export const mainFolderRefusal = (ticket: string | null) =>
 
 /** macOS writes it into every folder the owner looks at; it holds nothing. */
 const FINDER_FILE = ".DS_Store";
-/** Written by running tests and checks, and written again by the next run. */
+/** Written by running tests, checks and Claude Code itself, and written again by the next run. */
 const TOOL_CACHES: ReadonlySet<string> = new Set([
+  ".cc-writes",
   ".phpunit.result.cache",
   ".phpunit.cache",
   ".php-cs-fixer.cache",
   ".eslintcache",
   ".playwright-mcp",
 ]);
+const mayGo = (entry: string) =>
+  entry.split("/").some((name) => TOOL_CACHES.has(name)) || entry.split("/").at(-1) === FINDER_FILE;
+/** A dotfile, or anything in a dot folder. */
+const DOT_NAME = /(?:^|\/)\./u;
+/** Of git's status: a name with a space or the like is in quotes, and a folder ends in a slash. */
+const nameOf = (entry: string) => entry.replace(/^"(.*)"$/u, "$1").replace(/\/$/u, "");
 /**
  * Untracked files show whatever the repository's own setting says, and ignored ones by name: git
  * otherwise folds a folder that holds nothing else into one line. A folder that a rule names, such
@@ -488,7 +562,7 @@ const make = Effect.gen(function* () {
         unsaved: `commits that are not on ${base.replace(/^origin\//u, "GitHub's ")}`,
       });
     }
-    const holdOf = Effect.fnUntraced(function* (copy: TicketCopy) {
+    const holdsOf = Effect.fnUntraced(function* (copy: TicketCopy) {
       const { name, folder: mainFolder } = copy.repository;
       const ticketCopy = ticketFolder?.repositories.find(
         (entry) => entry.repositoryPath === mainFolder,
@@ -506,28 +580,9 @@ const make = Effect.gen(function* () {
         );
       };
       const savedIn = saved.get(mainFolder)!;
-      const hold = yield* copyHold({
-        run,
-        copy: copy.path,
-        savedIn: savedIn.in,
-        shared,
-      });
-      switch (hold?.kind) {
-        case undefined:
-          return null;
-        case "unread":
-          return `${name} could not be read`;
-        case "changes":
-          return `${name} has changes that are not committed`;
-        case "files":
-          return `${name} has files only it holds: ${hold.names.join(", ")}`;
-        case "unknown":
-          return ownFolder
-            ? `${name} could not be compared with the ticket's branch`
-            : `${name} could not be compared with GitHub`;
-        case "unsaved":
-          return `${name} has ${savedIn.unsaved}`;
-      }
+      const holds = yield* copyHolds({ run, copy: copy.path, savedIn: savedIn.in, shared });
+      const comparedWith = ownFolder ? "the ticket's branch" : "GitHub";
+      return holds.map((hold) => reasonOf(name, hold, { ...savedIn, comparedWith }));
     });
     const present = yield* Effect.filter(copiesIn(folder), (copy) => exists(copy.path));
 
@@ -537,9 +592,8 @@ const make = Effect.gen(function* () {
         // Read again under the lease: a chat may have started in it while a fetch ran.
         if (yield* boundTo(folder.root)) return stays([]);
         const { files, finder } = yield* ownFiles(folder);
-        const holds = (yield* Effect.forEach(present, holdOf)).filter((hold) => hold !== null);
         const reasons = [
-          ...holds,
+          ...(yield* Effect.forEach(present, holdsOf)).flat(),
           ...(files.length === 0 ? [] : [`it has files only it holds: ${files.join(", ")}`]),
         ];
         if (reasons.length > 0) return stays(reasons);
@@ -554,9 +608,9 @@ const make = Effect.gen(function* () {
             projectCommands: projectCommandsForLink(shell.linkOrigin),
             inspect: ({ worktreePath }) => {
               const copy = present.find((entry) => entry.path === worktreePath);
-              return (copy === undefined ? Effect.succeed("was made just now") : holdOf(copy)).pipe(
-                Effect.map((keep) => ({ keep, force: false })),
-              );
+              return (
+                copy === undefined ? Effect.succeed(["was made just now"]) : holdsOf(copy)
+              ).pipe(Effect.map((keep) => ({ keep: keep.join("; ") || null, force: false })));
             },
           })
           .pipe(Effect.mapError(failed));
@@ -572,33 +626,93 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The worktree of a sub-session in a project with one repository. */
+  const tidyWorktree = Effect.fn("TicketCopies.tidyWorktree")(function* (
+    worktree: string,
+    parentThreadId: ThreadId,
+  ) {
+    const common = yield* run(worktree, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-common-dir",
+    ]).pipe(Effect.option);
+    if (Option.isNone(common) || common.value.exitCode !== 0) return stays([]);
+    const mainFolder = path.dirname(common.value.stdout.trim());
+    const real = (target: string) => fileSystem.realPath(target).pipe(Effect.mapError(failed));
+    // It may work in the main folder itself, or in its coordinator's.
+    if ((yield* real(mainFolder)) === (yield* real(worktree))) return stays([]);
+    const parent = yield* threads.getThreadShell(parentThreadId).pipe(Effect.mapError(failed));
+    if (parent?.worktreePath === worktree) return stays([]);
+    return yield* withWorkspaceLease(
+      path.resolve(worktree),
+      Effect.gen(function* () {
+        if (yield* boundTo(worktree)) return stays([]);
+        const branch =
+          parent === null ? null : yield* checkedOutBranch(run, parent.worktreePath ?? mainFolder);
+        const holds = yield* copyHolds({
+          run,
+          copy: worktree,
+          savedIn: branch === null ? null : `refs/heads/${branch}`,
+        });
+        if (holds.length > 0) {
+          const saved = {
+            unsaved: `commits that are not on ${branch}`,
+            comparedWith: "the ticket's branch",
+          };
+          return stays(holds.map((hold) => reasonOf("it", hold, saved)));
+        }
+        return yield* git.removeWorktree({ cwd: mainFolder, path: worktree, force: false }).pipe(
+          Effect.as({ removed: true, reasons: [] }),
+          Effect.orElseSucceed(() => stays(["git did not remove it"])),
+        );
+      }),
+    );
+  });
+
   const tidy: TicketCopies["Service"]["tidy"] = Effect.fn("TicketCopies.tidy")(
     function* (threadId) {
-      const folder = yield* folderAt((yield* shellOf(threadId)).worktreePath);
-      return folder === null
+      const { worktreePath, lineage } = yield* shellOf(threadId);
+      const folder = yield* folderAt(worktreePath);
+      if (folder !== null) return yield* folders.withLock(folder.root, tidyLocked(threadId));
+      return worktreePath === null ||
+        lineage.parentThreadId === null ||
+        lineage.relationshipToParent !== "subagent" ||
+        !(yield* exists(worktreePath)) ||
+        (yield* taskFolders.find(worktreePath).pipe(Effect.mapError(failed))) !== null
         ? stays([])
-        : yield* folders.withLock(folder.root, tidyLocked(threadId));
+        : yield* tidyWorktree(worktreePath, lineage.parentThreadId);
     },
   );
 
-  return TicketCopies.of({ add, list, tidy });
+  const byCaller = new Set<ThreadId>();
+  const archiving: TicketCopies["Service"]["archiving"] = (threadId, archive) =>
+    Effect.sync(() => byCaller.add(threadId)).pipe(
+      Effect.andThen(archive),
+      Effect.onError(() => Effect.sync(() => byCaller.delete(threadId))),
+    );
+  const tidiedByCaller = (threadId: ThreadId) => Effect.sync(() => byCaller.delete(threadId));
+
+  return TicketCopies.of({ add, list, tidy, archiving, tidiedByCaller });
 });
 
 export const layer = Layer.effect(TicketCopies, make);
 
 /**
- * After a ticket's chat went to the archive: its folder goes, or the owner reads why it stays. A
- * sub-session's own folder is `archive_session`'s, which tells the coordinator instead.
+ * After a chat went to the archive: its folder goes, or the owner reads why it stays. Not when
+ * `archive_session` archived it, which tidies the folder itself and tells the coordinator.
  */
 export const tidyArchived = Effect.fn("TicketCopies.tidyArchived")(function* (
   thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath" | "lineage">,
 ) {
-  const { parentThreadId } = thread.lineage;
-  if (thread.worktreePath === null) return;
+  const copies = yield* TicketCopies;
+  if ((yield* copies.tidiedByCaller(thread.id)) || thread.worktreePath === null) return;
+  const { parentThreadId, relationshipToParent } = thread.lineage;
   const threads = yield* ThreadManagementService;
   const parent = parentThreadId === null ? null : yield* threads.getThreadShell(parentThreadId);
-  if (parentThreadId !== null && parent?.worktreePath !== thread.worktreePath) return;
-  const { removed, reasons } = yield* (yield* TicketCopies).tidy(thread.id);
+  const ownFolder = parentThreadId !== null && parent?.worktreePath !== thread.worktreePath;
+  // A fork's folder is the owner's own doing.
+  if (ownFolder && relationshipToParent !== "subagent") return;
+  const { removed, reasons } = yield* copies.tidy(thread.id);
   const notices = yield* OwnerNotices;
   const topic = `ticket-folder:${thread.worktreePath}`;
   if (removed) return yield* notices.withdraw(topic);
@@ -606,10 +720,13 @@ export const tidyArchived = Effect.fn("TicketCopies.tidyArchived")(function* (
   const shell = yield* threads.getThreadShell(thread.id);
   const codeOf = (chat: typeof shell) => (chat === null ? null : ticketCodeOf(chat));
   const ticket = codeOf(shell) ?? codeOf(parent) ?? "the ticket";
+  const [title, whose] = ownFolder
+    ? [`${ticket}: a sub-session's folder stays`, `“${shell?.title}”`]
+    : [`${ticket}: its folder stays`, ticket];
   yield* notices.put({
     topic,
-    title: `${ticket}: its folder stays`,
-    body: `The folder of ${ticket} stays: ${reasons.join("; ")}.`,
+    title,
+    body: `The folder of ${whose} stays: ${reasons.join("; ")}.`,
     // A notice about a chat is over with the chat, and this one's is in the archive.
     threadId: null,
   });

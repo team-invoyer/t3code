@@ -135,6 +135,7 @@ import {
   makeGate,
   memoryLedgerLayer,
 } from "../../harness/gate/HarnessGate.ts";
+import { HarnessEngine } from "../../harness/units/HarnessEngine.ts";
 import { HarnessSupervisor } from "../../harness/units/Supervisor.ts";
 import { layer as HarnessSessionRuleLayer } from "../../harness/tickets/sessionRule.ts";
 import { REMOVED_APPROVAL } from "../../harness/gate/injection.ts";
@@ -11352,6 +11353,58 @@ describe("ClaudeAdapter Resolver gate", () => {
         { signal },
       ),
     );
+
+  it.effect("a running chat may write the git data of a repository it has just taken in", () => {
+    const root = scratch();
+    const git = (name: string) => `/work/shop/${name}/.git`;
+    const folder = {
+      projectFolder: "/work/shop",
+      repositories: ["api", "web"],
+      ownCopies: [],
+      gitData: [] as Array<{ common: string; worktree: string }>,
+    };
+    const services = Layer.mergeAll(
+      withGate(root),
+      Layer.succeed(HarnessEngine, {
+        ticketFolder: () => Effect.succeed(folder),
+        withdrawOwnerNotice: () => Effect.void,
+      } as never),
+      Layer.succeed(AccountRouter, {
+        agentShell: { zdotdir: "/shell", envFile: "/shell/env" },
+        markAttended: () => Effect.void,
+        mayGoOn: () => Effect.succeed(true),
+        placeThread: () =>
+          Effect.succeed({
+            accountId: "main",
+            token: null,
+            needs: { ticketCode: null, chrome: false },
+            login: null,
+          }),
+      } as never),
+    );
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
+      yield* h.startTurn("Take api in.");
+      const options = h.claude.latestOptions();
+      assert.isUndefined(options?.sandbox?.filesystem?.allowWrite);
+      const after = options?.hooks?.PostToolUse?.find(
+        ({ matcher }) => matcher === "mcp__t3-code__add_repository",
+      );
+      folder.gitData.push({ common: git("api"), worktree: `${git("api")}/worktrees/api` });
+      // The CLI goes on once the hook has answered, so the next command finds it in force.
+      const answer = yield* Effect.promise((signal) =>
+        after!.hooks[0]!({ hook_event_name: "PostToolUse" } as never, "add-1", { signal }),
+      );
+      assert.deepEqual(answer, {});
+      const [written] = h.claude.flagSettingsWrites().slice(-1);
+      assert.include(written?.sandbox?.filesystem?.allowWrite ?? [], `${git("api")}/objects`);
+      // What the chat started with is sent along: the settings are replaced as a whole.
+      assert.deepStrictEqual(
+        written?.sandbox?.filesystem?.denyRead,
+        options?.sandbox?.filesystem?.denyRead,
+      );
+    }).pipe(Effect.provide(services));
+  });
 
   it.effect("puts a server command to the owner as an approval card and acts on the click", () => {
     const root = scratch();

@@ -6,8 +6,10 @@ import {
   HarnessWaitingRpcs,
 } from "@t3tools/contracts/harnessWaiting";
 import type { TicketError } from "@t3tools/contracts/tickets";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { type Card, HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
@@ -160,6 +162,8 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
           ),
         ),
       [HARNESS_WAITING_WS_METHODS.items]: () => waitingItems(),
+      [HARNESS_WAITING_WS_METHODS.itemsChanged]: () =>
+        notices.topics.pipe(Stream.mapEffect(() => Clock.currentTimeMillis)),
       [HARNESS_WAITING_WS_METHODS.dismissNotice]: ({ id }) =>
         owner("dismissNotice").pipe(
           Effect.andThen(notices.withdraw(id).pipe(Effect.mapError(stateError("dismissNotice")))),

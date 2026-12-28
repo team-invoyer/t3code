@@ -45,6 +45,7 @@ import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
+import { copyGitData } from "../repositories/gitData.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { HarnessEngine, HarnessEngineError } from "./HarnessEngine.ts";
@@ -498,9 +499,14 @@ export const make = Effect.gen(function* () {
                 path.relative(folder.projectPath, copy.worktreePath),
               )
             : [],
+          gitData: (yield* Effect.forEach(folder.repositories, copyGitData)).filter(
+            (copy) => copy !== null,
+          ),
         };
       },
       Effect.mapError(failWith("ticketFolder")),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
     ),
 
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {

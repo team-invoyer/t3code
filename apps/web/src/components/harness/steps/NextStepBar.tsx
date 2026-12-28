@@ -1,11 +1,15 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
 import { T, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { cn } from "~/lib/utils";
+import { useEnvironmentScope } from "~/state/session";
 
+import { HarnessPillButton } from "../session/HarnessPillButton";
 import { hasOwnCard, useChatStep } from "./nextSteps";
 import { StepActions } from "./stepActions";
 import { stepCopy } from "./stepCopy";
@@ -16,6 +20,28 @@ function AsideLabel({ until }: { readonly until: string }) {
   const now = `${useNowMinute()}:00.000Z`;
   if (isIndefiniteSnooze(until) || Date.parse(until) <= Date.parse(now)) return gt`Put aside`;
   return gt`Put aside, ${{ remaining: snoozeWakeLabel(until, { now }, messages) }} left`;
+}
+
+/** The menu's Archive thread. It also tidies the ticket's folder. */
+function ArchiveChatButton({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const { readMenu } = useThreadActionMenu({ threadRef, projectCwd: null });
+  const mayOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const [busy, setBusy] = useState(false);
+  return (
+    <HarnessPillButton
+      className="h-6.5 px-3"
+      disabled={busy || !mayOperate}
+      onClick={() => {
+        const menu = readMenu();
+        if (menu === null) return;
+        setBusy(true);
+        void menu.run("archive").finally(() => setBusy(false));
+      }}
+    >
+      {gt`Archive chat`}
+    </HarnessPillButton>
+  );
 }
 
 /** What comes next in this chat, always above its message box: amber when it is the owner's. */
@@ -84,6 +110,7 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
         )}
       </div>
       {actions}
+      {done && asideUntil === null ? <ArchiveChatButton threadRef={threadRef} /> : null}
     </section>
   );
 }

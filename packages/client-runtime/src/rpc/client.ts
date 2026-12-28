@@ -20,6 +20,7 @@ import {
 import type { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
 import type { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import type { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
+import type { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -66,6 +67,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof HARNESS_ACCOUNT_WS_METHODS.watchLogin
   | typeof HARNESS_CHROME_WS_METHODS.mirror
   | typeof HARNESS_SESSIONS_WS_METHODS.nextSteps
+  | typeof HARNESS_WAITING_WS_METHODS.itemsChanged
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
