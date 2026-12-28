@@ -58,17 +58,26 @@ const sortedKeys = (_key: string, value: unknown) =>
 export const cardDigest = (card: Card): string =>
   NodeCrypto.createHash("sha256").update(JSON.stringify(card, sortedKeys)).digest("hex");
 
-/** null: gone (decided already, or a double click); "stale": changed since the owner saw it. */
+/** null: gone (decided already, a double click, or replaced); "stale": changed since it was seen. */
 export type TakeResult = Card | "stale" | null;
 
 export type ProposeResult =
-  | { readonly _tag: "proposed"; readonly card: Card }
+  /** `replaced`: how many open cards it took the place of. */
+  | { readonly _tag: "proposed"; readonly card: Card; readonly replaced: number }
   | { readonly _tag: "tooMany"; readonly pending: number };
+
+const isTimeEntryOf = (card: Card, ticketCode: string) =>
+  card.proposal.kind === "timeEntry" && card.ticketCode === ticketCode;
 
 export class HarnessCards extends Context.Service<
   HarnessCards,
   {
-    /** Refused once `maxPending` cards of the same kind from the same thread still wait. */
+    /**
+     * A time entry takes the place of the ticket's earlier ones, whichever thread made them, so
+     * the same work is not booked twice. An unconfirmed one stays: its booking may have reached
+     * Invoyer, and the owner has to look. Refused once `maxPending` other cards of the same kind
+     * from the same thread still wait.
+     */
     readonly propose: (input: {
       readonly threadId: string;
       readonly ticketCode: string;
@@ -78,7 +87,10 @@ export class HarnessCards extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<Card>, HarnessStateError>;
     /** Removes the card and returns it; with `seen`, only when it is still what the owner saw. */
     readonly take: (id: string, seen?: string) => Effect.Effect<TakeResult, HarnessStateError>;
-    /** Puts a taken card back, when the owner's write failed or was not confirmed. */
+    /**
+     * Puts a taken card back, when the owner's write failed or was not confirmed. A failed time
+     * entry stays gone if the ticket got a newer one meanwhile.
+     */
     readonly restore: (card: Card) => Effect.Effect<void, HarnessStateError>;
   }
 >()("t3/harness/mcp/HarnessCards") {}
@@ -92,7 +104,14 @@ const make = Effect.gen(function* () {
       const id = yield* random.uuidV4();
       return yield* state.update((cards) =>
         Effect.sync(() => {
-          const pending = cards.filter(
+          const kept =
+            input.proposal.kind === "timeEntry"
+              ? cards.filter(
+                  (card) =>
+                    card.unconfirmedAt !== undefined || !isTimeEntryOf(card, input.ticketCode),
+                )
+              : cards;
+          const pending = kept.filter(
             (card) =>
               card.threadId === input.threadId && card.proposal.kind === input.proposal.kind,
           ).length;
@@ -107,7 +126,8 @@ const make = Effect.gen(function* () {
             status: "pending",
             proposal: input.proposal,
           };
-          return [{ _tag: "proposed", card } as ProposeResult, [...cards, card]] as const;
+          const replaced = cards.length - kept.length;
+          return [{ _tag: "proposed", card, replaced } as ProposeResult, [...kept, card]] as const;
         }),
       );
     }),
@@ -123,12 +143,16 @@ const make = Effect.gen(function* () {
       });
     }),
     restore: Effect.fn("HarnessCards.restore")(function* (card: Card) {
-      yield* state.update((cards) =>
-        Effect.succeed([
-          undefined,
-          cards.some((entry) => entry.id === card.id) ? cards : [...cards, card],
-        ] as const),
-      );
+      yield* state.update((cards) => {
+        const replaced =
+          card.proposal.kind === "timeEntry" &&
+          card.unconfirmedAt === undefined &&
+          cards.some(
+            (entry) => isTimeEntryOf(entry, card.ticketCode) && entry.createdAt > card.createdAt,
+          );
+        const same = cards.some((entry) => entry.id === card.id);
+        return Effect.succeed([undefined, replaced || same ? cards : [...cards, card]] as const);
+      });
     }),
   });
 });
