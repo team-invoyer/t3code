@@ -61,6 +61,8 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { ProjectRepositories } from "../harness/projects/ProjectRepositories.ts";
+import { TicketCopies } from "../harness/repositories/TicketCopies.ts";
 import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
 import { recordingEngine } from "../harness/units/testEngine.testkit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -2149,6 +2151,8 @@ it.effect("serves each ccd_* server at its own path, with only its tools, to ses
               {} as ProjectService.ProjectService["Service"],
             ),
             Layer.succeed(HarnessEngine, recordingEngine().engine),
+            Layer.succeed(ProjectRepositories, {} as ProjectRepositories["Service"]),
+            Layer.succeed(TicketCopies, {} as TicketCopies["Service"]),
             ServerSettings.layerTest(),
             NodeCrypto.layer,
           ),

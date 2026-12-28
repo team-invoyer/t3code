@@ -18,10 +18,20 @@ import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
+import {
+  copyHold,
+  type GitRun,
+  isBranchName,
+  mainFolderRefusal,
+  TicketCopies,
+} from "../repositories/TicketCopies.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
+
+export type { GitRun };
 
 type Shell = OrchestrationV2ThreadShell;
 
@@ -78,12 +88,6 @@ function nextPlan(
   return items;
 }
 
-/** Runs git in `cwd`; a non-zero exit is an answer, not a failure. */
-export type GitRun = (
-  cwd: string,
-  args: ReadonlyArray<string>,
-) => Effect.Effect<{ readonly exitCode: number; readonly stdout: string }, GitCommandError>;
-
 /** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
 export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
   run: GitRun,
@@ -95,6 +99,11 @@ export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
   const branch = head.value.stdout.trim();
   return branch === "" || branch === "HEAD" ? null : branch;
 });
+
+const removedNote = (branch: string | null) =>
+  branch === null
+    ? "Its worktree was removed."
+    : `Its worktree was removed; its branch ${branch} is kept.`;
 
 /**
  * F8: an archived session's worktree goes only when nothing lives only there: clean, no ignored
@@ -112,37 +121,26 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
   const kept = (note: string) => ({ worktree: "kept" as const, note });
   const path = input.worktreePath;
   if (path === null) return { worktree: "none" as const, note: "It had no worktree of its own." };
-  const status = yield* input.run(path, ["status", "--porcelain", "--ignored"]).pipe(Effect.option);
-  if (status._tag === "None" || status.value.exitCode !== 0) {
-    return kept(`Its worktree at ${path} could not be read, so it was kept.`);
-  }
-  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
-  if (entries.some((line) => !line.startsWith("!! "))) {
-    return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
-  }
-  // Owner ruling: build output such as node_modules may go; an ignored dotfile (.env) may not.
-  const dotfiles = entries
-    .map((line) => line.slice(3).replace(/\/$/u, ""))
-    .filter((entry) => {
-      const name = entry.split("/").at(-1) ?? "";
-      return name.startsWith(".") && name !== ".DS_Store";
-    });
-  if (dotfiles.length > 0) {
-    return kept(`Its worktree at ${path} was kept: ignored files: ${dotfiles.join(", ")}.`);
-  }
-  if (input.parentBranch === null) {
-    return kept(
-      `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
-    );
-  }
-  // HEAD, not the recorded branch: the worktree may be detached or on another branch by now.
-  const merged = yield* input
-    .run(path, ["merge-base", "--is-ancestor", "HEAD", `refs/heads/${input.parentBranch}`])
-    .pipe(Effect.option);
-  if (merged._tag === "None" || merged.value.exitCode !== 0) {
-    return kept(
-      `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
-    );
+  const hold = yield* copyHold({
+    run: input.run,
+    copy: path,
+    savedIn: input.parentBranch === null ? null : `refs/heads/${input.parentBranch}`,
+  });
+  switch (hold?.kind) {
+    case "unread":
+      return kept(`Its worktree at ${path} could not be read, so it was kept.`);
+    case "changes":
+      return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
+    case "files":
+      return kept(`Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`);
+    case "unknown":
+      return kept(
+        `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
+      );
+    case "unsaved":
+      return kept(
+        `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
+      );
   }
   const common = yield* input
     .run(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -156,10 +154,7 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
     ? kept(`Git did not remove its worktree at ${path}, so it was kept.`)
     : {
         worktree: "removed" as const,
-        note:
-          input.branch === null
-            ? "Its worktree was removed."
-            : `Its worktree was removed; its branch ${input.branch} is kept.`,
+        note: removedNote(input.branch),
       };
 });
 
@@ -177,15 +172,10 @@ export const branchRefusal = Effect.fn("Ccd.branchRefusal")(function* (
     ["source_branch", input.source],
   ] as const) {
     if (value === undefined) continue;
-    // A leading dash would reach git as an option; `@{` names a reflog entry, not a branch.
-    if (value.startsWith("-") || value.includes("@{")) {
-      return `${name} ${value} is not a valid branch name.`;
-    }
     if (cwd === undefined) {
       return `Your folder could not be read, so ${name} cannot be checked. Leave it out.`;
     }
-    const valid = yield* run(cwd, ["check-ref-format", "--branch", value]).pipe(Effect.option);
-    if (valid._tag === "None" || valid.value.exitCode !== 0) {
+    if (!(yield* isBranchName(run, cwd, value))) {
       return `${name} ${value} is not a valid branch name.`;
     }
   }
@@ -261,6 +251,92 @@ const makeSession = Effect.gen(function* () {
   const { caller, folderOf, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const engine = yield* HarnessEngine;
+  const projects = yield* ProjectService.ProjectService;
+  const repositories = yield* ProjectRepositories;
+  const ticketCopies = yield* TicketCopies;
+  const path = yield* Path.Path;
+  const refused = (error: { readonly message: string }) => invalid(error.message);
+  const elsewhere = (what: string) =>
+    invalid(
+      `Resolver starts sessions only in this project on this computer; ${what} is not supported. Leave it out.`,
+    );
+
+  /** With one repository `cwd` says nothing new, so it may only name the project itself. */
+  const requireProjectItself = Effect.fn("Ccd.requireProjectItself")(function* (
+    self: Shell,
+    cwd: string,
+  ) {
+    const project = yield* projects.getById(self.projectId).pipe(Effect.mapError(unavailable));
+    const root = path.resolve(Option.getOrUndefined(project)?.workspaceRoot ?? "/");
+    if (cwd !== path.basename(root) && path.resolve(root, cwd) !== root) {
+      return yield* elsewhere("cwd");
+    }
+  });
+
+  /** The ticket's copy an own worktree is made of, and what it is cut from there. */
+  const copyFor = Effect.fn("Ccd.copyFor")(function* (
+    self: Shell,
+    input: {
+      readonly cwd?: string | undefined;
+      readonly branch_name?: string | undefined;
+      readonly source_branch?: string | undefined;
+    },
+  ) {
+    const copies = yield* ticketCopies.list(self.id).pipe(Effect.mapError(refused));
+    if (copies === null) return yield* invalid(mainFolderRefusal(ticketCodeOf(self)));
+    const missing = (what: string) =>
+      invalid(`This ticket has no copy of ${what} yet. Call add_repository first.`);
+    if (input.cwd === undefined) {
+      return yield* copies.length === 0
+        ? missing("a repository")
+        : invalid(
+            `This project has several repositories. Name the one the session works on with cwd, one of: ${copies.map(({ repository }) => repository.name).join(", ")}.`,
+          );
+    }
+    const repository = yield* repositories
+      .resolve(self.projectId, input.cwd)
+      .pipe(Effect.mapError(refused));
+    const copy = copies.find((entry) => entry.repository.folder === repository.folder);
+    if (copy === undefined) return yield* missing(repository.name);
+    const refusal = yield* branchRefusal(run, copy.path, {
+      branch: input.branch_name,
+      source: input.source_branch,
+    });
+    if (refusal !== null) return yield* invalid(refusal);
+    const wanted = input.source_branch ?? self.branch;
+    if (wanted === null) {
+      return yield* invalid("Your chat has no branch to cut from. Name one with source_branch.");
+    }
+    // T3 starts from another branch when it does not find this one, so it has to be there.
+    const source = wanted.replace(/^origin\//u, "");
+    const found = yield* Effect.findFirst(
+      [`refs/heads/${source}`, `refs/remotes/origin/${source}`],
+      (ref) =>
+        run(copy.path, ["rev-parse", "--verify", "--quiet", ref]).pipe(
+          Effect.map(({ exitCode }) => exitCode === 0),
+          Effect.orElseSucceed(() => false),
+        ),
+    );
+    if (Option.isNone(found)) {
+      return yield* invalid(`source_branch ${source} does not exist in ${repository.name}.`);
+    }
+    return {
+      baseRef: source,
+      repository: { name: repository.name, path: repository.folder, copy: copy.path },
+    };
+  });
+
+  /** What a session that shares the caller's folder is told of the repository it is meant for. */
+  const sharedPlace = Effect.fn("Ccd.sharedPlace")(function* (self: Shell, cwd: string) {
+    const repository = yield* repositories.resolve(self.projectId, cwd);
+    const copy = (yield* ticketCopies.list(self.id))?.find(
+      (entry) => entry.repository.folder === repository.folder,
+    );
+    return copy === undefined
+      ? `Look at ${repository.name}, in ${repository.folder}: read it, never change it.`
+      : `Work on ${repository.name}, in ${copy.path}.`;
+  }, Effect.mapError(refused));
+
   return {
     start_session: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
@@ -280,9 +356,8 @@ const makeSession = Effect.gen(function* () {
             'Resolver has no forked sessions. Use context "fresh" with a self-contained prompt and background.',
           );
         }
-        const elsewhere = (
+        const unsupported = (
           [
-            "cwd",
             "target",
             "host",
             "preset",
@@ -292,26 +367,28 @@ const makeSession = Effect.gen(function* () {
             "permission_mode",
           ] as const
         ).filter((key) => input[key] !== undefined);
-        if (elsewhere.length > 0) {
-          return yield* invalid(
-            `Resolver starts sessions only in this project on this computer; ${elsewhere.join(", ")} is not supported. Leave it out.`,
-          );
-        }
+        if (unsupported.length > 0) return yield* elsewhere(unsupported.join(", "));
         const worktree = input.use_worktree !== false;
-        if (worktree) {
-          const refused = yield* branchRefusal(run, yield* folderOf(self), {
+        const several = yield* repositories.several(self.projectId).pipe(Effect.mapError(refused));
+        if (!several && input.cwd !== undefined) yield* requireProjectItself(self, input.cwd);
+        const copy = several && worktree ? yield* copyFor(self, input) : null;
+        if (worktree && !several) {
+          const refusal = yield* branchRefusal(run, yield* folderOf(self), {
             branch: input.branch_name,
             source: input.source_branch,
           });
-          if (refused !== null) return yield* invalid(refused);
+          if (refusal !== null) return yield* invalid(refusal);
         }
+        const place =
+          several && !worktree && input.cwd !== undefined
+            ? yield* sharedPlace(self, input.cwd)
+            : undefined;
         const title = input.title ?? input.name;
         const result = yield* orchestrator
           .delegateTask(scope, {
-            task:
-              input.background === undefined
-                ? input.prompt
-                : `${input.background}\n\n${input.prompt}`,
+            task: [place, input.background, input.prompt]
+              .filter((part) => part !== undefined)
+              .join("\n\n"),
             ...(title === undefined ? {} : { title }),
             isolation: worktree ? "worktree" : "shared",
             mode: "async",
@@ -321,7 +398,7 @@ const makeSession = Effect.gen(function* () {
             Effect.provideService(
               OrchestratorMcpService.DelegatedWorktree,
               // Always given, so delegateTask knows start_session called and names it.
-              worktree ? { branch: input.branch_name, baseRef: input.source_branch } : {},
+              worktree ? { branch: input.branch_name, baseRef: input.source_branch, ...copy } : {},
             ),
           );
         if (result.childThreadId === null) {
@@ -371,8 +448,24 @@ const makeSession = Effect.gen(function* () {
 const makeSessionMgmt = Effect.gen(function* () {
   const { threads, caller, family, member, folderOf, git, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
+  const ticketCopies = yield* TicketCopies;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
+  /** `disposeWorktree` for a session whose folder holds its copies: the folder goes as a whole. */
+  const disposeFolder = Effect.fn("Ccd.disposeFolder")(function* (target: Shell) {
+    const { removed, reasons } = yield* ticketCopies
+      .tidy(target.id)
+      .pipe(Effect.catch((error) => Effect.succeed({ removed: false, reasons: [error.message] })));
+    return removed
+      ? {
+          worktree: "removed" as const,
+          note: removedNote(target.branch),
+        }
+      : {
+          worktree: "kept" as const,
+          note: `Its folder at ${target.worktreePath} was kept: ${reasons.join("; ") || "another chat works in it, or it is gone already"}.`,
+        };
+  });
   return {
     send_message: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
@@ -469,15 +562,20 @@ const makeSessionMgmt = Effect.gen(function* () {
             .dispatch({ type: "thread.archive", commandId, threadId: target.id })
             .pipe(Effect.mapError(unavailable));
         }
+        // The session is archived by now, so what can't be read only keeps its folder.
+        const inTicketFolder =
+          (yield* ticketCopies.list(target.id).pipe(Effect.orElseSucceed(() => null))) !== null;
         const disposal = inMyFolder
           ? { worktree: "kept" as const, note: "Worktree kept: it is your folder." }
-          : yield* disposeWorktree({
-              run,
-              remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
-              worktreePath: target.worktreePath,
-              branch: target.branch,
-              parentBranch: yield* checkedOutBranch(run, ownFolder),
-            });
+          : inTicketFolder
+            ? yield* disposeFolder(target)
+            : yield* disposeWorktree({
+                run,
+                remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
+                worktreePath: target.worktreePath,
+                branch: target.branch,
+                parentBranch: yield* checkedOutBranch(run, ownFolder),
+              });
         const board = yield* Effect.serviceOption(UnitBoard);
         if (Option.isSome(board)) {
           yield* board.value.threadArchived(target.id).pipe(Effect.mapError(unavailable));

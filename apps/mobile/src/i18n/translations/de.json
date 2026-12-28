@@ -13978,6 +13978,26 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Repository aufgenommen"],
+        "other": [["count"], " Repositorys aufgenommen"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versuchte, ", ["count"], " Repository aufzunehmen"],
+        "other": ["Versuchte, ", ["count"], " Repositorys aufzunehmen"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

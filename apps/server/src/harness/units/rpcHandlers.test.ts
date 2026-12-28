@@ -1,7 +1,9 @@
+import { HarnessTicketBoard } from "@t3tools/contracts/harnessTools";
 import { HARNESS_UNIT_WS_METHODS, HarnessUnitRpcs } from "@t3tools/contracts/harnessUnits";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import { HarnessEngine } from "./HarnessEngine.ts";
@@ -9,7 +11,50 @@ import { harnessUnitRpcHandlers } from "./rpcHandlers.ts";
 import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
 import { layer as unitBoardLayer, UnitBoard } from "./UnitBoard.ts";
 
+const encodeBoard = Schema.encodeEffect(HarnessTicketBoard);
+
 describe("harnessUnits RPCs", () => {
+  it.effect("a unit in a ticket's copy carries the repository's name", () => {
+    const services = unitBoardLayer.pipe(
+      Layer.provide(Layer.succeed(HarnessEngine, recordingEngine().engine)),
+      Layer.provideMerge(baseLayer("harness-unit-repository-test-")),
+    );
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const unit = {
+        ticket: "ACME-7",
+        folder: "/t/ACME-7/admin",
+        title: "U1",
+        coordinatorThreadId: "coordinator",
+        brief: "x",
+        branch: "unit/one",
+      };
+      yield* board.request({ ...unit, id: "u1", worktree: true, repository: "admin" });
+      yield* board.request({ ...unit, id: "u2", folder: "/work/one" });
+      const client = yield* RpcTest.makeClient(HarnessUnitRpcs).pipe(
+        Effect.provide(
+          harnessUnitRpcHandlers(() => Effect.void).pipe(
+            Layer.provide(Layer.succeed(UnitBoard, board)),
+          ),
+        ),
+      );
+      const { units } = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ACME-7" });
+      assert.deepStrictEqual(
+        units.map(({ id, repository }) => [id, repository]),
+        [
+          ["u1", "admin"],
+          ["u2", undefined],
+        ],
+      );
+      // The board screen reads the same units.
+      const [ticket] = yield* board.board();
+      assert.deepStrictEqual(
+        (yield* encodeBoard(ticket!)).units.map(({ repository }) => repository),
+        ["admin", undefined],
+      );
+    }).pipe(Effect.provide(services));
+  });
+
   it.effect("sends every answer in one message and clears the questions only once sent", () => {
     const recorded = recordingEngine();
     const delivered: Array<{ threadId: string; text: string }> = [];

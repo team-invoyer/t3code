@@ -1348,6 +1348,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "repository-add": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Took in ${{ count }} repository`,
+                other: part`Took in ${{ count }} repositories`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to take in ${{ count }} repository`,
+                other: part`Tried to take in ${{ count }} repositories`,
+              },
+            )}`,
+          );
+      break;
+    }
     // Only a fill the extension confirmed says "Filled"; other statuses stopped before the page.
     case "credentials-fill": {
       const filled = selected.filter((call) => call.output?.status === "filled");

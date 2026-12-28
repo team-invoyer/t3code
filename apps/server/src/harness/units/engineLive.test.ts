@@ -16,9 +16,12 @@ import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
+import { TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import type { PushAlert } from "../push/senders.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
@@ -36,6 +39,7 @@ interface Launch {
   readonly creationSource?: string;
   readonly initialMessage?: { readonly text: string };
   readonly modelSelection?: unknown;
+  readonly workspaceStrategy?: unknown;
 }
 
 const shell = (
@@ -47,9 +51,14 @@ const shell = (
     readonly archived?: boolean;
     readonly running?: boolean;
     readonly asking?: boolean;
+    readonly worktreePath?: string;
+    readonly branch?: string;
   } = {},
 ) => ({
   id,
+  projectId: ProjectId.make("project-1"),
+  worktreePath: options.worktreePath ?? null,
+  branch: options.branch ?? null,
   title: `Chat ${id}`,
   issues:
     options.code === undefined
@@ -79,6 +88,8 @@ const services = (
   lagging = false,
   defaultModelSelection: unknown = { instanceId: "claudeAgent", model: "claude-opus-5-5" },
   records: unknown = null,
+  /** The repositories of a project that has several; none makes it an ordinary project. */
+  repositories: ReadonlyArray<string> = [],
 ) => {
   const dispatched: Array<unknown> = [];
   const recovered: Array<unknown> = [];
@@ -97,7 +108,11 @@ const services = (
     } as never),
     Layer.succeed(ThreadManagementService, {
       getThreadRecords: () => Effect.succeed(records),
-      getShellSnapshot: () => Effect.sync(() => ({ threads: [...shells] })),
+      getShellSnapshot: () =>
+        Effect.sync(() => ({
+          threads: shells.filter(({ archivedAt }) => archivedAt === null),
+          archivedThreads: shells.filter(({ archivedAt }) => archivedAt !== null),
+        })),
       getThreadShell: (threadId: string) =>
         Effect.sync(() => shells.find((entry) => entry.id === threadId) ?? null),
     } as never),
@@ -128,6 +143,30 @@ const services = (
       }),
     } as never),
     Layer.succeed(ProjectFolders, {} as never),
+    Layer.succeed(ThreadWorktreeRestore, { restore: () => Effect.void } as never),
+    Layer.succeed(ProjectRepositories, {
+      several: () => Effect.succeed(repositories.length > 0),
+      list: () =>
+        Effect.succeed(repositories.map((name) => ({ name, folder: `/work/acme/${name}` }))),
+    } as never),
+    // Every folder below `/worktrees/acme` is a ticket folder, with a copy of the first repository.
+    Layer.succeed(TaskFolders, {
+      find: (target: string) =>
+        Effect.sync(() => {
+          const root = /^\/worktrees\/acme\/[^/]+/u.exec(target)?.[0];
+          return root === undefined
+            ? null
+            : {
+                root,
+                projectRoot: "/work/acme",
+                projectPath: root,
+                projectIsWorktree: false,
+                repositories: [
+                  { name: repositories[0], worktreePath: `${root}/${repositories[0]}` },
+                ],
+              };
+        }),
+    } as never),
     Layer.succeed(AccountRouter, {
       markUnattended: (threadId: string) =>
         Effect.sync(() => {
@@ -749,5 +788,147 @@ describe("HarnessEngine launching a thread the accounts already know", () => {
         assert.lengthOf(recorded.order, 1);
       }
     }),
+  );
+});
+
+describe("a ticket of a project with several repositories", () => {
+  const several = (shells: Array<ReturnType<typeof shell>> = []) =>
+    services(shells, false, undefined, null, ["shop", "shop-admin"]);
+  const ticket = { code: "ACME-7", title: "ACME-7 Work", folder: "/work/acme" };
+  const own = "/worktrees/acme/ACME-7";
+  const start = (recorded: ReturnType<typeof services>, unattended = false) =>
+    Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      yield* engine.startTicketSession({ ...ticket, unattended });
+      return recorded.launched.at(-1)?.workspaceStrategy;
+    }).pipe(Effect.provide(recorded.layer));
+  const fresh = { type: "worktree", baseRef: "HEAD", branch: "feature/ACME-7", repositories: [] };
+
+  it.effect("starts in a folder named after it", () =>
+    Effect.gen(function* () {
+      const recorded = several();
+      assert.deepStrictEqual(yield* start(recorded), fresh);
+      // The launch calls the folder like the code it is given.
+      assert.strictEqual(recorded.launched[0]?.ticketCode, "ACME-7");
+    }),
+  );
+
+  it.effect("one with a single repository starts in the project folder", () =>
+    Effect.gen(function* () {
+      const archived = shell("old", {
+        code: "ACME-7",
+        archived: true,
+        worktreePath: own,
+        branch: "x",
+      });
+      assert.deepStrictEqual(yield* start(services([archived])), { type: "root" });
+    }),
+  );
+
+  it.effect("a restarted ticket goes on in its folder", () =>
+    Effect.gen(function* () {
+      const old = (id: string, at: number, worktreePath: string, code = "ACME-7") =>
+        shell(id, { code, at, archived: true, worktreePath, branch: `feature/${id}` });
+      const again = (branch: string, worktreePath = own) => ({
+        type: "existing_worktree",
+        worktreePath,
+        branch,
+      });
+      // The branch is the one stored with the chat, whatever it is called.
+      const shells = [old("older", 1, own), old("newer", 2, own), old("other", 3, own, "ACME-8")];
+      assert.deepStrictEqual(yield* start(several([...shells])), again("feature/newer"));
+
+      // A subtask's folder may be called like a second one of its parent; it is not the parent's.
+      const subtask = old("subtask", 4, `${own}-2`, "ACME-7-2");
+      assert.deepStrictEqual(yield* start(several([subtask])), fresh);
+
+      // Someone still works in it, at its root or in one of its copies.
+      for (const worktreePath of [own, `${own}/shop`]) {
+        const working = shell("working", { worktreePath, parent: "newer" });
+        assert.deepStrictEqual(yield* start(several([...shells, working])), fresh);
+      }
+      // Then the second one is the ticket's, once nobody works there.
+      const second = old("second", 5, `${own}-2`);
+      const busy = shell("busy", { worktreePath: own });
+      assert.deepStrictEqual(
+        yield* start(several([...shells, second, busy])),
+        again("feature/second", `${own}-2`),
+      );
+      // A chat that worked in the project's folder, or in a folder T3 forgot, has none.
+      assert.deepStrictEqual(
+        yield* start(several([shell("root", { code: "ACME-7", archived: true })])),
+        fresh,
+      );
+      assert.deepStrictEqual(yield* start(several([old("lost", 1, "/elsewhere")])), fresh);
+
+      // A folder that can't come back now is for its first turn to report, in the chat.
+      const blocked = several([...shells]);
+      const restore = () => Effect.fail("feature/newer is open in the main folder");
+      const layer = Layer.merge(
+        blocked.layer,
+        Layer.succeed(ThreadWorktreeRestore, { restore } as never),
+      );
+      assert.deepStrictEqual(yield* start({ ...blocked, layer }), again("feature/newer"));
+    }),
+  );
+
+  it.effect("a night run does the same", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* start(several(), true), fresh);
+    }),
+  );
+
+  it.effect("a rolled-over chat stays in its folder", () => {
+    const recorded = several();
+    const from = shell("t1", { code: "ACME-7", worktreePath: own, branch: "feature/ACME-7" });
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      yield* engine.startRolledThread({ fromThreadId: "t1", prompt: "go on" });
+      assert.deepStrictEqual(recorded.launched[0]?.workspaceStrategy, {
+        type: "existing_worktree",
+        worktreePath: own,
+        branch: "feature/ACME-7",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          recorded.layer,
+          Layer.succeed(ThreadManagementService, {
+            getThreadProjection: () => Effect.succeed({ thread: from }),
+          } as never),
+          Layer.succeed(AccountRouter, { carryChrome: () => Effect.void } as never),
+        ),
+      ),
+    );
+  });
+
+  it.effect("each chat is told of the folder it works in", () => {
+    const recorded = several([
+      shell("ticket", { code: "ACME-7", worktreePath: own }),
+      shell("shared", { parent: "ticket", worktreePath: own }),
+      shell("unit", { parent: "ticket", worktreePath: "/worktrees/acme/fix-1" }),
+      shell("root", { code: "ACME-7" }),
+    ]);
+    const facts = { projectFolder: "/work/acme", repositories: ["shop", "shop-admin"] };
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      assert.deepStrictEqual(
+        yield* Effect.forEach(["ticket", "shared", "unit", "root", "gone"], engine.ticketFolder),
+        [
+          { ...facts, ownCopies: [] },
+          { ...facts, ownCopies: [] },
+          { ...facts, ownCopies: ["shop"] },
+          null,
+          null,
+        ],
+      );
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("a chat in a project without several is told nothing", () =>
+    Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      assert.isNull(yield* engine.ticketFolder("ticket"));
+    }).pipe(Effect.provide(services([shell("ticket", { worktreePath: own })]).layer)),
   );
 });

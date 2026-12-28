@@ -41,7 +41,7 @@ const Unsupported = Schema.optional(Schema.Unknown);
 
 const StartSessionTool = Tool.make("start_session", {
   description:
-    "Start a separate session for a task of its own. It runs in parallel in its own git worktree and branch (use_worktree, default true), cut from source_branch or your branch tip, with prompt as its first message. Returns its session_id. When it ends a turn you get a note quoting its final report. Here only initiation user_asked and context fresh are supported; cloud, ssh, presets, fork and offer or own_initiative cards are not.",
+    "Start a separate session for a task of its own. It runs in parallel in its own git worktree and branch (use_worktree, default true), cut from source_branch or your branch tip, with prompt as its first message. In a project with several repositories cwd names the one it gets a worktree of. Returns its session_id. When it ends a turn you get a note quoting its final report. Here only initiation user_asked and context fresh are supported; cloud, ssh, presets, fork and offer or own_initiative cards are not.",
   parameters: Schema.Struct({
     initiation: Schema.optional(Schema.Literals(["user_asked", "own_initiative", "offer"])),
     title: Schema.optional(Text(200, "A short title for the session.")),
@@ -58,7 +58,12 @@ const StartSessionTool = Tool.make("start_session", {
     effort: Schema.optional(Schema.Literals(["low", "medium", "high", "xhigh", "max"])),
     wake_when_done: Schema.optional(Schema.Boolean),
     permission_mode: Unsupported,
-    cwd: Unsupported,
+    cwd: Schema.optional(
+      Text(
+        1_000,
+        "A repository of this project the session works in: its name or the path of the ticket's copy.",
+      ),
+    ),
     target: Unsupported,
     host: Unsupported,
     preset: Unsupported,

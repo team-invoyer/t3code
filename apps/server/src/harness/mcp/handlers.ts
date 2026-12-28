@@ -17,6 +17,7 @@ import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { siteOrigin } from "../credentials/match.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -68,6 +69,7 @@ const make = Effect.gen(function* () {
   const cards = yield* HarnessCards;
   const council = yield* CouncilStore;
   const credentials = yield* CredentialsService;
+  const copies = yield* TicketCopies;
   const push = yield* Effect.serviceOption(HarnessPush);
 
   /** The calling thread and the task code it works under: its own, else its nearest parent's. */
@@ -303,6 +305,23 @@ const make = Effect.gen(function* () {
           );
         }
         return { ticketCode: code, ...(yield* council.record({ ...input, ticketCode: code })) };
+      }),
+    ),
+    add_repository: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread } = yield* caller();
+        if (!isMainSession(thread)) {
+          return yield* invalid(
+            "Only the ticket's own chat takes in a repository; a sub-session does not. Say in your final report which one is missing.",
+          );
+        }
+        return yield* copies
+          .add({
+            threadId: thread.id,
+            repository: input.repository,
+            branchName: input.branch_name,
+          })
+          .pipe(Effect.mapError((error) => invalid(error.message)));
       }),
     ),
     harness_credentials_fill: McpToolAccess.actsAsCaller((input) =>

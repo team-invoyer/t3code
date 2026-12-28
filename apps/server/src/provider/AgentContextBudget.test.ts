@@ -36,6 +36,9 @@ import * as CredentialsService from "../harness/credentials/CredentialsService.t
 import * as ExtensionBridge from "../harness/credentials/extensionBridge.ts";
 import * as CouncilStore from "../harness/council/CouncilStore.ts";
 import * as HarnessCards from "../harness/mcp/HarnessCards.ts";
+import { HarnessGate } from "../harness/gate/HarnessGate.ts";
+import * as ProjectRepositories from "../harness/projects/ProjectRepositories.ts";
+import * as TicketCopies from "../harness/repositories/TicketCopies.ts";
 import * as ProjectFolders from "../harness/projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "../harness/projects/workspacesLive.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
@@ -326,6 +329,9 @@ const layerHarness = Layer.mergeAll(
   Layer.effect(HarnessEngine, EngineLive.make).pipe(
     Layer.provide(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
     Layer.provide(OwnerNotices.layer),
+    Layer.provideMerge(TicketCopies.layer),
+    Layer.provide(Layer.succeed(HarnessGate, {} as HarnessGate["Service"])),
+    Layer.provide(ProjectRepositories.layer),
   ),
 );
 

@@ -203,6 +203,29 @@ describe("Ticket detail", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
+  it("names a unit's repository on its row, and nothing when there is none", async () => {
+    const unit = { branch: "x", column: "working", note: "working", parked: [] } as const;
+    const units: HarnessTicketUnits = {
+      ticket: "ACME-7",
+      coordinatorThreadId: "coordinator-thread",
+      units: [
+        { ...unit, id: "u1", title: "U1", repository: "shop-admin" },
+        { ...unit, id: "u2", title: "U2", repository: null },
+        { ...unit, id: "u3", title: "U3" },
+      ],
+    };
+    await using screen = await render(<TicketDetailView {...props({ units })} />, {
+      router: false,
+    });
+    await expect.element(page.getByText("shop-admin")).toBeVisible();
+    const rows = [...screen.container.querySelectorAll("[data-unit-column] p")];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "U1 · shop-admin · working",
+      "U2 · working",
+      "U3 · working",
+    ]);
+  });
+
   it("collects each parked answer and sends them to the coordinator once, after the last", async () => {
     const units: HarnessTicketUnits = {
       ticket: "KAS-042",

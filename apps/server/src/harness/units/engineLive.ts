@@ -12,28 +12,37 @@ import {
   isListedThreadLineage,
   ProviderDriverKind,
   type OrchestrationV2ThreadShell,
+  type ProjectId,
 } from "@t3tools/contracts";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
 import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CONTINUE_PROMPT, cutRunStanding } from "../../orchestration-v2/RestartContinuation.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
-import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
+import {
+  ThreadLaunchService,
+  type ThreadLaunchWorkspaceStrategy,
+} from "../../orchestration-v2/ThreadLaunchService.ts";
 import {
   isActiveRun,
   ThreadManagementService,
 } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
+import { findWorktreeThreadIds, TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { HarnessPush } from "../push/HarnessPush.ts";
 import { pushAlert } from "../push/senders.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
@@ -70,6 +79,11 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService;
   const settings = yield* ServerSettingsService;
   const folders = yield* ProjectFolders;
+  const repositories = yield* ProjectRepositories;
+  const taskFolders = yield* TaskFolders;
+  const worktreeRestore = yield* ThreadWorktreeRestore;
+  const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const notices = yield* OwnerNotices;
   const router = yield* Effect.serviceOption(AccountRouter);
   const push = yield* Effect.serviceOption(HarnessPush);
@@ -108,6 +122,49 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  /**
+   * Where a ticket's chat works: in the project's folder, or in a folder of its own where that one
+   * holds several repositories. An archived chat of the ticket left its folder behind: the new one
+   * goes on there, on the branch stored with that chat, unless someone still works in it.
+   */
+  const ticketWorkspace = Effect.fn("HarnessEngine.ticketWorkspace")(function* (
+    projectId: ProjectId,
+    code: string,
+  ): Effect.fn.Return<ThreadLaunchWorkspaceStrategy, HarnessEngineError, FileSystem.FileSystem> {
+    const failed = failWith("startTicketSession");
+    if (!(yield* repositories.several(projectId).pipe(Effect.mapError(failed)))) {
+      return { type: "root" };
+    }
+    const snapshot = yield* threads.getShellSnapshot({ projectId }).pipe(Effect.mapError(failed));
+    const shells = [...snapshot.threads, ...snapshot.archivedThreads];
+    const working = shells.flatMap(({ id, archivedAt, worktreePath }) =>
+      archivedAt === null && worktreePath !== null ? [{ threadId: id, worktreePath }] : [],
+    );
+    const earlier = shells
+      .filter(
+        (shell) =>
+          shell.archivedAt !== null &&
+          shell.lineage.parentThreadId === null &&
+          ticketCodeOf(shell) === code,
+      )
+      .toSorted(
+        (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
+      );
+    for (const { id, worktreePath, branch } of earlier) {
+      if (worktreePath === null || branch === null) continue;
+      const folder = yield* taskFolders.find(worktreePath).pipe(Effect.mapError(failed));
+      if (folder === null) continue;
+      if ((yield* findWorktreeThreadIds(working, folder.root)).length > 0) continue;
+      // Tidied away or not, the folder is there before the launch: a project's setup script runs in
+      // it ahead of the first turn. What can't come back is reported by that turn, which tries again.
+      yield* worktreeRestore
+        .restore({ id, projectId, worktreePath, branch })
+        .pipe(Effect.ignore({ log: "Warn" }));
+      return { type: "existing_worktree", worktreePath, branch };
+    }
+    return { type: "worktree", baseRef: "HEAD", branch: `feature/${code}`, repositories: [] };
+  });
+
   const startTicketSession = Effect.fn("HarnessEngine.startTicketSession")(function* (input: {
     readonly code: string;
     readonly title: string;
@@ -123,6 +180,9 @@ export const make = Effect.gen(function* () {
         detail: `no project at ${input.folder}`,
       });
     }
+    const workspaceStrategy = yield* ticketWorkspace(project.value.id, input.code).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(failWith("startTicketSession")),
     );
@@ -144,7 +204,7 @@ export const make = Effect.gen(function* () {
         modelSelection: current.defaultModelSelection ?? CLAUDE_DEFAULT_MODEL_SELECTION,
         runtimeMode: current.defaultRuntimeMode,
         interactionMode: "default",
-        workspaceStrategy: { type: "root" },
+        workspaceStrategy,
         ticketCode: input.code,
         initialMessage: { text: input.code, attachments: [] },
         // The owner's Start click is their own first turn; the night queue's is the server's.
@@ -415,6 +475,33 @@ export const make = Effect.gen(function* () {
         .recoverDelegatedTask(ThreadId.make(threadId), { sourceRunId: RunId.make(runId) })
         .pipe(Effect.mapError(failWith("releaseCut")));
     }),
+
+    ticketFolder: Effect.fn("HarnessEngine.ticketFolder")(
+      function* (threadId) {
+        const shell = yield* threads.getThreadShell(ThreadId.make(threadId));
+        if (shell === null || shell.worktreePath === null) return null;
+        const folder = yield* taskFolders.find(shell.worktreePath);
+        if (folder === null || !(yield* repositories.several(shell.projectId))) return null;
+        const { parentThreadId } = shell.lineage;
+        const parent =
+          parentThreadId === null ? null : yield* threads.getThreadShell(parentThreadId);
+        const parentFolder =
+          parent === null || parent.worktreePath === null
+            ? null
+            : yield* taskFolders.find(parent.worktreePath);
+        const own = parentThreadId !== null && parentFolder?.root !== folder.root;
+        return {
+          projectFolder: folder.projectRoot,
+          repositories: (yield* repositories.list(shell.projectId)).map(({ name }) => name),
+          ownCopies: own
+            ? folder.repositories.map((copy) =>
+                path.relative(folder.projectPath, copy.worktreePath),
+              )
+            : [],
+        };
+      },
+      Effect.mapError(failWith("ticketFolder")),
+    ),
 
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
       return yield* folders.folderFor(id).pipe(Effect.mapError(failWith("projectFolder")));

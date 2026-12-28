@@ -32,7 +32,7 @@ import {
   threadNeeds,
   threadTicketCode,
 } from "./threadQueryOptions.ts";
-import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { HarnessEngine, HarnessEngineError, type TicketFolder } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
 
 const shell = { zdotdir: "/state/zsh", envFile: "/state/session-env.sh" };
@@ -738,4 +738,101 @@ it.effect("in a login's shell the Claude folder cannot exist, in any other it is
       assert.strictEqual(folder, "/var/empty/resolver-extra-login", `${command} ${script}`);
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+const ticketFolder: TicketFolder = {
+  projectFolder: "/Users/o/Code/acme.shop",
+  repositories: ["shop", "shop-admin"],
+  ownCopies: [],
+};
+const unit = {
+  ...thread,
+  branch: "fix/one",
+  lineage: { ...thread.lineage, parentThreadId: ThreadId.make("coordinator") },
+} as typeof thread;
+
+/** The options of a chat that works in `folder`. */
+const inFolder = (
+  folder: TicketFolder | null | "unreadable",
+  session: typeof thread = thread,
+  base: HarnessQueryFields = t3Options,
+) =>
+  harnessThreadQueryOptions(base, session, host).pipe(
+    Effect.provide(accountRouter),
+    Effect.provideService(HarnessEngine, {
+      ...recordingEngine().engine,
+      ticketFolder: () =>
+        folder === "unreadable"
+          ? Effect.fail(new HarnessEngineError({ operation: "ticketFolder", detail: "locked" }))
+          : Effect.succeed(folder),
+    }),
+    Effect.provideService(HostProcess.HomeDirectory, "/Users/o"),
+  );
+const ONE_REPOSITORY = "Work in this folder, on a git branch of this repository.";
+
+it.effect("a ticket's chat is told of its folder and the project's repositories", () =>
+  Effect.gen(function* () {
+    const told = appended((yield* inFolder(ticketFolder)).systemPrompt);
+    assert.include(
+      told,
+      "This session runs inside the Resolver app. " +
+        "This project has several repositories: shop, shop-admin. " +
+        "Their main folders are /Users/o/Code/acme.shop/<name>; read them, never change them. " +
+        "This folder is the ticket's own. " +
+        "To work in a repository, call mcp__t3-code__add_repository first: it puts the ticket's copy at ./<name>, on the ticket's branch. " +
+        "A sub-session works on one of these copies: name it with cwd. " +
+        "Push with git -C <copy> push origin <branch>, one copy per command. " +
+        "If a copy lacks .env or vendor, call add_repository for it again. " +
+        "Never create a git worktree",
+    );
+    assert.notInclude(told, ONE_REPOSITORY);
+  }),
+);
+
+it.effect("a sub-session is told of its own copy, and one that shares the folder of no tool", () =>
+  Effect.gen(function* () {
+    const own = appended(
+      (yield* inFolder({ ...ticketFolder, ownCopies: ["shop-admin"] }, unit)).systemPrompt,
+    );
+    assert.include(
+      own,
+      "Your copy of shop-admin is ./shop-admin, on the branch fix/one. Work only there; run git there, not in this folder. " +
+        "If vendor or node_modules is missing there or does not fit its lock file, install it there; if .env is missing, say so in your final report. Never",
+    );
+    assert.notInclude(own, "several repositories");
+    assert.notInclude(own, ONE_REPOSITORY);
+
+    const shared = appended((yield* inFolder(ticketFolder, unit)).systemPrompt);
+    assert.include(shared, "read them, never change them. This folder is the ticket's own. Never");
+    // Only the ticket's own chat may take a repository in.
+    assert.notInclude(shared, "add_repository");
+  }),
+);
+
+it.effect("chats in a ticket folder use the notes of the project's main folder", () =>
+  Effect.gen(function* () {
+    const notes = "/Users/o/.claude/projects/-Users-o-Code-acme-shop/memory";
+    const base = { ...t3Options, settings: { fastMode: true } };
+    for (const session of [thread, unit]) {
+      const { settings } = yield* inFolder(ticketFolder, session, base);
+      assert.deepStrictEqual(settings, { fastMode: true, autoMemoryDirectory: notes });
+    }
+    // Settings kept in a file can't be added to.
+    const inFile = yield* inFolder(ticketFolder, thread, { ...t3Options, settings: "/s.json" });
+    assert.strictEqual(inFile.settings, "/s.json");
+  }),
+);
+
+it.effect("nothing of it reaches a chat in a project with one repository", () =>
+  Effect.gen(function* () {
+    const before = yield* harnessThreadQueryOptions(t3Options, thread, host).pipe(
+      Effect.provide(accountRouter),
+      Effect.provideService(HostProcess.HomeDirectory, "/Users/o"),
+    );
+    for (const folder of [null, "unreadable"] as const) {
+      const options = yield* inFolder(folder);
+      assert.deepStrictEqual(options, before);
+      assert.include(appended(options.systemPrompt), ONE_REPOSITORY);
+    }
+  }),
 );

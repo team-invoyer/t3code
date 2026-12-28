@@ -198,6 +198,8 @@ export const HarnessBoardUnit = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   branch: Schema.NullOr(Schema.String),
+  /** The repository it works in, in a project with several. */
+  repository: Schema.optionalKey(Schema.NullOr(Schema.String)),
   column: HarnessUnitColumn,
   note: Schema.String,
 });

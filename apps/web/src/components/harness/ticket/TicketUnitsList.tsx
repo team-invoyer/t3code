@@ -59,6 +59,12 @@ export function TicketUnitsList(props: { readonly units: ReadonlyArray<HarnessUn
               </span>
               <p className="min-w-0 grow truncate text-xs text-label-primary">
                 {unit.title}
+                {unit.repository ? (
+                  <span className="text-label-secondary">
+                    {" · "}
+                    <span className="font-mono">{unit.repository}</span>
+                  </span>
+                ) : null}
                 <span className="text-label-secondary"> · {unit.note}</span>
               </p>
             </li>
