@@ -1372,6 +1372,8 @@ export const layer: Layer.Layer<
         // A folder still missing gets the same recovery as one the provider finds missing.
         const stillMissing =
           worktreePath !== null &&
+          // That folder never comes back; only its own message says what to do instead.
+          recreateResult.failure._tag !== "GoneBranchError" &&
           !(yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true)));
         yield* settleStartFailure({
           signal: "worktree-recreate-failure",
