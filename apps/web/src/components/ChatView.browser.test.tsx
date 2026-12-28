@@ -29,7 +29,11 @@ import {
   type HarnessSettingsCard,
   type HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
-import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
+import {
+  HARNESS_SESSIONS_WS_METHODS,
+  type HarnessNextStep,
+  type HarnessReadyToArchive,
+} from "@t3tools/contracts/harnessSessions";
 import { DEFAULT_CLIENT_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   TICKET_WS_METHODS,
@@ -750,6 +754,48 @@ it("a finished chat is archived from its bar as with the command, and the app go
   // The archived chat is no place to come back to.
   await act(() => router.history.back());
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/tickets"));
+});
+
+it("Archive N archives what the server lists, loaded or not, and says which stayed and why", async () => {
+  const parent = harnessThread("thread-parent");
+  const sub = (name: string) => ({ ...harnessThread(name), subSessionOf: parent.id });
+  const loaded = sub("unit-loaded");
+  const working = withTurn(sub("unit-working"), "running");
+  using _environment = installFakeEnvironment([parent, loaded, working], {
+    acceptCommands: true,
+    holdCommand: (command) =>
+      command.type === "thread.archive" && command.threadId === "unit-refused",
+  });
+  // The app has no shell of the first two: their ticket was archived before it started.
+  let ready: ReadonlyArray<HarnessReadyToArchive> = [
+    {
+      ticket: "KAS-042",
+      units: ["Refused", "Not loaded", "Loaded", "Working"],
+      threadIds: ["unit-refused", "unit-not-loaded", loaded.id, working.id],
+    },
+  ];
+  using _ready = answerRpc(HARNESS_SESSIONS_WS_METHODS.readyToArchive, () => Effect.succeed(ready));
+  await using _app = await openApp("/sessions");
+  const archived = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "thread.archive" ? [command.threadId] : [],
+    );
+  await userEvent.click(page.getByRole("button", { name: "Archive 4" }));
+  await vi.waitFor(() => expect(archived()).toEqual(["unit-refused"]));
+  ready = [{ ticket: "KAS-042", units: ["Refused"], threadIds: ["unit-refused"] }];
+  await rejectPendingCommand("It has running delegated tasks.");
+
+  await expect.element(page.getByText("2 of 4 sessions were not archived")).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "KAS-042 Refused: It has running delegated tasks. · KAS-042 Working: Cannot archive while the provider is active.",
+      ),
+    )
+    .toBeVisible();
+  expect(archived()).toEqual(["unit-refused", "unit-not-loaded", loaded.id]);
+  // What the server lists now.
+  await expect.element(page.getByRole("button", { name: "Archive 1" })).toBeVisible();
 });
 
 it("a notice shows on its page as soon as it is put, and goes when it is taken back", async () => {

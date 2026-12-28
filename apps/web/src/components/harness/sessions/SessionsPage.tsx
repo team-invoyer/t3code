@@ -1,8 +1,14 @@
-import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  createEnvironmentRpcQueryAtomFamily,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
-import { useGT } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -12,7 +18,7 @@ import { useEnvironmentQuery } from "~/state/query";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { buildSessionGroups, readyToArchiveRows } from "./sessionsModel";
+import { buildSessionGroups, keptReasons, readyToArchiveRows } from "./sessionsModel";
 import { SessionsView } from "./SessionsView";
 
 const sessionAccountsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -29,6 +35,7 @@ const readyToArchiveQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRu
 
 export function SessionsPage() {
   const gt = useGT();
+  const m = useMessages();
   const shells = useQuietThreadShells();
   const { archiveThread } = useThreadActions();
   // The minute store holds a UTC ISO string cut to minutes.
@@ -40,8 +47,28 @@ export function SessionsPage() {
   const readyQuery = useEnvironmentQuery(
     environmentId === null ? null : readyToArchiveQuery({ environmentId, input: {} }),
   );
-  const ready =
-    environmentId === null ? [] : readyToArchiveRows(readyQuery.data ?? [], environmentId);
+  const readyUnits = readyQuery.data ?? [];
+  const ready = environmentId === null ? [] : readyToArchiveRows(readyUnits, environmentId);
+  const archive = async (threads: ReadonlyArray<ScopedThreadRef>) => {
+    const kept = new Map<string, string>();
+    for (const thread of threads) {
+      const result = await archiveThread(thread);
+      if (result._tag === "Success") continue;
+      const error = squashAtomCommandFailure(result);
+      kept.set(thread.threadId, thrownErrorMessage(error, m) ?? gt`An error occurred.`);
+    }
+    readyQuery.refresh();
+    if (kept.size === 0) return;
+    const count = kept.size;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt`${plural({ count }, { one: part`${{ count }} of ${{ all: threads.length }} sessions was not archived`, other: part`${{ count }} of ${{ all: threads.length }} sessions were not archived` })}`,
+        description: keptReasons(readyUnits, kept),
+        data: { fullDescription: true },
+      }),
+    );
+  };
   const accounts = router.data?.accounts ?? [];
   const placements = router.data?.placements ?? [];
   const groups = buildSessionGroups(shells, accounts, placements);
@@ -55,15 +82,7 @@ export function SessionsPage() {
           subtitle={gt`${{ live }} live on ${{ accounts: groups.length }} accounts · ${{ ready: readyCount }} ready to archive`}
         />
         <HarnessContentCard>
-          <SessionsView
-            groups={groups}
-            ready={ready}
-            now={now}
-            onArchive={async (threads) => {
-              for (const thread of threads) await archiveThread(thread);
-              readyQuery.refresh();
-            }}
-          />
+          <SessionsView groups={groups} ready={ready} now={now} onArchive={archive} />
         </HarnessContentCard>
       </div>
     </SidebarInset>

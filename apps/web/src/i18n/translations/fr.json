@@ -23715,6 +23715,16 @@
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
+  "65aaf8dd1177d71f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " session sur ", ["all"], " n'a pas été archivée"],
+        "other": [["count"], " sessions sur ", ["all"], " n'ont pas été archivées"]
+      }
+    ]
+  ],
   "2212f7fe47f2f169": "Testing steps",
   "29575eeb6cfb8126": "Not asked yet",
   "b16730f3bf01ada9": "No complete testing run among this session's latest questions.",

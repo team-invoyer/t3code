@@ -626,6 +626,35 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Where the work of a sub-session with this worktree has to be, and what is said when it is not. */
+  const savedFor = Effect.fn("TicketCopies.savedFor")(function* (
+    worktree: string,
+    mainFolder: string,
+    parent: { readonly worktreePath: string | null; readonly archivedAt: unknown } | null,
+  ) {
+    if (parent !== null && parent.archivedAt === null) {
+      const branch = yield* checkedOutBranch(run, parent.worktreePath ?? mainFolder);
+      return {
+        in: branch === null ? null : `refs/heads/${branch}`,
+        unsaved: `commits that are not on ${branch}`,
+      };
+    }
+    // With the coordinator gone the main folder may stand on another ticket's branch, and the chat
+    // never knew its own for certain. Any branch but the sub-session's own has the work then.
+    const own = yield* checkedOutBranch(run, worktree);
+    const holding = yield* run(worktree, [
+      "for-each-ref",
+      "--contains",
+      "HEAD",
+      "--format=%(refname)",
+      "refs/heads",
+    ]).pipe(Effect.option);
+    const other = Option.getOrUndefined(holding)
+      ?.stdout.split("\n")
+      .find((ref) => ref !== "" && ref !== `refs/heads/${own}`);
+    return { in: other ?? "main-worktree/HEAD", unsaved: "commits that are on no other branch" };
+  });
+
   /** The worktree of a sub-session in a project with one repository. */
   const tidyWorktree = Effect.fn("TicketCopies.tidyWorktree")(function* (
     worktree: string,
@@ -647,19 +676,11 @@ const make = Effect.gen(function* () {
       path.resolve(worktree),
       Effect.gen(function* () {
         if (yield* boundTo(worktree)) return stays([]);
-        const branch =
-          parent === null ? null : yield* checkedOutBranch(run, parent.worktreePath ?? mainFolder);
-        const holds = yield* copyHolds({
-          run,
-          copy: worktree,
-          savedIn: branch === null ? null : `refs/heads/${branch}`,
-        });
+        const saved = yield* savedFor(worktree, mainFolder, parent);
+        const holds = yield* copyHolds({ run, copy: worktree, savedIn: saved.in });
         if (holds.length > 0) {
-          const saved = {
-            unsaved: `commits that are not on ${branch}`,
-            comparedWith: "the ticket's branch",
-          };
-          return stays(holds.map((hold) => reasonOf("it", hold, saved)));
+          const words = { ...saved, comparedWith: "the ticket's branch" };
+          return stays(holds.map((hold) => reasonOf("it", hold, words)));
         }
         return yield* git.removeWorktree({ cwd: mainFolder, path: worktree, force: false }).pipe(
           Effect.as({ removed: true, reasons: [] }),

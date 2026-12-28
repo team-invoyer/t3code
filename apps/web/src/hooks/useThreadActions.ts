@@ -468,11 +468,14 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
-    const resolved = resolveThreadTarget(target);
-    if (!resolved) return AsyncResult.success(undefined);
-    const { thread, threadRef } = resolved;
-    if (!threadRuntimeCanArchive(thread.runtime)) {
+  const archiveThread = async (
+    threadRef: ScopedThreadRef,
+    opts: { onArchived?: () => void } = {},
+  ) => {
+    // A sub-session at rest is not loaded, and is archived by its id. One at work always is, and
+    // only this check keeps it: the server would archive it and cut its turn off.
+    const thread = readThreadShell(threadRef);
+    if (thread !== null && !threadRuntimeCanArchive(thread.runtime)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadArchiveBlockedError({
@@ -503,7 +506,7 @@ export function useThreadActions() {
       return archiveResult;
     }
     expireThreadUndos(threadRef, LIST_PLACEMENT_UNDO_KINDS);
-    const wokeAt = threadWokeAt(thread, { now: new Date().toISOString() });
+    const wokeAt = thread === null ? null : threadWokeAt(thread, { now: new Date().toISOString() });
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(threadRef), wokeAt);
     }

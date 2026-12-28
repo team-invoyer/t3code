@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
@@ -20,6 +21,7 @@ import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import { ClaudeProviderCapabilities } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
@@ -1180,6 +1182,52 @@ describe("merged, archived, tidied", () => {
     ),
   );
 
+  it.live("a sub-session is tidied also when its ticket went to the archive first", () =>
+    withUnit(({ folder, unitFolder, unitCopy, copy, commit, run, originOf, ...made }) =>
+      Effect.gen(function* () {
+        const { chats, fileSystem } = made;
+        yield* commit(unitCopy, "unit-work.txt");
+        yield* run(copy, "merge", "--ff-only", "unit/one");
+        yield* run(copy, "push", originOf("shop/api"), "HEAD:main");
+        assert.deepStrictEqual(yield* archivedByOwner(chats, TICKET), []);
+        assert.isFalse(yield* fileSystem.exists(folder));
+
+        yield* commit(unitCopy, "later-work.txt");
+        assert.deepStrictEqual(
+          (yield* archivedByOwner(chats, UNIT)).map(({ body }) => body),
+          [`The folder of “Chat ${UNIT}” stays: api has commits that are not on ${BRANCH}.`],
+        );
+        yield* run(unitCopy, "reset", "--hard", "HEAD~1");
+        assert.deepStrictEqual(yield* archivedByOwner(chats, UNIT), []);
+        assert.isFalse(yield* fileSystem.exists(unitFolder));
+      }),
+    ),
+  );
+
+  it.live("with one repository too, where the main folder has moved on to another ticket", () =>
+    withTicket(({ api, path, tmp, run, commit, fileSystem, chats }) =>
+      Effect.gen(function* () {
+        yield* run(api, "switch", "-c", "feature/one");
+        const coordinator = ThreadId.make("thread:coordinator");
+        // A chat in the main folder keeps the branch it started on, not the one it made.
+        chats.set(coordinator, { worktreePath: null, branch: "main", archived: true });
+        const worktree = path.join(tmp, "worktrees", "api", "unit");
+        yield* run(api, "worktree", "add", "-b", "unit/two", worktree);
+        const unit = ThreadId.make("thread:unit-two");
+        chats.set(unit, { worktreePath: worktree, branch: "unit/two", parent: coordinator });
+        yield* commit(worktree, "unit-work.txt");
+        yield* run(api, "switch", "-c", "feature/another", "main");
+        assert.deepStrictEqual(
+          (yield* archivedByOwner(chats, unit)).map(({ body }) => body),
+          [`The folder of “Chat ${unit}” stays: it has commits that are on no other branch.`],
+        );
+        yield* run(api, "branch", "--force", "feature/one", "unit/two");
+        assert.deepStrictEqual(yield* archivedByOwner(chats, unit), []);
+        assert.isFalse(yield* fileSystem.exists(worktree));
+      }),
+    ),
+  );
+
   it.live("archiving a chat in the app is what tidies its folder", () =>
     withUnit(({ folder, fileSystem, archive, chats }) =>
       Effect.gen(function* () {
@@ -1239,6 +1287,22 @@ describe("merged, archived, tidied", () => {
   );
 });
 
+/** Until the first turn of a chat is next. */
+const untilStarting = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const threads = yield* ThreadManagementService;
+  const { runs } = yield* threads.getThreadProjection(threadId);
+  if (runs[0]?.status !== "starting") {
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        ({ event }) => event.type === "run.updated" && event.payload.status !== "preparing",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+  }
+  assert.strictEqual((yield* threads.getThreadProjection(threadId)).runs[0]?.status, "starting");
+});
+
 /**
  * The app's own stores, engine, launch and folders over real Git. Only the first turn never runs,
  * and a project's setup script is replaced by a look at the folder it would run in.
@@ -1259,6 +1323,8 @@ const withApp = <A, E>(
     | ThreadManagementService
     | OwnerNotices.OwnerNotices
     | HarnessGate.HarnessGate
+    | ThreadLaunch.ThreadLaunchService
+    | EventSink.EventSinkV2
   >,
 ) =>
   Effect.gen(function* () {
@@ -1329,23 +1395,109 @@ const withApp = <A, E>(
             unattended: false,
           }),
         );
-        // Its first turn is next.
-        const { runs } = yield* threads.getThreadProjection(id);
-        if (runs[0]?.status !== "starting") {
-          yield* threads.streamStoredEventsFrom({ threadId: id }).pipe(
-            Stream.filter(
-              ({ event }) => event.type === "run.updated" && event.payload.status !== "preparing",
-            ),
-            Stream.take(1),
-            Stream.runDrain,
-          );
-        }
-        assert.strictEqual((yield* threads.getThreadProjection(id)).runs[0]?.status, "starting");
+        yield* untilStarting(id);
         return (yield* threads.getThreadShell(id))!;
       }).pipe(Effect.orDie);
       return yield* test({ shop, api, repositories, setupSaw, start, engine });
     }).pipe(Effect.provide(layerApp));
   }).pipe(Effect.provide(layerTestGit), Effect.scoped);
+
+/** Archives a chat as the app does, and tidies behind it with what the archive's event says. */
+const archiveInApp = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const threads = yield* ThreadManagementService;
+  const { storedEvents } = yield* threads.dispatch({
+    type: "thread.archive",
+    commandId: CommandId.make(`archive:${threadId}`),
+    threadId,
+  });
+  const archived = storedEvents.find(({ event }) => event.type === "thread.archived")!.event;
+  assert(archived.type === "thread.archived");
+  yield* TicketCopies.tidyArchived(archived.payload);
+});
+
+it.live("a sub-session of a ticket that is in the archive already is tidied", () =>
+  withApp(({ api, repositories, start }) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, run, commit } = repositories;
+      const threads = yield* ThreadManagementService;
+      const ticket = yield* start;
+      const { path: copy } = yield* (yield* TicketCopies.TicketCopies).add({
+        threadId: ticket.id,
+        repository: "api",
+      });
+      const parent = (yield* threads.getThreadProjection(ticket.id)).runs[0]!;
+      const commandId = CommandId.make("delegate");
+      const { storedEvents } = yield* threads.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId,
+        parentThreadId: ticket.id,
+        parentRunId: parent.id,
+        parentNodeId: parent.rootNodeId!,
+        task: "Work on api",
+        title: "Unit",
+        modelSelection: ticket.modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        workspaceStrategy: {
+          type: "worktree",
+          baseRef: ticket.branch!,
+          branch: "unit/one",
+          repositories: [{ path: api }],
+        },
+        completionWake: "always",
+      });
+      const created = storedEvents.find(
+        ({ event }) => event.type === "run.created" && event.threadId !== ticket.id,
+      )!.event;
+      assert(created.type === "run.created");
+      const { threadId: unitId, payload: unitRun } = created;
+      yield* (yield* ThreadLaunch.ThreadLaunchService).prepareRun({
+        commandId,
+        threadId: unitId,
+        runId: unitRun.id,
+      });
+      yield* untilStarting(unitId);
+      const unit = (yield* threads.getThreadShell(unitId))!;
+      const unitCopy = path.join(unit.worktreePath!, "api");
+      yield* commit(unitCopy, "unit-work.txt");
+      yield* run(copy, "merge", "--ff-only", "unit/one");
+      yield* run(copy, "push", "origin", "HEAD:main");
+
+      // It is done, so its ticket may be archived.
+      const now = yield* DateTime.now;
+      const task = (yield* threads.getThreadProjection(ticket.id)).subagents[0]!;
+      const done = { status: "completed" as const, completedAt: now };
+      const finished = (yield* threads.getThreadProjection(unitId)).runs[0]!;
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("unit:done"),
+            type: "run.updated",
+            threadId: unitId,
+            runId: finished.id,
+            occurredAt: now,
+            payload: { ...finished, ...done },
+          },
+          {
+            id: EventId.make("task:done"),
+            type: "subagent.updated",
+            threadId: ticket.id,
+            runId: parent.id,
+            occurredAt: now,
+            payload: { ...task, ...done, updatedAt: now },
+          },
+        ],
+      });
+      yield* archiveInApp(ticket.id);
+      assert.isFalse(yield* fileSystem.exists(ticket.worktreePath!));
+      yield* archiveInApp(unitId);
+      assert.isFalse(yield* fileSystem.exists(unit.worktreePath!));
+      assert.deepStrictEqual(yield* (yield* OwnerNotices.OwnerNotices).list(), []);
+    }),
+  ),
+);
 
 it.live("a ticket started again after its folder was tidied away works in it again", () =>
   withApp(({ api, repositories, setupSaw, start }) =>
