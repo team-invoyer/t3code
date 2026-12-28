@@ -76,6 +76,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { CopySetup } from "../harness/repositories/copySetup.ts";
 import { ticketCodeOf } from "../harness/tickets/sessionRule.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
@@ -363,6 +364,7 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const copySetup = yield* CopySetup;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -960,19 +962,22 @@ const make = Effect.gen(function* () {
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
         };
-        // Resolver: a ticket's own chat in a plain project folder; its sub-sessions are named after
-        // their branches.
-        const ticketFolderName =
-          taskPlan === null || taskPlan.projectIsRepository
-            ? null
-            : yield* threads.getThreadShell(threadId).pipe(
-                Effect.map((shell) =>
-                  shell === null || shell.lineage.parentThreadId !== null
-                    ? null
-                    : ticketCodeOf(shell),
-                ),
-                Effect.mapError(mapError(input, "provision-worktree", threadId)),
-              );
+        // Resolver: in a plain project folder a ticket's own chat gets a folder called like the
+        // ticket; a sub-session's is named after its branch and prepared from its parent's.
+        const { folderName, parentFolder } = yield* Effect.gen(function* () {
+          const none = { folderName: undefined, parentFolder: null };
+          if (taskPlan === null || taskPlan.projectIsRepository) return none;
+          const shell = yield* threads.getThreadShell(threadId);
+          if (shell === null) return none;
+          const { parentThreadId } = shell.lineage;
+          if (parentThreadId === null)
+            return { ...none, folderName: ticketCodeOf(shell) ?? undefined };
+          const parentPath = (yield* threads.getThreadShell(parentThreadId))?.worktreePath ?? null;
+          return {
+            ...none,
+            parentFolder: parentPath === null ? null : yield* taskFolders.find(parentPath),
+          };
+        }).pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         const worktree =
           taskPlan === null
             ? (yield* git
@@ -1006,7 +1011,7 @@ const make = Effect.gen(function* () {
                 .create({
                   plan: taskPlan,
                   branch: branch!,
-                  name: ticketFolderName ?? undefined,
+                  name: folderName,
                   projectStart: { refName: startRef, baseRefName },
                   baseBranch: input.workspaceStrategy.baseRef,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
@@ -1024,6 +1029,9 @@ const make = Effect.gen(function* () {
                     }),
                 })
                 .pipe(
+                  Effect.tap((created) =>
+                    copySetup({ taskFolder: created.taskFolder, parentFolder }),
+                  ),
                   Effect.map((created) => {
                     leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
                       created.skippedRepositories,

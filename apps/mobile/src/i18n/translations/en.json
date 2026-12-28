@@ -13724,6 +13724,26 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Took in ", ["count"], " repository"],
+        "other": ["Took in ", ["count"], " repositories"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to take in ", ["count"], " repository"],
+        "other": ["Tried to take in ", ["count"], " repositories"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

@@ -1833,3 +1833,31 @@ it.live("repositories and git worktrees are not linked", () =>
     }),
   ),
 );
+
+it.live("adds a repository on the branch and from the commit its caller names", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { path, tmp, run, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      const first = yield* run(web, "rev-parse", "HEAD");
+      yield* run(web, "commit", "--allow-empty", "-m", "not the start");
+      state.workspaceRoot = shop;
+      const { taskFolder } = yield* create("feature", [{ path: api }]);
+      state.thread = { worktreePath: taskFolder.root, branch: "feature" };
+      yield* run(path.join(taskFolder.root, "api"), "switch", "-c", "elsewhere");
+
+      yield* taskFolders.addRepository({
+        threadId,
+        repositoryPath: web,
+        branch: "feature",
+        start: { refName: first, baseRefName: "main" },
+      });
+      const worktree = path.join(taskFolder.root, "web");
+      assert.equal(yield* run(worktree, "symbolic-ref", "--short", "HEAD"), "feature");
+      assert.equal(yield* run(worktree, "rev-parse", "HEAD"), first);
+    }),
+  ),
+);

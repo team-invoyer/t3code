@@ -26718,6 +26718,30 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dodano ", ["count"], " repozytorium"],
+        "few": ["Dodano ", ["count"], " repozytoria"],
+        "many": ["Dodano ", ["count"], " repozytoriów"],
+        "other": ["Dodano ", ["count"], " repozytorium"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano dodać ", ["count"], " repozytorium"],
+        "few": ["Próbowano dodać ", ["count"], " repozytoria"],
+        "many": ["Próbowano dodać ", ["count"], " repozytoriów"],
+        "other": ["Próbowano dodać ", ["count"], " repozytorium"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

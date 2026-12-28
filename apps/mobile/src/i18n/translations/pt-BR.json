@@ -13928,6 +13928,28 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " repositório adicionado"],
+        "many": [["count"], " de repositórios adicionados"],
+        "other": [["count"], " repositórios adicionados"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou adicionar ", ["count"], " repositório"],
+        "many": ["Tentou adicionar ", ["count"], " de repositórios"],
+        "other": ["Tentou adicionar ", ["count"], " repositórios"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

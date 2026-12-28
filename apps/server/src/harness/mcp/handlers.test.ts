@@ -24,6 +24,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import * as CouncilStore from "../council/CouncilStore.ts";
 import * as CredentialsService from "../credentials/CredentialsService.ts";
 import * as ExtensionBridge from "../credentials/extensionBridge.ts";
+import { TicketCopies, TicketCopiesError } from "../repositories/TicketCopies.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -205,6 +206,15 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     }),
   );
   const engine = recordingEngine();
+  const taken: Array<unknown> = [];
+  const copies = Layer.succeed(TicketCopies, {
+    add: Effect.fn("TicketCopies.add")(function* (input) {
+      taken.push(input);
+      if (input.repository !== "shop") return yield* new TicketCopiesError({ detail: "Not here." });
+      return { path: "/t/shop", branch: "feature/T-1", base: "origin/main", notes: ["A note."] };
+    }),
+    list: () => Effect.succeed(null),
+  });
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
@@ -224,6 +234,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
       Layer.provideMerge(Layer.merge(baseLayer("t3-harness-mcp-"), NodeCrypto.layer)),
     ),
     credentials,
+    copies,
   );
   const context = yield* Layer.build(services);
   const toolkit = yield* HarnessToolkit.pipe(
@@ -246,7 +257,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     );
   const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
   const council = yield* CouncilStore.CouncilStore.pipe(Effect.provideContext(context));
-  return { call, requests, engine, cards, council };
+  return { call, requests, engine, cards, council, taken };
 });
 
 const writes = (requests: ReadonlyArray<Seen>) => requests.filter((seen) => seen.method !== "GET");
@@ -565,5 +576,30 @@ describe("Resolver MCP tools", () => {
         }
         assert.deepStrictEqual(yield* council.list, []);
       }),
+  );
+
+  it.effect("add_repository answers the ticket's copy, or why there is none", () =>
+    Effect.gen(function* () {
+      const { call, taken } = yield* makeHarness();
+      assert.deepStrictEqual(
+        yield* call("add_repository", { repository: "shop", branch_name: "feature/T-1" }),
+        { path: "/t/shop", branch: "feature/T-1", base: "origin/main", notes: ["A note."] },
+      );
+      const refused = yield* call("add_repository", { repository: "other" });
+      assert.strictEqual(refused.message, "Not here.");
+      assert.deepStrictEqual(taken, [
+        { threadId: OWN, repository: "shop", branchName: "feature/T-1" },
+        { threadId: OWN, repository: "other", branchName: undefined },
+      ]);
+    }),
+  );
+
+  it.effect("a sub-session may not call add_repository", () =>
+    Effect.gen(function* () {
+      const { call, taken } = yield* makeHarness();
+      const refused = yield* call("add_repository", { repository: "shop" }, CHILD);
+      assert.match(String(refused.message), /Only the ticket's own chat takes in a repository/);
+      assert.deepStrictEqual(taken, []);
+    }),
   );
 });

@@ -22,6 +22,9 @@ import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as CopySetup from "./repositories/copySetup.ts";
+import * as TicketCopies from "./repositories/TicketCopies.ts";
 import { loadPushConfig } from "./push/config.ts";
 import * as PushEvents from "./push/events.ts";
 import * as HarnessPush from "./push/HarnessPush.ts";
@@ -288,6 +291,8 @@ export const layerSupervision = Supervisor.layer.pipe(
   Layer.provideMerge(layerEnginePort),
   Layer.merge(HarnessGate.layer),
   Layer.merge(SealCheck.layer),
+  // T3's launch reads it, below the runtime.
+  Layer.merge(CopySetup.layer.pipe(Layer.provide(ProcessRunner.layer))),
   // The Keychain ledger is the installed server's: a dev server's settle would drop its seals.
   Layer.provideMerge(
     Layer.unwrap(
@@ -319,6 +324,7 @@ export const layerRuntime = Layer.mergeAll(
   PushEvents.layer,
   NextSteps.layer,
   AccountLogins.layer,
+  TicketCopies.layer.pipe(Layer.provide(ProcessRunner.layer)),
 ).pipe(
   Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
   Layer.provideMerge(ProjectRepositories.layer.pipe(Layer.provide(TaskFolderStore.layer))),

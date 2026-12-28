@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
+import { CopySetup } from "../harness/repositories/copySetup.ts";
 import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -158,8 +159,15 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
       ),
     ),
   ).pipe(Layer.provideMerge(base));
-  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
+  const copySetups: Array<Parameters<ReturnType<typeof CopySetup.defaultValue>>[0]> = [];
+  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(
+    Layer.provide(
+      Layer.succeed(CopySetup, (input) => Effect.sync(() => void copySetups.push(input))),
+    ),
+    Layer.provideMerge(overrides),
+  );
   return {
+    copySetups,
     setupCalls,
     layer: Layer.merge(layerLaunch, EffectOutbox.layer.pipe(Layer.provide(overrides))),
   };
@@ -993,6 +1001,11 @@ it.live("the same folder is used again after the chat was archived", () =>
       assert.equal(settled.thread.worktreePath, worktreePath);
       assert.equal(settled.thread.branch, "feature/T-1");
       assert.lengthOf((yield* taskFolders.find(worktreePath))?.repositories ?? [], 1);
+      // Copies are prepared as they are made, not again for the next chat.
+      assert.deepEqual(
+        fixture.copySetups.map(({ taskFolder, parentFolder }) => [taskFolder.root, parentFolder]),
+        [[worktreePath, null]],
+      );
       assert.equal(
         yield* command(path.join(worktreePath, "api"), "symbolic-ref", "--short", "HEAD"),
         "feature/T-1",

@@ -104,6 +104,7 @@ export type T3McpToolSummaryAction =
   | "client-draft"
   | "task-propose"
   | "council-record"
+  | "repository-add"
   | "credentials-fill"
   | "tool-search";
 
@@ -212,6 +213,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Record", "Recording", "Recorded", "a council review"],
     "council-record",
   ),
+  add_repository: tool(["Take in", "Taking in", "Took in", "a repository"], "repository-add"),
   harness_credentials_fill: tool(
     ["Fill", "Filling", "Filled", "a sign-in form"],
     "credentials-fill",

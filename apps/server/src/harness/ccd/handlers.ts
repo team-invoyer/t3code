@@ -18,10 +18,13 @@ import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { type GitRun, isBranchName } from "../repositories/TicketCopies.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
+
+export type { GitRun };
 
 type Shell = OrchestrationV2ThreadShell;
 
@@ -77,12 +80,6 @@ function nextPlan(
   }
   return items;
 }
-
-/** Runs git in `cwd`; a non-zero exit is an answer, not a failure. */
-export type GitRun = (
-  cwd: string,
-  args: ReadonlyArray<string>,
-) => Effect.Effect<{ readonly exitCode: number; readonly stdout: string }, GitCommandError>;
 
 /** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
 export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
@@ -177,15 +174,10 @@ export const branchRefusal = Effect.fn("Ccd.branchRefusal")(function* (
     ["source_branch", input.source],
   ] as const) {
     if (value === undefined) continue;
-    // A leading dash would reach git as an option; `@{` names a reflog entry, not a branch.
-    if (value.startsWith("-") || value.includes("@{")) {
-      return `${name} ${value} is not a valid branch name.`;
-    }
     if (cwd === undefined) {
       return `Your folder could not be read, so ${name} cannot be checked. Leave it out.`;
     }
-    const valid = yield* run(cwd, ["check-ref-format", "--branch", value]).pipe(Effect.option);
-    if (valid._tag === "None" || valid.value.exitCode !== 0) {
+    if (!(yield* isBranchName(run, cwd, value))) {
       return `${name} ${value} is not a valid branch name.`;
     }
   }

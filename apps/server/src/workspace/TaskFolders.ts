@@ -215,6 +215,10 @@ export class TaskFolders extends Context.Service<
       readonly threadId: ThreadId;
       readonly repositoryPath: string;
       readonly startFromOrigin?: boolean | undefined;
+      /** The branch, for a caller that knows it; without, the one the first checkout is on. */
+      readonly branch?: string | undefined;
+      /** Where a new branch starts, for a caller that decided it; without, `repositoryStart`. */
+      readonly start?: { readonly refName: string; readonly baseRefName: string } | undefined;
     }) => Effect.Effect<TaskFolder, TaskFolderError>;
     /** The task folder that is, or contains, `target`. */
     readonly find: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
@@ -1708,6 +1712,7 @@ const make = Effect.gen(function* () {
           ? taskFolder.projectPath
           : taskFolder.repositories[0]?.worktreePath;
         const branch =
+          input.branch ??
           (checkedOut === undefined
             ? null
             : yield* git.currentBranch(checkedOut).pipe(Effect.orElseSucceed(() => null))) ??
@@ -1775,7 +1780,7 @@ const make = Effect.gen(function* () {
               path: worktreePath,
             });
           } else {
-            const start = yield* repositoryStart(repositoryPath, startFromOrigin);
+            const start = input.start ?? (yield* repositoryStart(repositoryPath, startFromOrigin));
             yield* git.createWorktree({
               cwd: repositoryPath,
               refName: start.refName,
