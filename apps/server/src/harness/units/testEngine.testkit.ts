@@ -17,6 +17,7 @@ import {
   layer as accountRouterLayer,
 } from "../accounts/AccountRouter.ts";
 import type { Choice } from "../accounts/router.ts";
+import { temporaryHome } from "../accounts/testHome.testkit.ts";
 import { ClaudeReach } from "./ClaudeReach.ts";
 import type { CutReason, CutRun } from "./CutRuns.ts";
 import {
@@ -144,6 +145,9 @@ export const recordingEngine = (
   const rolled: Array<{ fromThreadId: string; prompt: string }> = [];
   const stopped: Array<string> = [];
   const reopened: Array<string> = [];
+  const closed: Array<{ threadId: string; force: boolean }> = [];
+  /** What closing a session answers, one after the other; then it always ends. */
+  const closing: Array<boolean> = [];
   const sessions: Array<{ code: string; title: string; folder: string; unattended: boolean }> = [];
   const cuts = recordingCuts();
   const engine = HarnessEngine.of({
@@ -155,6 +159,11 @@ export const recordingEngine = (
     reopenSession: (threadId) =>
       Effect.sync(() => {
         reopened.push(threadId);
+      }),
+    closeSession: (input) =>
+      Effect.sync(() => {
+        closed.push(input);
+        return input.force || (closing.shift() ?? true);
       }),
     startRolledThread: (input) =>
       Effect.sync(() => {
@@ -213,6 +222,8 @@ export const recordingEngine = (
     rolled,
     stopped,
     reopened,
+    closed,
+    closing,
     sessions,
     cuts,
     engine,
@@ -280,12 +291,12 @@ export const supervisorLayerTest = (
             recorded.cuts.touch();
             yield* router.setWaiting(threadId, needs, cut);
           }),
-          chooseFor: Effect.fn("AccountRouter.chooseFor")(function* (needs) {
+          chooseFor: Effect.fn("AccountRouter.chooseFor")(function* (input) {
             if (recorded.cuts.broken.has("accounts")) {
               return yield* new AccountStoreError({ operation: "read", detail: "broken" });
             }
             yield* recorded.cuts.choosing.meanwhile;
-            const choice = yield* router.chooseFor(needs);
+            const choice = yield* router.chooseFor(input);
             recorded.cuts.chosen.push(choice._tag);
             recorded.cuts.touch();
             return choice;
@@ -298,7 +309,7 @@ export const supervisorLayerTest = (
       Layer.mergeAll(
         Layer.succeed(ProcessRunner.ProcessRunner, keychainRunner()),
         Layer.succeed(HostProcess.Environment, { HOME: "/home/owner" }),
-        Layer.succeed(HostProcess.HomeDirectory, "/home/owner"),
+        temporaryHome,
         NodeCrypto.layer,
       ),
     ),

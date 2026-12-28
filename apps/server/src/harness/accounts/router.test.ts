@@ -4,6 +4,7 @@ import {
   applyRateLimit,
   applyUsageSnapshot,
   availableAt,
+  currentMeter,
   DRY_MARK_SECONDS,
   earliestReset,
   EMPTY_METER,
@@ -17,8 +18,11 @@ import {
 import {
   canRelocate,
   choose,
+  chromeAnswer,
+  isConfirmed,
   pick,
   planTurnEnd,
+  stay,
   switchTarget,
   type Account,
   type Candidate,
@@ -222,6 +226,64 @@ describe("meter updates", () => {
       applyRateLimit(EMPTY_METER, { status: "rejected", rateLimitType: "five_hour" }, NOW).status,
       "dry",
     );
+  });
+
+  // Seen in the installed app: the week had reset, and every event marked the account "low" again.
+  it("a window that has reset does not count for the status of a later event", () => {
+    const five = { utilization: 0.1, resetsAt: LATER };
+    const allowed = { status: "allowed", rateLimitType: "five_hour", ...five } as const;
+    for (const utilization of [0.99, 1]) {
+      const before: Meter = {
+        ...EMPTY_METER,
+        sevenDay: { utilization, resetsAt: NOW - 1 },
+        status: "low",
+        updatedAt: NOW - 1,
+      };
+      const next = applyRateLimit(before, allowed, NOW);
+      assert.strictEqual(next.status, "usable");
+      assert.deepStrictEqual(next.fiveHour, five);
+      assert.strictEqual(standing(next, NOW, 0.98), "usable");
+      const snapshot = applyUsageSnapshot(before, {}, NOW);
+      assert.strictEqual(snapshot.status, "usable");
+      // One that still runs counts, as before.
+      const live = { ...before, sevenDay: { utilization, resetsAt: LATER } };
+      const status = utilization === 1 ? "dry" : "low";
+      assert.strictEqual(applyRateLimit(live, allowed, NOW).status, status);
+      assert.strictEqual(applyUsageSnapshot(live, {}, NOW).status, status);
+      // The event's own warning is a mark without any window, and lasts until the next event.
+      const warned = applyRateLimit(before, { ...allowed, status: "allowed_warning" }, NOW);
+      assert.strictEqual(warned.status, "low");
+      assert.strictEqual(currentMeter(warned, NOW + 60).status, "low");
+      assert.strictEqual(standing(warned, NOW + 60, 0.98), "strained");
+    }
+  });
+
+  it("a mark that only a reset window explains is gone at once, also from stored data", () => {
+    const reset = { utilization: 0.99, resetsAt: NOW - 100 };
+    const low: Meter = { fiveHour: null, sevenDay: reset, status: "low", updatedAt: NOW };
+    // Stored by an older version, after the reset; and marked rightly, before it.
+    for (const stored of [low, { ...low, updatedAt: NOW - 200 }]) {
+      for (const fiveHour of [null, { utilization: 0.4, resetsAt: LATER }]) {
+        const now = currentMeter({ ...stored, fiveHour }, NOW);
+        assert.strictEqual(now.status, "usable");
+        assert.deepStrictEqual(now.sevenDay, { ...reset, utilization: 0 });
+        assert.deepStrictEqual(now.fiveHour, fiveHour);
+        assert.strictEqual(standing({ ...stored, fiveHour }, NOW, 0.98), "usable");
+      }
+      // Another window that is nearly full still explains it.
+      const full = { ...stored, fiveHour: { utilization: 0.99, resetsAt: LATER } };
+      assert.strictEqual(currentMeter(full, NOW).status, "low");
+      assert.strictEqual(standing(full, NOW, 0.98), "strained");
+    }
+    // A warning at 80% belongs to the window it was given in, not to the next one.
+    const warned = { ...low, sevenDay: { ...reset, utilization: 0.8 }, updatedAt: NOW - 200 };
+    assert.strictEqual(currentMeter(warned, NOW - 101).status, "low");
+    assert.strictEqual(currentMeter(warned, NOW).status, "usable");
+    // A cut turn marks an account dry without saying which window: that mark stays.
+    const cut: Meter = { ...low, sevenDay: { ...reset, utilization: 1 }, status: "dry" };
+    assert.strictEqual(currentMeter(cut, NOW).status, "dry");
+    assert.strictEqual(currentMeter(cut, NOW + DRY_MARK_SECONDS).status, "usable");
+    assert.strictEqual(currentMeter({ ...cut, status: "needsSignIn" }, NOW).status, "needsSignIn");
   });
 
   it("a dry mark made after a window reset still holds; one made before it does not", () => {
@@ -454,7 +516,10 @@ describe("Chrome signed into the BRC account", () => {
     ]) {
       assert.deepStrictEqual(
         choose([main, spare, brcToken], { ticketCode: "BRC-9", chrome: true }, NONE, NOW),
-        { _tag: "NoEligibleAccount", reason: "Sign Claude in Chrome into the BRC account" },
+        {
+          _tag: "NoEligibleAccount",
+          reason: "BRC tickets are tested on a BRC login with Chrome. Add it in Accounts & usage",
+        },
       );
     }
   });
@@ -469,5 +534,179 @@ describe("Chrome signed into the BRC account", () => {
       choose([main, spare, brcToken], { ticketCode: "INVR-1", chrome: false }, NONE, NOW),
       { _tag: "Account", id: "spare" },
     );
+  });
+});
+
+describe("logins with their own Chrome", () => {
+  const usable = (five: number | null) => meter(five, null, "usable");
+  const who = (email: string, organizationId = `org-${email}`) => ({ email, organizationId });
+  const main = account("main", usable(0.1), { kind: "signedIn", identity: who("me@main") });
+  const login = (id: string, reservedFor: string | null, m = usable(0.5)) =>
+    account(id, m, { kind: "signedIn", reservedFor, identity: who(id) });
+  const brc = login("login-brc", "BRC");
+  const brcToken = account("brc-token", usable(0), { reservedFor: "BRC" });
+  const spare = account("spare", usable(0));
+  const chrome = (ticketCode: string) => ({ ticketCode, chrome: true });
+  const plain = (ticketCode: string) => ({ ticketCode, chrome: false });
+  const chosen = (accounts: ReadonlyArray<Account>, needs: ReturnType<typeof chrome>) => {
+    const choice = choose(accounts, needs, NONE, NOW);
+    return choice._tag === "Account" ? choice.id : choice._tag;
+  };
+  const dry = (of: Account): Account => ({ ...of, meter: meter(1, null, "dry") });
+  const signedOut = (of: Account): Account => ({
+    ...of,
+    meter: meter(null, null, "needsSignIn"),
+  });
+
+  it("BRC main chats run on the BRC login and other main chats on Main", () => {
+    const all = [main, brc, brcToken, spare];
+    assert.strictEqual(chosen(all, chrome("BRC-1")), "login-brc");
+    assert.strictEqual(chosen(all, chrome("NORD-1")), "main");
+    // A BRC sub-session may use either BRC account, never Main or a spare one.
+    assert.strictEqual(chosen(all, plain("BRC-1")), "brc-token");
+    assert.strictEqual(chosen([main, brc, dry(brcToken), spare], plain("BRC-1")), "login-brc");
+    // Also when every other account is out, other tickets stay off the BRC login.
+    assert.strictEqual(chosen([dry(main), brc, dry(spare)], plain("NORD-1")), "Wait");
+    assert.strictEqual(chosen([dry(main), brc], chrome("NORD-1")), "Wait");
+    // And a BRC chat waits for its login instead of going on without Chrome.
+    assert.strictEqual(chosen([main, dry(brc), brcToken], chrome("BRC-1")), "Wait");
+  });
+
+  it("two logins for one prefix share its tickets", () => {
+    const roomier = login("login-brc-2", "BRC", usable(0.2));
+    assert.strictEqual(chosen([main, brc, roomier], chrome("BRC-1")), "login-brc-2");
+    assert.strictEqual(chosen([main, brc, dry(roomier)], chrome("BRC-1")), "login-brc");
+  });
+
+  it("a new Chrome chat takes the open login with most room", () => {
+    const work = login("login-work", null, usable(0.05));
+    const other = login("login-other", null, usable(0.3));
+    assert.strictEqual(chosen([main, work, other], chrome("NORD-1")), "login-work");
+    assert.strictEqual(chosen([main, dry(work), other], chrome("NORD-1")), "main");
+  });
+
+  it("a signed-out or unconfirmed login runs nothing, also after the retry time", () => {
+    const unconfirmed: Account = { ...brc, identity: null };
+    for (const lost of [signedOut(brc), unconfirmed]) {
+      for (const now of [NOW, NOW + SIGN_IN_RETRY_SECONDS * 2]) {
+        assert.deepStrictEqual(choose([main, lost, spare], chrome("BRC-1"), NONE, now), {
+          _tag: "NoEligibleAccount",
+          reason: "The login-brc login is signed out. Sign it in under Accounts & usage",
+        });
+      }
+    }
+    const work = signedOut(login("login-work", null, usable(0)));
+    assert.strictEqual(chosen([main, work], plain("NORD-1")), "main");
+    // Main keeps its own rule: tried once more after the pause.
+    assert.strictEqual(
+      choose([signedOut(main)], chrome("NORD-1"), NONE, NOW + SIGN_IN_RETRY_SECONDS)._tag,
+      "Account",
+    );
+  });
+
+  it("a sub-session at its limit never moves to a login that is not signed in", () => {
+    const strained = account("a", meter(0.985, null, "low"));
+    const plan = (accounts: ReadonlyArray<Account>) =>
+      planTurnEnd({
+        accounts,
+        current: "a",
+        needs: plain("NORD-1"),
+        pinned: false,
+        limitHit: true,
+        fill: null,
+        running: NONE,
+        now: NOW + SIGN_IN_RETRY_SECONDS,
+      }).relocation;
+    const work = login("login-work", null, usable(0));
+    assert.strictEqual(plan([strained, signedOut(work)])?._tag, "Wait");
+    assert.strictEqual(plan([strained, { ...work, identity: null }])?._tag, "Wait");
+    assert.deepInclude(plan([strained, work]), { _tag: "Move", to: "login-work" });
+  });
+
+  it("a Chrome chat waits at its account's limit while another login has room", () => {
+    const work = login("login-work", null, usable(0));
+    const resets = 9_000;
+    const outUntil = (of: Account): Account => ({
+      ...of,
+      meter: { ...meter(1, null, "dry"), fiveHour: { utilization: 1, resetsAt: resets } },
+    });
+    for (const current of [main, login("login-other", null)]) {
+      const accounts = [outUntil(current), work];
+      const end = planTurnEnd({
+        accounts,
+        current: current.id,
+        needs: chrome("NORD-1"),
+        pinned: false,
+        limitHit: true,
+        fill: null,
+        running: NONE,
+        now: NOW,
+      });
+      assert.deepStrictEqual(end.relocation, { _tag: "Wait", until: resets });
+      assert.deepStrictEqual(stay(accounts, chrome("NORD-1"), current.id, NOW), {
+        _tag: "Wait",
+        until: resets,
+      });
+      assert.deepStrictEqual(stay([current, work], chrome("NORD-1"), current.id, NOW), {
+        _tag: "Account",
+        id: current.id,
+      });
+    }
+  });
+
+  it("only a Chrome chat on an account it may use stays put", () => {
+    const work = login("login-work", null);
+    assert.isNull(stay([main, work], plain("NORD-1"), "main", NOW));
+    assert.isNull(stay([main, work], chrome("NORD-1"), undefined, NOW));
+    assert.isNull(stay([main, work], chrome("NORD-1"), "login-gone", NOW));
+    assert.isNull(stay([main, spare], chrome("NORD-1"), "spare", NOW));
+    assert.isNull(stay([main, brc], chrome("NORD-1"), "login-brc", NOW));
+    assert.strictEqual(
+      stay([main, signedOut(work)], chrome("NORD-1"), "login-work", NOW)?._tag,
+      "NoEligibleAccount",
+    );
+  });
+
+  it("when Main is signed in as the BRC account, other tickets are refused", () => {
+    const asBrc: Account = { ...main, identity: who("login-brc") };
+    assert.strictEqual(chosen([asBrc, brc], chrome("NORD-1")), "NoEligibleAccount");
+    assert.strictEqual(chosen([asBrc, brc, spare], plain("NORD-1")), "spare");
+    // A colleague in the same organization is another account.
+    const colleague: Account = { ...main, identity: who("me@main", "org-login-brc") };
+    assert.strictEqual(chosen([colleague, brc], chrome("NORD-1")), "main");
+  });
+
+  it("isConfirmed needs both fields, and both equal", () => {
+    const confirmed = { email: "brc@example.com", organizationId: "org" };
+    assert.isTrue(isConfirmed(confirmed, { email: " BRC@example.com ", organizationId: "org" }));
+    for (const live of [
+      null,
+      { email: "brc@example.com", organizationId: null },
+      { email: null, organizationId: "org" },
+      { email: "brc@example.com", organizationId: "other" },
+      { email: "other@example.com", organizationId: "org" },
+    ]) {
+      assert.isFalse(isConfirmed(confirmed, live), JSON.stringify(live));
+      if (live?.email !== null && live?.organizationId !== null) continue;
+      assert.isFalse(isConfirmed(live, live), JSON.stringify(live));
+    }
+    assert.isFalse(isConfirmed(null, null));
+  });
+
+  it("tells whether Chrome answered from what its tool said", () => {
+    const asked = (tool: string, output: string, isError = false) =>
+      chromeAnswer({ tool: `mcp__claude-in-chrome__${tool}`, output, isError });
+    assert.strictEqual(asked("navigate", "Navigated to https://example.com/"), "answered");
+    // Claude Code 2.1.353, as an error and as an ordinary answer.
+    const missing = "Browser extension is not connected. Please ensure the extension is running";
+    assert.strictEqual(asked("navigate", missing, true), "missing");
+    assert.strictEqual(asked("tabs_context_mcp", missing), "missing");
+    // No error at all when no Chrome is there for this account.
+    assert.strictEqual(asked("list_connected_browsers", "[]"), "missing");
+    assert.strictEqual(asked("list_connected_browsers", '[{"deviceId":"a"}]'), "answered");
+    assert.strictEqual(asked("read_console_messages", "[]"), "answered");
+    // Any other error says nothing about the connection.
+    assert.isNull(asked("navigate", "Navigation timed out", true));
+    assert.isNull(chromeAnswer({ tool: "Bash", output: missing, isError: false }));
   });
 });

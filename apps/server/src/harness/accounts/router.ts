@@ -1,4 +1,7 @@
+import { ALWAYS_RESERVED_TICKET_PREFIXES } from "@t3tools/contracts/harnessAccounts";
+
 import {
+  availableAt,
   earliestReset,
   headroom,
   standing,
@@ -12,19 +15,21 @@ import {
 
 export { SWITCH_AT };
 export const ROLLOVER_AT = 0.8;
-/** Owner rule: these tickets run only on an account reserved for them, never elsewhere. */
-const RESERVED_TICKET_PREFIXES: ReadonlyArray<string> = ["BRC"];
+export const MAIN_ACCOUNT_ID = "main";
 
 export interface Account {
   readonly id: string;
   readonly label: string;
-  /** `signedIn` is the claude.ai login of the shared ~/.claude: it carries no token and has Chrome. */
+  /**
+   * `signedIn` runs on the CLI's own claude.ai login: it carries no token and has Chrome. Main is
+   * the one of the shared ~/.claude; any other is a login with a folder and a Chrome of its own.
+   */
   readonly kind: "signedIn" | "token";
   /** A ticket prefix such as "BRC": the account takes only that prefix's tickets, and they only it. */
   readonly reservedFor: string | null;
   /**
-   * Who the account signs in as. For a reserved account it is how the signed-in Chrome
-   * login is recognised as the same account; for the signed-in account it is read live.
+   * Who the account signs in as. For Main it is read live, for a login it is who the owner
+   * confirmed. A reserved token account is recognised by it when Chrome is signed in as it.
    */
   readonly identity: Identity | null;
   readonly meter: Meter;
@@ -35,6 +40,7 @@ export interface Identity {
   readonly organizationId: string | null;
 }
 
+/** Either field is enough: the owner may have typed a token account's only in part. */
 const sameIdentity = (a: Identity | null, b: Identity | null) =>
   a !== null &&
   b !== null &&
@@ -45,8 +51,28 @@ const sameIdentity = (a: Identity | null, b: Identity | null) =>
       b.organizationId !== null &&
       a.organizationId === b.organizationId));
 
+/** Both fields, both equal: in one organization there are other people too. */
+export const isConfirmed = (confirmed: Identity | null, live: Identity | null): boolean =>
+  confirmed !== null &&
+  live !== null &&
+  confirmed.email !== null &&
+  confirmed.organizationId !== null &&
+  confirmed.email.trim().toLowerCase() === live.email?.trim().toLowerCase() &&
+  confirmed.organizationId === live.organizationId;
+
+/** An extra signed-in account with its own Claude folder and Chrome profile. */
+export const isLogin = (account: Account): boolean =>
+  account.kind === "signedIn" && account.id !== MAIN_ACCOUNT_ID;
+
 /**
- * The signed-in account is reserved like the account it is signed in as: when Chrome is
+ * False for a login nobody confirmed or that is marked signed out. Read from the stored status:
+ * `standing` lets the mark lapse, and a chat would start on it, fail and start again.
+ */
+export const isUsableLogin = (account: Account): boolean =>
+  !isLogin(account) || (account.identity !== null && account.meter.status !== "needsSignIn");
+
+/**
+ * An open signed-in account is reserved like the account it is signed in as: when Main is
  * signed into the BRC account, it runs BRC main sessions and nothing else.
  */
 function resolveReservations(accounts: ReadonlyArray<Account>): ReadonlyArray<Account> {
@@ -54,9 +80,9 @@ function resolveReservations(accounts: ReadonlyArray<Account>): ReadonlyArray<Ac
     if (account.kind !== "signedIn" || account.reservedFor !== null) return account;
     const twin = accounts.find(
       (other) =>
-        other.kind === "token" &&
+        other.id !== account.id &&
         other.reservedFor !== null &&
-        sameIdentity(other.identity, account.identity),
+        (isLogin(other) ? isConfirmed : sameIdentity)(other.identity, account.identity),
     );
     return twin === undefined ? account : { ...account, reservedFor: twin.reservedFor };
   });
@@ -79,6 +105,29 @@ export interface SessionNeeds {
   readonly ticketCode: string | null;
   /** Chrome and its 1Password sign-ins come with the claude.ai login; a token account has neither. */
   readonly chrome: boolean;
+}
+
+/** Whether an account's Chrome answered when a chat last used it; `at` is epoch seconds. */
+export interface ChromeSeen {
+  readonly state: "answered" | "missing";
+  readonly at: number;
+}
+
+export const CHROME_TOOLS = "mcp__claude-in-chrome__";
+
+/** What a Chrome tool's result says about the account's Chrome; null when it says nothing. */
+export function chromeAnswer(result: {
+  readonly tool: string;
+  readonly output: string;
+  readonly isError: boolean;
+}): ChromeSeen["state"] | null {
+  if (!result.tool.startsWith(CHROME_TOOLS)) return null;
+  if (result.output.includes("Browser extension is not connected")) return "missing";
+  if (result.isError) return null;
+  // Asking which browsers there are is no error when there are none.
+  return result.tool === `${CHROME_TOOLS}list_connected_browsers` && result.output.trim() === "[]"
+    ? "missing"
+    : "answered";
 }
 
 const SAME = 1e-9;
@@ -135,17 +184,60 @@ export function refusal(account: Account, needs: SessionNeeds): string | null {
   return null;
 }
 
-/** The accounts a session may run on. A reserved prefix's tickets run only on its accounts. */
-export function eligible(all: ReadonlyArray<Account>, needs: SessionNeeds): ReadonlyArray<Account> {
+const isReserved = (accounts: ReadonlyArray<Account>, prefix: string | null): prefix is string =>
+  prefix !== null &&
+  (ALWAYS_RESERVED_TICKET_PREFIXES.includes(prefix) ||
+    accounts.some((account) => account.reservedFor === prefix));
+
+/** The accounts the rules allow, a login that is signed out included. */
+function permitted(all: ReadonlyArray<Account>, needs: SessionNeeds): ReadonlyArray<Account> {
   const accounts = resolveReservations(all);
   const prefix = ticketPrefix(needs.ticketCode);
-  const reserved =
-    prefix !== null &&
-    (RESERVED_TICKET_PREFIXES.includes(prefix) ||
-      accounts.some((account) => account.reservedFor === prefix));
+  const reserved = isReserved(accounts, prefix);
   return accounts.filter(
     (account) => refusal(account, needs) === null && (!reserved || account.reservedFor === prefix),
   );
+}
+
+/** The accounts a session may run on. A reserved prefix's tickets run only on its accounts. */
+export const eligible = (
+  all: ReadonlyArray<Account>,
+  needs: SessionNeeds,
+): ReadonlyArray<Account> => permitted(all, needs).filter(isUsableLogin);
+
+/** The login these needs lack: the one they would run on, were it signed in. */
+export const signedOutLogin = (
+  all: ReadonlyArray<Account>,
+  needs: SessionNeeds,
+  placedOn?: string,
+): Account | undefined => {
+  const lost = permitted(all, needs).filter((account) => !isUsableLogin(account));
+  return lost.find((account) => account.id === placedOn) ?? lost[0];
+};
+
+export const signedOutReason = (login: Account): string =>
+  `The ${login.label} login is signed out. Sign it in under Accounts & usage`;
+
+/**
+ * Where a chat that needs Chrome stays: its pages and site sign-ins are in the Chrome of the
+ * account it started on. Null when it needs none, or may not use that account at all.
+ */
+export function stay(
+  accounts: ReadonlyArray<Account>,
+  needs: SessionNeeds,
+  placedOn: string | undefined,
+  now: number,
+  switchAt = SWITCH_AT,
+): Choice | null {
+  if (!needs.chrome) return null;
+  const placed = permitted(accounts, needs).find((account) => account.id === placedOn);
+  if (placed === undefined) return null;
+  if (!isUsableLogin(placed)) {
+    return { _tag: "NoEligibleAccount", reason: signedOutReason(placed) };
+  }
+  return standing(placed.meter, now, switchAt) === "out"
+    ? { _tag: "Wait", until: availableAt(placed.meter, now) }
+    : { _tag: "Account", id: placed.id };
 }
 
 function candidates(
@@ -171,17 +263,18 @@ export function choose(
 ): Choice {
   const allowed = eligible(accounts, needs);
   if (allowed.length === 0) {
+    const lost = signedOutLogin(accounts, needs);
+    if (lost !== undefined) return { _tag: "NoEligibleAccount", reason: signedOutReason(lost) };
     const prefix = ticketPrefix(needs.ticketCode);
     return {
       _tag: "NoEligibleAccount",
-      reason:
-        prefix !== null && RESERVED_TICKET_PREFIXES.includes(prefix)
-          ? needs.chrome
-            ? `Sign Claude in Chrome into the ${prefix} account`
-            : `${prefix}-* tickets run only on an account reserved for ${prefix}`
-          : needs.chrome
-            ? "Chrome is signed into an account reserved for other tickets"
-            : "no account may take this session",
+      reason: isReserved(accounts, prefix)
+        ? needs.chrome
+          ? `${prefix} tickets are tested on a ${prefix} login with Chrome. Add it in Accounts & usage`
+          : `${prefix}-* tickets run only on an account reserved for ${prefix}`
+        : needs.chrome
+          ? "Chrome is signed into an account reserved for other tickets"
+          : "no account may take this session",
     };
   }
   const id = pick(candidates(allowed, running, now, switchAt));
@@ -235,7 +328,10 @@ export function planTurnEnd(input: {
   const all = candidates(input.accounts, input.running, input.now, input.switchAt);
   const current = all.find((candidate) => candidate.id === input.current);
   if (current === undefined) return { relocation: null, rollover };
-  const allowed = new Set(eligible(input.accounts, input.needs).map((account) => account.id));
+  const stays = stay(input.accounts, input.needs, current.id, input.now, input.switchAt) !== null;
+  const allowed = new Set(
+    stays ? [] : eligible(input.accounts, input.needs).map((account) => account.id),
+  );
   const others = all.filter(
     (candidate) => candidate.id !== current.id && allowed.has(candidate.id),
   );

@@ -21,10 +21,12 @@ function IdentityForm({ account, onClose }: { account: HarnessAccountView; onClo
   const [email, setEmail] = useState(account.identity?.email ?? "");
   const [organizationId, setOrganizationId] = useState(account.identity?.organizationId ?? "");
   const [error, setError] = useState<string | null>(null);
+  const { setIdentity } = client;
   const save = async () => {
+    if (setIdentity === null) return;
     setError(null);
     try {
-      await client.setIdentity(account.id, identityFrom(email, organizationId));
+      await setIdentity(account.id, identityFrom(email, organizationId));
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

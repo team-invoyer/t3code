@@ -14,7 +14,7 @@ export const ProviderSetupInput = Schema.Struct({
 });
 export type ProviderSetupInput = typeof ProviderSetupInput.Type;
 
-const SetupOperationId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export const SetupOperationId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 // Environments supply these and clients open them, so a `javascript:` URL would run as the client.
 export const SignInUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(16_384),

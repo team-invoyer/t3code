@@ -258,10 +258,12 @@ import {
   type ClaudeScopedLimitNames,
 } from "../../provider/claudeUsageLimits.ts";
 import { AccountWait, LIMIT_WAIT_MESSAGE } from "../../harness/accounts/AccountRouter.ts";
+import { CHROME_TOOLS } from "../../harness/accounts/router.ts";
 import { contextFill } from "../../harness/accounts/rollover.ts";
 import {
   harnessGateOrRefuse,
   harnessOwnerMessage,
+  harnessSessionHolds,
   harnessThreadQueryOptions,
   isMainSession,
   threadNeeds,
@@ -10558,7 +10560,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }),
           );
           input.registry.delete(toolCall.nativeItemId);
-          if (!isClaudeToolResultError(input.toolResult)) return;
+          const isError = isClaudeToolResultError(input.toolResult);
+          if (toolCall.toolName.startsWith(CHROME_TOOLS)) {
+            yield* HarnessHooks.onChromeTool({
+              threadId: toolCall.threadId,
+              tool: toolCall.toolName,
+              output: textFromClaudeToolResult(input.toolResult),
+              isError,
+            });
+          }
+          if (!isError) return;
           const gate = yield* Effect.serviceOption(HarnessGate);
           if (Option.isSome(gate))
             yield* gate.value.noteHookRefusal({
@@ -15626,6 +15637,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           });
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
+          // Its account was signed out, or in as someone else: the process ends here, and
+          // placing the thread below says why, or finds it another account.
+          if (
+            existing !== null &&
+            !(yield* harnessSessionHolds(turnInput.threadId).pipe(
+              Effect.mapError((cause) => queryRunnerError(cause, "harnessAccount")),
+            ))
+          ) {
+            existing.stopping = true;
+            yield* existing.query.close.pipe(Effect.ignore);
+          }
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (
@@ -16084,6 +16106,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return context;
           });
+          // Closing the session finds only an installed process. One that was still opening then
+          // must not get the prompt: nobody would see it run.
+          if (sessionScope.state._tag === "Closed") {
+            context.stopping = true;
+            yield* querySession.close.pipe(Effect.ignore);
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: CLAUDE_PROVIDER,
+              detail: CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
+            });
+          }
           if (shouldResume) {
             yield* markOpenedNativeThread(nativeThreadId);
           }

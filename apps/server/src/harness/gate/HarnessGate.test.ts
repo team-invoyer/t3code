@@ -558,6 +558,102 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 
+  // `claude` started there runs as that account, and a link made of it hides the name.
+  it.effect("a command may name a login's folder only below what it shares", () => {
+    const root = scratch();
+    const dir = `${root}/.claude-logins/brc/.claude`;
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const refused = { behavior: "deny", reason: OWNER_SECRET } as const;
+      for (const dangerouslyDisableSandbox of [false, true]) {
+        const run = (command: string) =>
+          gate.preToolUse({
+            threadId: "t1",
+            toolName: "Bash",
+            toolInput: { command, dangerouslyDisableSandbox },
+            ask: silent.ask,
+          });
+        for (const command of [
+          `CLAUDE_CONFIG_DIR=${dir} claude -p --chrome "open my mail"`,
+          "CLAUDE_CONFIG_DIR=~/.claude-logins/brc/.claude claude -p hi",
+          `ln -s ${dir} /tmp/x && cat /tmp/x/.claude.json`,
+          `cat ${dir}/.claude.json`,
+          `cd ${dir} && cat .claude.json`,
+          "tar czf - ~/.claude-logins",
+          "cat $HOME/.CLAUDE-LOGINS/brc/.claude/.c*",
+          `cat ${dir}/projects/../.claude.json`,
+          `cat ${dir}/skills/{a,..}/.claude.json`,
+          `cat ${dir}/{skills/a,.claude.json}`,
+          `X=${dir}/skills/a:${dir} env`,
+          // The shell writes the name.
+          "cat ~/.claude-login?/brc/.claude/.claude.json",
+          `D=${root}/.cl*; ls $D`,
+          "ls ~/.claude-{logins,x}/brc/.claude",
+          "ls -R ~/.[a-c]*",
+          // A shared link itself: gone, the login would start without the owner's hooks.
+          `rm ${dir}/settings.json`,
+          `echo '{}' > ${dir}/settings.json`,
+          `mv ${dir}/hooks /tmp/hooks`,
+          `rm -rf ${dir}/skills/`,
+          `rm -rf ${dir}/skills/.`,
+        ]) {
+          assert.deepStrictEqual(yield* run(command), refused, command);
+        }
+        // What the CLI itself hands a login's chat: tool results, memory, plans and skills.
+        for (const command of [
+          `head ${dir}/projects/-repo/s1/tool-results/a.txt`,
+          `cat ${dir}/projects/-repo/memory/MEMORY.md ${dir}/plans/a.md`,
+          `python3 ${dir}/skills/council/run.py --file=${dir}/skills/council/a.md`,
+          `grep -rn x ${dir}/skills/council/*.md`,
+          "ls ~/.claude/skills ~/.config",
+          "grep -rn 'claude.logins' src/*.ts | sed 's/.*:/x/'",
+          "ls ~/Code/*/package.json",
+        ]) {
+          assert.isUndefined(yield* run(command), command);
+        }
+      }
+      assert.lengthOf(silent.asked, 0);
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("no command names Claude Code's own Keychain entry; claude itself still runs", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const run = (command: string, dangerouslyDisableSandbox: boolean) =>
+        gate.preToolUse({
+          threadId: "t1",
+          toolName: "Bash",
+          toolInput: { command, dangerouslyDisableSandbox },
+          ask: silent.ask,
+        });
+      for (const unsandboxed of [false, true]) {
+        for (const command of [
+          'security find-generic-password -s "Claude Code-credentials" -w',
+          "/usr/bin/security find-generic-password -ws Claude\\ Code-credentials",
+          "security delete-generic-password -l 'claude code-Credentials'",
+          "security find-generic-password -s 'Claude Code-credentials-1a2b3c4d' -w",
+        ]) {
+          assert.deepStrictEqual(
+            yield* run(command, unsandboxed),
+            { behavior: "deny", reason: OWNER_SECRET },
+            command,
+          );
+        }
+        // `claude` reads its entry without naming it, and text about it is no access.
+        for (const command of [
+          "claude --version",
+          "claude mcp list",
+          "grep -rn 'Claude Code-credentials' docs",
+        ]) {
+          assert.isUndefined(yield* run(command, unsandboxed), command);
+        }
+      }
+      assert.lengthOf(silent.asked, 0);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
   it.effect("refuses a file tool a folder that holds the native host's secret or socket", () => {
     const root = scratch();
     return Effect.gen(function* () {
@@ -641,6 +737,43 @@ describe("HarnessGate", () => {
       );
       const { log } = yield* gate.snapshot();
       assert.notInclude(JSON.stringify(log), '"content"');
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("no tool and no command reaches a login's sign-in files", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const ask = (toolName: string, toolInput: object) =>
+        gate.preToolUse({ threadId: "t1", toolName, toolInput, ask: silent.ask });
+      const dir = "/Users/o/.claude-logins/brc/.claude";
+      const refused = { behavior: "deny", reason: OWNER_SECRET } as const;
+      for (const [toolName, toolInput] of [
+        ["Read", { file_path: `${dir}/.claude.json` }],
+        ["Read", { file_path: `${dir}/./.credentials.json` }],
+        ["Edit", { file_path: `${dir}//.claude.json`, old_string: "a", new_string: "b" }],
+        ["Write", { file_path: `${dir}/.credentials.json`, content: "x" }],
+        ["Grep", { pattern: ".", path: `${dir}/backups` }],
+        ["Read", { file_path: `${dir}/../../brc/.claude/.claude.json` }],
+        ["Read", { file_path: `${dir}/projects/../.credentials.json` }],
+        ["Grep", { pattern: "oauth", path: dir }],
+        ["Grep", { pattern: "oauth", path: "~/.claude-logins" }],
+        ["Glob", { pattern: `${dir}/*` }],
+        [
+          "Bash",
+          { command: "security find-generic-password -s 'Claude Code-credentials-1a2b3c4d' -w" },
+        ],
+        ["Bash", { command: `cat '${dir}/.claude.json'` }],
+        ["Bash", { command: "jq . ~/.claude-logins/*/.claude/.CREDENTIALS.json" }],
+      ] as const) {
+        assert.deepStrictEqual(yield* ask(toolName, toolInput), refused, JSON.stringify(toolInput));
+      }
+      assert.isUndefined(yield* ask("Read", { file_path: "/repo/.claude/.claude.json" }));
+      for (const path of ["projects/-repo/s1/tool-results/a.txt", "skills/council/run.py"]) {
+        assert.isUndefined(yield* ask("Read", { file_path: `${dir}/${path}` }), path);
+      }
+      assert.isUndefined(yield* ask("Grep", { pattern: "x", path: `${dir}/skills` }));
+      assert.isUndefined(yield* ask("Glob", { pattern: `${dir}/skills/**/*.md` }));
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 

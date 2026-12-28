@@ -40,6 +40,22 @@ export const EMPTY_METER: Meter = {
 const windowsOf = (meter: Meter): ReadonlyArray<Window> =>
   [meter.fiveHour, meter.sevenDay].filter((window): window is Window => window !== null);
 
+/** A window that has reset is empty, whatever was last measured in it. */
+const emptied = (window: Window | null, now: number): Window | null =>
+  window !== null && window.resetsAt <= now ? { ...window, utilization: 0 } : window;
+const withoutReset = (meter: Meter, now: number): Meter => ({
+  ...meter,
+  fiveHour: emptied(meter.fiveHour, now),
+  sevenDay: emptied(meter.sevenDay, now),
+});
+
+const fullest = (meter: Meter) =>
+  Math.max(0, ...windowsOf(meter).map((window) => window.utilization));
+const statusByFill = (meter: Meter): AccountStatus => {
+  const fill = fullest(meter);
+  return fill >= 1 ? "dry" : fill >= LOW_AT ? "low" : "usable";
+};
+
 /** Overage that still pays for the turn: the limit refused nothing. */
 const overageAllowed = (info: SDKRateLimitInfo) =>
   info.overageStatus === "allowed" ||
@@ -62,15 +78,15 @@ export function applyRateLimit(meter: Meter, info: SDKRateLimitInfo, now: number
       : { utilization: info.utilization, resetsAt: info.resetsAt };
   const fiveHour = info.rateLimitType === "five_hour" && reported ? reported : meter.fiveHour;
   const sevenDay = info.rateLimitType === "seven_day" && reported ? reported : meter.sevenDay;
-  const next = { ...meter, fiveHour, sevenDay, updatedAt: now };
+  const next = withoutReset({ ...meter, fiveHour, sevenDay, updatedAt: now }, now);
   const refused = refusedBy(info);
   if (meter.status === "needsSignIn" && refused) return next;
-  const fullest = Math.max(0, ...windowsOf(next).map((window) => window.utilization));
+  const byFill = statusByFill(next);
   // "allowed_warning" and paid overage still let the turn through: only a refusal is dry.
   const status: AccountStatus =
-    refused || (fullest >= 1 && !overageAllowed(info))
+    refused || (byFill === "dry" && !overageAllowed(info))
       ? "dry"
-      : fullest >= LOW_AT || info.status !== "allowed"
+      : byFill !== "usable" || info.status !== "allowed"
         ? "low"
         : "usable";
   return { ...next, status };
@@ -88,13 +104,30 @@ const lapsed = (meter: Meter, now: number): Meter =>
     ? { ...meter, status: "usable" }
     : meter;
 
-export function headroom(raw: Meter, now: number): number {
+/**
+ * The meter as it counts now: a window that has reset is empty, and a status set before the reset
+ * goes with it. One set after it, such as the dry mark of a cut turn, still holds. Older versions
+ * counted full windows that had reset, so a "low" beside one is theirs and goes too; a new event
+ * writes such a window down as empty.
+ */
+export function currentMeter(raw: Meter, now: number): Meter {
   const meter = lapsed(raw, now);
+  const current = withoutReset(meter, now);
+  if (meter.status !== "low" && meter.status !== "dry") return current;
+  const unfounded = windowsOf(meter).some(
+    (window) =>
+      window.resetsAt <= now &&
+      (window.resetsAt > (meter.updatedAt ?? 0) ||
+        (meter.status === "low" && window.utilization >= LOW_AT)),
+  );
+  return unfounded ? { ...current, status: statusByFill(current) } : current;
+}
+
+export function headroom(raw: Meter, now: number): number {
+  const meter = currentMeter(raw, now);
   // Dry with nothing measured: unknown is not room.
   if (meter.status === "dry" && windowsOf(meter).length === 0) return 0;
-  const used = (window: Window | null) =>
-    window !== null && window.resetsAt > now ? window.utilization : 0;
-  return Math.max(0, 1 - Math.max(used(meter.fiveHour), used(meter.sevenDay)));
+  return Math.max(0, 1 - fullest(meter));
 }
 
 /** What an account can do for a session now. Ordered: a higher rank is worse. */
@@ -107,30 +140,14 @@ const signInHolds = (meter: Meter, now: number) =>
   meter.status === "needsSignIn" &&
   (meter.updatedAt === null || now < meter.updatedAt + SIGN_IN_RETRY_SECONDS);
 
-/**
- * A window that has reset since the last report no longer counts, and neither does a status
- * set before it reset. A status set after (a dry mark from a cut turn) still holds.
- */
+/** After its pause a failed sign-in no longer counts, and the windows alone decide. */
 export function standing(raw: Meter, now: number, switchAt: number): Standing {
-  const meter = lapsed(raw, now);
+  const meter = currentMeter(raw, now);
   if (signInHolds(meter, now)) return "out";
   const byStatus: Standing =
     meter.status === "dry" ? "out" : meter.status === "low" ? "strained" : "usable";
-  const windows = windowsOf(meter);
-  if (windows.length === 0) return meter.status === "needsSignIn" ? "usable" : byStatus;
-  const fill = Math.max(
-    0,
-    ...windows.filter((window) => window.resetsAt > now).map((window) => window.utilization),
-  );
-  const byFill: Standing = fill >= 1 ? "out" : fill >= switchAt ? "strained" : "usable";
-  const lastReset = Math.max(
-    Number.NEGATIVE_INFINITY,
-    ...windows.filter((window) => window.resetsAt <= now).map((window) => window.resetsAt),
-  );
-  const statusStale =
-    meter.status === "needsSignIn" ||
-    (lastReset > Number.NEGATIVE_INFINITY && (meter.updatedAt ?? 0) < lastReset);
-  return statusStale ? byFill : worse(byFill, byStatus);
+  const fill = fullest(meter);
+  return worse(fill >= 1 ? "out" : fill >= switchAt ? "strained" : "usable", byStatus);
 }
 
 /** When an out account becomes usable again: its full windows must reset. Null when unknown. */
@@ -174,18 +191,14 @@ export function applyUsageSnapshot(
       ? last
       : { utilization: window.utilization / 100, resetsAt };
   };
-  const next = {
-    ...meter,
-    fiveHour: read(limits.five_hour, meter.fiveHour),
-    sevenDay: read(limits.seven_day, meter.sevenDay),
-    updatedAt: now,
-  };
-  if (meter.status === "needsSignIn") return next;
-  const fullest = Math.max(
-    0,
-    ...windowsOf(next)
-      .filter((window) => window.resetsAt > now)
-      .map((window) => window.utilization),
+  const next = withoutReset(
+    {
+      ...meter,
+      fiveHour: read(limits.five_hour, meter.fiveHour),
+      sevenDay: read(limits.seven_day, meter.sevenDay),
+      updatedAt: now,
+    },
+    now,
   );
-  return { ...next, status: fullest >= 1 ? "dry" : fullest >= LOW_AT ? "low" : "usable" };
+  return meter.status === "needsSignIn" ? next : { ...next, status: statusByFill(next) };
 }

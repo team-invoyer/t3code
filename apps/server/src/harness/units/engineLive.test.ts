@@ -603,3 +603,151 @@ describe("live HarnessEngine, a run cut off from Claude", () => {
     }).pipe(Effect.provide(recorded.layer));
   });
 });
+
+describe("HarnessEngine closing a chat's session", () => {
+  /** A thread with one provider session, `live` or not, and one run of this status. */
+  const engineOver = (
+    status: string,
+    live: boolean,
+    providerSessionId: string | null = "ps-1",
+    gone = false,
+  ) => {
+    const asked: Array<string> = [];
+    const over = Layer.mergeAll(
+      Layer.succeed(ThreadManagementService, {
+        getThreadShell: () => Effect.succeed(gone ? null : { id: "t1" }),
+        getThreadProjection: () =>
+          gone
+            ? Effect.fail({ message: "Thread t1 was not found." })
+            : Effect.succeed({
+                thread: { id: "t1", activeProviderThreadId: "pt-1" },
+                providerThreads: [{ id: "pt-1", providerSessionId }],
+                runs: [{ id: "run-1", status }],
+              }),
+      } as never),
+      Layer.succeed(ProviderSessionManagerV2, {
+        isLive: () => Effect.succeed(live),
+        release: (input: { readonly reason: string }) =>
+          Effect.sync(() => void asked.push(`release ${input.reason}`)),
+        // As the real one: false for a session that is not there.
+        releaseUnlessBusy: () =>
+          Effect.sync(() => {
+            asked.push("releaseUnlessBusy");
+            return live;
+          }),
+      } as never),
+    );
+    return { asked, layer: Layer.merge(services().layer, over) };
+  };
+  const close = (at: ReturnType<typeof engineOver>, force: boolean) =>
+    makeEngine.pipe(
+      Effect.flatMap((engine) => engine.closeSession({ threadId: "t1", force })),
+      Effect.provide(at.layer),
+    );
+
+  it.effect("leaves a running chat alone unless forced", () =>
+    Effect.gen(function* () {
+      for (const status of ["running", "starting"]) {
+        const running = engineOver(status, true);
+        assert.isFalse(yield* close(running, false), status);
+        assert.deepStrictEqual(running.asked, []);
+        assert.isTrue(yield* close(running, true));
+        assert.deepStrictEqual(running.asked, ["release manual_shutdown"]);
+      }
+      const idle = engineOver("completed", true);
+      assert.isTrue(yield* close(idle, false));
+      assert.deepStrictEqual(idle.asked, ["releaseUnlessBusy"]);
+    }),
+  );
+
+  // Its placement can outlive it, and must not keep the owner from signing in or removing.
+  it.effect("a chat that was deleted has nothing to close", () =>
+    Effect.gen(function* () {
+      const gone = engineOver("completed", false, null, true);
+      assert.isTrue(yield* close(gone, false));
+      assert.isTrue(yield* close(gone, true));
+      assert.deepStrictEqual(gone.asked, []);
+    }),
+  );
+
+  it.effect("a chat without a live session has nothing to close", () =>
+    Effect.gen(function* () {
+      for (const at of [engineOver("completed", false), engineOver("completed", false, null)]) {
+        assert.isTrue(yield* close(at, false));
+        assert.isTrue(yield* close(at, true));
+        assert.deepStrictEqual(at.asked, []);
+      }
+    }),
+  );
+});
+
+describe("HarnessEngine launching a thread the accounts already know", () => {
+  /** `launch` is what becomes of the launch; `exists`, whether the thread is there afterwards. */
+  const over = (
+    recorded: ReturnType<typeof services>,
+    fails: { readonly exists: boolean } | null = null,
+  ) =>
+    Layer.mergeAll(
+      recorded.layer,
+      Layer.succeed(ThreadManagementService, {
+        getThreadProjection: () =>
+          Effect.succeed({
+            thread: { ...shell("t1"), projectId: "project-1", worktreePath: null },
+          }),
+        getThreadShell: (id: string) => Effect.succeed(fails?.exists === true ? shell(id) : null),
+      } as never),
+      Layer.succeed(AccountRouter, {
+        carryChrome: (from: string, to: string) =>
+          Effect.sync(() => void recorded.order.push(`carry ${from} ${to}`)),
+        markUnattended: (id: string) => Effect.sync(() => void recorded.order.push(`mark ${id}`)),
+        dropThread: (id: string) => Effect.sync(() => void recorded.order.push(`drop ${id}`)),
+      } as never),
+      ...(fails === null
+        ? []
+        : [
+            Layer.succeed(ThreadLaunchService, {
+              launch: () => Effect.fail({ message: "no room on the disk" }),
+            } as never),
+          ]),
+    );
+  const roll = Effect.flatMap(makeEngine, (engine) =>
+    engine.startRolledThread({ fromThreadId: "t1", prompt: "x" }),
+  );
+  const night = Effect.flatMap(makeEngine, (engine) =>
+    engine.startTicketSession({ code: "INVR-1", title: "T", folder: "/work", unattended: true }),
+  );
+
+  it.effect("a rolled thread is told its Chrome before its first turn can start", () => {
+    const recorded = services();
+    return Effect.gen(function* () {
+      const into = yield* roll;
+      assert.strictEqual(recorded.launched[0]?.threadId, into);
+      assert.deepStrictEqual(recorded.order, [`carry t1 ${into}`, "launch"]);
+    }).pipe(Effect.provide(over(recorded)));
+  });
+
+  it.effect("a thread that was never launched is forgotten again", () =>
+    Effect.gen(function* () {
+      for (const [launch, told] of [
+        [roll, "carry t1"],
+        [night, "mark"],
+      ] as const) {
+        const recorded = services();
+        yield* launch.pipe(Effect.flip, Effect.provide(over(recorded, { exists: false })));
+        const id = recorded.order[0]?.split(" ").at(-1);
+        assert.deepStrictEqual(recorded.order, [`${told} ${id}`, `drop ${id}`]);
+      }
+    }),
+  );
+
+  // Its first turn may be running: it keeps its Chrome, and a night run stays without one.
+  it.effect("a launch that failed after its thread was made leaves the thread as it is", () =>
+    Effect.gen(function* () {
+      for (const launch of [roll, night]) {
+        const recorded = services();
+        yield* launch.pipe(Effect.flip, Effect.provide(over(recorded, { exists: true })));
+        assert.lengthOf(recorded.order, 1);
+      }
+    }),
+  );
+});

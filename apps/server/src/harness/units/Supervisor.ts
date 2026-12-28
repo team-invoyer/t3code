@@ -21,7 +21,7 @@ import {
   type SmokeStep,
 } from "../accounts/rollover.ts";
 import { refusedBy } from "../accounts/meter.ts";
-import { canRelocate, type SessionNeeds } from "../accounts/router.ts";
+import { chromeAnswer, canRelocate, type SessionNeeds } from "../accounts/router.ts";
 import type { UnitEnd } from "./board.ts";
 import { ClaudeReach } from "./ClaudeReach.ts";
 import { type CutReason, type CutRun, CutRuns } from "./CutRuns.ts";
@@ -56,6 +56,8 @@ const SLOW_CHECK_EVERY = Duration.minutes(2);
 const CONTINUE_GAP = Duration.seconds(3);
 /** How soon to look again at a run whose failure is still being written. */
 const ENDING_EVERY = Duration.seconds(1);
+/** Looks at a chat on a wrong account before a turn that runs on there is cut. */
+const CLOSE_LOOKS = 10;
 /** How long a wait nothing on screen explains stays quiet before the owner is told. */
 const STUCK_MS = 10 * 60 * 1000;
 /** Why a wait is stuck and what the owner can do; Resolver goes on trying meanwhile. */
@@ -105,6 +107,13 @@ interface Thread {
   readonly refusedOn: Set<string>;
 }
 
+export interface ChromeToolResult {
+  readonly threadId: string;
+  readonly tool: string;
+  readonly output: string;
+  readonly isError: boolean;
+}
+
 export interface TurnSettled {
   readonly threadId: string;
   readonly needs: SessionNeeds;
@@ -148,6 +157,8 @@ export class HarnessSupervisor extends Context.Service<
       readonly info: SDKRateLimitInfo;
     }) => Effect.Effect<void>;
     readonly onAuthFailure: (input: { readonly threadId: string }) => Effect.Effect<void>;
+    /** A tool of Claude in Chrome answered in the thread. */
+    readonly onChromeTool: (input: ChromeToolResult) => Effect.Effect<void>;
     readonly onPrompt: (input: {
       readonly threadId: string;
       readonly requestId: string;
@@ -352,7 +363,7 @@ const make = Effect.gen(function* () {
   /** Where the thread could run now, under the rules for placing it; null when unreadable. */
   const roomFor = (cut: Cut) =>
     router
-      .chooseFor(cut.needs)
+      .chooseFor({ threadId: cut.threadId, needs: cut.needs })
       .pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Resolver supervisor: accounts unreadable", cause).pipe(
@@ -628,8 +639,29 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  /** The run still counts as active when its turn settles, so its session is asked again. */
+  const closeOnceEnded = Effect.fn("HarnessSupervisor.closeOnceEnded")(function* (
+    threadId: string,
+  ) {
+    for (let looks = 0; looks < CLOSE_LOOKS; looks++) {
+      if (yield* engine.closeSession({ threadId, force: false })) return;
+      yield* Effect.sleep(ENDING_EVERY);
+    }
+    yield* engine.closeSession({ threadId, force: true });
+  });
+
   const settle = Effect.fn("HarnessSupervisor.settle")(function* (input: TurnSettled) {
     const state = thread(input.threadId);
+    // Signed in as someone else meanwhile: nothing moves, rolls over or counts as proof here, and
+    // the next turn is refused when it is placed.
+    if (state.accountId !== null && !(yield* router.checkLogin(state.accountId))) {
+      state.refused = false;
+      if (state.handoff !== null) {
+        yield* Deferred.fail(state.handoff, "Its account is no longer signed in as confirmed.");
+      }
+      yield* background("closing a session on a wrong account", closeOnceEnded(input.threadId));
+      return;
+    }
     // The handoff turn answers the rollover that asked for it; it is not planned itself.
     if (state.handoff !== null) {
       const text = input.result?.trim() ?? "";
@@ -732,6 +764,14 @@ const make = Effect.gen(function* () {
     onAuthFailure: Effect.fn("HarnessSupervisor.onAuthFailure")(function* (input) {
       const accountId = thread(input.threadId).accountId;
       if (accountId !== null) yield* quietly("marking sign-in", router.markNeedsSignIn(accountId));
+    }),
+
+    onChromeTool: Effect.fn("HarnessSupervisor.onChromeTool")(function* (input) {
+      const { accountId } = thread(input.threadId);
+      const seen = chromeAnswer(input);
+      if (accountId !== null && seen !== null) {
+        yield* quietly("recording a Chrome answer", router.recordChrome(accountId, seen));
+      }
     }),
 
     onPrompt: Effect.fn("HarnessSupervisor.onPrompt")(function* (input) {
@@ -854,6 +894,7 @@ export const onRateLimitEvent = withSupervisor(
 export const onAuthFailure = withSupervisor((s, input: { threadId: string }) =>
   s.onAuthFailure(input),
 );
+export const onChromeTool = withSupervisor((s, input: ChromeToolResult) => s.onChromeTool(input));
 export const onPrompt = withSupervisor(
   (s, input: { threadId: string; requestId: string; text: string }) => s.onPrompt(input),
 );

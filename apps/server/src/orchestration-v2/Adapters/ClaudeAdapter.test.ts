@@ -106,6 +106,7 @@ import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
+  AccountRefused,
   AccountRouter,
   AccountWait,
   LIMIT_WAIT_MESSAGE,
@@ -1260,6 +1261,63 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ),
     ),
   );
+
+  it.effect("a session closed while its Claude is still opening never gets the prompt", () =>
+    Effect.gen(function* () {
+      const opening = yield* Deferred.make<void>();
+      const goOn = yield* Deferred.make<void>();
+      const session = yield* Scope.make();
+      const h = yield* makeClaudeHarness({
+        query: {
+          onOpen: () => Effect.andThen(Deferred.succeed(opening, undefined), Deferred.await(goOn)),
+        },
+      }).pipe(Scope.provide(session));
+      const turn = yield* h.startTurn("Test the page.").pipe(Effect.exit, Effect.forkChild);
+      yield* Deferred.await(opening);
+      yield* Scope.close(session, Exit.void);
+      yield* Deferred.succeed(goOn, undefined);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(turn)));
+      assert.lengthOf(h.claude.offers(), 0);
+      assert.isAtLeast(h.claude.closeCount(), 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("a live session whose login no longer holds takes no further turn", () => {
+    let holds = true;
+    const router = Layer.succeed(AccountRouter, {
+      agentShell: { zdotdir: "/shell", path: "/shell" },
+      markAttended: () => Effect.void,
+      mayGoOn: () => Effect.sync(() => holds),
+      placeThread: () =>
+        holds
+          ? Effect.succeed({
+              accountId: "main",
+              token: null,
+              needs: { ticketCode: null, chrome: false },
+              login: null,
+            })
+          : Effect.fail(new AccountRefused({ detail: "The BRC login is signed out" })),
+    } as never);
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("One");
+      yield* h.finishTurn();
+      yield* h.startTurn("Two");
+      yield* h.finishTurn();
+      assert.strictEqual(h.claude.processCount(), 1);
+      holds = false;
+      for (const start of [h.startTurn("Three"), h.startWakeTurn()]) {
+        const error = yield* Effect.flip(start);
+        assert.include(
+          makeProviderFailure({ cause: error, class: "unknown" }).message,
+          "The BRC login is signed out",
+        );
+      }
+      assert.lengthOf(h.claude.offers(), 2);
+      assert.strictEqual(h.claude.processCount(), 1);
+      assert.isAtLeast(h.claude.closeCount(), 1);
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, router)));
+  });
 
   // regression: #20413 malformed append-system-prompt / --settings launch args fail before opening
   it.effect.each([
@@ -10954,6 +11012,7 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         onQueryPlaced: record("onQueryPlaced"),
         onRateLimitEvent: record("onRateLimitEvent"),
         onAuthFailure: record("onAuthFailure"),
+        onChromeTool: record("onChromeTool"),
         onPrompt: record("onPrompt"),
         onPromptClosed: record("onPromptClosed"),
         // Like the real one, it holds only what it is told is a limit or an outage.
@@ -10996,6 +11055,41 @@ describe("ClaudeAdapter Resolver supervisor hooks", () => {
         result: "Done.",
         backgroundWork: false,
       });
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
+  });
+
+  it.effect("tells the supervisor what a Chrome tool answered, and no other tool", () => {
+    const supervisor = recordingSupervisor();
+    return Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Open the page.");
+      const navigate = "mcp__claude-in-chrome__navigate";
+      yield* h.claude.emitAll([
+        F.assistantToolUse({
+          id: "chrome-1",
+          name: navigate,
+          input: { url: "https://example.com" },
+        }),
+        F.toolResult({ toolUseId: "chrome-1", content: "Navigated" }),
+        F.assistantToolUse({ id: "bash-1", name: "Bash", input: { command: "ls" } }),
+        F.toolResult({ toolUseId: "bash-1", content: "a.txt" }),
+        F.assistantToolUse({
+          id: "chrome-2",
+          name: navigate,
+          input: { url: "https://example.com" },
+        }),
+        F.toolResult({ toolUseId: "chrome-2", content: "not connected", isError: true }),
+        F.result({ result: "Done.", numTurns: 1, terminalReason: null }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const told = supervisor.calls.filter((call) => call.hook === "onChromeTool");
+      assert.deepStrictEqual(
+        told.map((call) => call.input),
+        [
+          { threadId: h.threadId, tool: navigate, output: "Navigated", isError: false },
+          { threadId: h.threadId, tool: navigate, output: "not connected", isError: true },
+        ],
+      );
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, supervisor.layer)));
   });
 

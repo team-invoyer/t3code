@@ -10,7 +10,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ExtensionBridge from "./extensionBridge.ts";
 
@@ -22,6 +24,10 @@ interface FakeHost {
   readonly socket: NodeNet.Socket;
   /** Resolves when the host has received the next `fill` line. */
   readonly nextFill: () => Promise<void>;
+  /** Everything the server wrote to this host, as it came over the socket. */
+  readonly received: () => string;
+  /** Waits until the host has received `count` lines after `ready`. */
+  readonly seenReaches: (count: number) => Effect.Effect<void>;
 }
 
 /**
@@ -36,6 +42,8 @@ const connectHost = (
   Effect.callback<FakeHost>((resume) => {
     const seen: Array<Record<string, unknown>> = [];
     let onFill: (() => void) | null = null;
+    let onSeen = () => {};
+    let received = "";
     const socket = NodeNet.createConnection(socketPath, () =>
       socket.write(`${JSON.stringify({ type: "hello", version: 1, secret })}\n`),
     );
@@ -43,10 +51,19 @@ const connectHost = (
       seen,
       socket,
       nextFill: () => new Promise((resolve) => (onFill = resolve)),
+      received: () => received,
+      seenReaches: (count) =>
+        Effect.callback<void>((done) => {
+          onSeen = () => {
+            if (seen.length >= count) done(Effect.void);
+          };
+          onSeen();
+        }),
     };
     let buffer = "";
     socket.on("data", (chunk) => {
       buffer += chunk.toString("utf8");
+      received += chunk.toString("utf8");
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
         const message = JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>;
@@ -58,6 +75,7 @@ const connectHost = (
         }
         seen.push(message);
         onFill?.();
+        onSeen();
         const reply = answer(message);
         if (reply !== null) socket.write(`${JSON.stringify({ id: message.id, ...reply })}\n`);
       }
@@ -69,6 +87,37 @@ const request: ExtensionBridge.FillRequest = {
   expectedOrigin: "http://shop.test",
   fields: [{ kind: "password", value: Redacted.make(SENTINEL) }],
 };
+
+const picture = (tabId: number, title = "") =>
+  ({ type: "mirror_frame", tabId, jpeg: "AA==", url: "https://shop.test/", title }) as const;
+const tabState = (tabId: number, state: "paused" | "closed") =>
+  ({ type: "mirror_state", tabId, state }) as const;
+
+/** Answers as the extension does in a Chrome profile that has these tabs, each with a login form. */
+const profileWith =
+  (...tabs: ReadonlyArray<number>) =>
+  (message: Record<string, unknown>) => {
+    const tabId = message.tabId as number;
+    const has = tabs.includes(tabId);
+    if (message.type === "mirror_start") return has ? picture(tabId) : tabState(tabId, "closed");
+    if (message.type !== "fill") return null;
+    if (!has) return { type: "fill_result", status: "tab_not_found" };
+    return (message.fields as ReadonlyArray<unknown>).length === 0
+      ? { type: "fill_result", status: "field_not_found" }
+      : { type: "fill_result", status: "filled", filled: ["password"] };
+  };
+
+const tell = (host: FakeHost, message: object) => host.socket.write(`${JSON.stringify(message)}\n`);
+
+/** What the live view hears, in order. */
+const mirrorEvents = (bridge: ExtensionBridge.ExtensionBridge["Service"]) =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<ExtensionBridge.MirrorHostEvent>();
+    yield* bridge.onMirror((event) => Queue.offerUnsafe(queue, event));
+    return queue;
+  });
+
+const FILLED = { status: "filled", filled: ["password"] } as const;
 
 /** A rejected host: the server closes it without a `ready`. Resolves `"closed"` or `"ready"`. */
 const rejectedHello = (socketPath: string, secret: string) =>
@@ -379,4 +428,226 @@ describe("ExtensionBridge (unix socket)", () => {
       ExtensionBridge.isChromeExecutable("/tmp/Google Chrome.app/Contents/MacOS/Google Chrome"),
     );
   });
+});
+
+describe("ExtensionBridge with several Chrome profiles", () => {
+  it.live("two browsers stay connected at once", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        const first = yield* connectHost(socketPath, profileWith(1));
+        const second = yield* connectHost(socketPath, profileWith(2));
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 1 }), FILLED);
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 2 }), FILLED);
+        first.socket.destroy();
+        second.socket.destroy();
+        // One arrival and one departure for the two of them.
+        assert.deepStrictEqual(yield* Queue.take(events), { type: "host", connected: true });
+        assert.deepStrictEqual(yield* Queue.take(events), { type: "host", connected: false });
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("a password goes only to the browser that has the tab", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const other = yield* connectHost(socketPath, profileWith(1));
+        const owner = yield* connectHost(socketPath, profileWith(7));
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 99 }), {
+          status: "origin_mismatch",
+        });
+        assert.notInclude(owner.received(), SENTINEL, "a tab nobody has");
+
+        assert.deepStrictEqual(yield* bridge.send(request), FILLED);
+        assert.deepStrictEqual(owner.seen.at(-1)!.fields, [{ kind: "password", value: SENTINEL }]);
+        // The other browser was asked about the tab and never saw the value.
+        assert.deepInclude(other.seen.at(-1)!, { type: "fill", tabId: 7, fields: [] });
+        assert.lengthOf(other.seen, 2);
+        assert.notInclude(other.received(), SENTINEL);
+      }),
+    ),
+  );
+
+  it.live("two browsers that both claim the tab get nothing", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const hosts = [
+          yield* connectHost(socketPath, profileWith(7)),
+          // The same number on another page: that browser has the tab too.
+          yield* connectHost(socketPath, () => ({
+            type: "fill_result",
+            status: "origin_mismatch",
+          })),
+        ];
+        assert.deepStrictEqual(yield* bridge.send(request), { status: "origin_mismatch" });
+        for (const host of hosts) {
+          assert.lengthOf(host.seen, 1);
+          assert.notInclude(host.received(), SENTINEL);
+        }
+      }),
+    ),
+  );
+
+  it.effect("a browser that never answers holds up neither fills nor the live view", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        const owner = yield* connectHost(socketPath, (message) => {
+          const reply = profileWith(7)(message);
+          // Tells the test that the server has read the answer before it.
+          if (message.type === "fill") setImmediate(() => tell(owner, picture(7, "answered")));
+          return reply;
+        });
+        const silent = yield* connectHost(socketPath, () => null);
+        yield* Queue.take(events);
+
+        const fill = yield* Effect.forkChild(bridge.send(request));
+        assert.deepInclude(yield* Queue.take(events), { title: "answered" });
+        yield* silent.seenReaches(1);
+        yield* TestClock.adjust("2 seconds");
+        assert.deepStrictEqual(yield* Fiber.join(fill), FILLED);
+        assert.notInclude(silent.received(), SENTINEL);
+        assert.deepInclude(yield* Queue.take(events), { title: "answered" });
+
+        // Its answer after the limit changes nothing, now or for the next fill.
+        tell(silent, { type: "fill_result", id: silent.seen[0]!.id, status: "field_not_found" });
+        assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 7 }));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(7));
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("a process Chrome did not start is refused beside a real browser", () => {
+    const answers = [true, false];
+    return withBridge(
+      (socketPath, bridge) =>
+        Effect.gen(function* () {
+          const real = yield* connectHost(socketPath, profileWith(7));
+          assert.strictEqual(yield* rejectedHello(socketPath, SECRET), "closed");
+          assert.deepStrictEqual(yield* bridge.send(request), FILLED);
+          assert.lengthOf(real.seen, 1, "the only browser is not asked first");
+        }),
+      () => Promise.resolve(answers.shift()!),
+    );
+  });
+
+  it.live("the live view follows the browser that has the tab", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        const first = yield* connectHost(socketPath, profileWith(1));
+        const second = yield* connectHost(socketPath, profileWith(2));
+        yield* Queue.take(events);
+
+        assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 1 }));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+        yield* second.seenReaches(2);
+        assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 2 }));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(2));
+        yield* first.seenReaches(3);
+        assert.deepStrictEqual(first.seen, [
+          { type: "mirror_start", tabId: 1 },
+          { type: "mirror_start", tabId: 2 },
+          { type: "mirror_stop" },
+        ]);
+        assert.deepStrictEqual(second.seen, [
+          { type: "mirror_start", tabId: 1 },
+          { type: "mirror_stop" },
+          { type: "mirror_start", tabId: 2 },
+        ]);
+
+        tell(second, tabState(2, "closed"));
+        assert.deepStrictEqual(yield* Queue.take(events), tabState(2, "closed"));
+        // No browser has it: said once, when the last of them has answered.
+        assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 3 }));
+        assert.deepStrictEqual(yield* Queue.take(events), tabState(3, "closed"));
+        assert.isTrue(yield* bridge.mirror({ type: "mirror_start", tabId: 1 }));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("a late picture of the tab before changes nothing", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        const before = yield* connectHost(socketPath, profileWith(1));
+        const now = yield* connectHost(socketPath, (message) =>
+          message.type === "fill" ? profileWith(2)(message) : null,
+        );
+        yield* Queue.take(events);
+        yield* bridge.mirror({ type: "mirror_start", tabId: 1 });
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+
+        yield* bridge.mirror({ type: "mirror_start", tabId: 2 });
+        tell(before, picture(1, "late"));
+        // The fill's answers come after the late picture, so the server has read it.
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 2 }), FILLED);
+        tell(now, picture(2));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(2));
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("closing one browser leaves the other's view and fills working", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        const watched = yield* connectHost(socketPath, profileWith(1));
+        const closing = yield* connectHost(socketPath, (message) =>
+          (message.fields as ReadonlyArray<unknown> | undefined)?.length === 1
+            ? null
+            : profileWith(2)(message),
+        );
+        yield* Queue.take(events);
+        yield* bridge.mirror({ type: "mirror_start", tabId: 1 });
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+        // start, stop, the question about the tab, the values.
+        const ownFill = yield* Effect.forkChild(bridge.send({ ...request, tabId: 2 }));
+        yield* closing.seenReaches(4);
+        closing.socket.destroy();
+        assert.deepStrictEqual(yield* Fiber.join(ownFill), { status: "extension_unavailable" });
+
+        tell(watched, picture(1, "still live"));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1, "still live"));
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 1 }), FILLED);
+
+        // A browser that never said whether it has the tab leaves: the other's "closed" counts.
+        const quiet = yield* connectHost(socketPath, (message) =>
+          message.type === "fill" ? profileWith()(message) : null,
+        );
+        yield* bridge.mirror({ type: "mirror_start", tabId: 3 });
+        // The fill's answers come after "closed", so the server has read it.
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 1 }), FILLED);
+        assert.strictEqual(yield* Queue.size(events), 0);
+        quiet.socket.destroy();
+        assert.deepStrictEqual(yield* Queue.take(events), tabState(3, "closed"));
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("the live view goes on when the watched browser reconnects", () =>
+    withBridge((socketPath, bridge) =>
+      Effect.gen(function* () {
+        const events = yield* mirrorEvents(bridge);
+        yield* connectHost(socketPath, profileWith(2));
+        const watched = yield* connectHost(socketPath, profileWith(1));
+        yield* Queue.take(events);
+        yield* bridge.mirror({ type: "mirror_start", tabId: 1 });
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+
+        watched.socket.destroy();
+        assert.deepStrictEqual(yield* Queue.take(events), tabState(1, "paused"));
+        const back = yield* connectHost(socketPath, profileWith(1));
+        assert.deepStrictEqual(yield* Queue.take(events), picture(1));
+
+        // Nobody watches any more: a browser that comes now is asked for nothing.
+        yield* bridge.mirror({ type: "mirror_stop" });
+        back.socket.destroy();
+        const later = yield* connectHost(socketPath, profileWith(1));
+        assert.deepStrictEqual(yield* bridge.send({ ...request, tabId: 1 }), FILLED);
+        assert.isFalse(later.seen.some((message) => message.type === "mirror_start"));
+      }).pipe(Effect.scoped),
+    ),
+  );
 });

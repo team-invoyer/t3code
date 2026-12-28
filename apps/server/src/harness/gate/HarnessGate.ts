@@ -455,7 +455,11 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     roots: WorkRoots | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
-    const secret = yield* orUnread("secrets", () => secretCommandRefusal(command), UNREAD_SECRETS);
+    const secret = yield* orUnread(
+      "secrets",
+      () => secretCommandRefusal(command, input.home),
+      UNREAD_SECRETS,
+    );
     if (secret !== undefined) return yield* refuseTool(threadId, toolName, "secrets", secret);
     const judged = yield* orUnread(
       "command",
