@@ -821,6 +821,61 @@ describe("merged, archived, tidied", () => {
       ),
   );
 
+  it.live("what Claude Code leaves in a folder goes with it; an own file beside it does not", () =>
+    withUnit(({ api, unitFolder, unitCopy, path, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        const claude = path.join(unitCopy, ".claude");
+        const settings = path.join(claude, "settings.local.json");
+        const kept = Effect.fnUntraced(function* (names: string) {
+          assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+            removed: false,
+            reasons: [`api has files only it holds: ${names}`],
+          });
+        });
+        // Its sandbox makes the folder where it starts and in each repository it writes in.
+        for (const folder of [unitCopy, unitFolder])
+          yield* fileSystem.makeDirectory(path.join(folder, ".claude", ".cc-writes"), {
+            recursive: true,
+          });
+        const ignore = (rules: string) =>
+          fileSystem.writeFileString(path.join(api, ".git", "info", "exclude"), rules);
+
+        yield* fileSystem.writeFileString(settings, "{}");
+        yield* ignore("**/.claude/.cc-writes/\n**/.claude/settings.local.json\n");
+        yield* kept(".claude/settings.local.json");
+        // Named as a whole, git shows the folder and not what is in it.
+        yield* ignore(".claude/\n");
+        yield* kept(".claude");
+        yield* fileSystem.remove(settings);
+        // Git puts such a name in quotes.
+        yield* fileSystem.writeFileString(path.join(unitCopy, ".env copy"), "KEY=own\n");
+        yield* kept('".env copy"');
+        yield* fileSystem.remove(path.join(unitCopy, ".env copy"));
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: true, reasons: [] });
+        assert.isFalse(yield* fileSystem.exists(unitFolder));
+      }),
+    ),
+  );
+
+  it.live("every reason that keeps a copy is said, commits first", () =>
+    withUnit(({ unitCopy, path, commit, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        yield* fileSystem.writeFileString(path.join(unitCopy, ".env.local"), "KEY=own\n");
+        yield* commit(unitCopy, "unit-work.txt");
+        const reasons = [
+          `api has commits that are not on ${BRANCH}`,
+          "api has files only it holds: .env.local",
+        ];
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: false, reasons });
+        yield* fileSystem.writeFileString(path.join(unitCopy, "draft.txt"), "x");
+        reasons.splice(1, 0, "api has changes that are not committed");
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: false, reasons });
+      }),
+    ),
+  );
+
   it.live("an own .env in a folder that holds nothing else keeps the copy", () =>
     withUnit(({ unitCopy, path, fileSystem, copies, archive }) =>
       Effect.gen(function* () {

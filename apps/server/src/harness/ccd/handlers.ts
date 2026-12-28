@@ -20,7 +20,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import {
-  copyHold,
+  copyHolds,
   type GitRun,
   isBranchName,
   mainFolderRefusal,
@@ -121,26 +121,27 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
   const kept = (note: string) => ({ worktree: "kept" as const, note });
   const path = input.worktreePath;
   if (path === null) return { worktree: "none" as const, note: "It had no worktree of its own." };
-  const hold = yield* copyHold({
+  const holds = yield* copyHolds({
     run: input.run,
     copy: path,
     savedIn: input.parentBranch === null ? null : `refs/heads/${input.parentBranch}`,
   });
-  switch (hold?.kind) {
-    case "unread":
-      return kept(`Its worktree at ${path} could not be read, so it was kept.`);
-    case "changes":
-      return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
-    case "files":
-      return kept(`Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`);
-    case "unknown":
-      return kept(
-        `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
-      );
-    case "unsaved":
-      return kept(
-        `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
-      );
+  if (holds.length > 0) {
+    const said = holds.map((hold) => {
+      switch (hold.kind) {
+        case "unread":
+          return `Its worktree at ${path} could not be read, so it was kept.`;
+        case "changes":
+          return `Its worktree at ${path} has changes that are not committed, so it was kept.`;
+        case "files":
+          return `Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`;
+        case "unknown":
+          return `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`;
+        case "unsaved":
+          return `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`;
+      }
+    });
+    return kept(said.join(" "));
   }
   const common = yield* input
     .run(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])

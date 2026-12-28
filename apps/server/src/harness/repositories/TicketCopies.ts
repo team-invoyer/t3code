@@ -121,41 +121,70 @@ export type CopyHold =
   | { readonly kind: "files"; readonly names: ReadonlyArray<string> };
 
 /**
- * What only a copy holds, or null when it may go: nothing changed or untracked, no ignored
- * dotfile, and what it has checked out contained in `savedIn`. Owner ruling: build output such as
- * node_modules and tool caches may go; any other ignored dotfile (.env) may not, unless `shared`.
+ * All that only a copy holds, unsaved commits first; it may go when there is nothing. Owner ruling:
+ * build output such as node_modules and tool caches may go; any other ignored dotfile (.env, or a
+ * file in a dot folder) may not, unless `shared`.
  */
-export const copyHold = Effect.fn("TicketCopies.copyHold")(function* (input: {
+export const copyHolds = Effect.fn("TicketCopies.copyHolds")(function* (input: {
   readonly run: GitRun;
   readonly copy: string;
   /** A commit or a full ref name; null when it is not known. */
   readonly savedIn: string | null;
   /** Whether an ignored dotfile only leads to a file that stays. */
   readonly shared?: (entry: string) => Effect.Effect<boolean>;
-}): Effect.fn.Return<CopyHold | null> {
-  const status = yield* input.run(input.copy, STATUS_IN_FULL).pipe(Effect.option);
-  if (Option.isNone(status) || status.value.exitCode !== 0) return { kind: "unread" };
-  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
-  if (entries.some((line) => !line.startsWith("!! "))) return { kind: "changes" };
-  const names = yield* Effect.filter(
-    entries
-      .map((line) => line.slice(3).replace(/\/$/u, ""))
-      .filter((entry) => {
-        const name = entry.split("/").at(-1) ?? "";
-        return name.startsWith(".") && name !== FINDER_FILE && !TOOL_CACHES.has(name);
-      }),
-    (entry) =>
-      input.shared === undefined
-        ? Effect.succeed(true)
-        : input.shared(entry).pipe(Effect.map((shared) => !shared)),
-  );
-  if (names.length > 0) return { kind: "files", names };
-  if (input.savedIn === null) return { kind: "unknown" };
+}): Effect.fn.Return<ReadonlyArray<CopyHold>> {
+  const git = (...args: ReadonlyArray<string>) => input.run(input.copy, args).pipe(Effect.option);
   // HEAD, not the recorded branch: the copy may be detached or on another branch by now.
-  const saved = yield* input
-    .run(input.copy, ["merge-base", "--is-ancestor", "HEAD", input.savedIn])
-    .pipe(Effect.option);
-  return Option.isSome(saved) && saved.value.exitCode === 0 ? null : { kind: "unsaved" };
+  const saved =
+    input.savedIn === null
+      ? null
+      : yield* git("merge-base", "--is-ancestor", "HEAD", input.savedIn).pipe(
+          Effect.map((answer) => (Option.isSome(answer) ? answer.value.exitCode : null)),
+        );
+  const status = yield* git(...STATUS_IN_FULL);
+  if (Option.isNone(status) || status.value.exitCode !== 0) {
+    return [...(saved === 1 ? [{ kind: "unsaved" } as const] : []), { kind: "unread" }];
+  }
+  /** Named as a whole by a rule, a folder is one entry, also when all in it may go. */
+  const holdsNothing = Effect.fnUntraced(function* (entry: string) {
+    if (!entry.endsWith("/") || entry.startsWith('"')) return false;
+    const only = `:(literal)${entry}`;
+    const listed = yield* git(
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "-z",
+      "--",
+      only,
+    );
+    return (
+      Option.isSome(listed) &&
+      listed.value.exitCode === 0 &&
+      listed.value.stdout.split("\0").every((file) => file === "" || mayGo(file))
+    );
+  });
+  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
+  const names = (yield* Effect.filter(
+    entries
+      .filter((line) => line.startsWith("!! "))
+      .map((line) => line.slice(3))
+      .filter((entry) => DOT_NAME.test(entry) && !mayGo(entry)),
+    (entry) =>
+      Effect.gen(function* () {
+        if (yield* holdsNothing(entry)) return false;
+        return input.shared === undefined || !(yield* input.shared(entry.replace(/\/$/u, "")));
+      }),
+  )).map((entry) => entry.replace(/\/$/u, ""));
+  return [
+    ...(saved === null
+      ? [{ kind: "unknown" } as const]
+      : saved === 0
+        ? []
+        : [{ kind: "unsaved" } as const]),
+    ...(entries.some((line) => !line.startsWith("!! ")) ? [{ kind: "changes" } as const] : []),
+    ...(names.length > 0 ? [{ kind: "files", names } as const] : []),
+  ];
 });
 
 /** Said to a chat of a project with several repositories that works in none of its ticket folders. */
@@ -164,14 +193,19 @@ export const mainFolderRefusal = (ticket: string | null) =>
 
 /** macOS writes it into every folder the owner looks at; it holds nothing. */
 const FINDER_FILE = ".DS_Store";
-/** Written by running tests and checks, and written again by the next run. */
+/** Written by running tests, checks and Claude Code itself, and written again by the next run. */
 const TOOL_CACHES: ReadonlySet<string> = new Set([
+  ".cc-writes",
   ".phpunit.result.cache",
   ".phpunit.cache",
   ".php-cs-fixer.cache",
   ".eslintcache",
   ".playwright-mcp",
 ]);
+const mayGo = (entry: string) =>
+  entry.split("/").some((name) => TOOL_CACHES.has(name)) || entry.split("/").at(-1) === FINDER_FILE;
+/** A dotfile, or anything in a dot folder. Git puts a name with a space or the like in quotes. */
+const DOT_NAME = /(?:^"?|\/)\./u;
 /**
  * Untracked files show whatever the repository's own setting says, and ignored ones by name: git
  * otherwise folds a folder that holds nothing else into one line. A folder that a rule names, such
@@ -488,7 +522,7 @@ const make = Effect.gen(function* () {
         unsaved: `commits that are not on ${base.replace(/^origin\//u, "GitHub's ")}`,
       });
     }
-    const holdOf = Effect.fnUntraced(function* (copy: TicketCopy) {
+    const holdsOf = Effect.fnUntraced(function* (copy: TicketCopy) {
       const { name, folder: mainFolder } = copy.repository;
       const ticketCopy = ticketFolder?.repositories.find(
         (entry) => entry.repositoryPath === mainFolder,
@@ -506,28 +540,23 @@ const make = Effect.gen(function* () {
         );
       };
       const savedIn = saved.get(mainFolder)!;
-      const hold = yield* copyHold({
-        run,
-        copy: copy.path,
-        savedIn: savedIn.in,
-        shared,
+      const holds = yield* copyHolds({ run, copy: copy.path, savedIn: savedIn.in, shared });
+      return holds.map((hold) => {
+        switch (hold.kind) {
+          case "unread":
+            return `${name} could not be read`;
+          case "changes":
+            return `${name} has changes that are not committed`;
+          case "files":
+            return `${name} has files only it holds: ${hold.names.join(", ")}`;
+          case "unknown":
+            return ownFolder
+              ? `${name} could not be compared with the ticket's branch`
+              : `${name} could not be compared with GitHub`;
+          case "unsaved":
+            return `${name} has ${savedIn.unsaved}`;
+        }
       });
-      switch (hold?.kind) {
-        case undefined:
-          return null;
-        case "unread":
-          return `${name} could not be read`;
-        case "changes":
-          return `${name} has changes that are not committed`;
-        case "files":
-          return `${name} has files only it holds: ${hold.names.join(", ")}`;
-        case "unknown":
-          return ownFolder
-            ? `${name} could not be compared with the ticket's branch`
-            : `${name} could not be compared with GitHub`;
-        case "unsaved":
-          return `${name} has ${savedIn.unsaved}`;
-      }
     });
     const present = yield* Effect.filter(copiesIn(folder), (copy) => exists(copy.path));
 
@@ -537,9 +566,8 @@ const make = Effect.gen(function* () {
         // Read again under the lease: a chat may have started in it while a fetch ran.
         if (yield* boundTo(folder.root)) return stays([]);
         const { files, finder } = yield* ownFiles(folder);
-        const holds = (yield* Effect.forEach(present, holdOf)).filter((hold) => hold !== null);
         const reasons = [
-          ...holds,
+          ...(yield* Effect.forEach(present, holdsOf)).flat(),
           ...(files.length === 0 ? [] : [`it has files only it holds: ${files.join(", ")}`]),
         ];
         if (reasons.length > 0) return stays(reasons);
@@ -554,9 +582,9 @@ const make = Effect.gen(function* () {
             projectCommands: projectCommandsForLink(shell.linkOrigin),
             inspect: ({ worktreePath }) => {
               const copy = present.find((entry) => entry.path === worktreePath);
-              return (copy === undefined ? Effect.succeed("was made just now") : holdOf(copy)).pipe(
-                Effect.map((keep) => ({ keep, force: false })),
-              );
+              return (
+                copy === undefined ? Effect.succeed(["was made just now"]) : holdsOf(copy)
+              ).pipe(Effect.map((keep) => ({ keep: keep.join("; ") || null, force: false })));
             },
           })
           .pipe(Effect.mapError(failed));
