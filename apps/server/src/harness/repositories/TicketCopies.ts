@@ -184,8 +184,9 @@ const make = Effect.gen(function* () {
   const repositories = yield* ProjectRepositories;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const trustCopy = yield* CopyTrust;
-  // One add at a time per ticket folder: the first one settles the branch for all.
-  const adding = yield* KeyedLock.make<string>();
+  // One at a time per ticket folder: the first add settles the branch for all, and a chat archived
+  // while it takes a repository in is tidied once that copy is complete.
+  const folders = yield* KeyedLock.make<string>();
 
   const run: GitRun = (cwd, args) =>
     git.execute({ operation: "TicketCopies.git", cwd, args, allowNonZeroExit: true });
@@ -309,32 +310,40 @@ const make = Effect.gen(function* () {
     const repository = yield* repositories
       .resolve(shell.projectId, input.repository)
       .pipe(Effect.mapError(failed));
-    const copy = yield* adding.withLock(
+    return yield* folders.withLock(
       folder.root,
-      take({
-        threadId: input.threadId,
-        root: folder.root,
-        repository,
-        branchName: input.branchName,
+      Effect.gen(function* () {
+        const copy = yield* take({
+          threadId: input.threadId,
+          root: folder.root,
+          repository,
+          branchName: input.branchName,
+        });
+        const notes = yield* prepareCopy({
+          mainFolder: repository.folder,
+          from: repository.folder,
+          copy: copy.path,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(ProcessRunner.ProcessRunner, processes),
+        );
+        yield* trustCopy(input.threadId, copy.path);
+        return { ...copy, notes };
       }),
     );
-    const notes = yield* prepareCopy({
-      mainFolder: repository.folder,
-      from: repository.folder,
-      copy: copy.path,
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(ProcessRunner.ProcessRunner, processes),
-    );
-    yield* trustCopy(input.threadId, copy.path);
-    return { ...copy, notes };
   });
 
   const list: TicketCopies["Service"]["list"] = Effect.fn("TicketCopies.list")(
     function* (threadId) {
-      const folder = yield* folderAt((yield* shellOf(threadId)).worktreePath);
-      return folder === null ? null : copiesIn(folder);
+      const copies = Effect.gen(function* () {
+        const folder = yield* folderAt((yield* shellOf(threadId)).worktreePath);
+        return folder === null ? null : { root: folder.root, copies: copiesIn(folder) };
+      });
+      const found = yield* copies;
+      if (found === null) return null;
+      // A copy being made counts once it is complete: a sub-session is prepared from it.
+      return (yield* folders.withLock(found.root, copies))?.copies ?? null;
     },
   );
 
@@ -365,116 +374,133 @@ const make = Effect.gen(function* () {
     return chats.length > 0;
   });
 
+  const stays = (reasons: ReadonlyArray<string>) => ({ removed: false, reasons });
+  // A repository can be set to hide untracked files from status, ignored ones included.
+  const runShowingAll: GitRun = (cwd, args) =>
+    run(cwd, ["-c", "status.showUntrackedFiles=normal", ...args]);
+
+  /** Under the folder's lock, so no copy is made meanwhile. */
+  const tidyLocked = Effect.fn("TicketCopies.tidyLocked")(function* (threadId: ThreadId) {
+    const shell = yield* shellOf(threadId);
+    const folder = yield* folderAt(shell.worktreePath);
+    if (folder === null || !(yield* exists(folder.projectPath))) return stays([]);
+    if (yield* boundTo(folder.root)) return stays([]);
+    const { parentThreadId } = shell.lineage;
+    const parent =
+      parentThreadId === null
+        ? null
+        : yield* threads.getThreadShell(parentThreadId).pipe(Effect.mapError(failed));
+    const ticketFolder = yield* folderAt(parent?.worktreePath ?? null);
+    const ownFolder = parentThreadId !== null && ticketFolder?.root !== folder.root;
+
+    /** Where each copy's work has to be, by its main folder. Fetched before the lease is taken. */
+    const saved = new Map<string, { readonly in: string | null; readonly unsaved: string }>();
+    for (const { repository } of copiesIn(folder)) {
+      if (ownFolder) {
+        const branch = parent?.branch ?? null;
+        saved.set(repository.folder, {
+          in: branch === null ? null : `refs/heads/${branch}`,
+          unsaved: `commits that are not on ${branch}`,
+        });
+        continue;
+      }
+      const start = yield* repositories.start(repository).pipe(Effect.option);
+      const base = Option.isSome(start) ? start.value.base : "";
+      saved.set(repository.folder, {
+        in: Option.isSome(start) ? start.value.commit : null,
+        unsaved: `commits that are not on ${base.replace(/^origin\//u, "GitHub's ")}`,
+      });
+    }
+    const holdOf = Effect.fnUntraced(function* (copy: TicketCopy) {
+      const { name, folder: mainFolder } = copy.repository;
+      const ticketCopy = ticketFolder?.repositories.find(
+        (entry) => entry.repositoryPath === mainFolder,
+      )?.worktreePath;
+      const shared = (entry: string) => {
+        const file = path.join(copy.path, entry);
+        return fileSystem.readLink(file).pipe(
+          Effect.map((link) => path.resolve(path.dirname(file), link)),
+          Effect.map((target) =>
+            [mainFolder, ...(ownFolder && ticketCopy !== undefined ? [ticketCopy] : [])].some(
+              (root) => isWithinRoot(path, target, root),
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+      };
+      const savedIn = saved.get(mainFolder)!;
+      const hold = yield* copyHold({
+        run: runShowingAll,
+        copy: copy.path,
+        savedIn: savedIn.in,
+        shared,
+      });
+      switch (hold?.kind) {
+        case undefined:
+          return null;
+        case "unread":
+          return `${name} could not be read`;
+        case "changes":
+          return `${name} has changes that are not committed`;
+        case "files":
+          return `${name} has files only it holds: ${hold.names.join(", ")}`;
+        case "unknown":
+          return ownFolder
+            ? `${name} could not be compared with the ticket's branch`
+            : `${name} could not be compared with GitHub`;
+        case "unsaved":
+          return `${name} has ${savedIn.unsaved}`;
+      }
+    });
+    const present = yield* Effect.filter(copiesIn(folder), (copy) => exists(copy.path));
+
+    return yield* withWorkspaceLease(
+      path.resolve(folder.projectPath),
+      Effect.gen(function* () {
+        // Read again under the lease: a chat may have started in it while a fetch ran.
+        if (yield* boundTo(folder.root)) return stays([]);
+        const { files, finder } = yield* ownFiles(folder);
+        const holds = (yield* Effect.forEach(present, holdOf)).filter((hold) => hold !== null);
+        const reasons = [
+          ...holds,
+          ...(files.length === 0 ? [] : [`it has files only it holds: ${files.join(", ")}`]),
+        ];
+        if (reasons.length > 0) return stays(reasons);
+        yield* Effect.forEach(finder, (file) => fileSystem.remove(file, { force: true }), {
+          discard: true,
+        }).pipe(Effect.ignore({ log: true }));
+        const { kept } = yield* taskFolders
+          .remove({
+            root: folder.root,
+            force: false,
+            forget: false,
+            projectCommands: projectCommandsForLink(shell.linkOrigin),
+            inspect: ({ worktreePath }) => {
+              const copy = present.find((entry) => entry.path === worktreePath);
+              return (copy === undefined ? Effect.succeed("was made just now") : holdOf(copy)).pipe(
+                Effect.map((keep) => ({ keep, force: false })),
+              );
+            },
+          })
+          .pipe(Effect.mapError(failed));
+        return kept.length === 0
+          ? { removed: true, reasons: [] }
+          : stays(
+              kept.map(({ path: at, reason }) => {
+                const copy = present.find((entry) => entry.path === at)?.repository.name ?? "it";
+                return reason.startsWith(`${copy} `) ? reason : `${copy} ${reason}`;
+              }),
+            );
+      }),
+    );
+  });
+
   const tidy: TicketCopies["Service"]["tidy"] = Effect.fn("TicketCopies.tidy")(
     function* (threadId) {
-      const stays = (reasons: ReadonlyArray<string>) => ({ removed: false, reasons });
-      const shell = yield* shellOf(threadId);
-      const folder = yield* folderAt(shell.worktreePath);
-      if (folder === null || !(yield* exists(folder.projectPath))) return stays([]);
-      if (yield* boundTo(folder.root)) return stays([]);
-      const { parentThreadId } = shell.lineage;
-      const parent =
-        parentThreadId === null
-          ? null
-          : yield* threads.getThreadShell(parentThreadId).pipe(Effect.mapError(failed));
-      const ticketFolder = yield* folderAt(parent?.worktreePath ?? null);
-      const ownFolder = parentThreadId !== null && ticketFolder?.root !== folder.root;
-
-      /** Where each copy's work has to be, by its main folder. Fetched before the lease is taken. */
-      const saved = new Map<string, { readonly in: string | null; readonly unsaved: string }>();
-      for (const { repository } of copiesIn(folder)) {
-        if (ownFolder) {
-          const branch = parent?.branch ?? null;
-          saved.set(repository.folder, {
-            in: branch === null ? null : `refs/heads/${branch}`,
-            unsaved: `commits that are not on ${branch}`,
-          });
-          continue;
-        }
-        const start = yield* repositories.start(repository).pipe(Effect.option);
-        const base = Option.isSome(start) ? start.value.base : "";
-        saved.set(repository.folder, {
-          in: Option.isSome(start) ? start.value.commit : null,
-          unsaved: `commits that are not on ${base.replace(/^origin\//u, "GitHub's ")}`,
-        });
-      }
-      const holdOf = Effect.fnUntraced(function* (copy: TicketCopy) {
-        const { name, folder: mainFolder } = copy.repository;
-        const ticketCopy = ticketFolder?.repositories.find(
-          (entry) => entry.repositoryPath === mainFolder,
-        )?.worktreePath;
-        const shared = (entry: string) => {
-          const file = path.join(copy.path, entry);
-          return fileSystem.readLink(file).pipe(
-            Effect.map((link) => path.resolve(path.dirname(file), link)),
-            Effect.map((target) =>
-              [mainFolder, ...(ownFolder && ticketCopy !== undefined ? [ticketCopy] : [])].some(
-                (root) => isWithinRoot(path, target, root),
-              ),
-            ),
-            Effect.orElseSucceed(() => false),
-          );
-        };
-        const savedIn = saved.get(mainFolder)!;
-        const hold = yield* copyHold({ run, copy: copy.path, savedIn: savedIn.in, shared });
-        switch (hold?.kind) {
-          case undefined:
-            return null;
-          case "unread":
-            return `${name} could not be read`;
-          case "changes":
-            return `${name} has changes that are not committed`;
-          case "files":
-            return `${name} has files only it holds: ${hold.names.join(", ")}`;
-          case "unknown":
-            return ownFolder
-              ? `${name} could not be compared with the ticket's branch`
-              : `${name} could not be compared with GitHub`;
-          case "unsaved":
-            return `${name} has ${savedIn.unsaved}`;
-        }
-      });
-      const present = yield* Effect.filter(copiesIn(folder), (copy) => exists(copy.path));
-
-      return yield* withWorkspaceLease(
-        path.resolve(folder.projectPath),
-        Effect.gen(function* () {
-          // Read again under the lease: a chat may have started in it while a fetch ran.
-          if (yield* boundTo(folder.root)) return stays([]);
-          const { files, finder } = yield* ownFiles(folder);
-          const holds = (yield* Effect.forEach(present, holdOf)).filter((hold) => hold !== null);
-          const reasons = [
-            ...holds,
-            ...(files.length === 0 ? [] : [`it has files only it holds: ${files.join(", ")}`]),
-          ];
-          if (reasons.length > 0) return stays(reasons);
-          yield* Effect.forEach(finder, (file) => fileSystem.remove(file, { force: true }), {
-            discard: true,
-          }).pipe(Effect.ignore({ log: true }));
-          const { kept } = yield* taskFolders
-            .remove({
-              root: folder.root,
-              force: false,
-              forget: false,
-              projectCommands: projectCommandsForLink(shell.linkOrigin),
-              inspect: ({ worktreePath }) => {
-                const copy = present.find((entry) => entry.path === worktreePath);
-                return (copy === undefined ? Effect.succeed(null) : holdOf(copy)).pipe(
-                  Effect.map((keep) => ({ keep, force: false })),
-                );
-              },
-            })
-            .pipe(Effect.mapError(failed));
-          return kept.length === 0
-            ? { removed: true, reasons: [] }
-            : stays(
-                kept.map(({ path: at, reason }) => {
-                  const copy = present.find((entry) => entry.path === at)?.repository.name ?? "it";
-                  return reason.startsWith(`${copy} `) ? reason : `${copy} ${reason}`;
-                }),
-              );
-        }),
-      );
+      const folder = yield* folderAt((yield* shellOf(threadId)).worktreePath);
+      return folder === null
+        ? stays([])
+        : yield* folders.withLock(folder.root, tidyLocked(threadId));
     },
   );
 

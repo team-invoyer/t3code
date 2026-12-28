@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -364,6 +365,33 @@ describe("taking in a repository", () => {
     ),
   );
 
+  it.live("who asks for the copies during an add gets the one it makes, complete", () =>
+    withTicket(({ path, folder, state, copies, trusted }) =>
+      Effect.gen(function* () {
+        const adding = yield* Deferred.make<void>();
+        const goOn = yield* Deferred.make<void>();
+        state.onCreateWorktree = () =>
+          Deferred.succeed(adding, undefined).pipe(Effect.andThen(Deferred.await(goOn)));
+        const add = yield* Effect.forkChild(copies.add({ threadId: TICKET, repository: "api" }));
+        yield* Deferred.await(adding);
+        // start_session in the same message: its session is prepared from this copy.
+        const listed = yield* Effect.forkChild(
+          copies.list(TICKET).pipe(Effect.map((all) => ({ all, ready: [...trusted] }))),
+          { startImmediately: true },
+        );
+        yield* Deferred.succeed(goOn, undefined);
+        yield* Fiber.join(add);
+        const { all, ready } = yield* Fiber.join(listed);
+        const copy = path.join(folder, "api");
+        assert.deepStrictEqual(
+          all?.map((entry) => entry.path),
+          [copy],
+        );
+        assert.deepStrictEqual(ready, [copy]);
+      }),
+    ),
+  );
+
   it.live("a repository taken in before is answered again, and gets what it lacks", () =>
     withTicket(({ path, folder, api, commit, publish, fileSystem, copies, run }) =>
       Effect.gen(function* () {
@@ -533,6 +561,46 @@ describe("merged, archived, tidied", () => {
           yield* run(api, "branch", "--list", "--format=%(refname:short)", "unit/*"),
           "unit/one",
         );
+      }),
+    ),
+  );
+
+  it.live("a repository that hides untracked files hides nothing from the rule", () =>
+    withUnit(({ api, unitCopy, path, run, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        yield* run(api, "config", "status.showUntrackedFiles", "no");
+        const env = path.join(unitCopy, ".env");
+        yield* fileSystem.remove(env);
+        yield* fileSystem.writeFileString(env, "KEY=own\n");
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+          removed: false,
+          reasons: ["api has files only it holds: .env"],
+        });
+        yield* fileSystem.remove(env);
+        yield* fileSystem.writeFileString(path.join(unitCopy, "draft.txt"), "x");
+        assert.deepStrictEqual((yield* copies.tidy(UNIT)).reasons, [
+          "api has changes that are not committed",
+        ]);
+      }),
+    ),
+  );
+
+  it.live("a chat archived while it takes a repository in is tidied after that", () =>
+    withUnit(({ folder, state, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        const adding = yield* Deferred.make<void>();
+        const goOn = yield* Deferred.make<void>();
+        state.onCreateWorktree = () =>
+          Deferred.succeed(adding, undefined).pipe(Effect.andThen(Deferred.await(goOn)));
+        const add = yield* Effect.forkChild(copies.add({ threadId: TICKET, repository: "web" }));
+        yield* Deferred.await(adding);
+        archive(TICKET);
+        const tidy = yield* Effect.forkChild(copies.tidy(TICKET), { startImmediately: true });
+        yield* Deferred.succeed(goOn, undefined);
+        yield* Fiber.join(add);
+        assert.deepStrictEqual(yield* Fiber.join(tidy), { removed: true, reasons: [] });
+        assert.isFalse(yield* fileSystem.exists(folder));
       }),
     ),
   );
