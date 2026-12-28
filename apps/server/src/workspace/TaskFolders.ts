@@ -272,13 +272,20 @@ export class TaskFolders extends Context.Service<
      * Puts back whatever is missing; `recreate` checks a branch out again at a path. When the
      * project's layout command may not run, every missing checkout comes back plain.
      */
-    readonly restore: <E>(input: {
+    readonly restore: <E, LeaveOutError = never>(input: {
       readonly taskFolder: TaskFolder;
       readonly projectCommands: ProjectCommandsNow;
       /** The thread's branch, for a project that lays its folder out with its own command. */
       readonly branch: string;
+      /**
+       * Asked for each repository without its checkout, before anything is made. One it answers
+       * true for leaves the folder's record, and the thread resumes without it.
+       */
+      readonly leaveOut?:
+        | ((checkout: TaskFolderCheckout) => Effect.Effect<boolean, LeaveOutError>)
+        | undefined;
       readonly recreate: (checkout: TaskFolderCheckout) => Effect.Effect<void, E>;
-    }) => Effect.Effect<void, TaskFolderError | TaskFolderCheckoutBlockedError | E>;
+    }) => Effect.Effect<void, TaskFolderError | TaskFolderCheckoutBlockedError | E | LeaveOutError>;
     /** The project's layout commands as its `t3.json` holds them now, and whether each is approved. */
     readonly layoutCommands: (
       projectId: ProjectId,
@@ -1965,6 +1972,7 @@ const make = Effect.gen(function* () {
     taskFolder,
     branch,
     projectCommands,
+    leaveOut,
     recreate,
   }) {
     const restoreFailed = fail("create", "Could not restore the worktrees");
@@ -1987,6 +1995,11 @@ const make = Effect.gen(function* () {
         : Effect.succeed(false),
     );
     let repositories = taskFolder.repositories;
+    const resumeWithout = Effect.fnUntraced(function* (left: TaskFolder["repositories"]) {
+      if (left.length === 0) return;
+      repositories = repositories.filter((repository) => !left.includes(repository));
+      yield* store.put({ ...taskFolder, repositories });
+    });
     if (cloned.length > 0) {
       const project = yield* readProject("create", taskFolder.projectId);
       const explicit = new Set(
@@ -1994,13 +2007,18 @@ const make = Effect.gen(function* () {
           .filter((folder) => !folder.discovered)
           .map((folder) => path.resolve(folder.path)),
       );
-      const stale = cloned.filter(
-        (repository) => !explicit.has(path.resolve(repository.repositoryPath)),
+      yield* resumeWithout(
+        cloned.filter((repository) => !explicit.has(path.resolve(repository.repositoryPath))),
       );
-      if (stale.length > 0) {
-        repositories = repositories.filter((repository) => !stale.includes(repository));
-        yield* store.put({ ...taskFolder, repositories });
-      }
+    }
+    if (leaveOut !== undefined) {
+      yield* resumeWithout(
+        yield* Effect.filter(repositories, (repository) =>
+          isRepository(repository.worktreePath).pipe(
+            Effect.flatMap((there) => (there ? Effect.succeed(false) : leaveOut(repository))),
+          ),
+        ),
+      );
     }
     const present = yield* Effect.forEach(
       [taskFolder.projectPath, ...repositories.map((entry) => entry.worktreePath)],
