@@ -69,6 +69,11 @@ interface Chat {
   codeless?: boolean;
 }
 
+const lineageOf = ({ parent }: Chat) => ({
+  parentThreadId: parent ?? null,
+  relationshipToParent: parent === undefined ? null : ("subagent" as const),
+});
+
 /** The gate of an owner whose own hook judges every push: only then one runs without a card. */
 const makeOwnersGate = Effect.fnUntraced(function* (tmp: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -146,7 +151,7 @@ const makeTicket = Effect.gen(function* () {
           branch: chat.branch,
           archivedAt: chat.archived === true ? DateTime.makeUnsafe(1) : null,
           deletedAt: null,
-          lineage: { parentThreadId: chat.parent ?? null },
+          lineage: lineageOf(chat),
           issues:
             chat.codeless === true
               ? []
@@ -1046,14 +1051,9 @@ describe("merged, archived, tidied", () => {
           return {
             id,
             worktreePath: chat.worktreePath,
-            lineage: { parentThreadId: chat.parent ?? null },
+            lineage: lineageOf(chat),
           } as Parameters<typeof TicketCopies.tidyArchived>[0];
         };
-        // A sub-session's own folder is archive_session's to tidy.
-        archive(UNIT);
-        yield* TicketCopies.tidyArchived(archived(UNIT));
-        assert.isTrue(yield* fileSystem.exists(chats.get(UNIT)!.worktreePath!));
-
         archive(TICKET);
         yield* commit(copy, "not-pushed.txt");
         yield* TicketCopies.tidyArchived(archived(TICKET));
@@ -1093,12 +1093,97 @@ describe("merged, archived, tidied", () => {
     ),
   );
 
+  /** What the app does once the owner archived a chat, and what the owner reads then. */
+  const archivedByOwner = Effect.fnUntraced(function* (chats: Map<ThreadId, Chat>, id: ThreadId) {
+    const chat = chats.get(id)!;
+    chat.archived = true;
+    yield* TicketCopies.tidyArchived({
+      id,
+      worktreePath: chat.worktreePath,
+      lineage: { ...lineageOf(chat), rootThreadId: chat.parent ?? id },
+    });
+    const notices = yield* (yield* OwnerNotices.OwnerNotices).list();
+    return notices.map(({ title, body }) => ({ title, body }));
+  });
+
+  it.live("a sub-session the owner archives is tidied too, or the owner reads why not", () =>
+    withUnit(({ unitFolder, unitCopy, copy, commit, run, fileSystem, copies, chats }) =>
+      Effect.gen(function* () {
+        // archive_session tidies the folder itself and tells its coordinator, not the owner.
+        yield* commit(unitCopy, "unit-work.txt");
+        yield* copies.archiving(UNIT, Effect.void);
+        assert.deepStrictEqual(yield* archivedByOwner(chats, UNIT), []);
+        // One that failed leaves the chat to the owner again.
+        yield* copies.archiving(UNIT, Effect.fail("refused")).pipe(Effect.flip);
+        assert.deepStrictEqual(yield* archivedByOwner(chats, UNIT), [
+          {
+            title: "T-1: a sub-session's folder stays",
+            body: `The folder of “Chat ${UNIT}” stays: api has commits that are not on ${BRANCH}.`,
+          },
+        ]);
+        yield* run(copy, "merge", "--ff-only", "unit/one");
+        assert.deepStrictEqual(yield* archivedByOwner(chats, UNIT), []);
+        assert.isFalse(yield* fileSystem.exists(unitFolder));
+      }),
+    ),
+  );
+
+  it.live("in a project with one repository a sub-session's worktree is tidied the same way", () =>
+    withTicket(({ api, path, tmp, run, commit, fileSystem, chats, branchOf }) =>
+      Effect.gen(function* () {
+        yield* run(api, "switch", "-c", "feature/one");
+        const coordinator = ThreadId.make("thread:coordinator");
+        chats.set(coordinator, { worktreePath: null, branch: "feature/one" });
+        const worktree = path.join(tmp, "worktrees", "api", "unit");
+        yield* run(api, "worktree", "add", "-b", "unit/two", worktree);
+        const unit = ThreadId.make("thread:unit-two");
+        chats.set(unit, { worktreePath: worktree, branch: "unit/two", parent: coordinator });
+        yield* commit(worktree, "unit-work.txt");
+        yield* fileSystem.writeFileString(path.join(worktree, "draft.txt"), "x");
+        const [told] = yield* archivedByOwner(chats, unit);
+        assert.deepStrictEqual(told, {
+          title: "T-1: a sub-session's folder stays",
+          body:
+            `The folder of “Chat ${unit}” stays: it has commits that are not on feature/one; ` +
+            "it has changes that are not committed.",
+        });
+
+        yield* fileSystem.remove(path.join(worktree, "draft.txt"));
+        yield* run(api, "merge", "--ff-only", "unit/two");
+        // Someone else works in it.
+        const other = ThreadId.make("thread:other");
+        chats.set(other, { worktreePath: worktree, branch: "unit/two" });
+        yield* archivedByOwner(chats, unit);
+        assert.isTrue(yield* fileSystem.exists(worktree));
+        chats.delete(other);
+        assert.deepStrictEqual(yield* archivedByOwner(chats, unit), []);
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        assert.strictEqual(
+          yield* run(api, "branch", "--list", "--format=%(refname:short)", "unit/two"),
+          "unit/two",
+        );
+
+        // A chat that is no sub-session keeps its worktree, and the main folder is never one.
+        yield* run(api, "worktree", "add", worktree, "unit/two");
+        for (const worktreePath of [worktree, api]) {
+          const own = ThreadId.make("thread:own");
+          chats.set(own, { worktreePath, branch: "unit/two" });
+          assert.deepStrictEqual(yield* archivedByOwner(chats, own), []);
+          chats.set(own, { worktreePath: api, branch: null, parent: coordinator });
+          assert.deepStrictEqual(yield* archivedByOwner(chats, own), []);
+        }
+        assert.strictEqual(yield* branchOf(worktree), "unit/two");
+        assert.strictEqual(yield* branchOf(api), "feature/one");
+      }),
+    ),
+  );
+
   it.live("archiving a chat in the app is what tidies its folder", () =>
     withUnit(({ folder, fileSystem, archive, chats }) =>
       Effect.gen(function* () {
         archive(TICKET);
         const { worktreePath } = chats.get(TICKET)!;
-        const payload = { id: TICKET, worktreePath, lineage: { parentThreadId: null } };
+        const payload = { id: TICKET, worktreePath, lineage: lineageOf(chats.get(TICKET)!) };
         const event = (type: string, over: object = {}) => ({
           type,
           payload: { ...payload, ...over },

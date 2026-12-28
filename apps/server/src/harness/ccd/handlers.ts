@@ -20,6 +20,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import {
+  checkedOutBranch,
   copyHolds,
   type GitRun,
   isBranchName,
@@ -88,17 +89,7 @@ function nextPlan(
   return items;
 }
 
-/** The branch checked out in `cwd`; `null` when it cannot be read or HEAD is detached. */
-export const checkedOutBranch = Effect.fn("Ccd.checkedOutBranch")(function* (
-  run: GitRun,
-  cwd: string | undefined,
-) {
-  if (cwd === undefined) return null;
-  const head = yield* run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.option);
-  if (head._tag === "None" || head.value.exitCode !== 0) return null;
-  const branch = head.value.stdout.trim();
-  return branch === "" || branch === "HEAD" ? null : branch;
-});
+export { checkedOutBranch };
 
 const removedNote = (branch: string | null) =>
   branch === null
@@ -559,8 +550,11 @@ const makeSessionMgmt = Effect.gen(function* () {
           const commandId = CommandId.make(
             `ccd:archive:${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`,
           );
-          yield* threads
-            .dispatch({ type: "thread.archive", commandId, threadId: target.id })
+          yield* ticketCopies
+            .archiving(
+              target.id,
+              threads.dispatch({ type: "thread.archive", commandId, threadId: target.id }),
+            )
             .pipe(Effect.mapError(unavailable));
         }
         // The session is archived by now, so what can't be read only keeps its folder.
