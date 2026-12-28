@@ -104,7 +104,7 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
     group: "bookkeeping",
     icon: "clock",
     title: "Time entry proposed",
-    action: { type: "book", label: "Book 1.5h", card: timeCard },
+    action: { type: "card", label: "Review entry", card: timeCard },
   }),
   item({
     id: "draft",
@@ -176,12 +176,17 @@ describe("Waiting on you", () => {
     expect(onCardAction).not.toHaveBeenCalled();
     expect(onApproveSettings).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Book 1.5h" }));
+    await userEvent.click(screen.getByRole("button", { name: "Review entry" }));
+    const entryDialog = page.getByRole("dialog");
+    await expect.element(entryDialog.getByText("Checked the widget.")).toBeVisible();
+    expect(onCardAction).not.toHaveBeenCalled();
+    await userEvent.click(entryDialog.getByRole("button", { name: "Book 1.5h" }));
     await vi.waitFor(() => expect(onCardAction).toHaveBeenCalledTimes(1));
     expect(onCardAction).toHaveBeenCalledWith(
       expect.objectContaining({ id: "card-time", seen: "seen-time" }),
       "accept",
     );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Review draft" }));
     const draftDialog = page.getByRole("dialog");
@@ -371,6 +376,40 @@ describe("Waiting on you", () => {
     ]);
   });
 
+  it("a time entry is booked or dismissed only in its opened card", async () => {
+    const onCardAction = vi.fn(async (_card: HarnessOwnerCard, _action: string) => {});
+    function Probe() {
+      const gt = useGT();
+      return (
+        <WaitingView
+          answer="told"
+          chats={[]}
+          aside={[]}
+          settings={[]}
+          items={cardWaitingItems([timeCard], gt)}
+          now={NOW}
+          onCardAction={onCardAction}
+          onApproveSettings={async () => {}}
+          onDismissNotice={async () => {}}
+        />
+      );
+    }
+    await using screen = await render(<Probe />);
+    const dialog = page.getByRole("dialog");
+    for (const [button, action] of [
+      ["Dismiss", "dismiss"],
+      ["Book 1.5h", "accept"],
+    ] as const) {
+      onCardAction.mockClear();
+      await userEvent.click(screen.getByRole("button", { name: "Review entry" }));
+      await expect.element(dialog.getByText("Checked the widget.")).toBeVisible();
+      expect(onCardAction).not.toHaveBeenCalled();
+      await userEvent.click(dialog.getByRole("button", { name: button }));
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(onCardAction.mock.calls).toEqual([[timeCard, action]]);
+    }
+  });
+
   it("an unconfirmed card says to check Invoyer and never books on one click", async () => {
     const onCardAction = vi.fn(async () => {});
     function Probe() {
@@ -391,7 +430,7 @@ describe("Waiting on you", () => {
     }
     await using _screen = await render(<Probe />);
     await expect.element(page.getByText(/did not confirm the last write/)).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Book 1.5h" }));
+    await userEvent.click(page.getByRole("button", { name: "Review entry" }));
     await expect.element(page.getByRole("dialog")).toBeVisible();
     expect(onCardAction).not.toHaveBeenCalled();
   });
