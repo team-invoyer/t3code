@@ -727,6 +727,31 @@ it("counts and lists settings that hold a session as soon as it is held, and no 
   expect(badge()).toBe("Waiting on you");
 });
 
+it("a finished chat is archived from its bar as with the command, and the app goes to Today", async () => {
+  const thread = harnessThread("thread-finished");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const path = `/${ENVIRONMENT_ID}/${thread.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/tickets", path] }));
+  await using _app = await openApp(path, router);
+  const bar = page.getByRole("region", { name: "Next step" });
+  const archive = bar.getByRole("button", { name: "Archive chat" });
+  updateSteps([
+    chatStep(thread.id, { kind: "none", recap: "Nothing to do here", reportsTo: null }),
+  ]);
+  await expect.element(bar.getByText("Nothing to do here")).toBeVisible();
+  await expect.element(archive).not.toBeInTheDocument();
+
+  updateSteps([chatStep(thread.id, { kind: "done" })]);
+  await expect.element(bar.getByText("Nothing is left to do here.")).toBeVisible();
+  await userEvent.dblClick(archive);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/today"));
+  const archived = dispatchedCommands().filter(({ type }) => type === "thread.archive");
+  expect(archived).toMatchObject([{ threadId: thread.id }]);
+  // The archived chat is no place to come back to.
+  await act(() => router.history.back());
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/tickets"));
+});
+
 it("a notice shows on its page as soon as it is put, and goes when it is taken back", async () => {
   using _environment = installFakeEnvironment([]);
   let items: ReadonlyArray<HarnessWaitingServerItem> = [];
