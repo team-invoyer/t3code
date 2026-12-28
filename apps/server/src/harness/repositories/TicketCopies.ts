@@ -263,7 +263,21 @@ const make = Effect.gen(function* () {
       }
     }
     const { commit, base } = yield* repositories.start(repository).pipe(Effect.mapError(failed));
-    if (present) return { path: known.path, branch, base };
+    const pushed = yield* repositories
+      .remoteBranch(repository, branch)
+      .pipe(Effect.mapError(failed));
+    const says = (args: ReadonlyArray<string>) =>
+      run(repository.folder, args).pipe(
+        Effect.mapError(failed),
+        Effect.map(({ exitCode }) => exitCode === 0),
+      );
+    const local = `refs/heads/${branch}`;
+    const continued = yield* says(["rev-parse", "--verify", "--quiet", local]);
+    const notes =
+      continued && pushed !== null && !(yield* says(["merge-base", "--is-ancestor", pushed, local]))
+        ? [`GitHub has commits on ${branch} that this copy does not have.`]
+        : [];
+    if (present) return { path: known.path, branch, base, notes };
     if (branch !== shell.branch) {
       yield* threads
         .dispatch({
@@ -281,15 +295,16 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         repositoryPath: repository.folder,
         branch,
+        // The ticket's work of another computer goes on; starting at the remote's ref tracks it.
         start: {
-          refName: commit,
+          refName: pushed === null ? commit : `refs/remotes/origin/${branch}`,
           baseRefName: base.startsWith("origin/") ? `refs/remotes/${base}` : base,
         },
       })
       .pipe(Effect.mapError(failed));
     const made = copiesIn(updated).find((copy) => copy.repository.folder === repository.folder);
     if (made === undefined) return yield* refuse(`The copy of ${repository.name} was not made.`);
-    return { path: made.path, branch, base };
+    return { path: made.path, branch, base, notes };
   });
 
   const add: TicketCopies["Service"]["add"] = Effect.fn("TicketCopies.add")(function* (input) {
@@ -315,7 +330,7 @@ const make = Effect.gen(function* () {
           repository,
           branchName: input.branchName,
         });
-        const notes = yield* prepareCopy({
+        const lacking = yield* prepareCopy({
           mainFolder: repository.folder,
           from: repository.folder,
           copy: copy.path,
@@ -325,7 +340,7 @@ const make = Effect.gen(function* () {
           Effect.provideService(ProcessRunner.ProcessRunner, processes),
         );
         yield* gate.trustCopy(input.threadId, copy.path);
-        return { ...copy, notes };
+        return { ...copy, notes: [...copy.notes, ...lacking] };
       }),
     );
   });

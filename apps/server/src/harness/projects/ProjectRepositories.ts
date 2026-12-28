@@ -59,6 +59,11 @@ export class ProjectRepositories extends Context.Service<
       { readonly commit: string; readonly base: string },
       ProjectRepositoriesError
     >;
+    /** The commit the remote has on `branch` now, fetched; null when there is no such branch. */
+    readonly remoteBranch: (
+      repository: ProjectRepository,
+      branch: string,
+    ) => Effect.Effect<string | null, ProjectRepositoriesError>;
   }
 >()("t3/harness/projects/ProjectRepositories") {}
 
@@ -137,15 +142,42 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const unreachable = (name: string) =>
+    new ProjectRepositoriesError({
+      detail: `${name} could not be fetched from GitHub, so no copy was made. Try again when it can be reached.`,
+    });
+  const hasRemote = (folder: string) =>
+    git.remoteExists({ cwd: folder, remoteName: REMOTE }).pipe(Effect.mapError(unread));
+  /** Null when the remote answers that it has no such branch. */
+  const fetchBranch = ({ name, folder }: ProjectRepository, branch: string) =>
+    git
+      .fetchWorktreeBaseCommit({
+        cwd: folder,
+        refName: branch,
+        remote: { remoteName: REMOTE, branchName: branch },
+      })
+      .pipe(
+        Effect.timeout(FETCH_TIMEOUT),
+        Effect.tapError((cause) =>
+          Effect.logWarning("Resolver could not fetch a repository's branch", { branch, cause }),
+        ),
+        Effect.mapError(() => unreachable(name)),
+      );
+
+  const remoteBranch: ProjectRepositories["Service"]["remoteBranch"] = Effect.fn(
+    "ProjectRepositories.remoteBranch",
+  )(function* (repository, branch) {
+    if (!(yield* hasRemote(repository.folder))) return null;
+    return (yield* fetchBranch(repository, branch))?.commitSha ?? null;
+  });
+
   const start: ProjectRepositories["Service"]["start"] = Effect.fn("ProjectRepositories.start")(
-    function* ({ name, folder }) {
+    function* (repository) {
+      const { name, folder } = repository;
       const unsaid = new ProjectRepositoriesError({
         detail: `GitHub does not say which branch of ${name} is the main one, so no copy was made.`,
       });
-      const hasRemote = yield* git
-        .remoteExists({ cwd: folder, remoteName: REMOTE })
-        .pipe(Effect.mapError(unread));
-      if (!hasRemote) {
+      if (!(yield* hasRemote(folder))) {
         for (const base of LOCAL_MAIN_BRANCHES) {
           const resolved = yield* git
             .execute({
@@ -171,29 +203,13 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
       const main = (yield* known) ?? (yield* ask.pipe(Effect.andThen(known)));
       if (main === null) return yield* unsaid;
-      const fetched = yield* git
-        .fetchWorktreeBaseCommit({
-          cwd: folder,
-          refName: main,
-          remote: { remoteName: REMOTE, branchName: main },
-        })
-        .pipe(
-          Effect.timeout(FETCH_TIMEOUT),
-          Effect.tapError((cause) =>
-            Effect.logWarning("Resolver could not fetch a repository's main branch", { cause }),
-          ),
-          Effect.orElseSucceed(() => null),
-        );
-      if (fetched === null) {
-        return yield* new ProjectRepositoriesError({
-          detail: `${name} could not be fetched from GitHub, so no copy was made. Try again when it can be reached.`,
-        });
-      }
+      const fetched = yield* fetchBranch(repository, main);
+      if (fetched === null) return yield* unreachable(name);
       return { commit: fetched.commitSha, base: fetched.remoteRefName };
     },
   );
 
-  return ProjectRepositories.of({ list, several, resolve, start });
+  return ProjectRepositories.of({ list, several, resolve, start, remoteBranch });
 });
 
 export const layer = Layer.effect(ProjectRepositories, make);

@@ -323,6 +323,50 @@ describe("taking in a repository", () => {
     ),
   );
 
+  it.live("a ticket branch that is only on the remote is continued, and tracked", () =>
+    withTicket(({ path, folder, publish, run, copies, branchOf }) =>
+      Effect.gen(function* () {
+        const pushed = yield* publish("shop/api", "from-another-computer.txt", BRANCH);
+        yield* publish("shop/api", "newer-on-main.txt");
+        const { branch, base, notes } = yield* copies.add({ threadId: TICKET, repository: "api" });
+        assert.deepStrictEqual([branch, base, notes], [BRANCH, "origin/main", []]);
+        const copy = path.join(folder, "api");
+        assert.strictEqual(yield* run(copy, "rev-parse", "HEAD"), pushed);
+        assert.strictEqual(yield* branchOf(copy), BRANCH);
+        assert.strictEqual(
+          yield* run(copy, "rev-parse", "--abbrev-ref", "@{upstream}"),
+          `origin/${BRANCH}`,
+        );
+      }),
+    ),
+  );
+
+  it.live("a ticket branch both sides have stays as it is here, and other commits are said", () =>
+    withTicket(({ path, folder, api, web, publish, run, commit, copies, originOf }) =>
+      Effect.gen(function* () {
+        for (const main of [api, web]) {
+          yield* run(main, "switch", "-c", BRANCH);
+          yield* commit(main, "here.txt");
+        }
+        const here = yield* run(api, "rev-parse", "HEAD");
+        // `web` was pushed and went on here: nothing on GitHub is missing from it.
+        yield* run(web, "push", originOf("shop/web"), `HEAD~1:refs/heads/${BRANCH}`);
+        for (const main of [api, web]) yield* run(main, "switch", "main");
+        yield* publish("shop/api", "from-another-computer.txt", BRANCH);
+
+        const add = (repository: string) => copies.add({ threadId: TICKET, repository });
+        const note = `GitHub has commits on ${BRANCH} that this copy does not have.`;
+        assert.deepStrictEqual((yield* add("api")).notes, [note]);
+        assert.strictEqual(yield* run(path.join(folder, "api"), "rev-parse", "HEAD"), here);
+        assert.deepStrictEqual((yield* add("web")).notes, []);
+        // Asked again, it is still said until they are merged.
+        assert.deepStrictEqual((yield* add("api")).notes, [note]);
+        yield* run(path.join(folder, "api"), "merge", "--no-edit", `origin/${BRANCH}`);
+        assert.deepStrictEqual((yield* add("api")).notes, []);
+      }),
+    ),
+  );
+
   it.live("a branch that is open elsewhere is refused with the folder it is open in", () =>
     withTicket(({ api, run, copies }) =>
       Effect.gen(function* () {

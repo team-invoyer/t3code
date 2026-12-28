@@ -238,15 +238,43 @@ describe("ProjectRepositories", () => {
     ),
   );
 
+  it.live("a branch is looked for on the remote as it is now", () =>
+    withShop(({ tmp, cloned, local, publish, run, repositories, originOf }) =>
+      Effect.gen(function* () {
+        const api = { name: "api", folder: yield* cloned("shop/api") };
+        const branch = "feature/T-1";
+        assert.isNull(yield* repositories.remoteBranch(api, branch));
+        const pushed = yield* publish("shop/api", "from-elsewhere.txt", branch);
+        assert.strictEqual(yield* repositories.remoteBranch(api, branch), pushed);
+        // One the remote has no more leaves its old mark in the clone, which does not count.
+        yield* run(
+          tmp,
+          `--git-dir=${originOf("shop/api")}`,
+          "update-ref",
+          "-d",
+          `refs/heads/${branch}`,
+        );
+        assert.isNull(yield* repositories.remoteBranch(api, branch));
+        const tool = { name: "tool", folder: yield* local("shop/tool") };
+        assert.isNull(yield* repositories.remoteBranch(tool, branch));
+      }),
+    ),
+  );
+
   it.live("an unreachable remote is refused", () =>
     withShop(({ cloned, fileSystem, repositories, originOf }) =>
       Effect.gen(function* () {
         const folder = yield* cloned("shop/api");
         yield* fileSystem.remove(originOf("shop/api"), { recursive: true });
-        assert.strictEqual(
-          yield* refusal(repositories.start({ name: "api", folder })),
-          "api could not be fetched from GitHub, so no copy was made. Try again when it can be reached.",
-        );
+        for (const asked of [
+          repositories.start({ name: "api", folder }).pipe(Effect.asVoid),
+          repositories.remoteBranch({ name: "api", folder }, "feature/T-1").pipe(Effect.asVoid),
+        ]) {
+          assert.strictEqual(
+            yield* refusal(asked),
+            "api could not be fetched from GitHub, so no copy was made. Try again when it can be reached.",
+          );
+        }
       }),
     ),
   );
