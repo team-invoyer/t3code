@@ -382,6 +382,89 @@ describe("Resolver MCP tools", () => {
     }),
   );
 
+  it.effect("a time entry takes the place of the one another chat of the ticket proposed", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      const first = yield* call("propose_time_entry", { hours: 1, description: "Part." });
+      const second = yield* call("propose_time_entry", { hours: 3, description: "All." }, CHILD);
+      assert.deepStrictEqual([first.replaced, second.replaced], [0, 1]);
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => [card.id, card.threadId]),
+        [[second.cardId, CHILD]],
+      );
+    }),
+  );
+
+  it.effect("a new time entry leaves other tickets and other kinds of card", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      const entry = { hours: 1, description: "Work." };
+      const other = yield* call("propose_time_entry", { ...entry, ticketCode: "ACME-12" });
+      const draft = yield* call("draft_client_text", { text: "Hello." });
+      const task = yield* call("propose_task", { title: "Follow-up", description: "Do it." });
+      yield* call("propose_time_entry", entry);
+      const newest = yield* call("propose_time_entry", { ...entry, ticketCode: " invr-595 " });
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [other, draft, task, newest].map((made) => made.cardId),
+      );
+    }),
+  );
+
+  it.effect("a time entry Invoyer did not confirm stays beside the new one", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      const entry = { hours: 1, description: "Work." };
+      const booked = yield* call("propose_time_entry", entry);
+      const taken = yield* cards.take(String(booked.cardId));
+      assert.isTrue(taken !== null && taken !== "stale");
+      if (taken === null || taken === "stale") return;
+      yield* cards.restore({ ...taken, unconfirmedAt: taken.createdAt });
+      yield* call("propose_time_entry", entry);
+      const newest = yield* call("propose_time_entry", entry);
+      assert.strictEqual(newest.replaced, 1);
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [booked.cardId, newest.cardId],
+      );
+    }),
+  );
+
+  it.effect("a chat may propose its ticket's time entry again and again", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      let last: unknown = null;
+      for (let index = 0; index < 21; index++) {
+        const made = yield* call("propose_time_entry", { hours: 1, description: `Try ${index}.` });
+        assert.isString(made.cardId);
+        last = made.cardId;
+      }
+      assert.deepStrictEqual(
+        (yield* cards.list).map((card) => card.id),
+        [last],
+      );
+    }),
+  );
+
+  it.effect("a full chat may still replace its own time entry, and a refusal removes none", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      const entry = (ticketCode: string) => ({ ticketCode, hours: 1, description: "Work." });
+      yield* call("propose_time_entry", entry("ACME-99"), CHILD);
+      for (let index = 1; index <= 20; index++) {
+        yield* call("propose_time_entry", entry(`ACME-${index}`));
+      }
+      const before = yield* cards.list;
+      assert.strictEqual(before.length, 21);
+      const refused = yield* call("propose_time_entry", entry("ACME-99"));
+      assert.strictEqual(refused._tag, "OrchestratorMcpFailure");
+      assert.deepStrictEqual(yield* cards.list, before);
+      const again = yield* call("propose_time_entry", entry("ACME-7"));
+      assert.strictEqual(again.replaced, 1);
+      assert.strictEqual((yield* cards.list).length, 21);
+    }),
+  );
+
   it.effect("draft_client_text never posts, and stops at 20 waiting drafts", () =>
     Effect.gen(function* () {
       const { call, requests, cards } = yield* makeHarness();
