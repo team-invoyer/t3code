@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import type { CopyGitData } from "../repositories/gitData.ts";
 import type { CutReason, CutRun } from "./CutRuns.ts";
 
 // The T3 side of the Harness supervisor: what it asks the engine to do. The coordinator
@@ -50,6 +51,8 @@ export interface TicketFolder {
   readonly repositories: ReadonlyArray<string>;
   /** The copies made for this sub-session alone, at `./<name>`; none in its coordinator's folder. */
   readonly ownCopies: ReadonlyArray<string>;
+  /** Of each copy in the folder: what git writes for it lies in its main repository. */
+  readonly gitData: ReadonlyArray<CopyGitData>;
 }
 
 /**

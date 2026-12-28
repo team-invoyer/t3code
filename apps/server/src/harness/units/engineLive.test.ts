@@ -162,7 +162,11 @@ const services = (
                 projectPath: root,
                 projectIsWorktree: false,
                 repositories: [
-                  { name: repositories[0], worktreePath: `${root}/${repositories[0]}` },
+                  {
+                    name: repositories[0],
+                    repositoryPath: `/work/acme/${repositories[0]}`,
+                    worktreePath: `${root}/${repositories[0]}`,
+                  },
                 ],
               };
         }),
@@ -909,7 +913,12 @@ describe("a ticket of a project with several repositories", () => {
       shell("unit", { parent: "ticket", worktreePath: "/worktrees/acme/fix-1" }),
       shell("root", { code: "ACME-7" }),
     ]);
-    const facts = { projectFolder: "/work/acme", repositories: ["shop", "shop-admin"] };
+    const facts = {
+      projectFolder: "/work/acme",
+      repositories: ["shop", "shop-admin"],
+      // There is no repository in these folders.
+      gitData: [],
+    };
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       assert.deepStrictEqual(

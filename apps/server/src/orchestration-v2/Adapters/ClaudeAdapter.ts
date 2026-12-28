@@ -261,9 +261,11 @@ import { AccountWait, LIMIT_WAIT_MESSAGE } from "../../harness/accounts/AccountR
 import { CHROME_TOOLS } from "../../harness/accounts/router.ts";
 import { contextFill } from "../../harness/accounts/rollover.ts";
 import {
+  ADD_REPOSITORY_TOOL,
   harnessGateOrRefuse,
   harnessOwnerMessage,
   harnessSessionHolds,
+  harnessTakenIn,
   harnessThreadQueryOptions,
   isMainSession,
   threadNeeds,
@@ -15959,12 +15961,39 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")));
             yield* harnessGate.value.resetSession(turnInput.threadId);
           }
+          let openedQuery: ClaudeAgentSdkQuerySession | undefined;
           const queryOptions = Option.isNone(harnessGate)
             ? accountQueryOptions
             : {
                 ...accountQueryOptions,
                 hooks: {
                   ...accountQueryOptions.hooks,
+                  PostToolUse: [
+                    ...(accountQueryOptions.hooks?.PostToolUse ?? []),
+                    {
+                      matcher: ADD_REPOSITORY_TOOL,
+                      hooks: [
+                        // The CLI waits for it, so the chat's next command runs under the new settings.
+                        () =>
+                          runPromise(
+                            harnessTakenIn(turnInput.threadId, accountQueryOptions).pipe(
+                              Effect.flatMap((settings) =>
+                                settings === null
+                                  ? Effect.void
+                                  : (openedQuery?.applyFlagSettings(settings) ?? Effect.void),
+                              ),
+                              Effect.catchCause((cause) =>
+                                Effect.logWarning("Resolver: a chat's sandbox was not extended", {
+                                  threadId: turnInput.threadId,
+                                  cause,
+                                }),
+                              ),
+                              Effect.as({}),
+                            ),
+                          ),
+                      ],
+                    },
+                  ],
                   PreToolUse: [
                     ...(accountQueryOptions.hooks?.PreToolUse ?? []),
                     {
@@ -16047,6 +16076,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               },
             );
           }
+          openedQuery = querySession;
           yield* resetBackgroundTaskStateForNativeThreadProcess(nativeThreadId, {
             status: "active",
           });

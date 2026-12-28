@@ -27,6 +27,7 @@ import { SharedHomeViolation } from "./sharedHome.ts";
 import {
   harnessGateOrRefuse,
   harnessOwnerMessage,
+  harnessTakenIn,
   harnessThreadQueryOptions,
   isMainSession,
   threadNeeds,
@@ -744,6 +745,7 @@ const ticketFolder: TicketFolder = {
   projectFolder: "/Users/o/Code/acme.shop",
   repositories: ["shop", "shop-admin"],
   ownCopies: [],
+  gitData: [],
 };
 const unit = {
   ...thread,
@@ -820,6 +822,50 @@ it.effect("chats in a ticket folder use the notes of the project's main folder",
     // Settings kept in a file can't be added to.
     const inFile = yield* inFolder(ticketFolder, thread, { ...t3Options, settings: "/s.json" });
     assert.strictEqual(inFile.settings, "/s.json");
+  }),
+);
+
+it.effect("a chat in a ticket folder may write its copies' git data, and nothing else of it", () =>
+  Effect.gen(function* () {
+    const git = (name: string) => `/Users/o/Code/acme.shop/${name}/.git`;
+    const copyOf = (name: string) => ({
+      common: git(name),
+      worktree: `${git(name)}/worktrees/${name}`,
+    });
+    const base = { ...t3Options, sandbox: { filesystem: { allowWrite: ["/own"] } } };
+    const { sandbox } = yield* inFolder(
+      { ...ticketFolder, gitData: [copyOf("shop")] },
+      thread,
+      base,
+    );
+    // Neither the main folder's HEAD and index nor another copy's folder is among them.
+    assert.deepStrictEqual(sandbox?.filesystem?.allowWrite, [
+      "/own",
+      `${git("shop")}/objects`,
+      `${git("shop")}/refs`,
+      `${git("shop")}/logs`,
+      `${git("shop")}/packed-refs`,
+      `${git("shop")}/packed-refs.lock`,
+      `${git("shop")}/packed-refs.new`,
+      `${git("shop")}/worktrees/shop`,
+    ]);
+    // Whatever the owner's own settings allow.
+    assert.includeMembers(sandbox?.filesystem?.denyWrite ?? [], [
+      "/Users/o/.harness/run",
+      `${git("shop")}/config`,
+      `${git("shop")}/hooks`,
+    ]);
+
+    // The chat takes a second one in while it runs: the first and the rest stay as they were.
+    const later = { ...ticketFolder, gitData: [copyOf("shop"), copyOf("shop-admin")] };
+    const more = yield* harnessTakenIn(thread.id, { sandbox: sandbox! }).pipe(
+      Effect.provideService(HarnessEngine, {
+        ...recordingEngine().engine,
+        ticketFolder: () => Effect.succeed(later),
+      }),
+    );
+    const started = yield* inFolder(later, thread, base);
+    assert.deepStrictEqual(more, { sandbox: started.sandbox });
   }),
 );
 

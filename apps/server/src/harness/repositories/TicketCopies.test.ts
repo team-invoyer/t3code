@@ -1164,6 +1164,7 @@ const withApp = <A, E>(
     readonly setupSaw: Array<ReadonlyArray<string> | null>;
     /** Starts the ticket as the owner's click does, up to its first turn. */
     readonly start: Effect.Effect<OrchestrationV2ThreadShell, never, ThreadManagementService>;
+    readonly engine: HarnessEngine["Service"];
   }) => Effect.Effect<
     A,
     E,
@@ -1255,7 +1256,7 @@ const withApp = <A, E>(
         assert.strictEqual((yield* threads.getThreadProjection(id)).runs[0]?.status, "starting");
         return (yield* threads.getThreadShell(id))!;
       }).pipe(Effect.orDie);
-      return yield* test({ shop, api, repositories, setupSaw, start });
+      return yield* test({ shop, api, repositories, setupSaw, start, engine });
     }).pipe(Effect.provide(layerApp));
   }).pipe(Effect.provide(layerTestGit), Effect.scoped);
 
@@ -1304,6 +1305,36 @@ it.live("a ticket started again after its folder was tidied away works in it aga
         ask: () => Effect.succeed({ type: "deny" as const }),
       });
       assert.strictEqual(verdict?.behavior, "allow");
+    }),
+  ),
+);
+
+it.live("a chat is given the git data of the copies it has, as the main repositories tell it", () =>
+  withApp(({ shop, api, repositories, start, engine }) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run } = repositories;
+      const copies = yield* TicketCopies.TicketCopies;
+      const ticket = yield* start;
+      const gitData = engine
+        .ticketFolder(ticket.id)
+        .pipe(Effect.map((folder) => folder?.gitData ?? null));
+      assert.deepStrictEqual(yield* gitData, []);
+
+      // Another worktree has the plain name, so the copy's own folder is called otherwise.
+      yield* run(api, "worktree", "add", "-b", "other", path.join(tmp, "elsewhere", "api"));
+      const added = yield* copies.add({ threadId: ticket.id, repository: "api" });
+      const common = path.join(api, ".git");
+      const first = { common, worktree: path.join(common, "worktrees", "api1") };
+      assert.deepStrictEqual(yield* gitData, [first]);
+      assert.strictEqual(yield* run(added.path, "rev-parse", "--absolute-git-dir"), first.worktree);
+      yield* copies.add({ threadId: ticket.id, repository: "web" });
+      const web = path.join(shop, "web", ".git");
+      const both = [first, { common: web, worktree: path.join(web, "worktrees", "web") }];
+      assert.deepStrictEqual(yield* gitData, both);
+
+      // The agent writes in its copy: what stands there opens no other folder.
+      yield* fileSystem.writeFileString(path.join(added.path, ".git"), `gitdir: ${tmp}\n`);
+      assert.deepStrictEqual(yield* gitData, both);
     }),
   ),
 );
