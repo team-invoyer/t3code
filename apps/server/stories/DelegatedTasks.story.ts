@@ -30,6 +30,7 @@ import { ThreadLaunchService } from "../src/orchestration-v2/ThreadLaunchService
 import { ThreadManagementService } from "../src/orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../src/project/ProjectService.ts";
 import { ServerSettingsService } from "../src/serverSettings.ts";
+import { ThreadWorktreeRestore } from "../src/workspace/restoreMissingWorktree.ts";
 import { TaskFolders } from "../src/workspace/TaskFolders.ts";
 import { StepFailed } from "../testkit/story/Report.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
@@ -504,6 +505,7 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
           Effect.provideService(ProjectFolders, {} as never),
           Effect.provideService(ProjectRepositories, {} as never),
           Effect.provideService(TaskFolders, {} as never),
+          Effect.provideService(ThreadWorktreeRestore, {} as never),
           Effect.provideService(FileSystem.FileSystem, {} as never),
           Effect.provideService(Path.Path, {} as never),
           Effect.provideService(OwnerNotices, {} as never),

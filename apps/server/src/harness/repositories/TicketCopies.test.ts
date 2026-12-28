@@ -1,25 +1,42 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import { ClaudeProviderCapabilities } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
-import { makeRestoreMissingWorktree } from "../../workspace/restoreMissingWorktree.ts";
+import {
+  layerThreadWorktreeRestore,
+  makeRestoreMissingWorktree,
+} from "../../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import {
   layerTaskFoldersWithGit,
@@ -27,10 +44,13 @@ import {
   type TaskFoldersTestState,
 } from "../../workspace/TaskFolders.testkit.ts";
 import * as HarnessGate from "../gate/HarnessGate.ts";
+import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import * as ProjectRepositories from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
-import { invoyerIssueLink } from "../tickets/sessionRule.ts";
+import * as HarnessSessionRule from "../tickets/sessionRule.ts";
 import { readyToArchive } from "../sessions/readyToArchive.ts";
+import * as EngineLive from "../units/engineLive.ts";
+import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
 import * as UnitMerges from "../units/UnitMerges.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
@@ -49,6 +69,27 @@ interface Chat {
   codeless?: boolean;
 }
 
+/** The gate of an owner whose own hook judges every push: only then one runs without a card. */
+const makeOwnersGate = Effect.fnUntraced(function* (tmp: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { worktreesDir } = yield* ServerConfig.ServerConfig;
+  const home = path.join(tmp, "home");
+  const hook = { type: "command", command: "bash smoke-gate.sh" };
+  yield* fileSystem.makeDirectory(path.join(home, ".claude"), { recursive: true });
+  yield* fileSystem.writeFileString(
+    path.join(home, ".claude", "settings.json"),
+    JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } }),
+  );
+  return yield* HarnessGate.makeGate({
+    sshUser: path.join(home, "ssh"),
+    sshSystem: path.join(home, "etc-ssh"),
+    home,
+    worktreesDir,
+    tempDir: "/tmp",
+  });
+});
+
 /** A project folder with `api` and `web`, each with an origin, and a ticket's chat in its folder. */
 const makeTicket = Effect.gen(function* () {
   const made = yield* makeRepositories;
@@ -61,24 +102,9 @@ const makeTicket = Effect.gen(function* () {
   const chats = new Map<ThreadId, Chat>();
   const trusted: Array<string> = [];
   const beforeTrust = { run: Effect.void as Effect.Effect<void> };
-  // The owner's own hook judges every push; only then the gate lets one through without a card.
-  const home = path.join(tmp, "home");
-  const hook = { type: "command", command: "bash smoke-gate.sh" };
-  yield* fileSystem.makeDirectory(path.join(home, ".claude"), { recursive: true });
-  yield* fileSystem.writeFileString(
-    path.join(home, ".claude", "settings.json"),
-    JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } }),
-  );
-  const { worktreesDir } = yield* ServerConfig.ServerConfig;
   const gate = Layer.effect(
     HarnessGate.HarnessGate,
-    HarnessGate.makeGate({
-      sshUser: path.join(home, "ssh"),
-      sshSystem: path.join(home, "etc-ssh"),
-      home,
-      worktreesDir,
-      tempDir: "/tmp",
-    }).pipe(
+    makeOwnersGate(tmp).pipe(
       Effect.map((real) => ({
         ...real,
         trustCopy: (threadId: string, copy: string) =>
@@ -125,7 +151,7 @@ const makeTicket = Effect.gen(function* () {
             chat.codeless === true
               ? []
               : [
-                  invoyerIssueLink({
+                  HarnessSessionRule.invoyerIssueLink({
                     code: "T-1",
                     projectId: ProjectId.make("project-1"),
                     createdBy: "user",
@@ -1070,3 +1096,159 @@ describe("merged, archived, tidied", () => {
     ),
   );
 });
+
+/**
+ * The app's own stores, engine, launch and folders over real Git. Only the first turn never runs,
+ * and a project's setup script is replaced by a look at the folder it would run in.
+ */
+const withApp = <A, E>(
+  test: (made: {
+    readonly shop: string;
+    readonly api: string;
+    readonly repositories: Effect.Success<typeof makeRepositories>;
+    readonly setupSaw: Array<ReadonlyArray<string> | null>;
+    /** Starts the ticket as the owner's click does, up to its first turn. */
+    readonly start: Effect.Effect<OrchestrationV2ThreadShell, never, ThreadManagementService>;
+  }) => Effect.Effect<
+    A,
+    E,
+    | TicketCopies.TicketCopies
+    | ThreadManagementService
+    | OwnerNotices.OwnerNotices
+    | HarnessGate.HarnessGate
+  >,
+) =>
+  Effect.gen(function* () {
+    const repositories = yield* makeRepositories;
+    const { fileSystem, path, tmp, cloned } = repositories;
+    const api = yield* cloned("shop/api");
+    yield* cloned("shop/web");
+    const shop = path.join(tmp, "shop");
+    const setupSaw: Array<ReadonlyArray<string> | null> = [];
+    const driver = HarnessSessionRule.CLAUDE_DRIVER;
+    const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+      prefix: "resolver-ticket-again-",
+      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+        {
+          instanceId: ProviderInstanceId.make(driver),
+          driver,
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+          openSession: () => Effect.die("no turn runs here"),
+        },
+      ]),
+    }).pipe(Layer.provide(HarnessSessionRule.layer));
+    const layerGate = Layer.effect(HarnessGate.HarnessGate, makeOwnersGate(tmp)).pipe(
+      Layer.provide(HarnessGate.memoryLedgerLayer),
+    );
+    const layerEngine = Layer.effect(HarnessEngine, EngineLive.make).pipe(
+      Layer.provide(Layer.fresh(ThreadLaunch.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ProviderSessionManagerV2, {} as never),
+          // The test server's own one looks into another folder store.
+          Layer.fresh(layerThreadWorktreeRestore),
+          Layer.succeed(ProjectFolders, {} as never),
+          Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
+            runForThread: ({ worktreePath }) =>
+              fileSystem.readDirectory(worktreePath).pipe(
+                Effect.orElseSucceed(() => null),
+                Effect.map((entries) => {
+                  setupSaw.push(entries);
+                  return { status: "no-script" as const };
+                }),
+              ),
+          }),
+        ),
+      ),
+    );
+    const layerApp = layerEngine.pipe(
+      Layer.provideMerge(TicketCopies.layer),
+      Layer.provideMerge(Layer.mergeAll(ProjectRepositories.layer, OwnerNotices.layer, layerGate)),
+      Layer.provideMerge(layerBase),
+    );
+    return yield* Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const engine = yield* HarnessEngine;
+      const threads = yield* ThreadManagementService;
+      yield* projects.create({
+        commandId: CommandId.make("project"),
+        projectId,
+        title: "Shop",
+        workspaceRoot: shop,
+      });
+      const start = Effect.gen(function* () {
+        const id = ThreadId.make(
+          yield* engine.startTicketSession({
+            code: "SHOP-1",
+            title: "SHOP-1",
+            folder: shop,
+            unattended: false,
+          }),
+        );
+        // Its first turn is next.
+        const { runs } = yield* threads.getThreadProjection(id);
+        if (runs[0]?.status !== "starting") {
+          yield* threads.streamStoredEventsFrom({ threadId: id }).pipe(
+            Stream.filter(
+              ({ event }) => event.type === "run.updated" && event.payload.status !== "preparing",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
+        }
+        assert.strictEqual((yield* threads.getThreadProjection(id)).runs[0]?.status, "starting");
+        return (yield* threads.getThreadShell(id))!;
+      }).pipe(Effect.orDie);
+      return yield* test({ shop, api, repositories, setupSaw, start });
+    }).pipe(Effect.provide(layerApp));
+  }).pipe(Effect.provide(layerTestGit), Effect.scoped);
+
+it.live("a ticket started again after its folder was tidied away works in it again", () =>
+  withApp(({ api, repositories, setupSaw, start }) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, run, commit } = repositories;
+      const copies = yield* TicketCopies.TicketCopies;
+      const threads = yield* ThreadManagementService;
+      const gate = yield* HarnessGate.HarnessGate;
+      const first = yield* start;
+      const folder = first.worktreePath!;
+      const { path: copy } = yield* copies.add({ threadId: first.id, repository: "api" });
+      const head = yield* commit(copy, "work.txt");
+      yield* run(copy, "push", "origin", "HEAD:main");
+
+      const archived = yield* threads.streamDomainEvents.pipe(
+        Stream.filter((event) => event.type === "thread.archived"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* threads.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive"),
+        threadId: first.id,
+      });
+      const event = Option.getOrThrow(yield* Fiber.join(archived));
+      assert(event.type === "thread.archived");
+      yield* TicketCopies.tidyArchived(event.payload);
+      assert.isFalse(yield* fileSystem.exists(folder));
+
+      const again = yield* start;
+      assert.notStrictEqual(again.id, first.id);
+      assert.strictEqual(again.worktreePath, folder);
+      assert.strictEqual(yield* run(copy, "symbolic-ref", "--short", "HEAD"), again.branch);
+      assert.strictEqual(yield* run(copy, "rev-parse", "HEAD"), head);
+      assert.deepStrictEqual(setupSaw.at(-1), ["api"]);
+
+      yield* run(api, "remote", "set-url", "origin", "git@git.example:team/api.git");
+      yield* gate.holdSettings(again.id, folder);
+      const verdict = yield* gate.preToolUse({
+        threadId: again.id,
+        cwd: folder,
+        toolName: "Bash",
+        toolInput: { command: `git -C ${path.join(folder, "api")} push origin ${again.branch}` },
+        ask: () => Effect.succeed({ type: "deny" as const }),
+      });
+      assert.strictEqual(verdict?.behavior, "allow");
+    }),
+  ),
+);

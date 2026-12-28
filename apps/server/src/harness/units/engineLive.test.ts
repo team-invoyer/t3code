@@ -16,6 +16,7 @@ import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
 import { TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
@@ -142,6 +143,7 @@ const services = (
       }),
     } as never),
     Layer.succeed(ProjectFolders, {} as never),
+    Layer.succeed(ThreadWorktreeRestore, { restore: () => Effect.void } as never),
     Layer.succeed(ProjectRepositories, {
       several: () => Effect.succeed(repositories.length > 0),
       list: () =>
@@ -858,6 +860,15 @@ describe("a ticket of a project with several repositories", () => {
         fresh,
       );
       assert.deepStrictEqual(yield* start(several([old("lost", 1, "/elsewhere")])), fresh);
+
+      // A folder that can't come back now is for its first turn to report, in the chat.
+      const blocked = several([...shells]);
+      const restore = () => Effect.fail("feature/newer is open in the main folder");
+      const layer = Layer.merge(
+        blocked.layer,
+        Layer.succeed(ThreadWorktreeRestore, { restore } as never),
+      );
+      assert.deepStrictEqual(yield* start({ ...blocked, layer }), again("feature/newer"));
     }),
   );
 

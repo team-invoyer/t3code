@@ -37,6 +37,7 @@ import {
 } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
 import { findWorktreeThreadIds, TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
@@ -80,6 +81,7 @@ export const make = Effect.gen(function* () {
   const folders = yield* ProjectFolders;
   const repositories = yield* ProjectRepositories;
   const taskFolders = yield* TaskFolders;
+  const worktreeRestore = yield* ThreadWorktreeRestore;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const notices = yield* OwnerNotices;
@@ -148,11 +150,16 @@ export const make = Effect.gen(function* () {
       .toSorted(
         (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
       );
-    for (const { worktreePath, branch } of earlier) {
+    for (const { id, worktreePath, branch } of earlier) {
       if (worktreePath === null || branch === null) continue;
       const folder = yield* taskFolders.find(worktreePath).pipe(Effect.mapError(failed));
       if (folder === null) continue;
       if ((yield* findWorktreeThreadIds(working, folder.root)).length > 0) continue;
+      // Tidied away or not, the folder is there before the launch: a project's setup script runs in
+      // it ahead of the first turn. What can't come back is reported by that turn, which tries again.
+      yield* worktreeRestore
+        .restore({ id, projectId, worktreePath, branch })
+        .pipe(Effect.ignore({ log: "Warn" }));
       return { type: "existing_worktree", worktreePath, branch };
     }
     return { type: "worktree", baseRef: "HEAD", branch: `feature/${code}`, repositories: [] };
