@@ -58,7 +58,7 @@ const ticketFolderRule = (
     ? `${project} To work in a repository, call mcp__${T3_MCP_SERVER}__add_repository first: it puts the ticket's copy at ./<name>, on the ticket's branch. ` +
         "A sub-session works on one of these copies: name it with cwd. " +
         "Push with git -C <copy> push origin <branch>, one copy per command. " +
-        "If a copy lacks .env or vendor, call add_repository for it again."
+        "If a copy is missing or lacks .env or vendor, call add_repository for it again."
     : project;
 };
 
