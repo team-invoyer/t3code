@@ -683,19 +683,22 @@ it.each([
 );
 
 // Before the tests that open Waiting on you without answering its cards: their read stays pending.
-it("a refused card action says why, and a booking that works shows no error", async () => {
+it("a refused action on Waiting on you says why, and a booking that works shows no error", async () => {
   using _environment = installFakeEnvironment([]);
   using _styles = await appStyles();
   using toast = vi.spyOn(toastManager, "add");
+  const AT = "2026-12-28T09:00:00.000Z";
   const entry = (id: string): HarnessOwnerCard => ({
     id,
     threadId: "thread-1",
     ticketCode: "KAS-042",
-    createdAt: "2026-12-28T09:00:00.000Z",
+    createdAt: AT,
     unconfirmedAt: null,
     proposal: { kind: "timeEntry", hours: 1.5, description: id, chain: null, runningTotal: null },
     seen: `seen-${id}`,
   });
+  const refuse = (detail: string) =>
+    Effect.fail(new HarnessWaitingError({ operation: "test", reason: "unexpected", detail }));
   const gone = "The card is gone: it was decided already, or a newer one took its place.";
   let cards = [entry("works"), entry("gone"), entry("gone too")];
   using _cards = answerRpc(HARNESS_WAITING_WS_METHODS.cards, () => Effect.succeed(cards));
@@ -705,33 +708,61 @@ it("a refused card action says why, and a booking that works shows no error", as
       cards = cards.filter((card) => card.id !== id);
       return id === "works"
         ? Effect.succeed({ outcome: "confirmed", message: "Booked.", code: "KAS-042" })
-        : Effect.fail(
-            new HarnessWaitingError({ operation: "actOnCard", reason: "not-found", detail: gone }),
-          );
+        : refuse(gone);
     },
   );
+  const folder = "~/Code/shop";
+  let settings: ReadonlyArray<HarnessSettingsCard> = [
+    { folder, sources: [], seen: "seen-1", threadIds: [] },
+  ];
+  using _settings = answerRpc(HARNESS_WAITING_WS_METHODS.settingsCards, () =>
+    Effect.succeed(settings),
+  );
+  using _approve = answerRpc(HARNESS_WAITING_WS_METHODS.approveSettings, () => {
+    settings = [];
+    return refuse("The settings changed since you read them.");
+  });
+  let items: ReadonlyArray<HarnessWaitingServerItem> = [
+    { kind: "notice", id: "n1", title: "A notice", body: "Why.", threadId: null, since: AT },
+  ];
+  using _items = answerRpc(HARNESS_WAITING_WS_METHODS.items, () => Effect.succeed(items));
+  using _dismiss = answerRpc(HARNESS_WAITING_WS_METHODS.dismissNotice, () => {
+    items = [];
+    return refuse("The notice could not be removed.");
+  });
   await using screen = await openApp("/waiting");
-  const row = (id: string) =>
-    screen.container.querySelector(`[data-harness-waiting-item="card:${id}"]`);
-  // By name: a toast is a dialog too.
-  const dialog = page.getByRole("dialog", { name: "Time entry on KAS-042" });
-  const decide = async (id: string, button: string) => {
+  // An earlier test may have left the shared list cached.
+  refreshWaitingItems();
+  const row = (id: string) => screen.container.querySelector(`[data-harness-waiting-item="${id}"]`);
+  /** Clicks the row's button, then `button` in the dialog `name` if that opens one. */
+  const decide = async (id: string, name?: string, button?: string) => {
     await vi.waitFor(() => expect(row(id)).not.toBeNull());
     await userEvent.click(row(id)!.querySelector("button")!);
-    await userEvent.click(dialog.getByRole("button", { name: button }));
-    await expect.element(dialog).not.toBeInTheDocument();
+    if (name !== undefined) {
+      // By name: a toast is a dialog too.
+      const dialog = page.getByRole("dialog", { name });
+      await userEvent.click(dialog.getByRole("button", { name: button! }));
+      await expect.element(dialog).not.toBeInTheDocument();
+    }
     await vi.waitFor(() => expect(row(id)).toBeNull());
   };
-  await decide("works", "Book 1.5h");
+  const timeEntry = "Time entry on KAS-042";
+  await decide("card:works", timeEntry, "Book 1.5h");
   expect(toast).not.toHaveBeenCalled();
 
-  await decide("gone", "Book 1.5h");
+  await decide("card:gone", timeEntry, "Book 1.5h");
   await expect.element(page.getByText(gone)).toBeVisible();
-  await decide("gone too", "Dismiss");
-  expect(toast.mock.calls).toEqual([
-    [{ type: "error", title: gone }],
-    [{ type: "error", title: gone }],
-  ]);
+  await decide("card:gone too", timeEntry, "Dismiss");
+  await decide(`settings:${folder}`, "Claude settings in this folder", "Approve settings");
+  await decide("notice:n1");
+  expect(toast.mock.calls).toEqual(
+    [
+      gone,
+      gone,
+      "The settings changed since you read them.",
+      "The notice could not be removed.",
+    ].map((title) => [{ type: "error", title }]),
+  );
 });
 
 it("counts and lists settings that hold a session as soon as it is held, and no longer once approved", async () => {
