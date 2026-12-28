@@ -42,6 +42,7 @@ import {
   type HarnessChatStep,
   type HarnessNextSteps,
 } from "@t3tools/contracts/harnessSessions";
+import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import type {
   ConnectionAttemptError,
@@ -576,6 +577,7 @@ const subscribeConfig = () =>
   });
 let chatSteps: ReadonlyArray<HarnessChatStep> = [];
 const stepSubscribers = new Set<Queue.Queue<HarnessNextSteps>>();
+const waitingSubscribers = new Set<Queue.Queue<number>>();
 const allSteps = (): HarnessNextSteps => ({ reset: true, steps: chatSteps, gone: [] });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
@@ -680,6 +682,13 @@ const handlers: Record<string, (input: never) => unknown> = {
       stepSubscribers.add(queue);
       return () => {
         stepSubscribers.delete(queue);
+      };
+    }),
+  [HARNESS_WAITING_WS_METHODS.itemsChanged]: () =>
+    subscribe<number>([], (queue) => {
+      waitingSubscribers.add(queue);
+      return () => {
+        waitingSubscribers.delete(queue);
       };
     }),
 };
@@ -849,6 +858,14 @@ export function updateThread(next: FakeThread): void {
 export function updateSteps(next: ReadonlyArray<HarnessChatStep>): void {
   chatSteps = next;
   for (const subscriber of stepSubscribers) Effect.runSync(Queue.offer(subscriber, allSteps()));
+}
+
+let waitingChanges = 0;
+/** The server put a notice or took one back. */
+export function announceWaitingItems(): void {
+  waitingChanges += 1;
+  for (const subscriber of waitingSubscribers)
+    Effect.runSync(Queue.offer(subscriber, waitingChanges));
 }
 
 /** Changes the server's settings and sends its new config to the app. */
