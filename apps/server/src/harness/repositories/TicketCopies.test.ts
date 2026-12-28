@@ -1321,6 +1321,8 @@ const withApp = <A, E>(
     readonly engine: HarnessEngine["Service"];
     /** Puts back what is missing of a chat's folder, as its next turn does. */
     readonly nextTurn: (threadId: ThreadId) => Effect.Effect<void, Error>;
+    /** What happens in a main folder once a copy's checkout begins, before it looks for its branch. */
+    readonly onCheckout: { run: (mainFolder: string) => Effect.Effect<void> };
   }) => Effect.Effect<
     A,
     E,
@@ -1355,6 +1357,7 @@ const withApp = <A, E>(
     const layerGate = Layer.effect(HarnessGate.HarnessGate, makeOwnersGate(tmp)).pipe(
       Layer.provide(HarnessGate.memoryLedgerLayer),
     );
+    const onCheckout: Parameters<typeof test>[0]["onCheckout"] = { run: () => Effect.void };
     // The rule asks the engine, which itself restores: bound once it runs, as in the app.
     const running = yield* Deferred.make<HarnessEngine["Service"]>();
     const layerGoneBranch = GoneBranch.layer.pipe(
@@ -1374,7 +1377,15 @@ const withApp = <A, E>(
           Layer.provide(
             Layer.effect(
               GitWorkflowService.GitWorkflowService,
-              GitWorkflowService.GitWorkflowService,
+              Effect.map(GitWorkflowService.GitWorkflowService, (git) =>
+                GitWorkflowService.GitWorkflowService.of({
+                  ...git,
+                  pruneWorktrees: (input) =>
+                    Effect.suspend(() => onCheckout.run(input.cwd)).pipe(
+                      Effect.andThen(git.pruneWorktrees(input)),
+                    ),
+                }),
+              ),
             ).pipe(Layer.provide(layerRealGit)),
           ),
           Layer.provide(layerGoneBranch),
@@ -1430,7 +1441,16 @@ const withApp = <A, E>(
         threads
           .getThreadProjection(threadId)
           .pipe(Effect.flatMap(({ thread }) => worktrees.restore(thread)));
-      return yield* test({ shop, api, repositories, setupSaw, start, engine, nextTurn });
+      return yield* test({
+        shop,
+        api,
+        repositories,
+        setupSaw,
+        start,
+        engine,
+        nextTurn,
+        onCheckout,
+      });
     }).pipe(Effect.provide(layerApp));
   }).pipe(Effect.provide(layerTestGit), Effect.scoped);
 
@@ -1667,7 +1687,7 @@ describe("a copy whose branch was deleted while its chat was in the archive", ()
     yield* archiveInApp(ticket.id);
     assert.isFalse(yield* fileSystem.exists(folder));
     yield* run(app.api, "switch", "-c", "feature/other");
-    yield* commit(app.api, "other-ticket.txt");
+    const other = yield* commit(app.api, "other-ticket.txt");
     for (const repository of deleted) {
       yield* run(path.join(app.shop, repository), "branch", "-D", branch);
     }
@@ -1675,7 +1695,13 @@ describe("a copy whose branch was deleted while its chat was in the archive", ()
       copies
         .list(threadId)
         .pipe(Effect.map((list) => list?.map(({ repository }) => repository.name)));
-    return { ticket, folder, branch, copies, names };
+    /** The main folder of `api` is as the other ticket left it. */
+    const mainUntouched = Effect.gen(function* () {
+      assert.strictEqual(yield* run(app.api, "symbolic-ref", "--short", "HEAD"), "feature/other");
+      assert.strictEqual(yield* run(app.api, "rev-parse", "HEAD"), other);
+      assert.strictEqual(yield* run(app.api, "status", "--porcelain"), "");
+    });
+    return { ticket, folder, branch, copies, names, mainUntouched };
   });
 
   it.live(
@@ -1684,7 +1710,9 @@ describe("a copy whose branch was deleted while its chat was in the archive", ()
       withApp((app) =>
         Effect.gen(function* () {
           const { fileSystem, path, tmp, run, publish } = app.repositories;
-          const { folder, branch, copies, names } = yield* archivedTicket(app, ["api"]);
+          const { folder, branch, copies, names, mainUntouched } = yield* archivedTicket(app, [
+            "api",
+          ]);
           yield* run(path.join(tmp, "publishers", "api"), "pull", "--ff-only", "origin", "main");
           const newest = yield* publish("shop/api", "newer.txt");
 
@@ -1696,11 +1724,13 @@ describe("a copy whose branch was deleted while its chat was in the archive", ()
           assert.strictEqual(yield* run(web, "symbolic-ref", "--short", "HEAD"), branch);
           assert.isTrue(yield* fileSystem.exists(path.join(web, "work.txt")));
           assert.deepStrictEqual(yield* names(again.id), ["web"]);
+          yield* mainUntouched;
 
           yield* copies.add({ threadId: again.id, repository: "api" });
           assert.strictEqual(yield* run(copy, "rev-parse", "HEAD"), newest);
           assert.strictEqual(yield* run(copy, "symbolic-ref", "--short", "HEAD"), branch);
           assert.deepStrictEqual(yield* names(again.id), ["web", "api"]);
+          yield* mainUntouched;
         }),
       ),
   );
@@ -1742,6 +1772,57 @@ describe("a copy whose branch was deleted while its chat was in the archive", ()
           yield* refusal(copies.add({ threadId: again.id, repository: "api" })),
           "api could not be fetched from GitHub, so no copy was made. Try again when it can be reached.",
         );
+      }),
+    ),
+  );
+
+  it.live("what a removal left of it makes room for the new copy, an own file does not", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, run } = app.repositories;
+        const { folder, branch, copies } = yield* archivedTicket(app, ["api", "web"]);
+        const [api, web] = [path.join(folder, "api"), path.join(folder, "web")];
+        for (const copy of [api, web]) {
+          yield* fileSystem.makeDirectory(path.join(copy, "node_modules", "left"), {
+            recursive: true,
+          });
+        }
+        yield* fileSystem.writeFileString(path.join(web, "notes.txt"), "mine\n");
+
+        const { id: threadId } = yield* app.start;
+        yield* copies.add({ threadId, repository: "api" });
+        assert.strictEqual(yield* run(api, "symbolic-ref", "--short", "HEAD"), branch);
+        assert.isFalse(yield* fileSystem.exists(path.join(api, "node_modules")));
+
+        assert.include(
+          yield* refusal(copies.add({ threadId, repository: "web" })),
+          `${web} already holds files, so no worktree can go there.`,
+        );
+        assert.deepStrictEqual((yield* fileSystem.readDirectory(web)).toSorted(), [
+          "node_modules",
+          "notes.txt",
+        ]);
+      }),
+    ),
+  );
+
+  it.live("a branch deleted while the ticket comes back is not made anew either", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, run } = app.repositories;
+        const { ticket, folder, branch, names, mainUntouched } = yield* archivedTicket(app, []);
+        yield* unarchive(ticket.id);
+        app.onCheckout.run = (mainFolder) =>
+          mainFolder === app.api
+            ? run(app.api, "branch", "-D", branch).pipe(Effect.orDie, Effect.asVoid)
+            : Effect.void;
+        yield* app.nextTurn(ticket.id).pipe(Effect.ignore);
+        assert.isFalse(yield* fileSystem.exists(path.join(folder, "api")));
+        assert.strictEqual(yield* branchIn(app, "api", branch), "");
+        yield* mainUntouched;
+
+        yield* app.nextTurn(ticket.id);
+        assert.deepStrictEqual(yield* names(ticket.id), ["web"]);
       }),
     ),
   );
