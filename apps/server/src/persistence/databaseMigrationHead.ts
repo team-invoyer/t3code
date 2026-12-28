@@ -5,7 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as Migrator from "effect/sql/Migrator";
 
-import { BUILD_MIGRATION_HEAD } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, FIRST_OWN_MIGRATION_ID } from "./Migrations.ts";
 
 // Creating a new database can discard committed pages in a previous database's WAL.
 export function missingDatabaseError(databasePath: string) {
@@ -67,11 +67,14 @@ export function recordedMigrations(
   }
 }
 
-/** Highest migration the database holds once this build's startup migrations have run. A newer
+/** Highest T3 migration the database holds once this build's startup migrations have run. A newer
  * build may have recorded more than this build knows. Undefined when the database is unreadable. */
 export function databaseMigrationHead(databasePath: string): number | undefined {
   const recorded = recordedMigrations(databasePath);
   return recorded === null || "message" in recorded
     ? undefined
-    : Math.max(BUILD_MIGRATION_HEAD, ...recorded.map(({ id }) => id));
+    : Math.max(
+        BUILD_MIGRATION_HEAD,
+        ...recorded.map(({ id }) => id).filter((id) => id < FIRST_OWN_MIGRATION_ID),
+      );
 }
