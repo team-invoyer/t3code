@@ -214,6 +214,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
       return { path: "/t/shop", branch: "feature/T-1", base: "origin/main", notes: ["A note."] };
     }),
     list: () => Effect.succeed(null),
+    tidy: () => Effect.succeed({ removed: false, reasons: [] }),
   });
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,

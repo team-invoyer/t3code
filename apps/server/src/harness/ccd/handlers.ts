@@ -20,6 +20,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import {
+  copyHold,
   type GitRun,
   isBranchName,
   mainFolderRefusal,
@@ -115,37 +116,26 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
   const kept = (note: string) => ({ worktree: "kept" as const, note });
   const path = input.worktreePath;
   if (path === null) return { worktree: "none" as const, note: "It had no worktree of its own." };
-  const status = yield* input.run(path, ["status", "--porcelain", "--ignored"]).pipe(Effect.option);
-  if (status._tag === "None" || status.value.exitCode !== 0) {
-    return kept(`Its worktree at ${path} could not be read, so it was kept.`);
-  }
-  const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
-  if (entries.some((line) => !line.startsWith("!! "))) {
-    return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
-  }
-  // Owner ruling: build output such as node_modules may go; an ignored dotfile (.env) may not.
-  const dotfiles = entries
-    .map((line) => line.slice(3).replace(/\/$/u, ""))
-    .filter((entry) => {
-      const name = entry.split("/").at(-1) ?? "";
-      return name.startsWith(".") && name !== ".DS_Store";
-    });
-  if (dotfiles.length > 0) {
-    return kept(`Its worktree at ${path} was kept: ignored files: ${dotfiles.join(", ")}.`);
-  }
-  if (input.parentBranch === null) {
-    return kept(
-      `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
-    );
-  }
-  // HEAD, not the recorded branch: the worktree may be detached or on another branch by now.
-  const merged = yield* input
-    .run(path, ["merge-base", "--is-ancestor", "HEAD", `refs/heads/${input.parentBranch}`])
-    .pipe(Effect.option);
-  if (merged._tag === "None" || merged.value.exitCode !== 0) {
-    return kept(
-      `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
-    );
+  const hold = yield* copyHold({
+    run: input.run,
+    copy: path,
+    savedIn: input.parentBranch === null ? null : `refs/heads/${input.parentBranch}`,
+  });
+  switch (hold?.kind) {
+    case "unread":
+      return kept(`Its worktree at ${path} could not be read, so it was kept.`);
+    case "changes":
+      return kept(`Its worktree at ${path} has changes that are not committed, so it was kept.`);
+    case "files":
+      return kept(`Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`);
+    case "unknown":
+      return kept(
+        `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`,
+      );
+    case "unsaved":
+      return kept(
+        `What its worktree at ${path} has checked out is not merged into ${input.parentBranch}, so it was kept.`,
+      );
   }
   const common = yield* input
     .run(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -449,8 +439,24 @@ const makeSession = Effect.gen(function* () {
 const makeSessionMgmt = Effect.gen(function* () {
   const { threads, caller, family, member, folderOf, git, run } = yield* makeShared;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
+  const ticketCopies = yield* TicketCopies;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
+  /** `disposeWorktree` for a session whose folder holds its copies: the folder goes as a whole. */
+  const disposeFolder = Effect.fn("Ccd.disposeFolder")(function* (target: Shell) {
+    const { removed, reasons } = yield* ticketCopies
+      .tidy(target.id)
+      .pipe(Effect.catch((error) => Effect.succeed({ removed: false, reasons: [error.message] })));
+    return removed
+      ? {
+          worktree: "removed" as const,
+          note: `Its worktree was removed; its branch ${target.branch} is kept.`,
+        }
+      : {
+          worktree: "kept" as const,
+          note: `Its folder at ${target.worktreePath} was kept: ${reasons.join("; ") || "another chat works in it, or it is gone already"}.`,
+        };
+  });
   return {
     send_message: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
@@ -547,15 +553,20 @@ const makeSessionMgmt = Effect.gen(function* () {
             .dispatch({ type: "thread.archive", commandId, threadId: target.id })
             .pipe(Effect.mapError(unavailable));
         }
+        // The session is archived by now, so what can't be read only keeps its folder.
+        const inTicketFolder =
+          (yield* ticketCopies.list(target.id).pipe(Effect.orElseSucceed(() => null))) !== null;
         const disposal = inMyFolder
           ? { worktree: "kept" as const, note: "Worktree kept: it is your folder." }
-          : yield* disposeWorktree({
-              run,
-              remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
-              worktreePath: target.worktreePath,
-              branch: target.branch,
-              parentBranch: yield* checkedOutBranch(run, ownFolder),
-            });
+          : inTicketFolder
+            ? yield* disposeFolder(target)
+            : yield* disposeWorktree({
+                run,
+                remove: (cwd, path) => git.removeWorktree({ cwd, path, force: false }),
+                worktreePath: target.worktreePath,
+                branch: target.branch,
+                parentBranch: yield* checkedOutBranch(run, ownFolder),
+              });
         const board = yield* Effect.serviceOption(UnitBoard);
         if (Option.isSome(board)) {
           yield* board.value.threadArchived(target.id).pipe(Effect.mapError(unavailable));

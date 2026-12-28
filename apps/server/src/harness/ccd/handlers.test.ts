@@ -140,6 +140,8 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly head?: string;
   /** A project with several repositories, `api` and `web`: the ticket's copies, null in no folder. */
   readonly several?: ReadonlyArray<string> | null;
+  /** Why a session's ticket folder stays; it goes when not given. */
+  readonly kept?: ReadonlyArray<string>;
 }) {
   const repository = (name: string) => ({ name, folder: `/repo/${name}` });
   const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [], board: [] };
@@ -253,6 +255,13 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
             git.several?.map((name) => ({ repository: repository(name), path: `/t/${name}` })) ??
               null,
           ),
+        tidy: (threadId: ThreadId) =>
+          Effect.sync(() => {
+            seen.removed.push(`folder of ${threadId}`);
+            return git.kept === undefined
+              ? { removed: true, reasons: [] }
+              : { removed: false, reasons: git.kept };
+          }),
       } as unknown as TicketCopies["Service"]),
       Layer.succeed(
         ProjectService.ProjectService,
@@ -594,6 +603,32 @@ describe("ccd_session_mgmt", () => {
       );
       assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
       assert.isFalse(seen.git.some((line) => line.includes("branch -d") || line.includes("-D")));
+    }),
+  );
+
+  it.effect("archive_session tidies the whole folder of a session with a ticket's copy", () =>
+    Effect.gen(function* () {
+      const several = { status: " M ignored here\n", merged: false, several: ["api"] };
+      for (const [git, worktree, note] of [
+        [several, "removed", "Its worktree was removed; its branch feature/INVR-595-2-u2 is kept."],
+        [
+          { ...several, kept: ["api has changes that are not committed", "it has files"] },
+          "kept",
+          "Its folder at /wt/a was kept: api has changes that are not committed; it has files.",
+        ],
+        [
+          { ...several, kept: [] },
+          "kept",
+          "Its folder at /wt/a was kept: another chat works in it, or it is gone already.",
+        ],
+      ] as const) {
+        const { call, seen } = yield* makeCcd(git);
+        const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
+        assert.deepStrictEqual([result.worktree, result.note], [worktree, note]);
+        assert.isTrue(result.archived);
+        assert.deepStrictEqual(seen.removed, [`folder of ${CHILD_A}`]);
+        assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
+      }
     }),
   );
 

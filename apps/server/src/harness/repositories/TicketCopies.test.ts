@@ -2,12 +2,22 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { makeRestoreMissingWorktree } from "../../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import {
   layerTaskFoldersWithGit,
@@ -17,6 +27,11 @@ import {
 import * as ProjectRepositories from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
+import { readyToArchive } from "../sessions/readyToArchive.ts";
+import { UnitBoard } from "../units/UnitBoard.ts";
+import * as UnitMerges from "../units/UnitMerges.ts";
+import * as OwnerNotices from "../waiting/OwnerNotices.ts";
+import { prepareCopy } from "./copySetup.ts";
 import * as TicketCopies from "./TicketCopies.ts";
 
 const TICKET = ThreadId.make("thread:ticket");
@@ -40,7 +55,25 @@ const makeTicket = Effect.gen(function* () {
   const state: TaskFoldersTestState = { workspaceRoot: shop, trackedFolders: [], thread: null };
   const chats = new Map<ThreadId, Chat>();
   const trusted: Array<string> = [];
+  const projections = Layer.succeed(ProjectionStoreV2, {
+    getThreadWorktreePaths: () =>
+      Effect.sync(() =>
+        [...chats].flatMap(([threadId, { worktreePath, archived }]) =>
+          archived === true || worktreePath === null ? [] : [{ threadId, worktreePath }],
+        ),
+      ),
+  } as never);
   const threads = Layer.succeed(ThreadManagementService, {
+    getShellSnapshot: ({ threadIds }: { threadIds: ReadonlyArray<ThreadId> }) =>
+      Effect.succeed({
+        threads: threadIds.map((id) => ({
+          id,
+          archivedAt: null,
+          deletedAt: null,
+          settledAt: DateTime.makeUnsafe(1),
+          pendingRuntimeRequest: null,
+        })),
+      }),
     getThreadShell: (id: ThreadId) =>
       Effect.sync(() => {
         const chat = chats.get(id);
@@ -81,7 +114,9 @@ const makeTicket = Effect.gen(function* () {
       } as never),
     ),
     Layer.provideMerge(layerTaskFoldersWithGit(state).pipe(Layer.orDie)),
-    Layer.provide(threads),
+    Layer.provideMerge(threads),
+    Layer.provide(projections),
+    Layer.provideMerge(OwnerNotices.layer),
     Layer.provideMerge(ProcessRunner.layer),
     Layer.provide(
       Layer.succeed(TicketCopies.CopyTrust, (_threadId, copy) =>
@@ -90,21 +125,37 @@ const makeTicket = Effect.gen(function* () {
     ),
   );
   /** Gives `id` a new folder, as the engine starts a ticket. */
-  const openFolder = Effect.fnUntraced(function* (id: ThreadId, branch = BRANCH) {
+  const openFolder = Effect.fnUntraced(function* (
+    id: ThreadId,
+    branch = BRANCH,
+    /** For a sub-session: its repository, cut from the ticket's branch. */
+    unit?: { readonly repository: string; readonly parent: ThreadId },
+  ) {
     const taskFolders = yield* TaskFolders.TaskFolders;
-    const plan = yield* taskFolders.plan({ projectId, repositories: [] });
+    const plan = yield* taskFolders.plan({
+      projectId,
+      repositories: unit === undefined ? [] : [{ path: unit.repository }],
+    });
     const { taskFolder } = yield* taskFolders.create({
       plan: plan!,
       branch,
       projectStart: { refName: "HEAD", baseRefName: "HEAD" },
+      baseBranch: BRANCH,
       startFromOrigin: false,
       projectCommands: "permitted",
     });
-    chats.set(id, { worktreePath: taskFolder.projectPath, branch });
-    // What T3 itself knows of the chat; the tests' folders all belong to this one.
-    state.thread = { worktreePath: taskFolder.projectPath, branch };
+    chats.set(id, {
+      worktreePath: taskFolder.projectPath,
+      branch,
+      ...(unit === undefined ? {} : { parent: unit.parent }),
+    });
+    // What T3 itself knows of the chat that takes repositories in.
+    if (unit === undefined) state.thread = { worktreePath: taskFolder.projectPath, branch };
     return taskFolder.projectPath;
   });
+  const archive = (id: ThreadId) => {
+    chats.get(id)!.archived = true;
+  };
   /** Everything of a main folder that a copy must never change. */
   const mainState = (folder: string) =>
     Effect.all([
@@ -124,20 +175,26 @@ const makeTicket = Effect.gen(function* () {
     trusted,
     layer,
     openFolder,
+    archive,
     mainState,
     branchOf,
     commit,
   };
 });
 
-const withTicket = <A, E>(
-  test: (
-    made: Effect.Success<typeof makeTicket> & {
-      readonly copies: TicketCopies.TicketCopies["Service"];
-      readonly folder: string;
-    },
-  ) => Effect.Effect<A, E, TaskFolders.TaskFolders>,
-) =>
+interface Ticket extends Effect.Success<typeof makeTicket> {
+  readonly copies: TicketCopies.TicketCopies["Service"];
+  readonly folder: string;
+}
+type Services =
+  | TaskFolders.TaskFolders
+  | TicketCopies.TicketCopies
+  | ThreadManagementService
+  | OwnerNotices.OwnerNotices
+  | ProcessRunner.ProcessRunner
+  | Layer.Success<typeof layerTestGit>;
+
+const withTicket = <A, E>(test: (made: Ticket) => Effect.Effect<A, E, Services>) =>
   Effect.gen(function* () {
     const made = yield* makeTicket;
     return yield* Effect.gen(function* () {
@@ -275,25 +332,34 @@ describe("taking in a repository", () => {
     ),
   );
 
-  it.live("two adds at once make two copies on one branch", () =>
-    withTicket(({ path, folder, copies, branchOf }) =>
+  it.live("two adds at once make two copies, on one branch whoever comes first", () =>
+    withTicket(({ path, folder, copies, chats, branchOf, fileSystem, openFolder }) =>
       Effect.gen(function* () {
-        const results = yield* Effect.all(
-          [
-            copies.add({ threadId: TICKET, repository: "api", branchName: "fix/a" }),
-            copies.add({ threadId: TICKET, repository: "web" }),
-          ],
+        const both = [
+          copies.add({ threadId: TICKET, repository: "api" }),
+          copies.add({ threadId: TICKET, repository: "web" }),
+        ];
+        const paths = (yield* Effect.all(both, { concurrency: "unbounded" })).map(
+          (added) => added.path,
+        );
+        assert.deepStrictEqual(paths, [path.join(folder, "api"), path.join(folder, "web")]);
+
+        // Two that disagree about the branch never leave copies on two of them.
+        const other = ThreadId.make("thread:other");
+        const again = yield* openFolder(other);
+        yield* Effect.forEach(
+          ["api", "web"],
+          (repository) =>
+            copies
+              .add({ threadId: other, repository, branchName: `fix/${repository}` })
+              .pipe(Effect.exit),
           { concurrency: "unbounded" },
         );
-        const branches = yield* Effect.forEach(["api", "web"], (name) =>
-          branchOf(path.join(folder, name)),
+        const taken = yield* Effect.filter(["api", "web"], (name) =>
+          fileSystem.exists(path.join(again, name)),
         );
-        assert.deepStrictEqual(
-          results.map(({ branch }) => branch),
-          branches,
-        );
-        assert.strictEqual((yield* copies.list(TICKET))?.length, 2);
-        assert.lengthOf(new Set(branches), 1);
+        assert.lengthOf(taken, 1);
+        assert.strictEqual(yield* branchOf(path.join(again, taken[0]!)), chats.get(other)?.branch);
       }),
     ),
   );
@@ -337,6 +403,318 @@ describe("taking in a repository", () => {
         assert.strictEqual(
           yield* refusal(copies.add({ threadId: root, repository: "api" })),
           "This project has one repository, and this chat works in it. There is nothing to take in.",
+        );
+      }),
+    ),
+  );
+});
+
+const UNIT = ThreadId.make("thread:unit");
+
+describe("merged, archived, tidied", () => {
+  /** Gives the ticket a copy of `api` that ignores what a copy is given, and one sub-session. */
+  const prepare = Effect.fnUntraced(function* (made: Ticket) {
+    const { path, tmp, folder, api, run, publish, fileSystem, copies, openFolder } = made;
+    const publisher = path.join(tmp, "publishers", "api");
+    yield* fileSystem.writeFileString(
+      path.join(publisher, ".gitignore"),
+      ".env*\n/vendor\n/storage\n.DS_Store\n",
+    );
+    yield* run(publisher, "add", ".");
+    yield* publish("shop/api", "ignore-rules.txt");
+    yield* fileSystem.writeFileString(path.join(api, ".env"), "KEY=main\n");
+    yield* copies.add({ threadId: TICKET, repository: "api" });
+    const copy = path.join(folder, "api");
+    const unitFolder = yield* openFolder(UNIT, "unit/one", { repository: api, parent: TICKET });
+    const unitCopy = path.join(unitFolder, "api");
+    yield* prepareCopy({ mainFolder: api, from: copy, copy: unitCopy });
+    return { ...made, copy, unitFolder, unitCopy };
+  });
+  const withUnit = <A, E>(
+    test: (made: Effect.Success<ReturnType<typeof prepare>>) => Effect.Effect<A, E, Services>,
+  ) => withTicket((made) => Effect.flatMap(prepare(made), test));
+
+  it.live("a merged unit shows as merged and ready to archive", () =>
+    withUnit(({ copy, unitCopy, folder, commit, run }) =>
+      Effect.gen(function* () {
+        const marked: Array<string> = [];
+        const board = {
+          records: () =>
+            Effect.succeed([
+              {
+                id: "unit-1",
+                ticket: "T-1",
+                title: "Unit",
+                state: "ended",
+                end: "completed",
+                parked: [],
+                merged: marked.length > 0,
+                threadId: UNIT,
+                // As start_session with cwd asks the board for it.
+                folder: copy,
+                branch: "unit/one",
+              },
+            ]),
+          markMerged: (id: string) => Effect.sync(() => void marked.push(id)),
+        } as unknown as UnitBoard["Service"];
+        const ready = readyToArchive().pipe(
+          Effect.provideService(UnitBoard, board),
+          Effect.provide(UnitMerges.layer),
+        );
+        yield* commit(unitCopy, "unit-work.txt");
+        assert.deepStrictEqual(yield* ready, []);
+        yield* run(copy, "merge", "--ff-only", "unit/one");
+        // The folder itself is no repository: looked for there, no merge is ever found.
+        const merges = yield* UnitMerges.UnitMerges.pipe(Effect.provide(UnitMerges.layer));
+        assert.isFalse(yield* merges.merged(folder, "unit/one"));
+        assert.deepStrictEqual(yield* ready, [
+          { ticket: "T-1", units: ["Unit"], threadIds: [UNIT] },
+        ]);
+        assert.deepStrictEqual(marked, ["unit-1"]);
+      }),
+    ),
+  );
+
+  it.live(
+    "archiving removes a sub-session's folder, and leaves the linked .env and the branch",
+    () =>
+      withUnit(({ api, copy, unitFolder, unitCopy, path, commit, run, fileSystem, ...made }) =>
+        Effect.gen(function* () {
+          yield* commit(unitCopy, "unit-work.txt");
+          yield* run(copy, "merge", "--ff-only", "unit/one");
+          // What a build leaves behind, and what Finder does, hold nothing back.
+          yield* fileSystem.makeDirectory(path.join(unitCopy, "vendor"));
+          yield* fileSystem.writeFileString(path.join(unitCopy, "vendor", "a.php"), "x");
+          yield* fileSystem.writeFileString(path.join(unitCopy, ".DS_Store"), "x");
+          yield* fileSystem.writeFileString(path.join(unitFolder, ".DS_Store"), "x");
+          made.archive(UNIT);
+          assert.deepStrictEqual(yield* made.copies.tidy(UNIT), { removed: true, reasons: [] });
+          assert.isFalse(yield* fileSystem.exists(unitFolder));
+          assert.strictEqual(
+            yield* fileSystem.readFileString(path.join(api, ".env")),
+            "KEY=main\n",
+          );
+          assert.strictEqual(
+            yield* run(api, "branch", "--list", "--format=%(refname:short)", "unit/*"),
+            "unit/one",
+          );
+          // The ticket's own copy is not the sub-session's to take away.
+          assert.isTrue(yield* fileSystem.exists(path.join(copy, "unit-work.txt")));
+        }),
+      ),
+  );
+
+  it.live("a sub-session's folder stays while anything lives only there", () =>
+    withUnit(({ api, unitFolder, unitCopy, path, commit, run, fileSystem, copies, ...made }) =>
+      Effect.gen(function* () {
+        made.archive(UNIT);
+        const stays = Effect.fnUntraced(function* (reason: string) {
+          assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: false, reasons: [reason] });
+          assert.isTrue(yield* fileSystem.exists(path.join(unitCopy, "README.md")));
+        });
+        const draft = path.join(unitCopy, "draft.txt");
+        yield* fileSystem.writeFileString(draft, "x");
+        yield* stays("api has changes that are not committed");
+        yield* fileSystem.remove(draft);
+
+        // Its own .env, not a link; and a link that leads somewhere else.
+        const env = path.join(unitCopy, ".env");
+        yield* fileSystem.remove(env);
+        yield* fileSystem.writeFileString(env, "KEY=own\n");
+        yield* stays("api has files only it holds: .env");
+        yield* fileSystem.remove(env);
+        yield* fileSystem.symlink(path.join(unitFolder, "docs"), path.join(unitCopy, ".env.local"));
+        yield* stays("api has files only it holds: .env.local");
+        yield* fileSystem.remove(path.join(unitCopy, ".env.local"));
+
+        yield* commit(unitCopy, "unit-work.txt");
+        yield* stays(`api has commits that are not on ${BRANCH}`);
+        assert.strictEqual(
+          yield* run(api, "branch", "--list", "--format=%(refname:short)", "unit/*"),
+          "unit/one",
+        );
+      }),
+    ),
+  );
+
+  it.live("a file written beside the links keeps the folder, copies and all", () =>
+    withUnit(({ unitFolder, unitCopy, path, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        yield* fileSystem.makeDirectory(path.join(unitFolder, "out"));
+        yield* fileSystem.writeFileString(path.join(unitFolder, "out", "report.txt"), "x");
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+          removed: false,
+          reasons: [`it has files only it holds: ${path.join("out", "report.txt")}`],
+        });
+        assert.isTrue(yield* fileSystem.exists(path.join(unitCopy, "README.md")));
+      }),
+    ),
+  );
+
+  it.live("the ticket's folder goes when all work is on the main branch", () =>
+    withUnit(({ folder, copy, web, path, commit, run, fileSystem, copies, archive, ...made }) =>
+      Effect.gen(function* () {
+        yield* copies.add({ threadId: TICKET, repository: "web" });
+        yield* commit(copy, "ticket-work.txt");
+        archive(TICKET);
+        // Live by push, as someone else pushes too; the clone has not fetched either.
+        const before = yield* made.mainState(web);
+        yield* run(copy, "push", made.originOf("shop/api"), "HEAD:main");
+        yield* made.publish("shop/web", "someone-else.txt");
+        assert.deepStrictEqual(yield* copies.tidy(TICKET), { removed: true, reasons: [] });
+        assert.isFalse(yield* fileSystem.exists(folder));
+        assert.strictEqual(
+          yield* run(web, "branch", "--list", "--format=%(refname:short)", BRANCH),
+          BRANCH,
+        );
+        assert.deepStrictEqual((yield* made.mainState(web)).slice(1), before.slice(1));
+        assert.isFalse(yield* fileSystem.exists(path.join(folder, "web")));
+      }),
+    ),
+  );
+
+  it.live("the ticket's folder stays and says why, and offline it stays too", () =>
+    withUnit(({ folder, copy, path, commit, fileSystem, copies, archive, originOf }) =>
+      Effect.gen(function* () {
+        yield* copies.add({ threadId: TICKET, repository: "web" });
+        archive(TICKET);
+        yield* commit(copy, "not-pushed.txt");
+        yield* fileSystem.writeFileString(path.join(folder, "web", "draft.txt"), "x");
+        assert.deepStrictEqual(yield* copies.tidy(TICKET), {
+          removed: false,
+          reasons: [
+            "api has commits that are not on GitHub's main",
+            "web has changes that are not committed",
+          ],
+        });
+        yield* fileSystem.remove(path.join(folder, "web", "draft.txt"));
+        yield* fileSystem.remove(originOf("shop/web"), { recursive: true });
+        assert.deepStrictEqual((yield* copies.tidy(TICKET)).reasons, [
+          "api has commits that are not on GitHub's main",
+          "web could not be compared with GitHub",
+        ]);
+        assert.isTrue(yield* fileSystem.exists(path.join(folder, "web", "README.md")));
+      }),
+    ),
+  );
+
+  it.live("it stays while another chat works in it, without a word", () =>
+    withUnit(({ folder, copy, fileSystem, copies, chats, archive }) =>
+      Effect.gen(function* () {
+        archive(TICKET);
+        for (const worktreePath of [folder, copy]) {
+          chats.set(ThreadId.make("thread:rolled"), { worktreePath, branch: BRANCH });
+          assert.deepStrictEqual(yield* copies.tidy(TICKET), { removed: false, reasons: [] });
+        }
+        assert.isTrue(yield* fileSystem.exists(copy));
+        // Nor does a chat that works in the project's folder have anything to tidy.
+        const root = ThreadId.make("thread:root");
+        chats.set(root, { worktreePath: null, branch: null, archived: true });
+        assert.deepStrictEqual(yield* copies.tidy(root), { removed: false, reasons: [] });
+      }),
+    ),
+  );
+
+  it.live("the owner reads once why a folder stays, and no more once it is gone", () =>
+    withUnit(({ folder, copy, api, path, commit, run, fileSystem, archive, chats, originOf }) =>
+      Effect.gen(function* () {
+        const notices = yield* OwnerNotices.OwnerNotices;
+        const told = Effect.map(notices.list(), (all) =>
+          all.map(({ title, body, threadId }) => ({ title, body, threadId })),
+        );
+        const archived = (id: ThreadId) => {
+          const chat = chats.get(id)!;
+          return {
+            id,
+            worktreePath: chat.worktreePath,
+            lineage: { parentThreadId: chat.parent ?? null },
+          } as Parameters<typeof TicketCopies.tidyArchived>[0];
+        };
+        // A sub-session's own folder is archive_session's to tidy.
+        archive(UNIT);
+        yield* TicketCopies.tidyArchived(archived(UNIT));
+        assert.isTrue(yield* fileSystem.exists(chats.get(UNIT)!.worktreePath!));
+
+        archive(TICKET);
+        yield* commit(copy, "not-pushed.txt");
+        yield* TicketCopies.tidyArchived(archived(TICKET));
+        yield* TicketCopies.tidyArchived(archived(TICKET));
+        assert.deepStrictEqual(yield* told, [
+          {
+            title: "T-1: its folder stays",
+            body: "The folder of T-1 stays: api has commits that are not on GitHub's main.",
+            // A notice of an archived chat would be taken back before the owner reads it.
+            threadId: null,
+          },
+        ]);
+        yield* run(api, "push", originOf("shop/api"), `${BRANCH}:main`);
+        // The last chat that shared the folder is archived after the ticket's own.
+        const shared = ThreadId.make("thread:shared");
+        chats.set(shared, { worktreePath: folder, branch: BRANCH, parent: TICKET });
+        yield* TicketCopies.tidyArchived(archived(TICKET));
+        assert.isTrue(yield* fileSystem.exists(path.join(folder, "api")));
+        archive(shared);
+        yield* TicketCopies.tidyArchived(archived(shared));
+        assert.isFalse(yield* fileSystem.exists(folder));
+        assert.deepStrictEqual(yield* told, []);
+      }),
+    ),
+  );
+
+  it.live("archiving a chat in the app is what tidies its folder", () =>
+    withUnit(({ folder, fileSystem, archive, chats }) =>
+      Effect.gen(function* () {
+        archive(TICKET);
+        const { worktreePath } = chats.get(TICKET)!;
+        const payload = { id: TICKET, worktreePath, lineage: { parentThreadId: null } };
+        const event = (type: string, over: object = {}) => ({
+          type,
+          payload: { ...payload, ...over },
+        });
+        // A folder that went takes its notice with it: the last thing the watch does.
+        const notices = yield* OwnerNotices.OwnerNotices;
+        const gone = yield* Stream.runHead(notices.topics).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const engine = Layer.succeed(Orchestrator.OrchestratorV2, {
+          streamDomainEvents: Stream.fromIterable([
+            event("thread.settled"),
+            // One that can't be tidied does not end the watch.
+            event("thread.archived", { id: ThreadId.make("thread:unknown") }),
+            event("thread.archived"),
+          ]),
+        } as never);
+        yield* Layer.build(TicketCopies.layerTidyArchived.pipe(Layer.provide(engine)));
+        assert.deepStrictEqual(yield* Fiber.join(gone), Option.some(`ticket-folder:${folder}`));
+        assert.isFalse(yield* fileSystem.exists(folder));
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("a chat out of the archive has its copies again", () =>
+    withUnit(({ folder, copy, shop, path, run, fileSystem, copies, archive, branchOf }) =>
+      Effect.gen(function* () {
+        archive(TICKET);
+        const head = yield* run(copy, "rev-parse", "HEAD");
+        assert.isTrue((yield* copies.tidy(TICKET)).removed);
+        // What a turn start does for any chat whose worktree is gone.
+        const restore = yield* makeRestoreMissingWorktree(() => Effect.void).pipe(
+          Effect.provide(
+            GitWorkflowService.layerGitOnly.pipe(
+              Layer.provide(VcsDriverRegistry.layer),
+              Layer.provide(VcsProcess.layer),
+            ),
+          ),
+          Effect.provideService(ProjectService.ProjectService, {} as never),
+          Effect.provide(ServerSettings.layerTest()),
+        );
+        yield* restore({ id: TICKET, projectId, worktreePath: folder, branch: BRANCH });
+        assert.strictEqual(yield* branchOf(copy), BRANCH);
+        assert.strictEqual(yield* run(copy, "rev-parse", "HEAD"), head);
+        assert.strictEqual(
+          yield* fileSystem.readLink(path.join(folder, "docs")),
+          path.join(shop, "docs"),
         );
       }),
     ),

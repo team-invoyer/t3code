@@ -22,6 +22,7 @@ import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as CopySetup from "./repositories/copySetup.ts";
 import * as TicketCopies from "./repositories/TicketCopies.ts";
@@ -324,8 +325,11 @@ export const layerRuntime = Layer.mergeAll(
   PushEvents.layer,
   NextSteps.layer,
   AccountLogins.layer,
-  TicketCopies.layer.pipe(Layer.provide(ProcessRunner.layer)),
+  TicketCopies.layerTidyArchived,
 ).pipe(
+  Layer.provideMerge(
+    TicketCopies.layer.pipe(Layer.provide(Layer.merge(ProcessRunner.layer, ProjectionStore.layer))),
+  ),
   Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
   Layer.provideMerge(ProjectRepositories.layer.pipe(Layer.provide(TaskFolderStore.layer))),
 );
