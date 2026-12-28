@@ -107,7 +107,11 @@ const services = (
     } as never),
     Layer.succeed(ThreadManagementService, {
       getThreadRecords: () => Effect.succeed(records),
-      getShellSnapshot: () => Effect.sync(() => ({ threads: [...shells], archivedThreads: [] })),
+      getShellSnapshot: () =>
+        Effect.sync(() => ({
+          threads: shells.filter(({ archivedAt }) => archivedAt === null),
+          archivedThreads: shells.filter(({ archivedAt }) => archivedAt !== null),
+        })),
       getThreadShell: (threadId: string) =>
         Effect.sync(() => shells.find((entry) => entry.id === threadId) ?? null),
     } as never),
