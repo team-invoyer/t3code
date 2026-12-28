@@ -1,9 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId, type TaskFolder } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
@@ -44,6 +47,26 @@ const test = <A, E>(
     Effect.provide(runner.pipe(Layer.provideMerge(layerTestGit))),
     Effect.scoped,
   );
+
+/** `cp` that writes a part of the folder and then does `next`. */
+const partialCopies = (next: Effect.Effect<void>) =>
+  Layer.effect(
+    ProcessRunner.ProcessRunner,
+    Effect.map(ProcessRunner.ProcessRunner, (real) =>
+      ProcessRunner.ProcessRunner.of({
+        run: (input) =>
+          input.command === "cp"
+            ? real
+                .run({
+                  ...input,
+                  command: "sh",
+                  args: ["-c", 'mkdir -p "$0" && exit 1', input.args.at(-1)!],
+                })
+                .pipe(Effect.tap(() => next))
+            : real.run(input),
+      }),
+    ),
+  ).pipe(Layer.provide(ProcessRunner.layer));
 
 describe("prepareCopy", () => {
   it.live("a linked .env leaves git status clean, and the folders are the copy's own", () =>
@@ -151,23 +174,33 @@ describe("prepareCopy", () => {
           assert.isFalse(yield* fileSystem.exists(path.join(copy, "vendor")));
           assert.isTrue(yield* fileSystem.exists(path.join(copy, ".env")));
         }),
-      // `cp` that fails after it has written a part.
-      Layer.effect(
-        ProcessRunner.ProcessRunner,
-        Effect.map(ProcessRunner.ProcessRunner, (real) =>
-          ProcessRunner.ProcessRunner.of({
-            run: (input) =>
-              input.command === "cp"
-                ? real.run({
-                    ...input,
-                    command: "sh",
-                    args: ["-c", 'mkdir -p "$0" && exit 1', input.args.at(-1)!],
-                  })
-                : real.run(input),
-          }),
-        ),
-      ).pipe(Layer.provide(ProcessRunner.layer)),
+      partialCopies(Effect.void),
     ),
+  );
+
+  it.effect("a folder that takes too long is a note, with nothing half made left behind", () =>
+    Effect.gen(function* () {
+      const copying = yield* Queue.unbounded<void>();
+      yield* test(
+        ({ fileSystem, path, main, worktree }) =>
+          Effect.gen(function* () {
+            const copy = yield* worktree("T-1");
+            const notes = yield* CopySetup.prepareCopy({ mainFolder: main, from: main, copy }).pipe(
+              Effect.forkChild,
+            );
+            yield* Queue.takeN(copying, 2);
+            assert.isTrue(yield* fileSystem.exists(path.join(copy, "vendor")));
+            yield* TestClock.adjust("60 seconds");
+            assert.deepStrictEqual(yield* Fiber.join(notes), [
+              "vendor took too long to copy. Run composer install in the copy.",
+              "node_modules took too long to copy. Run npm install in the copy.",
+            ]);
+            assert.isFalse(yield* fileSystem.exists(path.join(copy, "vendor")));
+            assert.isFalse(yield* fileSystem.exists(path.join(copy, "node_modules")));
+          }),
+        partialCopies(Queue.offer(copying, undefined).pipe(Effect.andThen(Effect.never))),
+      );
+    }),
   );
 });
 

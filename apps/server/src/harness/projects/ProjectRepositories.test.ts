@@ -141,14 +141,13 @@ describe("ProjectRepositories", () => {
       Effect.gen(function* () {
         yield* local("shop/api");
         yield* local("shop/web");
-        assert.strictEqual(
-          yield* refusal(repositories.resolve(projectId, "wbe")),
-          '"wbe" is not a repository of this project. It has: api, web.',
-        );
-        assert.strictEqual(
-          yield* refusal(repositories.resolve(projectId, shop)),
-          `"${shop}" is not a repository of this project. It has: api, web.`,
-        );
+        const elsewhere = yield* local("other/api");
+        for (const named of ["wbe", shop, elsewhere, "../other/api", "api/../../other/api"]) {
+          assert.strictEqual(
+            yield* refusal(repositories.resolve(projectId, named)),
+            `"${named}" is not a repository of this project. It has: api, web.`,
+          );
+        }
       }),
     ),
   );
