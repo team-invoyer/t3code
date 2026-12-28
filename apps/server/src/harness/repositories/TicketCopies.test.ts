@@ -672,6 +672,60 @@ describe("merged, archived, tidied", () => {
     ),
   );
 
+  it.live(
+    "what tools cache goes with a copy; any other dotfile keeps it, also beside a cache",
+    () =>
+      withUnit(({ api, unitFolder, unitCopy, path, fileSystem, copies, archive }) =>
+        Effect.gen(function* () {
+          archive(UNIT);
+          const write = Effect.fnUntraced(function* (file: string) {
+            const target = path.join(unitCopy, file);
+            yield* fileSystem.makeDirectory(path.dirname(target), { recursive: true });
+            yield* fileSystem.writeFileString(target, "x");
+          });
+          yield* fileSystem.writeFileString(
+            path.join(api, ".git", "info", "exclude"),
+            ".*cache\n.playwright-mcp\n.idea\n",
+          );
+          for (const cache of [
+            ".phpunit.result.cache",
+            "packages/a/.phpunit.cache/results",
+            ".php-cs-fixer.cache",
+            ".eslintcache",
+            "packages/a/.playwright-mcp/page.png",
+          ])
+            yield* write(cache);
+          for (const own of [".env.testing", "packages/a/.idea/workspace.xml", ".other.cache"]) {
+            yield* write(own);
+            const kept = own.replace("/workspace.xml", "");
+            assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+              removed: false,
+              reasons: [`api has files only it holds: ${kept}`],
+            });
+            yield* fileSystem.remove(path.join(unitCopy, kept), { recursive: true });
+          }
+          assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: true, reasons: [] });
+          assert.isFalse(yield* fileSystem.exists(unitFolder));
+        }),
+      ),
+  );
+
+  it.live("an own .env in a folder that holds nothing else keeps the copy", () =>
+    withUnit(({ unitCopy, path, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        // Git shows such a folder in one line, and not what is in it.
+        const folder = path.join(unitCopy, "docker", "local");
+        yield* fileSystem.makeDirectory(folder, { recursive: true });
+        yield* fileSystem.writeFileString(path.join(folder, ".env"), "KEY=own\n");
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+          removed: false,
+          reasons: ["api has files only it holds: docker/local/.env"],
+        });
+      }),
+    ),
+  );
+
   it.live("a repository that hides untracked files hides nothing from the rule", () =>
     withUnit(({ api, unitCopy, path, run, fileSystem, copies, archive }) =>
       Effect.gen(function* () {

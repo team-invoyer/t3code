@@ -608,6 +608,26 @@ describe("ccd_session_mgmt", () => {
     }),
   );
 
+  it.effect("archive_session lets tool caches go with a worktree, and no other dotfile", () =>
+    Effect.gen(function* () {
+      const caches = "!! .phpunit.result.cache\n!! packages/a/.playwright-mcp/\n";
+      for (const [status, worktree] of [
+        [caches, "removed"],
+        [`${caches}!! .env.testing\n`, "kept"],
+      ] as const) {
+        const { call } = yield* makeCcd({ status, merged: true });
+        const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
+        assert.strictEqual(result.worktree, worktree);
+        if (worktree === "kept") {
+          assert.strictEqual(
+            result.note,
+            "Its worktree at /wt/a was kept: ignored files: .env.testing.",
+          );
+        }
+      }
+    }),
+  );
+
   it.effect("archive_session tidies the whole folder of a session with a ticket's copy", () =>
     Effect.gen(function* () {
       const several = { status: " M ignored here\n", merged: false, several: ["api"] };

@@ -119,18 +119,20 @@ export type CopyHold =
 /**
  * What only a copy holds, or null when it may go: nothing changed or untracked, no ignored
  * dotfile, and what it has checked out contained in `savedIn`. Owner ruling: build output such as
- * node_modules may go; an ignored dotfile (.env) may not, unless it is `shared`.
+ * node_modules and tool caches may go; any other ignored dotfile (.env) may not, unless `shared`.
  */
 export const copyHold = Effect.fn("TicketCopies.copyHold")(function* (input: {
   readonly run: GitRun;
   readonly copy: string;
   /** A commit or a full ref name; null when it is not known. */
   readonly savedIn: string | null;
+  /** How git is asked what the copy holds. */
+  readonly status?: ReadonlyArray<string>;
   /** Whether an ignored dotfile only leads to a file that stays. */
   readonly shared?: (entry: string) => Effect.Effect<boolean>;
 }): Effect.fn.Return<CopyHold | null> {
   const status = yield* input
-    .run(input.copy, ["status", "--porcelain", "--ignored"])
+    .run(input.copy, input.status ?? ["status", "--porcelain", "--ignored"])
     .pipe(Effect.option);
   if (Option.isNone(status) || status.value.exitCode !== 0) return { kind: "unread" };
   const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
@@ -140,7 +142,7 @@ export const copyHold = Effect.fn("TicketCopies.copyHold")(function* (input: {
       .map((line) => line.slice(3).replace(/\/$/u, ""))
       .filter((entry) => {
         const name = entry.split("/").at(-1) ?? "";
-        return name.startsWith(".") && name !== FINDER_FILE;
+        return name.startsWith(".") && name !== FINDER_FILE && !TOOL_CACHES.has(name);
       }),
     (entry) =>
       input.shared === undefined
@@ -162,6 +164,25 @@ export const mainFolderRefusal = (ticket: string | null) =>
 
 /** macOS writes it into every folder the owner looks at; it holds nothing. */
 const FINDER_FILE = ".DS_Store";
+/** Written by running tests and checks, and written again by the next run. */
+const TOOL_CACHES: ReadonlySet<string> = new Set([
+  ".phpunit.result.cache",
+  ".phpunit.cache",
+  ".php-cs-fixer.cache",
+  ".eslintcache",
+  ".playwright-mcp",
+]);
+/**
+ * Whatever the repository's own setting hides, untracked files show; and ignored ones by name,
+ * where git otherwise folds a folder that holds nothing else into one line.
+ */
+const STATUS_IN_FULL = [
+  "-c",
+  "status.showUntrackedFiles=normal",
+  "status",
+  "--porcelain",
+  "--ignored=matching",
+];
 /** Enough to know what a kept folder is about. */
 const LISTED_FILES = 5;
 
@@ -386,9 +407,6 @@ const make = Effect.gen(function* () {
   });
 
   const stays = (reasons: ReadonlyArray<string>) => ({ removed: false, reasons });
-  // A repository can be set to hide untracked files from status, ignored ones included.
-  const runShowingAll: GitRun = (cwd, args) =>
-    run(cwd, ["-c", "status.showUntrackedFiles=normal", ...args]);
 
   /** Under the folder's lock, so no copy is made meanwhile. */
   const tidyLocked = Effect.fn("TicketCopies.tidyLocked")(function* (threadId: ThreadId) {
@@ -441,7 +459,8 @@ const make = Effect.gen(function* () {
       };
       const savedIn = saved.get(mainFolder)!;
       const hold = yield* copyHold({
-        run: runShowingAll,
+        run,
+        status: STATUS_IN_FULL,
         copy: copy.path,
         savedIn: savedIn.in,
         shared,
