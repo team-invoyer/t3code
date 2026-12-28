@@ -2,6 +2,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
@@ -123,7 +124,13 @@ export function useHarnessWaitingServerData(): HarnessWaitingServerData {
         input: { id: card.id, action, seen: card.seen },
       });
       cards.refresh();
-      if (result._tag === "Success" && result.value?.outcome === "not_confirmed") {
+      if (result._tag === "Failure") {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: error instanceof Error ? error.message : String(error),
+        });
+      } else if (result.value?.outcome === "not_confirmed") {
         toastManager.add({ type: "warning", title: result.value.message });
       }
     },
