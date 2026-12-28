@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+
+import { GoneBranchError } from "../src/harness/repositories/goneBranch.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Provider turn startup", () => {
@@ -205,6 +207,37 @@ describe("Spec: Provider turn startup", () => {
           turnItems.findLast((item) => item.type === "error")?.title,
           "Provider session failed to open",
         );
+      }),
+    );
+  });
+
+  it.effect("says why a worktree does not come back, not only that its folder is missing", () => {
+    const thread = Thread.ref("gone-branch");
+    const worktreePath = "/story/worktrees/gone";
+    const gone = new GoneBranchError({ detail: "The branch is gone. Start a new session." });
+    return Story.make({
+      name: "gone-branch",
+      taskFolders: {
+        find: () =>
+          Effect.succeed({
+            root: worktreePath,
+            projectId: ProjectId.make("project:gone-branch"),
+            projectRoot: "/story/shop",
+            anchor: "/story/shop",
+            projectPath: worktreePath,
+            projectIsWorktree: false,
+            repositories: [],
+          }),
+        restore: () => Effect.fail(gone as never),
+      },
+    })(
+      Story.when(Thread.create(thread, { worktreePath, branch: "feature/gone" })),
+      Story.when(Thread.send(thread, "Go on")),
+      ...retryDelays.map((delay) => [Story.runs(thread, ["starting"]), Story.advance(delay)]),
+      Story.runs(thread, ["failed"]),
+      Story.projection(thread, ({ turnItems }) => {
+        const error = turnItems.findLast((item) => item.type === "error");
+        assert.equal(error?.failure?.message, gone.message);
       }),
     );
   });

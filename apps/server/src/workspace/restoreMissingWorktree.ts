@@ -183,6 +183,10 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
           ),
         ),
       );
+  const clearIfLeftover = (worktreePath: string) =>
+    isLeftoverFolder(worktreePath).pipe(
+      Effect.flatMap((leftover) => (leftover ? clearLeftovers(worktreePath) : Effect.void)),
+    );
   const taskFolders = yield* TaskFolders.TaskFolders;
   const pendingSubmodulesMark = Effect.fn("restoreMissingWorktree.pendingSubmodulesMark")(
     function* (worktreePath: string) {
@@ -345,22 +349,23 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
               ? undefined
               : (checkout) =>
                   branchIsGone(checkout.repositoryPath, branch).pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new WorktreeRecreateError({
-                          worktreePath: checkout.worktreePath,
-                          branch,
-                          cause,
-                        }),
-                    ),
                     Effect.tap((gone) =>
                       gone
                         ? rule({
                             threadId: thread.id,
                             branch,
                             name: path.relative(taskFolder.projectPath, checkout.worktreePath),
-                          })
+                          }).pipe(Effect.andThen(clearIfLeftover(checkout.worktreePath)))
                         : Effect.void,
+                    ),
+                    Effect.mapError((cause) =>
+                      cause._tag === "GoneBranchError"
+                        ? cause
+                        : new WorktreeRecreateError({
+                            worktreePath: checkout.worktreePath,
+                            branch,
+                            cause,
+                          }),
                     ),
                   ),
           recreate: (checkout) =>
@@ -369,10 +374,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
               worktreePath: checkout.worktreePath,
               branch,
             }).pipe(
-              Effect.andThen(isLeftoverFolder(checkout.worktreePath)),
-              Effect.flatMap((leftover) =>
-                leftover ? clearLeftovers(checkout.worktreePath) : Effect.void,
-              ),
+              Effect.andThen(clearIfLeftover(checkout.worktreePath)),
               Effect.andThen(
                 recreateMissingWorktree({
                   cwd: checkout.repositoryPath,
