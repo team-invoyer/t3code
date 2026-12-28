@@ -15,6 +15,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
 import { HarnessStateError } from "../units/jsonState.ts";
@@ -31,6 +32,7 @@ const dependencies = [
   HarnessCards.HarnessCards,
   CouncilStore,
   CredentialsService,
+  TicketCopies,
 ];
 
 export const HarnessToolError = Schema.Union([
@@ -292,6 +294,36 @@ const RecordCouncilReviewTool = Tool.make("record_council_review", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AddRepositoryTool = Tool.make("add_repository", {
+  description:
+    "Take a repository of a project with several into your ticket: makes the ticket's own copy at ./<name> in your folder, on the ticket's branch, cut from the newest commit of the repository's main branch, with .env linked and vendor and node_modules copied. The main folder stays untouched. An existing ticket branch is continued. Read notes in the answer: they say what the copy still needs. Only the ticket's own chat can.",
+  parameters: Schema.Struct({
+    repository: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)).annotate({
+      description: "The repository's name, as your instructions list it.",
+    }),
+    branch_name: Schema.optional(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
+        description:
+          "Another branch for this ticket. Only with its first copy: every copy is on the same branch.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    path: Schema.String,
+    branch: Schema.String,
+    base: Schema.String,
+    notes: Schema.Array(Schema.String),
+  }),
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Take in a repository")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const FillStatus = Schema.Literals([
   "filled",
   "no_match",
@@ -345,5 +377,6 @@ export const HarnessToolkit = Toolkit.make(
   DraftClientTextTool,
   ProposeTaskTool,
   RecordCouncilReviewTool,
+  AddRepositoryTool,
   CredentialsFillTool,
 );

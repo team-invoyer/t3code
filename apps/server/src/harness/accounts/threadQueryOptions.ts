@@ -1,3 +1,4 @@
+import type { Settings } from "@anthropic-ai/claude-agent-sdk";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -6,14 +7,19 @@ import { HarnessGate, HarnessGateError } from "../gate/HarnessGate.ts";
 import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import { withPlanReminder } from "./planReminder.ts";
-import { harnessQueryOptions } from "./queryOptions.ts";
+import {
+  harnessQueryOptions,
+  type HarnessQueryFields,
+  T3_MCP_SERVER,
+  withGitData,
+} from "./queryOptions.ts";
 import type { SessionNeeds } from "./router.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { onQueryPlaced } from "../units/Supervisor.ts";
 
 type ThreadFacts = Pick<
   OrchestrationV2AppThread,
-  "id" | "issues" | "lineage" | "delegatedFrom" | "workflowRun"
+  "id" | "issues" | "lineage" | "delegatedFrom" | "workflowRun" | "branch"
 >;
 
 /** The thread's own Invoyer task code, from its linked Invoyer issue. */
@@ -21,7 +27,7 @@ export const threadTicketCode = (thread: Pick<ThreadFacts, "issues">): string | 
   ticketCodeOf(thread);
 
 /** A ticket's main session: not a unit, subagent, side chat, fork or workflow step. */
-export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues">): boolean =>
+export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues" | "branch">): boolean =>
   thread.lineage.parentThreadId === null &&
   thread.lineage.sideChat !== true &&
   thread.lineage.workflowStep !== true &&
@@ -65,6 +71,21 @@ export const harnessOwnerMessage = Effect.fn("HarnessAccounts.ownerMessage")(fun
   }
 });
 
+/** Unreadable, it counts as none: a project with one repository must start all the same. */
+const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(function* (threadId: string) {
+  const engine = yield* Effect.serviceOption(HarnessEngine);
+  if (Option.isNone(engine)) return null;
+  return yield* engine.value
+    .ticketFolder(threadId)
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Resolver: a chat's ticket folder could not be read", { error }).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
+});
+
 /**
  * Places the thread on an account and applies the Harness launch rules; T3 alone when Harness
  * is off. In Harness mode a missing router refuses the session instead of running it unplaced.
@@ -96,8 +117,30 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
     hostEnvironment,
     login: placement.login,
     mainEmail,
+    ticketFolder: yield* ticketFolderOf(thread.id),
+    branch: thread.branch,
   });
   return pinsPlan(thread) ? withPlanReminder(options) : options;
+});
+
+/** The tool a ticket's chat takes a repository in with, as the CLI names it. */
+export const ADD_REPOSITORY_TOOL = `mcp__${T3_MCP_SERVER}__add_repository`;
+
+/**
+ * What a running chat's settings become once it has taken a repository in: they were made when it
+ * had no copy of it. `null` when there is nothing to give, or when its settings say something of
+ * the sandbox themselves, which this would replace.
+ */
+export const harnessTakenIn = Effect.fn("HarnessAccounts.takenIn")(function* (
+  threadId: string,
+  options: Pick<HarnessQueryFields, "sandbox" | "settings">,
+) {
+  const { settings } = options;
+  if (typeof settings === "string" || settings?.sandbox !== undefined) return null;
+  const folder = yield* ticketFolderOf(threadId);
+  if (folder === null || folder.gitData.length === 0) return null;
+  // The SDK sends the option as this very setting; the two types differ in `undefined` only.
+  return { sandbox: withGitData(options.sandbox, folder.gitData) as Settings["sandbox"] & {} };
 });
 
 /** Whether a thread's live session may take another turn on the account it was started on. */

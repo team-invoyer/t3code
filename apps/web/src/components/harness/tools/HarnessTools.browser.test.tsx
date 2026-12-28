@@ -15,6 +15,7 @@ import { HarnessSourceError, HarnessSourceProvider, type HarnessSource } from ".
 import { mockHarnessSource } from "./mockHarnessSource";
 import { RunPreviewScreen } from "./RunPreviewScreen";
 import { ScheduledScreen } from "./ScheduledScreen";
+import { UnitsBoardScreen } from "./UnitsBoardScreen";
 
 function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
   const source: HarnessSource = { ...mockHarnessSource, ...overrides };
@@ -251,6 +252,31 @@ describe("Resolver tool screens", () => {
     await userEvent.click(page.getByRole("button", { name: "Create in Invoyer" }));
     await vi.waitFor(() => expect(createSubtask).toHaveBeenCalledOnce());
     expect(createSubtask.mock.calls[0]![0]).toMatchObject({ parentCode: "KAS-2" });
+  });
+
+  it("shows a unit's repository beside its branch on the board, and nothing without", async () => {
+    const unit = { branch: "unit/one", note: "x" } as const;
+    const board = () =>
+      Promise.resolve([
+        {
+          ticket: "ACME-7",
+          coordinatorThreadId: "thread-acme",
+          units: [
+            { ...unit, id: "u1", title: "U1", column: "working", repository: "shop-admin" },
+            { ...unit, id: "u2", title: "U2", column: "merged", repository: "shop-site" },
+            { ...unit, id: "u3", title: "U3", column: "done" },
+          ],
+        } as const,
+      ]);
+    await using screen = await render(withSource({ board }, <UnitsBoardScreen />));
+    await expect.element(page.getByText("shop-admin · unit/one")).toBeVisible();
+    await expect.element(page.getByText("shop-site · unit/one")).toBeVisible();
+    const places = [...screen.container.querySelectorAll("p.font-mono")];
+    expect(places.map((place) => place.textContent)).toEqual([
+      "shop-admin · unit/one",
+      "unit/one",
+      "shop-site · unit/one",
+    ]);
   });
 
   it("groups archived sessions by task, and lists those without one after them", async () => {

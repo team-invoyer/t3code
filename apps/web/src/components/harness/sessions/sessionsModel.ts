@@ -70,6 +70,25 @@ export interface ReadyToArchive {
   readonly threads: ReadonlyArray<ScopedThreadRef>;
 }
 
+/** Why some of them stayed, the sessions with the same reason together. */
+export function keptReasons(
+  rows: ReadonlyArray<HarnessReadyToArchive>,
+  kept: ReadonlyMap<string, string>,
+): string {
+  const names = rows.flatMap((row) =>
+    row.threadIds.map((threadId, index) => ({
+      reason: kept.get(threadId),
+      name: `${row.ticket} ${row.units[index]}`,
+    })),
+  );
+  return [...new Set(kept.values())]
+    .map((reason) => {
+      const same = names.filter((entry) => entry.reason === reason).map(({ name }) => name);
+      return `${same.join(", ")}: ${reason}`;
+    })
+    .join(" · ");
+}
+
 export function readyToArchiveRows(
   rows: ReadonlyArray<HarnessReadyToArchive>,
   environmentId: EnvironmentId,

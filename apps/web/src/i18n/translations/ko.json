@@ -9791,6 +9791,7 @@
   "cbcfd72bdce7a462": "Nothing for you",
   "d4c6366b6eee76bc": "Put aside",
   "eb97e7346d9483ce": ["Put aside, ", ["remaining"], " left"],
+  "b7ced384db49504b": "채팅 보관",
   "dc8ef2ee2adfe4b2": "Your next step",
   "9ac6bebc42b426de": "재개",
   "426354e32729bb5a": "지우기",
@@ -22433,6 +22434,16 @@
   "0e88dac7ddf70b5d": "Pass",
   "9ffcada7bdad00d9": "Asking",
   "29150f26a842d812": "Feedback",
+  "65aaf8dd1177d71f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["세션 ", ["all"], "개 중 ", ["count"], "개가 보관되지 않았습니다"],
+        "other": ["세션 ", ["all"], "개 중 ", ["count"], "개가 보관되지 않았습니다"]
+      }
+    ]
+  ],
   "2212f7fe47f2f169": "Testing steps",
   "29575eeb6cfb8126": "Not asked yet",
   "b16730f3bf01ada9": "No complete testing run among this session's latest questions.",
@@ -23829,6 +23840,24 @@
       {
         "one": ["Tried to record ", ["count"], " council review"],
         "other": ["Tried to record ", ["count"], " council reviews"]
+      }
+    ]
+  ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["저장소 ", ["count"], "개를 가져왔습니다"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["저장소 ", ["count"], "개를 가져오려고 했습니다"]
       }
     ]
   ],

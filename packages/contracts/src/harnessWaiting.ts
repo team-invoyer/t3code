@@ -17,6 +17,7 @@ export const HARNESS_WAITING_WS_METHODS = {
   approveSettings: "harnessWaiting.approveSettings",
   gateLog: "harnessWaiting.gateLog",
   items: "harnessWaiting.items",
+  itemsChanged: "harnessWaiting.itemsChanged",
   dismissNotice: "harnessWaiting.dismissNotice",
 } as const;
 
@@ -27,6 +28,7 @@ export const HARNESS_WAITING_RPC_SCOPES = {
   [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.gateLog]: AuthOrchestrationReadScope,
   [HARNESS_WAITING_WS_METHODS.items]: AuthOrchestrationReadScope,
+  [HARNESS_WAITING_WS_METHODS.itemsChanged]: AuthOrchestrationReadScope,
   [HARNESS_WAITING_WS_METHODS.dismissNotice]: AuthAccessWriteScope,
 } as const;
 
@@ -193,6 +195,12 @@ export const HarnessWaitingRpcs = RpcGroup.make(
     payload: Schema.Struct({}),
     success: Schema.Array(HarnessWaitingServerItem),
     error: HarnessWaitingError,
+  }),
+  /** When a notice was put or taken back, in epoch milliseconds: `items` is read again then. */
+  Rpc.make(HARNESS_WAITING_WS_METHODS.itemsChanged, {
+    payload: Schema.Struct({}),
+    success: Schema.Number,
+    stream: true,
   }),
   /** The owner read a notice: it leaves the list. */
   Rpc.make(HARNESS_WAITING_WS_METHODS.dismissNotice, {

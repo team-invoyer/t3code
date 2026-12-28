@@ -137,9 +137,7 @@ function BoardColumn(props: {
               className="flex flex-col gap-0.5 rounded-harness-card bg-muted p-2.5"
             >
               <p className="text-harness-nav text-label-secondary">{unit.title}</p>
-              {unit.branch ? (
-                <p className="font-mono text-2xs leading-3.5 text-label-tertiary">{unit.branch}</p>
-              ) : null}
+              <UnitPlace unit={unit} />
             </div>
           ) : (
             <div
@@ -150,9 +148,7 @@ function BoardColumn(props: {
               )}
             >
               <p className="text-harness-nav font-medium text-label-primary">{unit.title}</p>
-              {unit.branch ? (
-                <p className="font-mono text-2xs leading-3.5 text-label-tertiary">{unit.branch}</p>
-              ) : null}
+              <UnitPlace unit={unit} />
               <p
                 className={cn(
                   "text-xs",
@@ -171,5 +167,13 @@ function BoardColumn(props: {
         )
       )}
     </div>
+  );
+}
+
+/** The repository, where the project has several, and the branch. */
+function UnitPlace({ unit }: { readonly unit: HarnessBoardUnit }) {
+  const place = [unit.repository, unit.branch].filter(Boolean).join(" · ");
+  return place === "" ? null : (
+    <p className="font-mono text-2xs leading-3.5 text-label-tertiary">{place}</p>
   );
 }

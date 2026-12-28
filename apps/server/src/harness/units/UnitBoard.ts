@@ -48,6 +48,8 @@ const UnitSchema = Schema.Struct({
   launchPending: Schema.optionalKey(Schema.Boolean),
   /** Works in its own worktree: it runs beside the others and holds no folder. */
   worktree: Schema.optionalKey(Schema.Boolean),
+  /** The repository its folder is a copy of, in a project with several. */
+  repository: Schema.optionalKey(Schema.String),
   /** Questions the owner already answered; a later report repeating one does not ask again. */
   answered: Schema.optionalKey(Schema.Array(Schema.String)),
 });
@@ -66,12 +68,14 @@ type State = typeof StateSchema.Type;
 export interface UnitRequest extends QueuedUnit {
   readonly branch: string | null;
   readonly worktree?: boolean;
+  readonly repository?: string;
 }
 
 export interface BoardUnit {
   readonly id: string;
   readonly title: string;
   readonly branch: string | null;
+  readonly repository?: string;
   readonly column: Column;
   readonly note: string;
   /** Its questions still open for the owner. */
@@ -380,6 +384,7 @@ const make = Effect.gen(function* () {
             id: unit.id,
             title: unit.title,
             branch: unit.branch,
+            ...(unit.repository === undefined ? {} : { repository: unit.repository }),
             parked: unit.parked,
             ...column({
               working: unit.state === "working",

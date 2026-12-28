@@ -1,10 +1,12 @@
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -57,15 +59,22 @@ const workingChatsSignal = Atom.make((get) =>
     .join(),
 ).pipe(Atom.withLabel("environment-data:harness-waiting:working-chats-signal"));
 
-const itemsSignal = Atom.make((get) => `${get(itemsRevision)} ${get(workingChatsSignal)}`).pipe(
-  Atom.withLabel("environment-data:harness-waiting:items-signal"),
-);
+const noticesChanged = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:harness-waiting:items-changed",
+  tag: HARNESS_WAITING_WS_METHODS.itemsChanged,
+});
+
+const itemsSignal = (environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const changedAt = AsyncResult.value(get(noticesChanged({ environmentId, input: {} })));
+    return `${get(itemsRevision)} ${Option.getOrElse(changedAt, () => 0)} ${get(workingChatsSignal)}`;
+  }).pipe(Atom.withLabel("environment-data:harness-waiting:items-signal"));
 
 const itemsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-waiting:items",
   tag: HARNESS_WAITING_WS_METHODS.items,
   staleTimeMs: 15_000,
-  refreshTrigger: () => itemsSignal,
+  refreshTrigger: ({ environmentId }) => itemsSignal(environmentId),
 });
 
 /** Fetches every Waiting items list again, e.g. once the Invoyer token changed. */

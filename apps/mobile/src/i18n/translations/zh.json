@@ -12810,6 +12810,24 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已引入 ", ["count"], " 个仓库"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试引入 ", ["count"], " 个仓库"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

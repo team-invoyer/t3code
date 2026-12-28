@@ -206,6 +206,7 @@ export const recordingEngine = (
         log.push(`withdraw ${topic}`);
         cuts.touch();
       }),
+    ticketFolder: () => Effect.succeed(null),
     projectFolder: (id) =>
       Effect.sync(() => {
         return id === 10 ? "/work/brc" : null;

@@ -14,7 +14,9 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
@@ -195,6 +197,24 @@ describe("Waiting on you handlers", () => {
       assert.strictEqual((yield* notices.list()).length, 1);
       yield* (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.dismissNotice]({ id: "n1" });
       assert.deepStrictEqual(yield* notices.list(), []);
+    }),
+  );
+
+  it.effect("tells a client at once that a notice was put or taken back", () =>
+    Effect.gen(function* () {
+      const { notices, handlers } = yield* setup({ fail: false });
+      const changed = (yield* handlers(READER))[HARNESS_WAITING_WS_METHODS.itemsChanged]();
+      const heard = yield* Queue.unbounded<number>();
+      yield* changed.pipe(
+        Stream.runForEach((at) => Queue.offer(heard, at)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* notices.put({ topic: "n1", title: "Stays", body: "Why", threadId: null });
+      const put = yield* Queue.take(heard);
+      yield* TestClock.adjust("1 second");
+      yield* notices.withdraw("n1");
+      // A client asks again when the value differs from the one before.
+      assert.notStrictEqual(yield* Queue.take(heard), put);
     }),
   );
 

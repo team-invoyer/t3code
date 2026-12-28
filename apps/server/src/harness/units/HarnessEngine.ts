@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import type { CopyGitData } from "../repositories/gitData.ts";
 import type { CutReason, CutRun } from "./CutRuns.ts";
 
 // The T3 side of the Harness supervisor: what it asks the engine to do. The coordinator
@@ -40,6 +41,18 @@ export interface WaitingItem {
   readonly threadId: string | null;
   /** Puts the chat's name behind the title: its caller knows only the thread's id. */
   readonly nameChat?: boolean;
+}
+
+/** A folder with a ticket's copies, in a project with several repositories. */
+export interface TicketFolder {
+  /** The project's folder: a repository's main folder is `<projectFolder>/<name>`. */
+  readonly projectFolder: string;
+  /** Every repository of the project, by name. */
+  readonly repositories: ReadonlyArray<string>;
+  /** The copies made for this sub-session alone, at `./<name>`; none in its coordinator's folder. */
+  readonly ownCopies: ReadonlyArray<string>;
+  /** Of each copy in the folder: what git writes for it lies in its main repository. */
+  readonly gitData: ReadonlyArray<CopyGitData>;
 }
 
 /**
@@ -113,6 +126,11 @@ export class HarnessEngine extends Context.Service<
     readonly lastFailedRun: (threadId: string) => Run<string | null>;
     /** The run waits no longer: unless it goes on, its coordinator hears how it ended. */
     readonly releaseCut: (cut: CutRun) => Run;
+    /**
+     * What a chat in a ticket folder is told about it; null for a chat that works in the project's
+     * folder, and in every project without several repositories.
+     */
+    readonly ticketFolder: (threadId: string) => Run<TicketFolder | null>;
     /** The local folder linked to an Invoyer project, if any. */
     readonly projectFolder: (invoyerProjectId: number) => Run<string | null>;
   }

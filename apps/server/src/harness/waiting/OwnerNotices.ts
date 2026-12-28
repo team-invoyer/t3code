@@ -47,7 +47,7 @@ export const noticeAnswered = (
 export class OwnerNotices extends Context.Service<
   OwnerNotices,
   {
-    /** Stored once this succeeds; it shows on the next Waiting read. */
+    /** Stored once this succeeds; open clients then read their Waiting items again. */
     readonly put: (item: WaitingItem) => Effect.Effect<void, HarnessStateError>;
     /** Harness took it back: the wait it described is over. */
     readonly withdraw: (topic: string) => Effect.Effect<void, HarnessStateError>;

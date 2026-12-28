@@ -13985,6 +13985,28 @@
       }
     ]
   ],
+  "cb5d23637d3602dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dépôt ajouté"],
+        "many": [["count"], " de dépôts ajoutés"],
+        "other": [["count"], " dépôts ajoutés"]
+      }
+    ]
+  ],
+  "9efbb7bf4a9ca682": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’ajout de ", ["count"], " dépôt"],
+        "many": ["Tentative d’ajout de ", ["count"], " de dépôts"],
+        "other": ["Tentative d’ajout de ", ["count"], " dépôts"]
+      }
+    ]
+  ],
   "d71c38a8af1e7406": ["Filled ", ["item"], " into ", ["origin"]],
   "87e01251e50bd60a": [
     [

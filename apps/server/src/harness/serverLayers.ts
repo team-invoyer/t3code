@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as AccountLogins from "./accounts/AccountLogins.ts";
 import { AccountRouter } from "./accounts/AccountRouter.ts";
 import * as Keychain from "./accounts/keychain.ts";
@@ -21,11 +22,16 @@ import * as ChromeMirror from "./chrome/ChromeMirror.ts";
 import * as CredentialsService from "./credentials/CredentialsService.ts";
 import * as ExtensionBridge from "./credentials/extensionBridge.ts";
 import * as HarnessGate from "./gate/HarnessGate.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as CopySetup from "./repositories/copySetup.ts";
+import * as TicketCopies from "./repositories/TicketCopies.ts";
 import { loadPushConfig } from "./push/config.ts";
 import * as PushEvents from "./push/events.ts";
 import * as HarnessPush from "./push/HarnessPush.ts";
 import * as PushTransport from "./push/transport.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
+import * as ProjectRepositories from "./projects/ProjectRepositories.ts";
 import * as ProjectWorkspacesLive from "./projects/workspacesLive.ts";
 import * as HarnessRuns from "./runs/HarnessRuns.ts";
 import * as NightQueue from "./scheduled/NightQueue.ts";
@@ -265,6 +271,9 @@ const layerEnginePort = Layer.effectContext(
       releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
         return yield* (yield* engine).releaseCut(cut);
       }),
+      ticketFolder: Effect.fn("HarnessEngine.ticketFolder")(function* (threadId) {
+        return yield* (yield* engine).ticketFolder(threadId);
+      }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);
       }),
@@ -283,6 +292,8 @@ export const layerSupervision = Supervisor.layer.pipe(
   Layer.provideMerge(layerEnginePort),
   Layer.merge(HarnessGate.layer),
   Layer.merge(SealCheck.layer),
+  // T3's launch reads it, below the runtime.
+  Layer.merge(CopySetup.layer.pipe(Layer.provide(ProcessRunner.layer))),
   // The Keychain ledger is the installed server's: a dev server's settle would drop its seals.
   Layer.provideMerge(
     Layer.unwrap(
@@ -314,4 +325,11 @@ export const layerRuntime = Layer.mergeAll(
   PushEvents.layer,
   NextSteps.layer,
   AccountLogins.layer,
-).pipe(Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))));
+  TicketCopies.layerTidyArchived,
+).pipe(
+  Layer.provideMerge(
+    TicketCopies.layer.pipe(Layer.provide(Layer.merge(ProcessRunner.layer, ProjectionStore.layer))),
+  ),
+  Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
+  Layer.provideMerge(ProjectRepositories.layer.pipe(Layer.provide(TaskFolderStore.layer))),
+);

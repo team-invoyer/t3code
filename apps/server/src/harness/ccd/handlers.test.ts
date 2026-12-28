@@ -31,6 +31,8 @@ import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { ProjectRepositories, ProjectRepositoriesError } from "../projects/ProjectRepositories.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
@@ -44,6 +46,8 @@ const CHILD_B = ThreadId.make("thread-child-b");
 const STRANGER = ThreadId.make("thread-stranger");
 const ASKING = ThreadId.make("thread-child-asking");
 const IN_MY_FOLDER = ThreadId.make("thread-child-in-my-folder");
+const NO_BRANCH = ThreadId.make("thread-no-branch");
+const CHILD_NO_BRANCH = ThreadId.make("thread-child-no-branch");
 
 const shell = (
   id: ThreadId,
@@ -89,6 +93,12 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
   }),
   [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/INVR-595-2-u1" }),
   [STRANGER]: shell(STRANGER),
+  [NO_BRANCH]: shell(NO_BRANCH, { code: "INVR-595" }),
+  [CHILD_NO_BRANCH]: shell(CHILD_NO_BRANCH, {
+    parent: NO_BRANCH,
+    working: false,
+    worktreePath: "/wt/d",
+  }),
   [ASKING]: shell(ASKING, { parent: COORD, working: false, asking: true, worktreePath: "/wt/c" }),
   [IN_MY_FOLDER]: shell(IN_MY_FOLDER, {
     parent: COORD,
@@ -98,6 +108,7 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
 };
 const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = {
   [COORD]: [CHILD_A, CHILD_B, ASKING, IN_MY_FOLDER],
+  [NO_BRANCH]: [CHILD_NO_BRANCH],
 };
 
 const scopeFor = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
@@ -117,10 +128,18 @@ interface Seen {
   readonly delegated: Array<{
     readonly input: OrchestratorMcpDelegateTaskInput;
     readonly worktree:
-      | { readonly branch?: string | undefined; readonly baseRef?: string | undefined }
+      | {
+          readonly branch?: string | undefined;
+          readonly baseRef?: string | undefined;
+          readonly repository?:
+            | { readonly name: string; readonly path: string; readonly copy: string }
+            | undefined;
+        }
       | undefined;
   }>;
   readonly sent: Array<{ readonly threadId: string; readonly message: string }>;
+  /** Chats whose folder archive_session said it tidies itself, and before which command. */
+  readonly claimed: Array<string>;
   readonly dispatched: Array<{ readonly type: string; readonly threadId?: string }>;
   readonly git: Array<string>;
   readonly removed: Array<string>;
@@ -132,8 +151,21 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly merged: boolean;
   /** What `rev-parse --abbrev-ref HEAD` prints in the coordinator's folder. */
   readonly head?: string;
+  /** A project with several repositories, `api` and `web`: the ticket's copies, null in no folder. */
+  readonly several?: ReadonlyArray<string> | null;
+  /** Why a session's ticket folder stays; it goes when not given. */
+  readonly kept?: ReadonlyArray<string>;
 }) {
-  const seen: Seen = { delegated: [], sent: [], dispatched: [], git: [], removed: [], board: [] };
+  const repository = (name: string) => ({ name, folder: `/repo/${name}` });
+  const seen: Seen = {
+    delegated: [],
+    sent: [],
+    dispatched: [],
+    git: [],
+    removed: [],
+    board: [],
+    claimed: [],
+  };
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
@@ -227,6 +259,36 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
       orchestrator,
       gitLayer,
       Layer.succeed(HarnessEngine, engine.engine),
+      Layer.succeed(ProjectRepositories, {
+        several: () => Effect.succeed(git.several !== undefined),
+        resolve: (_projectId: ProjectId, named: string) => {
+          const name = named.split("/").at(-1)!;
+          return name === "api" || name === "web"
+            ? Effect.succeed(repository(name))
+            : Effect.fail(
+                new ProjectRepositoriesError({ detail: `"${named}" is not here: api, web.` }),
+              );
+        },
+      } as unknown as ProjectRepositories["Service"]),
+      Layer.succeed(TicketCopies, {
+        archiving: <A, E>(threadId: ThreadId, archive: Effect.Effect<A, E>) =>
+          Effect.suspend(() => {
+            seen.claimed.push(`${threadId} before ${seen.dispatched.length + 1}`);
+            return archive;
+          }),
+        list: () =>
+          Effect.succeed(
+            git.several?.map((name) => ({ repository: repository(name), path: `/t/${name}` })) ??
+              null,
+          ),
+        tidy: (threadId: ThreadId) =>
+          Effect.sync(() => {
+            seen.removed.push(`folder of ${threadId}`);
+            return git.kept === undefined
+              ? { removed: true, reasons: [] }
+              : { removed: false, reasons: git.kept };
+          }),
+      } as unknown as TicketCopies["Service"]),
       Layer.succeed(
         ProjectService.ProjectService,
         ProjectService.ProjectService.of({
@@ -367,6 +429,133 @@ describe("ccd_session", () => {
     }),
   );
 
+  it.effect("start_session refuses an own copy it can't place, before anything starts", () =>
+    Effect.gen(function* () {
+      const inFolder = { status: "", merged: true, several: ["api"] };
+      const NAME_IT =
+        "This project has several repositories. Name the one the session works on with cwd, one of: api.";
+      for (const [git, params, sentence] of [
+        [inFolder, {}, NAME_IT],
+        [inFolder, { cwd: "apii" }, '"apii" is not here: api, web.'],
+        [
+          inFolder,
+          { cwd: "web" },
+          "This ticket has no copy of web yet. Call add_repository first.",
+        ],
+        [
+          { ...inFolder, several: [] },
+          {},
+          "This ticket has no copy of a repository yet. Call add_repository first.",
+        ],
+        [
+          inFolder,
+          { cwd: "api", source_branch: "feature/typo" },
+          "source_branch feature/typo does not exist in api.",
+        ],
+        [
+          inFolder,
+          { cwd: "api", branch_name: "feature/INVR-595-2" },
+          "Branch feature/INVR-595-2 already exists. Name a new branch, or leave branch_name out.",
+        ],
+        ...[{}, { cwd: "api" }].map(
+          (params) =>
+            [
+              { ...inFolder, several: null },
+              params,
+              "This chat works in the project's main folder, so it can't have copies. Archive it and start INVR-595 again.",
+            ] as const,
+        ),
+      ] as const) {
+        const { call, seen } = yield* makeCcd(git);
+        const result = yield* call("session", "start_session", { prompt: "x", ...params });
+        assert.strictEqual(refusal(result), sentence);
+        assert.deepStrictEqual(seen.delegated, []);
+      }
+    }),
+  );
+
+  it.effect("start_session's own copy is cut from the ticket's branch or the one it names", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true, several: ["api", "web"] });
+      const repository = { name: "api", path: "/repo/api", copy: "/t/api" };
+      for (const cwd of ["api", "/t/api"]) {
+        yield* call("session", "start_session", { prompt: "x", cwd, branch_name: "unit/one" });
+      }
+      assert.deepStrictEqual(
+        seen.delegated.map(({ worktree }) => worktree),
+        Array.from({ length: 2 }, () => ({
+          branch: "unit/one",
+          baseRef: "feature/INVR-595-2",
+          repository,
+        })),
+      );
+      // Names are checked where the copy is, and the task itself stays as it was written.
+      assert.include(seen.git, "/t/api check-ref-format --branch unit/one");
+      assert.isFalse(seen.git.some((line) => line.startsWith("/repo ")));
+      assert.strictEqual(seen.delegated[0]?.input.task, "x");
+    }),
+  );
+
+  it.effect("a coordinator without a branch has to name the one to cut from", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true, several: ["api"] });
+      const start = (params: object) =>
+        call("session", "start_session", { prompt: "x", cwd: "api", ...params }, NO_BRANCH);
+      assert.strictEqual(
+        refusal(yield* start({})),
+        "Your chat has no branch to cut from. Name one with source_branch.",
+      );
+      yield* start({ source_branch: "feature/INVR-595-2" });
+      assert.lengthOf(seen.delegated, 1);
+    }),
+  );
+
+  it.effect("a session that shares the folder needs no cwd, and is told of the one it gets", () =>
+    Effect.gen(function* () {
+      const shared = { prompt: "Read only.", use_worktree: false };
+      const inFolder = yield* makeCcd({ status: "", merged: true, several: ["api"] });
+      yield* inFolder.call("session", "start_session", shared);
+      yield* inFolder.call("session", "start_session", { ...shared, cwd: "api" });
+      yield* inFolder.call("session", "start_session", { ...shared, cwd: "web" });
+      assert.deepStrictEqual(
+        inFolder.seen.delegated.map(({ input, worktree }) => [
+          input.task,
+          input.isolation,
+          worktree,
+        ]),
+        [
+          ["Read only.", "shared", {}],
+          ["Work on api, in /t/api.\n\nRead only.", "shared", {}],
+          ["Look at web, in /repo/web: read it, never change it.\n\nRead only.", "shared", {}],
+        ],
+      );
+      assert.strictEqual(
+        refusal(yield* inFolder.call("session", "start_session", { ...shared, cwd: "apii" })),
+        '"apii" is not here: api, web.',
+      );
+    }),
+  );
+
+  it.effect("with one repository cwd may name the project itself and nothing else", () =>
+    Effect.gen(function* () {
+      const { call, seen } = yield* makeCcd({ status: "", merged: true });
+      for (const cwd of [".", "/repo", "/repo/", "repo"]) {
+        yield* call("session", "start_session", { prompt: "x", cwd });
+      }
+      assert.deepStrictEqual(
+        seen.delegated.map(({ worktree }) => worktree),
+        Array.from({ length: 4 }, () => ({ branch: undefined, baseRef: undefined })),
+      );
+      for (const cwd of ["/elsewhere", "src", "/repo/src"]) {
+        assert.strictEqual(
+          refusal(yield* call("session", "start_session", { prompt: "x", cwd })),
+          "Resolver starts sessions only in this project on this computer; cwd is not supported. Leave it out.",
+        );
+      }
+      assert.lengthOf(seen.delegated, 4);
+    }),
+  );
+
   it.effect("PushNotification notifies the owner as the session's words", () =>
     Effect.gen(function* () {
       const { call, engine } = yield* makeCcd({ status: "", merged: true });
@@ -445,15 +634,74 @@ describe("ccd_session_mgmt", () => {
         [{ type: "thread.archive", threadId: CHILD_A }],
       );
       assert.deepStrictEqual(seen.removed, ["/wt/a"]);
+      // The coordinator reads the result here: the watch of the archive leaves this chat alone.
+      assert.deepStrictEqual(seen.claimed, [`${CHILD_A} before 1`]);
       // The coordinator's branch is read from git in its folder, not from its stale shell.
       assert.include(seen.git, "/repo rev-parse --abbrev-ref HEAD");
-      assert.include(seen.git, "/wt/a status --porcelain --ignored");
+      assert.include(
+        seen.git,
+        "/wt/a status --porcelain --untracked-files=normal --ignored=matching",
+      );
       assert.include(
         seen.git,
         "/wt/a merge-base --is-ancestor HEAD refs/heads/feature/INVR-595-2-renamed",
       );
       assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
       assert.isFalse(seen.git.some((line) => line.includes("branch -d") || line.includes("-D")));
+    }),
+  );
+
+  it.effect("archive_session lets tool caches go with a worktree, and no other dotfile", () =>
+    Effect.gen(function* () {
+      const caches = "!! .phpunit.result.cache\n!! packages/a/.playwright-mcp/\n";
+      for (const [status, worktree] of [
+        [caches, "removed"],
+        [`${caches}!! .env.testing\n`, "kept"],
+      ] as const) {
+        const { call } = yield* makeCcd({ status, merged: true });
+        const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
+        assert.strictEqual(result.worktree, worktree);
+        if (worktree === "kept") {
+          assert.strictEqual(
+            result.note,
+            "Its worktree at /wt/a was kept: ignored files: .env.testing.",
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("archive_session tidies the whole folder of a session with a ticket's copy", () =>
+    Effect.gen(function* () {
+      const several = { status: " M ignored here\n", merged: false, several: ["api"] };
+      for (const [git, worktree, note] of [
+        [several, "removed", "Its worktree was removed; its branch feature/INVR-595-2-u2 is kept."],
+        [
+          { ...several, kept: ["api has changes that are not committed", "it has files"] },
+          "kept",
+          "Its folder at /wt/a was kept: api has changes that are not committed; it has files.",
+        ],
+        [
+          { ...several, kept: [] },
+          "kept",
+          "Its folder at /wt/a was kept: another chat works in it, or it is gone already.",
+        ],
+      ] as const) {
+        const { call, seen } = yield* makeCcd(git);
+        const result = yield* call("mgmt", "archive_session", { session_id: CHILD_A });
+        assert.deepStrictEqual([result.worktree, result.note], [worktree, note]);
+        assert.isTrue(result.archived);
+        assert.deepStrictEqual(seen.removed, [`folder of ${CHILD_A}`]);
+        assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
+      }
+      const { call } = yield* makeCcd(several);
+      const unnamed = yield* call(
+        "mgmt",
+        "archive_session",
+        { session_id: CHILD_NO_BRANCH },
+        NO_BRANCH,
+      );
+      assert.strictEqual(unnamed.note, "Its worktree was removed.");
     }),
   );
 
@@ -597,6 +845,105 @@ describe("disposeWorktree", () => {
       assert.strictEqual((yield* dispose()).worktree, "removed");
       assert.isFalse(NodeFS.existsSync(worktree));
       assert.include(git(repo, "branch", "--list", "unit"), "unit");
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }),
+  );
+
+  it.effect("on a real repository: an own .env keeps the worktree wherever it lies", () =>
+    Effect.gen(function* () {
+      const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ccd-")));
+      const repo = NodePath.join(root, "repo");
+      const worktree = NodePath.join(root, "wt");
+      NodeFS.mkdirSync(repo);
+      const as = ["-c", "user.email=t@t", "-c", "user.name=t"];
+      git(repo, "init", "-q", "-b", "main");
+      NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), ".env\n/vendor\n");
+      git(repo, "add", ".gitignore");
+      git(repo, ...as, "commit", "-q", "-m", "a");
+      git(repo, "worktree", "add", "-q", "-b", "unit", worktree);
+      let broken: GitCommandError | null = null;
+      const removed: Array<string> = [];
+      const dispose = CcdHandlers.disposeWorktree({
+        run: (cwd, args) =>
+          Effect.suspend(() => {
+            if (broken !== null) return Effect.fail(broken);
+            const result = NodeChildProcess.spawnSync("git", args, { cwd, encoding: "utf8" });
+            return Effect.succeed({ exitCode: result.status ?? 1, stdout: result.stdout });
+          }),
+        remove: (_cwd, path) => Effect.sync(() => void removed.push(path)),
+        worktreePath: worktree,
+        branch: "unit",
+        parentBranch: "main",
+      });
+      const write = (file: string) => {
+        NodeFS.mkdirSync(NodePath.dirname(NodePath.join(worktree, file)), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(worktree, file), "x");
+      };
+      // Build output is never a reason, whatever lies in it.
+      write("vendor/package/.env");
+      // In a folder that holds only ignored files; in the root; and with untracked files hidden.
+      for (const [file, setting] of [
+        ["docker/local/.env", "normal"],
+        [".env", "normal"],
+        [".env", "no"],
+      ] as const) {
+        write(file);
+        git(repo, "config", "status.showUntrackedFiles", setting);
+        const { worktree: became, note } = yield* dispose;
+        assert.deepStrictEqual(
+          [became, note],
+          ["kept", `Its worktree at ${worktree} was kept: ignored files: ${file}.`],
+        );
+        NodeFS.rmSync(NodePath.join(worktree, file));
+      }
+      // Claude Code's sandbox makes this in every repository an agent writes in, also where a rule
+      // names the whole folder. An own file beside it still keeps the worktree.
+      const rules = NodePath.join(repo, ".git", "info", "exclude");
+      const local = ".claude/settings.local.json";
+      NodeFS.mkdirSync(NodePath.join(worktree, ".claude", ".cc-writes"), { recursive: true });
+      for (const [rule, named] of [
+        [`**/.claude/.cc-writes/\n${local}\n`, local],
+        [".claude/\n", ".claude"],
+      ] as const) {
+        NodeFS.writeFileSync(rules, rule);
+        write(local);
+        assert.strictEqual(
+          (yield* dispose).note,
+          `Its worktree at ${worktree} was kept: ignored files: ${named}.`,
+        );
+        NodeFS.rmSync(NodePath.join(worktree, local));
+        assert.strictEqual((yield* dispose).worktree, "removed");
+        assert.deepStrictEqual(removed.splice(0), [worktree]);
+      }
+      // Every reason is said, the commits that would be lost first.
+      write("b.txt");
+      git(worktree, "add", "b.txt");
+      git(worktree, ...as, "commit", "-q", "-m", "b");
+      write("draft.txt");
+      write(".env");
+      assert.strictEqual(
+        (yield* dispose).note,
+        `What its worktree at ${worktree} has checked out is not merged into main, so it was kept. ` +
+          `Its worktree at ${worktree} has changes that are not committed, so it was kept. ` +
+          `Its worktree at ${worktree} was kept: ignored files: .env.`,
+      );
+      for (const file of ["draft.txt", ".env"]) NodeFS.rmSync(NodePath.join(worktree, file));
+      git(repo, "merge", "-q", "--ff-only", "unit");
+      // An answer git's driver cut off or gave up on never lets a worktree go.
+      broken = new GitCommandError({
+        operation: "t",
+        command: "git",
+        cwd: worktree,
+        detail: "Git output exceeded 1000000 bytes and was truncated.",
+      });
+      assert.strictEqual(
+        (yield* dispose).note,
+        `Its worktree at ${worktree} could not be read, so it was kept.`,
+      );
+      assert.deepStrictEqual(removed, []);
+      broken = null;
+      assert.strictEqual((yield* dispose).worktree, "removed");
+      assert.deepStrictEqual(removed, [worktree]);
       NodeFS.rmSync(root, { recursive: true, force: true });
     }),
   );

@@ -4,6 +4,8 @@ import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadEr
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import {
   AccountRouter,
@@ -11,6 +13,7 @@ import {
   MAIN_ACCOUNT_ID,
 } from "../src/harness/accounts/AccountRouter.ts";
 import { ProjectFolders } from "../src/harness/projects/ProjectFolders.ts";
+import { ProjectRepositories } from "../src/harness/projects/ProjectRepositories.ts";
 import { make as makeEngine } from "../src/harness/units/engineLive.ts";
 import { HarnessEngine } from "../src/harness/units/HarnessEngine.ts";
 import { HarnessSupervisor } from "../src/harness/units/Supervisor.ts";
@@ -27,6 +30,8 @@ import { ThreadLaunchService } from "../src/orchestration-v2/ThreadLaunchService
 import { ThreadManagementService } from "../src/orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../src/project/ProjectService.ts";
 import { ServerSettingsService } from "../src/serverSettings.ts";
+import { ThreadWorktreeRestore } from "../src/workspace/restoreMissingWorktree.ts";
+import { TaskFolders } from "../src/workspace/TaskFolders.ts";
 import { StepFailed } from "../testkit/story/Report.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
@@ -498,6 +503,11 @@ describe("Regressions: sub-sessions cut off by a usage limit or an outage", () =
           Effect.provideService(ProjectService, {} as never),
           Effect.provideService(ServerSettingsService, {} as never),
           Effect.provideService(ProjectFolders, {} as never),
+          Effect.provideService(ProjectRepositories, {} as never),
+          Effect.provideService(TaskFolders, {} as never),
+          Effect.provideService(ThreadWorktreeRestore, {} as never),
+          Effect.provideService(FileSystem.FileSystem, {} as never),
+          Effect.provideService(Path.Path, {} as never),
           Effect.provideService(OwnerNotices, {} as never),
         ),
       ),
