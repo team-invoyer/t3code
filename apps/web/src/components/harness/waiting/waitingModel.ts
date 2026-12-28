@@ -29,7 +29,6 @@ export type WaitingIcon =
 export type WaitingAction =
   | { readonly type: "thread"; readonly label: string; readonly thread: ScopedThreadRef }
   | { readonly type: "route"; readonly label: string; readonly to: string }
-  | { readonly type: "book"; readonly label: string; readonly card: HarnessOwnerCard }
   | { readonly type: "card"; readonly label: string; readonly card: HarnessOwnerCard }
   | { readonly type: "settings"; readonly label: string; readonly card: HarnessSettingsCard }
   /** Dismisses an owner notice. */

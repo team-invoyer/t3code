@@ -26,7 +26,9 @@ import {
 import { HARNESS_TOOLS_WS_METHODS } from "@t3tools/contracts/harnessTools";
 import {
   HARNESS_WAITING_WS_METHODS,
+  type HarnessOwnerCard,
   type HarnessSettingsCard,
+  HarnessWaitingError,
   type HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
 import {
@@ -58,6 +60,7 @@ import { openCommandPalette } from "~/commandPaletteBus";
 import { refreshProjects } from "~/components/harness/HarnessDataProviders";
 import { refreshTicketsToday } from "~/components/harness/tickets/ticketsQuery";
 import { refreshWaitingItems } from "~/components/harness/waiting/harnessWaitingData";
+import { toastManager } from "~/components/ui/toast";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -678,6 +681,58 @@ it.each([
     await vi.waitFor(() => expect(row()).toBeNull());
   },
 );
+
+// Before the tests that open Waiting on you without answering its cards: their read stays pending.
+it("a refused card action says why, and a booking that works shows no error", async () => {
+  using _environment = installFakeEnvironment([]);
+  using _styles = await appStyles();
+  using toast = vi.spyOn(toastManager, "add");
+  const entry = (id: string): HarnessOwnerCard => ({
+    id,
+    threadId: "thread-1",
+    ticketCode: "KAS-042",
+    createdAt: "2026-12-28T09:00:00.000Z",
+    unconfirmedAt: null,
+    proposal: { kind: "timeEntry", hours: 1.5, description: id, chain: null, runningTotal: null },
+    seen: `seen-${id}`,
+  });
+  const gone = "The card is gone: it was decided already, or a newer one took its place.";
+  let cards = [entry("works"), entry("gone"), entry("gone too")];
+  using _cards = answerRpc(HARNESS_WAITING_WS_METHODS.cards, () => Effect.succeed(cards));
+  using _act = answerRpc(
+    HARNESS_WAITING_WS_METHODS.actOnCard,
+    ({ id }: { readonly id: string }) => {
+      cards = cards.filter((card) => card.id !== id);
+      return id === "works"
+        ? Effect.succeed({ outcome: "confirmed", message: "Booked.", code: "KAS-042" })
+        : Effect.fail(
+            new HarnessWaitingError({ operation: "actOnCard", reason: "not-found", detail: gone }),
+          );
+    },
+  );
+  await using screen = await openApp("/waiting");
+  const row = (id: string) =>
+    screen.container.querySelector(`[data-harness-waiting-item="card:${id}"]`);
+  // By name: a toast is a dialog too.
+  const dialog = page.getByRole("dialog", { name: "Time entry on KAS-042" });
+  const decide = async (id: string, button: string) => {
+    await vi.waitFor(() => expect(row(id)).not.toBeNull());
+    await userEvent.click(row(id)!.querySelector("button")!);
+    await userEvent.click(dialog.getByRole("button", { name: button }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(row(id)).toBeNull());
+  };
+  await decide("works", "Book 1.5h");
+  expect(toast).not.toHaveBeenCalled();
+
+  await decide("gone", "Book 1.5h");
+  await expect.element(page.getByText(gone)).toBeVisible();
+  await decide("gone too", "Dismiss");
+  expect(toast.mock.calls).toEqual([
+    [{ type: "error", title: gone }],
+    [{ type: "error", title: gone }],
+  ]);
+});
 
 it("counts and lists settings that hold a session as soon as it is held, and no longer once approved", async () => {
   const session = {
