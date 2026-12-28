@@ -30,7 +30,11 @@ import {
 } from "../../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
-import { type ProjectRepository, ProjectRepositories } from "../projects/ProjectRepositories.ts";
+import {
+  LOCAL_MAIN_BRANCHES,
+  type ProjectRepository,
+  ProjectRepositories,
+} from "../projects/ProjectRepositories.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { prepareCopy } from "./copySetup.ts";
@@ -238,6 +242,32 @@ const make = Effect.gen(function* () {
     return null;
   });
 
+  /** What the owner can do about it: an agent removes no worktree and switches no main folder. */
+  const openElsewhere = Effect.fn("TicketCopies.openElsewhere")(function* (input: {
+    readonly open: string;
+    readonly branch: string;
+    readonly repository: ProjectRepository;
+    readonly folder: TaskFolder;
+    /** Without a copy yet the ticket can still take another branch. */
+    readonly first: boolean;
+  }) {
+    const { open, branch, repository } = input;
+    const real = (target: string) =>
+      fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
+    const at = yield* real(open);
+    if (isWithinRoot(path, at, yield* real(input.folder.root))) {
+      return yield* refuse(
+        `An earlier attempt left an unfinished copy of ${repository.name} at ${open}. Ask the owner to remove it.`,
+      );
+    }
+    const orElse = input.first ? ", or pass another branch_name." : ".";
+    return yield* refuse(
+      at === (yield* real(repository.folder))
+        ? `The branch ${branch} of ${repository.name} is checked out in its main folder, ${open}. Ask the owner to switch that folder to another branch${orElse}`
+        : `The branch ${branch} of ${repository.name} is open in ${open}. Ask the owner whether that copy can go${orElse}`,
+    );
+  });
+
   /** The copy `add` answers for, made unless the ticket has it. Under the folder's lock. */
   const take = Effect.fn("TicketCopies.take")(function* (input: {
     readonly threadId: ThreadId;
@@ -266,18 +296,45 @@ const make = Effect.gen(function* () {
     }
     const known = copies.find((copy) => copy.repository.folder === repository.folder);
     const present = known !== undefined && (yield* exists(path.join(known.path, ".git")));
+    const asked = yield* Effect.all({
+      start: repositories.start(repository),
+      pushed: repositories.remoteBranch(repository, branch),
+    }).pipe(Effect.mapError(failed), Effect.result);
+    if (asked._tag === "Failure") {
+      if (!present) return yield* asked.failure;
+      // The copy is there and can be completed without GitHub.
+      const base = yield* repositories.knownBase(repository).pipe(Effect.mapError(failed));
+      return {
+        path: known.path,
+        branch,
+        base: base ?? "unknown",
+        notes: ["GitHub could not be reached, so newer commits there are not known."],
+      };
+    }
+    const {
+      start: { commit, base },
+      pushed,
+    } = asked.success;
     if (!present) {
-      const open = yield* openAt(repository.folder, branch);
-      if (open !== null) {
+      const mains = base.startsWith("origin/")
+        ? [base.slice("origin/".length)]
+        : LOCAL_MAIN_BRANCHES;
+      if (mains.includes(branch)) {
         return yield* refuse(
-          `The branch ${branch} of ${repository.name} is open in ${open}. Finish or remove that copy first, or pass another branch_name.`,
+          `branch_name ${branch} is the main branch of ${repository.name}. Leave it out, or pass another one.`,
         );
       }
+      const open = yield* openAt(repository.folder, branch);
+      if (open !== null) {
+        return yield* openElsewhere({
+          open,
+          branch,
+          repository,
+          folder,
+          first: copies.length === 0,
+        });
+      }
     }
-    const { commit, base } = yield* repositories.start(repository).pipe(Effect.mapError(failed));
-    const pushed = yield* repositories
-      .remoteBranch(repository, branch)
-      .pipe(Effect.mapError(failed));
     const says = (args: ReadonlyArray<string>) =>
       run(repository.folder, args).pipe(
         Effect.mapError(failed),

@@ -367,16 +367,72 @@ describe("taking in a repository", () => {
     ),
   );
 
-  it.live("a branch that is open elsewhere is refused with the folder it is open in", () =>
+  it.live("a branch that is open somewhere is refused, with what the owner can do", () =>
+    withTicket(({ path, tmp, folder, api, web, run, copies }) =>
+      Effect.gen(function* () {
+        const refused = (repository: string) =>
+          refusal(copies.add({ threadId: TICKET, repository }));
+        yield* run(api, "switch", "-c", BRANCH);
+        const inMain = `The branch ${BRANCH} of api is checked out in its main folder, ${api}. Ask the owner to switch that folder to another branch`;
+        assert.strictEqual(yield* refused("api"), `${inMain}, or pass another branch_name.`);
+
+        const elsewhere = path.join(tmp, "web-old");
+        yield* run(web, "worktree", "add", "-b", BRANCH, elsewhere);
+        const inCopy = `The branch ${BRANCH} of web is open in ${elsewhere}. Ask the owner whether that copy can go`;
+        assert.strictEqual(yield* refused("web"), `${inCopy}, or pass another branch_name.`);
+
+        // Another branch_name is the way out only while the ticket has no copy.
+        yield* run(web, "worktree", "remove", elsewhere);
+        yield* copies.add({ threadId: TICKET, repository: "web" });
+        assert.strictEqual(yield* refused("api"), `${inMain}.`);
+
+        // The app was stopped while it made the copy: git has it, the ticket's folder does not.
+        yield* run(api, "switch", "main");
+        const unfinished = path.join(folder, "api");
+        yield* run(api, "worktree", "add", unfinished, BRANCH);
+        assert.strictEqual(
+          yield* refused("api"),
+          `An earlier attempt left an unfinished copy of api at ${unfinished}. Ask the owner to remove it.`,
+        );
+      }),
+    ),
+  );
+
+  it.live("another branch_name goes round a branch that is open", () =>
     withTicket(({ api, run, copies }) =>
       Effect.gen(function* () {
         yield* run(api, "switch", "-c", BRANCH);
-        assert.strictEqual(
-          yield* refusal(copies.add({ threadId: TICKET, repository: "api" })),
-          `The branch ${BRANCH} of api is open in ${api}. Finish or remove that copy first, or pass another branch_name.`,
-        );
         const other = { threadId: TICKET, repository: "api", branchName: "feature/T-1-again" };
         assert.strictEqual((yield* copies.add(other)).branch, "feature/T-1-again");
+      }),
+    ),
+  );
+
+  it.live("a copy never stands on the main branch", () =>
+    withTicket(({ path, folder, api, run, local, fileSystem, copies, chats }) =>
+      Effect.gen(function* () {
+        yield* local("shop/tool");
+        // Free to be checked out: no main folder stands on it.
+        yield* run(api, "switch", "-c", "feature/T-9");
+        for (const [repository, branchName] of [
+          ["api", "main"],
+          ["tool", "main"],
+          ["tool", "master"],
+        ] as const) {
+          assert.strictEqual(
+            yield* refusal(copies.add({ threadId: TICKET, repository, branchName })),
+            `branch_name ${branchName} is the main branch of ${repository}. Leave it out, or pass another one.`,
+          );
+          assert.isFalse(yield* fileSystem.exists(path.join(folder, repository)));
+        }
+        assert.strictEqual(chats.get(TICKET)?.branch, BRANCH);
+        // A branch that is only called like a main one is any other branch.
+        const { branch } = yield* copies.add({
+          threadId: TICKET,
+          repository: "api",
+          branchName: "master",
+        });
+        assert.strictEqual(branch, "master");
       }),
     ),
   );
@@ -434,6 +490,30 @@ describe("taking in a repository", () => {
         );
         assert.lengthOf(taken, 1);
         assert.strictEqual(yield* branchOf(path.join(again, taken[0]!)), chats.get(other)?.branch);
+      }),
+    ),
+  );
+
+  it.live("a copy the ticket has gets what it lacks also when GitHub can't be reached", () =>
+    withTicket(({ path, folder, api, run, fileSystem, originOf, copies, trusted }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.writeFileString(path.join(api, ".git", "info", "exclude"), ".env\n");
+        const { path: copy } = yield* copies.add({ threadId: TICKET, repository: "api" });
+        yield* fileSystem.writeFileString(path.join(api, ".env"), "KEY=main\n");
+        yield* fileSystem.remove(originOf("shop/api"), { recursive: true });
+
+        assert.deepStrictEqual(yield* copies.add({ threadId: TICKET, repository: "api" }), {
+          path: copy,
+          branch: BRANCH,
+          base: "origin/main",
+          notes: ["GitHub could not be reached, so newer commits there are not known."],
+        });
+        assert.strictEqual(
+          yield* fileSystem.readLink(path.join(folder, "api", ".env")),
+          path.join(api, ".env"),
+        );
+        assert.deepStrictEqual(trusted, [copy, copy]);
+        assert.strictEqual(yield* run(copy, "status", "--porcelain"), "");
       }),
     ),
   );

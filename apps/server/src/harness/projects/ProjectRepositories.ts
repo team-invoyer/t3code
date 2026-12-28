@@ -21,7 +21,7 @@ const REMOTE = "origin";
 const FETCH_TIMEOUT = "60 seconds";
 const SET_HEAD_TIMEOUT_MS = 10_000;
 /** The main branches a repository without a remote may have, in this order. */
-const LOCAL_MAIN_BRANCHES = ["main", "master"];
+export const LOCAL_MAIN_BRANCHES = ["main", "master"];
 
 export interface ProjectRepository {
   /** Where it lies in the project's folder, so `<project>/<name>` is its main folder. */
@@ -59,6 +59,10 @@ export class ProjectRepositories extends Context.Service<
       { readonly commit: string; readonly base: string },
       ProjectRepositoriesError
     >;
+    /** The `base` of `start` as it was last known, without asking the remote; null when unknown. */
+    readonly knownBase: (
+      repository: ProjectRepository,
+    ) => Effect.Effect<string | null, ProjectRepositoriesError>;
     /** The commit the remote has on `branch` now, fetched; null when there is no such branch. */
     readonly remoteBranch: (
       repository: ProjectRepository,
@@ -171,27 +175,39 @@ const make = Effect.gen(function* () {
     return (yield* fetchBranch(repository, branch))?.commitSha ?? null;
   });
 
+  const localMain = Effect.fn("ProjectRepositories.localMain")(function* (folder: string) {
+    for (const base of LOCAL_MAIN_BRANCHES) {
+      const resolved = yield* git
+        .execute({
+          operation: "ProjectRepositories.localMain",
+          cwd: folder,
+          args: ["rev-parse", "--verify", "--quiet", `refs/heads/${base}^{commit}`],
+          allowNonZeroExit: true,
+        })
+        .pipe(Effect.mapError(unread));
+      if (resolved.exitCode === 0) return { commit: resolved.stdout.trim(), base };
+    }
+    return null;
+  });
+  const remoteMain = (folder: string) =>
+    git.resolveDefaultBranchName(folder, REMOTE).pipe(Effect.mapError(unread));
+
+  const knownBase: ProjectRepositories["Service"]["knownBase"] = Effect.fn(
+    "ProjectRepositories.knownBase",
+  )(function* ({ folder }) {
+    if (!(yield* hasRemote(folder))) return (yield* localMain(folder))?.base ?? null;
+    const main = yield* remoteMain(folder);
+    return main === null ? null : `${REMOTE}/${main}`;
+  });
+
   const start: ProjectRepositories["Service"]["start"] = Effect.fn("ProjectRepositories.start")(
     function* (repository) {
       const { name, folder } = repository;
       const unsaid = new ProjectRepositoriesError({
         detail: `GitHub does not say which branch of ${name} is the main one, so no copy was made.`,
       });
-      if (!(yield* hasRemote(folder))) {
-        for (const base of LOCAL_MAIN_BRANCHES) {
-          const resolved = yield* git
-            .execute({
-              operation: "ProjectRepositories.start",
-              cwd: folder,
-              args: ["rev-parse", "--verify", "--quiet", `refs/heads/${base}^{commit}`],
-              allowNonZeroExit: true,
-            })
-            .pipe(Effect.mapError(unread));
-          if (resolved.exitCode === 0) return { commit: resolved.stdout.trim(), base };
-        }
-        return yield* unsaid;
-      }
-      const known = git.resolveDefaultBranchName(folder, REMOTE).pipe(Effect.mapError(unread));
+      if (!(yield* hasRemote(folder))) return (yield* localMain(folder)) ?? (yield* unsaid);
+      const known = remoteMain(folder);
       const ask = git
         .execute({
           operation: "ProjectRepositories.setHead",
@@ -209,7 +225,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ProjectRepositories.of({ list, several, resolve, start, remoteBranch });
+  return ProjectRepositories.of({ list, several, resolve, start, knownBase, remoteBranch });
 });
 
 export const layer = Layer.effect(ProjectRepositories, make);
