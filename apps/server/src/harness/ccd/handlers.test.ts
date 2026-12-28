@@ -598,7 +598,10 @@ describe("ccd_session_mgmt", () => {
       assert.deepStrictEqual(seen.removed, ["/wt/a"]);
       // The coordinator's branch is read from git in its folder, not from its stale shell.
       assert.include(seen.git, "/repo rev-parse --abbrev-ref HEAD");
-      assert.include(seen.git, "/wt/a status --porcelain --ignored");
+      assert.include(
+        seen.git,
+        "/wt/a status --porcelain --untracked-files=normal --ignored=matching",
+      );
       assert.include(
         seen.git,
         "/wt/a merge-base --is-ancestor HEAD refs/heads/feature/INVR-595-2-renamed",
@@ -794,6 +797,72 @@ describe("disposeWorktree", () => {
       assert.strictEqual((yield* dispose()).worktree, "removed");
       assert.isFalse(NodeFS.existsSync(worktree));
       assert.include(git(repo, "branch", "--list", "unit"), "unit");
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }),
+  );
+
+  it.effect("on a real repository: an own .env keeps the worktree wherever it lies", () =>
+    Effect.gen(function* () {
+      const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ccd-")));
+      const repo = NodePath.join(root, "repo");
+      const worktree = NodePath.join(root, "wt");
+      NodeFS.mkdirSync(repo);
+      const as = ["-c", "user.email=t@t", "-c", "user.name=t"];
+      git(repo, "init", "-q", "-b", "main");
+      NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), ".env\n/vendor\n");
+      git(repo, "add", ".gitignore");
+      git(repo, ...as, "commit", "-q", "-m", "a");
+      git(repo, "worktree", "add", "-q", "-b", "unit", worktree);
+      let broken: GitCommandError | null = null;
+      const removed: Array<string> = [];
+      const dispose = CcdHandlers.disposeWorktree({
+        run: (cwd, args) =>
+          Effect.suspend(() => {
+            if (broken !== null) return Effect.fail(broken);
+            const result = NodeChildProcess.spawnSync("git", args, { cwd, encoding: "utf8" });
+            return Effect.succeed({ exitCode: result.status ?? 1, stdout: result.stdout });
+          }),
+        remove: (_cwd, path) => Effect.sync(() => void removed.push(path)),
+        worktreePath: worktree,
+        branch: "unit",
+        parentBranch: "main",
+      });
+      const write = (file: string) => {
+        NodeFS.mkdirSync(NodePath.dirname(NodePath.join(worktree, file)), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(worktree, file), "x");
+      };
+      // Build output is never a reason, whatever lies in it.
+      write("vendor/package/.env");
+      // In a folder that holds only ignored files; in the root; and with untracked files hidden.
+      for (const [file, setting] of [
+        ["docker/local/.env", "normal"],
+        [".env", "normal"],
+        [".env", "no"],
+      ] as const) {
+        write(file);
+        git(repo, "config", "status.showUntrackedFiles", setting);
+        const { worktree: became, note } = yield* dispose;
+        assert.deepStrictEqual(
+          [became, note],
+          ["kept", `Its worktree at ${worktree} was kept: ignored files: ${file}.`],
+        );
+        NodeFS.rmSync(NodePath.join(worktree, file));
+      }
+      // An answer git's driver cut off or gave up on never lets a worktree go.
+      broken = new GitCommandError({
+        operation: "t",
+        command: "git",
+        cwd: worktree,
+        detail: "Git output exceeded 1000000 bytes and was truncated.",
+      });
+      assert.strictEqual(
+        (yield* dispose).note,
+        `Its worktree at ${worktree} could not be read, so it was kept.`,
+      );
+      assert.deepStrictEqual(removed, []);
+      broken = null;
+      assert.strictEqual((yield* dispose).worktree, "removed");
+      assert.deepStrictEqual(removed, [worktree]);
       NodeFS.rmSync(root, { recursive: true, force: true });
     }),
   );

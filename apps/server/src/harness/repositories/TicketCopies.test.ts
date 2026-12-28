@@ -726,6 +726,29 @@ describe("merged, archived, tidied", () => {
     ),
   );
 
+  it.live("a copy with more ignored files than git's answer may hold stays", () =>
+    withUnit(({ api, unitCopy, path, fileSystem, copies, archive }) =>
+      Effect.gen(function* () {
+        archive(UNIT);
+        yield* fileSystem.writeFileString(path.join(api, ".git", "info", "exclude"), "*.gen\n");
+        // Ignored one by one, and not as a folder: over the driver's limit of 1 MB.
+        const long = "x".repeat(200);
+        const folder = path.join(unitCopy, long, long, long);
+        yield* fileSystem.makeDirectory(folder, { recursive: true });
+        yield* Effect.forEach(
+          Array.from({ length: 2_000 }, (_, index) => path.join(folder, `${index}.gen`)),
+          (file) => fileSystem.writeFileString(file, ""),
+          { concurrency: 32, discard: true },
+        );
+        assert.deepStrictEqual(yield* copies.tidy(UNIT), {
+          removed: false,
+          reasons: ["api could not be read"],
+        });
+        assert.isTrue(yield* fileSystem.exists(path.join(unitCopy, "README.md")));
+      }),
+    ),
+  );
+
   it.live("a repository that hides untracked files hides nothing from the rule", () =>
     withUnit(({ api, unitCopy, path, run, fileSystem, copies, archive }) =>
       Effect.gen(function* () {

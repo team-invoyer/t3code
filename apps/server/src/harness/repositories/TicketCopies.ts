@@ -126,14 +126,10 @@ export const copyHold = Effect.fn("TicketCopies.copyHold")(function* (input: {
   readonly copy: string;
   /** A commit or a full ref name; null when it is not known. */
   readonly savedIn: string | null;
-  /** How git is asked what the copy holds. */
-  readonly status?: ReadonlyArray<string>;
   /** Whether an ignored dotfile only leads to a file that stays. */
   readonly shared?: (entry: string) => Effect.Effect<boolean>;
 }): Effect.fn.Return<CopyHold | null> {
-  const status = yield* input
-    .run(input.copy, input.status ?? ["status", "--porcelain", "--ignored"])
-    .pipe(Effect.option);
+  const status = yield* input.run(input.copy, STATUS_IN_FULL).pipe(Effect.option);
   if (Option.isNone(status) || status.value.exitCode !== 0) return { kind: "unread" };
   const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
   if (entries.some((line) => !line.startsWith("!! "))) return { kind: "changes" };
@@ -173,16 +169,11 @@ const TOOL_CACHES: ReadonlySet<string> = new Set([
   ".playwright-mcp",
 ]);
 /**
- * Whatever the repository's own setting hides, untracked files show; and ignored ones by name,
- * where git otherwise folds a folder that holds nothing else into one line.
+ * Untracked files show whatever the repository's own setting says, and ignored ones by name: git
+ * otherwise folds a folder that holds nothing else into one line. A folder that a rule names, such
+ * as node_modules, stays one line.
  */
-const STATUS_IN_FULL = [
-  "-c",
-  "status.showUntrackedFiles=normal",
-  "status",
-  "--porcelain",
-  "--ignored=matching",
-];
+const STATUS_IN_FULL = ["status", "--porcelain", "--untracked-files=normal", "--ignored=matching"];
 /** Enough to know what a kept folder is about. */
 const LISTED_FILES = 5;
 
@@ -460,7 +451,6 @@ const make = Effect.gen(function* () {
       const savedIn = saved.get(mainFolder)!;
       const hold = yield* copyHold({
         run,
-        status: STATUS_IN_FULL,
         copy: copy.path,
         savedIn: savedIn.in,
         shared,
