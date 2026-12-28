@@ -19,8 +19,10 @@ import * as Keychain from "../accounts/keychain.ts";
 import { ownerHookRefusal, rulesReport, signsOffPushes } from "../rules/rulesReport.ts";
 import { openGateLog, type GateLogEntry, type GateLogRow } from "./gateLog.ts";
 import {
+  copiesIn,
   hookReads,
   pushesOrigin,
+  realFolder,
   repositoryAt,
   repositoryOf,
   serverOf,
@@ -211,12 +213,19 @@ export class HarnessGate extends Context.Service<
     readonly resetSession: (threadId: string) => Effect.Effect<void>;
     /**
      * Fails while `cwd` holds Claude settings the owner has not approved as they are now. The first
-     * call for a session also notes where its repository's remotes lead.
+     * call for a session also notes where its repository's remotes lead, or those of the copies in
+     * its ticket's folder.
      */
     readonly holdSettings: (
       threadId: string,
       cwd: string,
     ) => Effect.Effect<void, HarnessSettingsPending>;
+    /**
+     * Lets the chat push from `copy`, a repository's copy in its ticket's folder, to where its
+     * `origin` leads now. For a copy made after the session started, once it is complete; one it
+     * already knows stays as it was first seen.
+     */
+    readonly trustCopy: (threadId: string, copy: string) => Effect.Effect<void>;
     readonly settingsCards: () => Effect.Effect<ReadonlyArray<SettingsCard>>;
     /** The owner's click on a settings card; "stale" when the folder changed since the card. */
     readonly approveSettings: (
@@ -311,6 +320,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   const waitingSettings = new Map<string, Set<string>>();
   /** Each session's repository as it was when the session started. */
   const started = new Map<string, Repository | undefined>();
+  /** Each chat's own copies in its ticket's folder, as they were when it got them. */
+  const copies = new Map<string, Map<string, Repository | undefined>>();
   const log = yield* openGateLog(input.logFile);
   const stamp = () => SshConfig.stamp(input.sshUser, input.sshSystem);
 
@@ -375,17 +386,33 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     });
   });
 
+  const noteCopy = (threadId: string, copy: string) => {
+    const at = realFolder(copy);
+    if (at === undefined) return;
+    const own = copies.get(threadId) ?? new Map<string, Repository | undefined>();
+    if (!own.has(at)) own.set(at, repositoryAt(at, input.home));
+    copies.set(threadId, own);
+  };
+
+  /** `<worktrees>/<project>/<ticket>`: only there is a git worktree one of the chat's own copies. */
+  const isTicketFolder = (folder: string) => {
+    const [project, ticket] = path
+      .relative(path.resolve(input.worktreesDir), folder)
+      .split(path.sep);
+    return project !== ".." && ticket !== undefined;
+  };
+
   /**
    * A session may push to `origin` without a card while it leads where it led when the session
-   * started, and only while the owner's own hook judges every push.
+   * started or got the copy it names, and only while the owner's own hook judges every push.
    */
   const originIsFree = (
     threadId: string,
     toolName: string,
     folder: string,
-    { folder: own, remotes }: Repository,
+    { folder: own, remotes, copy }: Repository,
   ): boolean => {
-    const start = started.get(threadId);
+    const start = copy === undefined ? started.get(threadId) : copies.get(threadId)?.get(copy);
     const address = remotes.get("origin");
     return (
       address !== undefined &&
@@ -426,8 +453,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   ) => {
     const reached = gateHits(command);
     const repository =
-      roots !== undefined && reached.some(({ tool }) => tool === "git")
-        ? repositoryOf(command, roots)
+      folder !== undefined && roots !== undefined && reached.some(({ tool }) => tool === "git")
+        ? repositoryOf(command, roots, folder)
         : undefined;
     const free =
       folder !== undefined &&
@@ -697,7 +724,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     ),
     holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (threadId, cwd) {
       const folder = path.resolve(cwd);
-      if (!started.has(threadId)) started.set(threadId, repositoryAt(folder, input.home));
+      if (!started.has(threadId)) {
+        started.set(threadId, repositoryAt(folder, input.home));
+        for (const copy of isTicketFolder(folder) ? copiesIn(folder) : []) noteCopy(threadId, copy);
+      }
       const sources = scan(folder, input.home);
       if (sources.length === 0) return;
       const approved = yield* ledger.read(SETTINGS);
@@ -710,6 +740,9 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         paths: sources.map((source) => source.path),
       });
     }),
+    trustCopy: Effect.fn("HarnessGate.trustCopy")((threadId: string, copy: string) =>
+      Effect.sync(() => noteCopy(threadId, copy)),
+    ),
     settingsCards: cards,
     approveSettings: Effect.fn("HarnessGate.approveSettings")(function* (folder, seen) {
       if (!waitingSettings.has(folder)) return "missing" as const;

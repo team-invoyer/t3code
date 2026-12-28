@@ -4,13 +4,15 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { place, read, split, type Simple, type WorkRoots } from "./shellText.ts";
+import { place, read, split, type Script, type Simple, type WorkRoots } from "./shellText.ts";
 
 export interface Repository {
   /** Its git folder, which all its worktrees share. */
   readonly folder: string;
   /** The address of every remote that a push reaches at that one address and nowhere else. */
   readonly remotes: ReadonlyMap<string, string>;
+  /** The copy a command names in a ticket's folder, as `realFolder` gives it. */
+  readonly copy?: string;
 }
 
 /** Settings that send a push elsewhere than the remote's address says, or send more with it. */
@@ -24,9 +26,14 @@ const ADDRESS = /^(?:(?:https?|ssh):\/\/(?:[^\s/@?#\\]*@)?|[\w.-]+@)(\w[\w.-]*)[
 /** What could lead the command's own git astray: its folder or settings, another home or another git. */
 const MOVES_GIT = /(?:^|[\s/'"=(])\.git(?![\w-])|gitconfig|\bGIT_[A-Z]|--git-/;
 const MOVING_NAMES = /^(?:HOME|PATH|CDPATH|XDG_CONFIG_HOME|SSH_\w+|\w+_proxy)$/i;
-const MOVING_PROGRAMS = /^(?:pushd|popd|chdir|eval|source|\.|alias|hash)$/;
+/** The shell's own, and the shortcuts that shell setups add for `cd`. */
+const MOVING_PROGRAMS =
+  /^(?:pushd|popd|chdir|eval|source|\.|alias|hash|take|mkcd|zi?|ji?|\.{2,}|-|[1-9])$/;
+/** They run what follows them as the shell itself, or set the variables they are given. */
+const WRAPPERS = /^(?:builtin|command|noglob|nocorrect)$/;
+const SETTERS = /^(?:for|select|read|printf)$/;
 /** A folder's Claude settings that switch the owner's hooks off or change how its commands run git. */
-export const UNDERMINES = /disableAllHooks|\bGIT_[A-Z]|"(?:HOME|PATH|XDG_CONFIG_HOME)"/;
+export const UNDERMINES = /disableAllHooks|\bGIT_[A-Z]|"(?:HOME|PATH|CDPATH|XDG_CONFIG_HOME)"/;
 
 /**
  * Text the owner's hook may split in another way than the shell, and so miss a push in: it takes
@@ -36,6 +43,8 @@ const MISREAD = /[#\\`<>]|[^\S \t\n]|\$[({'"]/;
 /** The redirects it reads as the shell does: `2>&1`, `> file`, `2>/dev/null`. */
 const PLAIN_REDIRECT = /(?<![;&|()\n])(?:>&\d(?![^\s;|&)])|>>? ?(?=[\w./~$]))/g;
 
+/** A push written out, also one that names its folder. */
+const PUSH = /\bgit (?:-C (?:"[^"]*"|'[^']*'|[^\s"']+) )?push\b/;
 const PUSH_FLAGS = /^(?:-[uqvn]|--(?:set-upstream|quiet|verbose|dry-run|progress))$/;
 const REF = /^[\w@][\w./@-]*(?::\w[\w./@-]*)?$/;
 
@@ -66,16 +75,48 @@ function settings(file: string): ReadonlyArray<Setting> | undefined {
   return found;
 }
 
+/** The folder whose `.git` git uses in `folder`; `null` when no repository holds it. */
+function topOf(folder: string): string | null | undefined {
+  for (let at = NodeFS.realpathSync(folder); ; at = NodePath.dirname(at)) {
+    if (NodeFS.existsSync(NodePath.join(at, ".git"))) return at;
+    // git takes a folder laid out like a bare repository for one
+    if (NodeFS.existsSync(NodePath.join(at, "HEAD"))) return undefined;
+    if (NodePath.dirname(at) === at) return null;
+  }
+}
+
+/** A folder without its links, or `undefined` when it is not there. */
+export function realFolder(folder: string): string | undefined {
+  try {
+    return NodeFS.realpathSync(folder);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A copy lies as deep in the ticket's folder as its repository does in the project's. */
+const COPY_DEPTH = 3;
+
+/** The git worktrees in a ticket's folder. Neither a link nor a repository of its own is one. */
+export function copiesIn(folder: string, depth = COPY_DEPTH): ReadonlyArray<string> {
+  try {
+    return NodeFS.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+      if (!entry.isDirectory()) return [];
+      const inner = NodePath.join(folder, entry.name);
+      const dot = NodeFS.lstatSync(NodePath.join(inner, ".git"), { throwIfNoEntry: false });
+      if (dot !== undefined) return dot.isFile() ? [inner] : [];
+      return depth > 1 ? copiesIn(inner, depth - 1) : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** The repository git works on when it stands in `folder`, or `undefined` when that is not plain. */
 export function repositoryAt(folder: string, home: string): Repository | undefined {
   try {
-    let at = NodeFS.realpathSync(folder);
-    while (!NodeFS.existsSync(NodePath.join(at, ".git"))) {
-      // git takes a folder laid out like a bare repository for one
-      if (NodeFS.existsSync(NodePath.join(at, "HEAD")) || NodePath.dirname(at) === at)
-        return undefined;
-      at = NodePath.dirname(at);
-    }
+    const at = topOf(folder);
+    if (at === undefined || at === null) return undefined;
     const dot = NodePath.join(at, ".git");
     // a worktree's or a submodule's `.git` is a file that names the folder
     const own = NodeFS.statSync(dot).isDirectory()
@@ -121,11 +162,52 @@ export function repositoryAt(folder: string, home: string): Repository | undefin
 /** The server an address names. */
 export const serverOf = (address: string) => ADDRESS.exec(address)?.[1]?.toLowerCase();
 
-/** The one repository the command's own git works on, or `undefined` when its text leaves a doubt. */
-export function repositoryOf(command: string, where: WorkRoots): Repository | undefined {
+/** The folder `git -C <folder> push` names: `null` when it names none, `undefined` when that is unclear. */
+const pushFolder = ({ words }: Simple) =>
+  !words.includes("-C") ? null : words[1] === "-C" && words[3] === "push" ? words[2] : undefined;
+const isPush = ({ words }: Simple) => words[0] === "git" && words.includes("push");
+
+/**
+ * The one copy a command pushes from: `cd <copy> && … && git push`, where no push runs unless the
+ * `cd` worked, or `git -C <copy> push`, where only git runs before it.
+ */
+function namedCopy({ commands }: Script, cwd: string): string | undefined {
+  const last = commands.findLastIndex(isPush);
+  const before = commands.slice(0, Math.max(last, 0));
+  const [folder, ...others] = new Set(commands.filter(isPush).map(pushFolder));
+  if (folder === undefined || others.length > 0) return undefined;
+  const [first] = before;
+  const byShell =
+    first?.words.length === 2 &&
+    first.words[0] === "cd" &&
+    first.after === "&&" &&
+    before.every(({ after }) => after === "&&" || after === "|");
+  const byGit = before.every(({ words }) => words[0] === "git");
+  const word = folder === null ? (byShell ? first.words[1]! : "") : byGit ? folder : "";
+  // a `~` may stand in quotes, and `..` after a link leads git and the shell to different folders
+  if (word.startsWith("~") || word.split("/").includes("..")) return undefined;
+  const copy = realFolder(NodePath.resolve(cwd, word));
+  // `.` and a link by another name do not say which copy it is
+  return copy !== undefined && NodePath.basename(copy) === NodePath.basename(word)
+    ? copy
+    : undefined;
+}
+
+/**
+ * The one repository the command's own git works on, or `undefined` when its text leaves a doubt.
+ * `folder` is the session's: where that is no repository, the command may name a copy in it.
+ */
+export function repositoryOf(
+  command: string,
+  where: WorkRoots,
+  folder: string,
+): Repository | undefined {
   const [script, ...lines] = read(command);
   if (script === undefined || lines.length > 0 || MOVES_GIT.test(command)) return undefined;
-  const repository = repositoryAt(where.cwd, where.home);
+  const real = realFolder(folder);
+  const copy =
+    real !== undefined && topOf(real) === null ? namedCopy(script, where.cwd) : undefined;
+  const repository = repositoryAt(copy ?? where.cwd, where.home);
   if (repository === undefined) return undefined;
   let moved = false;
   for (const simple of script.commands) {
@@ -137,9 +219,16 @@ export function repositoryOf(command: string, where: WorkRoots): Repository | un
       MOVING_PROGRAMS.test(program) ||
       // `builtin cd x`
       args.includes("cd") ||
+      (WRAPPERS.test(program) && args.some((arg) => MOVING_PROGRAMS.test(arg))) ||
+      (SETTERS.test(program) && args.some((arg) => MOVING_NAMES.test(arg))) ||
       assigned.some(({ name }) => MOVING_NAMES.test(name))
     )
       return undefined;
+    if (copy !== undefined) {
+      if (program === "cd" && simple !== script.commands[0]) return undefined;
+      continue;
+    }
+    if (isPush(simple) && pushFolder(simple) !== null) return undefined;
     if (program !== "cd") continue;
     // a relative folder is known only while the shell has not moved
     const cwd = simple.sure && !moved ? where.cwd : undefined;
@@ -152,19 +241,20 @@ export function repositoryOf(command: string, where: WorkRoots): Repository | un
     )
       return undefined;
   }
-  return repository;
+  return copy === undefined ? repository : { ...repository, copy };
 }
 
 /** The owner's hook finds every push that stands in this text as a command of its own. */
 export const hookReads = (command: string) =>
-  command.includes("git push") && !MISREAD.test(command.replace(PLAIN_REDIRECT, ""));
+  PUSH.test(command) && !MISREAD.test(command.replace(PLAIN_REDIRECT, ""));
 
 /**
- * A plain `git push` of branches or a tag, by name, to `origin`. Another remote may be someone
- * else's repository: a fork's `upstream` is.
+ * A plain `git push` or `git -C <folder> push` of branches or a tag, by name, to `origin`. Another
+ * remote may be someone else's repository: a fork's `upstream` is.
  */
 export function pushesOrigin(simple: Simple): boolean {
-  const [program, push, ...args] = simple.words;
+  const [program, ...told] = simple.words;
+  const [push, ...args] = told[0] === "-C" ? told.slice(2) : told;
   const [remote, ...refs] = args.filter((arg) => !PUSH_FLAGS.test(arg));
   return (
     program === "git" &&
