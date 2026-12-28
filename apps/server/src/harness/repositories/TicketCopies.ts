@@ -184,17 +184,17 @@ export const copyHolds = Effect.fn("TicketCopies.copyHolds")(function* (input: {
     );
   });
   const entries = status.value.stdout.split("\n").filter((line) => line.trim() !== "");
-  const names = (yield* Effect.filter(
+  const kept = yield* Effect.filter(
     entries
       .filter((line) => line.startsWith("!! "))
-      .map((line) => line.slice(3))
-      .filter((entry) => DOT_NAME.test(entry) && !mayGo(entry)),
-    (entry) =>
+      .map((line) => ({ entry: line.slice(3), name: nameOf(line.slice(3)) }))
+      .filter(({ name }) => DOT_NAME.test(name) && !mayGo(name)),
+    ({ entry, name }) =>
       Effect.gen(function* () {
         if (yield* holdsNothing(entry)) return false;
-        return input.shared === undefined || !(yield* input.shared(entry.replace(/\/$/u, "")));
+        return input.shared === undefined || !(yield* input.shared(name));
       }),
-  )).map((entry) => entry.replace(/\/$/u, ""));
+  );
   return [
     ...(saved === null
       ? [{ kind: "unknown" } as const]
@@ -202,7 +202,7 @@ export const copyHolds = Effect.fn("TicketCopies.copyHolds")(function* (input: {
         ? []
         : [{ kind: "unsaved" } as const]),
     ...(entries.some((line) => !line.startsWith("!! ")) ? [{ kind: "changes" } as const] : []),
-    ...(names.length > 0 ? [{ kind: "files", names } as const] : []),
+    ...(kept.length > 0 ? [{ kind: "files", names: kept.map(({ name }) => name) } as const] : []),
   ];
 });
 
@@ -242,8 +242,10 @@ const TOOL_CACHES: ReadonlySet<string> = new Set([
 ]);
 const mayGo = (entry: string) =>
   entry.split("/").some((name) => TOOL_CACHES.has(name)) || entry.split("/").at(-1) === FINDER_FILE;
-/** A dotfile, or anything in a dot folder. Git puts a name with a space or the like in quotes. */
-const DOT_NAME = /(?:^"?|\/)\./u;
+/** A dotfile, or anything in a dot folder. */
+const DOT_NAME = /(?:^|\/)\./u;
+/** Of git's status: a name with a space or the like is in quotes, and a folder ends in a slash. */
+const nameOf = (entry: string) => entry.replace(/^"(.*)"$/u, "$1").replace(/\/$/u, "");
 /**
  * Untracked files show whatever the repository's own setting says, and ignored ones by name: git
  * otherwise folds a folder that holds nothing else into one line. A folder that a rule names, such

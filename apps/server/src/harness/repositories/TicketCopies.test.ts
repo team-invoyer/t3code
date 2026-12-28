@@ -855,8 +855,10 @@ describe("merged, archived, tidied", () => {
         yield* fileSystem.remove(settings);
         // Git puts such a name in quotes.
         yield* fileSystem.writeFileString(path.join(unitCopy, ".env copy"), "KEY=own\n");
-        yield* kept('".env copy"');
+        yield* kept(".env copy");
         yield* fileSystem.remove(path.join(unitCopy, ".env copy"));
+        yield* fileSystem.makeDirectory(path.join(unitCopy, "two words"));
+        yield* fileSystem.writeFileString(path.join(unitCopy, "two words", ".DS_Store"), "x");
         assert.deepStrictEqual(yield* copies.tidy(UNIT), { removed: true, reasons: [] });
         assert.isFalse(yield* fileSystem.exists(unitFolder));
       }),
