@@ -781,6 +781,7 @@ it.effect("a ticket's chat is told of its folder and the project's repositories"
         "This folder is the ticket's own. " +
         "To work in a repository, call mcp__t3-code__add_repository first: it puts the ticket's copy at ./<name>, on the ticket's branch. " +
         "A sub-session works on one of these copies: name it with cwd. " +
+        "Push with git -C <copy> push origin <branch>, one copy per command. " +
         "Never create a git worktree",
     );
     assert.notInclude(told, ONE_REPOSITORY);

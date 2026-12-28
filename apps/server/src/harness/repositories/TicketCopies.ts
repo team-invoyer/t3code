@@ -29,6 +29,7 @@ import {
   TaskFolders,
 } from "../../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
+import { HarnessGate } from "../gate/HarnessGate.ts";
 import { type ProjectRepository, ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
@@ -89,11 +90,6 @@ export class TicketCopies extends Context.Service<
     >;
   }
 >()("t3/harness/repositories/TicketCopies") {}
-
-/** Tells the gate that a copy belongs to a chat, so a push from it is judged by the copy. */
-export class CopyTrust extends Context.Reference<
-  (threadId: string, copy: string) => Effect.Effect<void>
->("t3/harness/repositories/TicketCopies/CopyTrust", { defaultValue: () => () => Effect.void }) {}
 
 /** Runs git in `cwd`; a non-zero exit is an answer, not a failure. */
 export type GitRun = (
@@ -183,7 +179,7 @@ const make = Effect.gen(function* () {
   const taskFolders = yield* TaskFolders;
   const repositories = yield* ProjectRepositories;
   const git = yield* GitVcsDriver.GitVcsDriver;
-  const trustCopy = yield* CopyTrust;
+  const gate = yield* HarnessGate;
   // One at a time per ticket folder: the first add settles the branch for all, and a chat archived
   // while it takes a repository in is tidied once that copy is complete.
   const folders = yield* KeyedLock.make<string>();
@@ -328,7 +324,7 @@ const make = Effect.gen(function* () {
           Effect.provideService(Path.Path, path),
           Effect.provideService(ProcessRunner.ProcessRunner, processes),
         );
-        yield* trustCopy(input.threadId, copy.path);
+        yield* gate.trustCopy(input.threadId, copy.path);
         return { ...copy, notes };
       }),
     );

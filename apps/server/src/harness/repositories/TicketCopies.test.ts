@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../../config.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
@@ -25,6 +26,7 @@ import {
   taskFoldersTestProjectId as projectId,
   type TaskFoldersTestState,
 } from "../../workspace/TaskFolders.testkit.ts";
+import * as HarnessGate from "../gate/HarnessGate.ts";
 import * as ProjectRepositories from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
@@ -56,6 +58,35 @@ const makeTicket = Effect.gen(function* () {
   const state: TaskFoldersTestState = { workspaceRoot: shop, trackedFolders: [], thread: null };
   const chats = new Map<ThreadId, Chat>();
   const trusted: Array<string> = [];
+  const beforeTrust = { run: Effect.void as Effect.Effect<void> };
+  // The owner's own hook judges every push; only then the gate lets one through without a card.
+  const home = path.join(tmp, "home");
+  const hook = { type: "command", command: "bash smoke-gate.sh" };
+  yield* fileSystem.makeDirectory(path.join(home, ".claude"), { recursive: true });
+  yield* fileSystem.writeFileString(
+    path.join(home, ".claude", "settings.json"),
+    JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } }),
+  );
+  const { worktreesDir } = yield* ServerConfig.ServerConfig;
+  const gate = Layer.effect(
+    HarnessGate.HarnessGate,
+    HarnessGate.makeGate({
+      sshUser: path.join(home, "ssh"),
+      sshSystem: path.join(home, "etc-ssh"),
+      home,
+      worktreesDir,
+      tempDir: "/tmp",
+    }).pipe(
+      Effect.map((real) => ({
+        ...real,
+        trustCopy: (threadId: string, copy: string) =>
+          Effect.sync(() => void trusted.push(copy)).pipe(
+            Effect.andThen(Effect.suspend(() => beforeTrust.run)),
+            Effect.andThen(real.trustCopy(threadId, copy)),
+          ),
+      })),
+    ),
+  ).pipe(Layer.provide(HarnessGate.memoryLedgerLayer));
   const projections = Layer.succeed(ProjectionStoreV2, {
     getThreadWorktreePaths: () =>
       Effect.sync(() =>
@@ -119,11 +150,7 @@ const makeTicket = Effect.gen(function* () {
     Layer.provide(projections),
     Layer.provideMerge(OwnerNotices.layer),
     Layer.provideMerge(ProcessRunner.layer),
-    Layer.provide(
-      Layer.succeed(TicketCopies.CopyTrust, (_threadId, copy) =>
-        Effect.sync(() => void trusted.push(copy)),
-      ),
-    ),
+    Layer.provideMerge(gate),
   );
   /** Gives `id` a new folder, as the engine starts a ticket. */
   const openFolder = Effect.fnUntraced(function* (
@@ -174,6 +201,7 @@ const makeTicket = Effect.gen(function* () {
     state,
     chats,
     trusted,
+    beforeTrust,
     layer,
     openFolder,
     archive,
@@ -192,6 +220,7 @@ type Services =
   | TicketCopies.TicketCopies
   | ThreadManagementService
   | OwnerNotices.OwnerNotices
+  | HarnessGate.HarnessGate
   | ProcessRunner.ProcessRunner
   | Layer.Success<typeof layerTestGit>;
 
@@ -409,6 +438,40 @@ describe("taking in a repository", () => {
           yield* fileSystem.readLink(path.join(folder, "api", ".env")),
           path.join(api, ".env"),
         );
+      }),
+    ),
+  );
+
+  it.live("a push from a copy the chat took in runs, one from another ticket's is asked", () =>
+    withTicket(({ path, folder, api, run, originOf, copies, openFolder, beforeTrust }) =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate.HarnessGate;
+        const origin = (address: string) => run(api, "remote", "set-url", "origin", address);
+        // The gate frees no push to a folder on this disk; the fetch before it needs one.
+        beforeTrust.run = origin("git@git.example:team/api.git").pipe(Effect.asVoid, Effect.orDie);
+        // The chat's session starts while its folder has no copy yet.
+        yield* gate.holdSettings(TICKET, folder);
+        const push = Effect.fnUntraced(function* (from: string) {
+          let asked = false;
+          const verdict = yield* gate.preToolUse({
+            threadId: TICKET,
+            cwd: folder,
+            toolName: "Bash",
+            toolInput: { command: `git -C ${from} push origin feature/x` },
+            ask: () => Effect.sync(() => ((asked = true), { type: "deny" as const })),
+          });
+          return asked ? "asked" : verdict?.behavior;
+        });
+        assert.strictEqual(yield* push("api"), "asked");
+        const { path: copy } = yield* copies.add({ threadId: TICKET, repository: "api" });
+        assert.strictEqual(yield* push("api"), "allow");
+        assert.strictEqual(yield* push(copy), "allow");
+
+        const other = ThreadId.make("thread:other");
+        const elsewhere = yield* openFolder(other, "feature/T-2");
+        yield* origin(originOf("shop/api"));
+        yield* copies.add({ threadId: other, repository: "api" });
+        assert.strictEqual(yield* push(path.join(elsewhere, "api")), "asked");
       }),
     ),
   );
