@@ -53,6 +53,7 @@ export interface StoryOptions extends Pick<
   | "continueThreadsAfterServerUpdate"
   | "responseStreamingMode"
   | "wrapProjectionStore"
+  | "taskFolders"
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;

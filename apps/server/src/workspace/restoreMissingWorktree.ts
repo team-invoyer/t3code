@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { GoneBranch, type GoneBranchError } from "../harness/repositories/goneBranch.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
@@ -143,6 +144,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
   const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const goneBranch = yield* GoneBranch;
 
   // Storage cleanup prunes idle No project folders, which have no branch to restore from.
   // An empty folder, only directly inside the No project's own root, lets the thread run again.
@@ -181,6 +183,10 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
           ),
         ),
       );
+  const clearIfLeftover = (worktreePath: string) =>
+    isLeftoverFolder(worktreePath).pipe(
+      Effect.flatMap((leftover) => (leftover ? clearLeftovers(worktreePath) : Effect.void)),
+    );
   const taskFolders = yield* TaskFolders.TaskFolders;
   const pendingSubmodulesMark = Effect.fn("restoreMissingWorktree.pendingSubmodulesMark")(
     function* (worktreePath: string) {
@@ -244,8 +250,22 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     return null;
   });
 
+  const branchIsGone = Effect.fn("restoreMissingWorktree.branchIsGone")(function* (
+    cwd: string,
+    branch: string,
+  ) {
+    if ((yield* gitWorkflow.listLocalBranchNames(cwd)).includes(branch)) return false;
+    return (yield* gitWorkflow.resolvePublishedBranchRef(cwd, branch)) === null;
+  });
+
   const addCheckout = Effect.fn("restoreMissingWorktree.addCheckout")(function* (
-    input: { readonly cwd: string; readonly worktreePath: string; readonly branch: string },
+    input: {
+      readonly cwd: string;
+      readonly worktreePath: string;
+      readonly branch: string;
+      /** Never starts the branch anew, also when it went since the folder's rule was asked. */
+      readonly existingBranchOnly?: boolean;
+    },
     createWorktreeOptions: GitVcsDriver.CreateWorktreeOptions,
   ) {
     const { cwd, worktreePath, branch } = input;
@@ -270,7 +290,8 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
       );
       return;
     }
-    const base = yield* resolveRecreateBase(cwd, remoteName);
+    const base =
+      input.existingBranchOnly === true ? null : yield* resolveRecreateBase(cwd, remoteName);
     if (base === null) {
       return yield* new WorktreeRecreateNoBaseError({ worktreePath, branch });
     }
@@ -317,26 +338,49 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     // A task folder can miss one repository's worktree while the thread's own folder is there.
     const taskFolder = yield* taskFolders.find(worktreePath).pipe(Effect.orElseSucceed(() => null));
     if (taskFolder !== null) {
+      const rule = taskFolder.projectIsWorktree ? null : goneBranch;
       return yield* taskFolders
         .restore({
           taskFolder,
           branch,
           projectCommands: TaskFolders.projectCommandsForLink(thread.linkOrigin),
+          leaveOut:
+            rule === null
+              ? undefined
+              : (checkout) =>
+                  branchIsGone(checkout.repositoryPath, branch).pipe(
+                    Effect.tap((gone) =>
+                      gone
+                        ? rule({
+                            threadId: thread.id,
+                            branch,
+                            name: path.relative(taskFolder.projectPath, checkout.worktreePath),
+                          }).pipe(Effect.andThen(clearIfLeftover(checkout.worktreePath)))
+                        : Effect.void,
+                    ),
+                    Effect.mapError((cause) =>
+                      cause._tag === "GoneBranchError"
+                        ? cause
+                        : new WorktreeRecreateError({
+                            worktreePath: checkout.worktreePath,
+                            branch,
+                            cause,
+                          }),
+                    ),
+                  ),
           recreate: (checkout) =>
             Effect.logWarning("recreating missing worktree", {
               threadId: thread.id,
               worktreePath: checkout.worktreePath,
               branch,
             }).pipe(
-              Effect.andThen(isLeftoverFolder(checkout.worktreePath)),
-              Effect.flatMap((leftover) =>
-                leftover ? clearLeftovers(checkout.worktreePath) : Effect.void,
-              ),
+              Effect.andThen(clearIfLeftover(checkout.worktreePath)),
               Effect.andThen(
                 recreateMissingWorktree({
                   cwd: checkout.repositoryPath,
                   worktreePath: checkout.worktreePath,
                   branch,
+                  existingBranchOnly: rule !== null,
                 }),
               ),
               Effect.mapError((cause) =>
@@ -369,6 +413,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
           Effect.mapError((cause) =>
             cause._tag === "WorktreeRecreateError" ||
             cause._tag === "WorktreeRecreateNoBaseError" ||
+            cause._tag === "GoneBranchError" ||
             cause._tag === "TaskFolderCheckoutBlockedError"
               ? cause
               : new WorktreeRecreateError({ worktreePath, branch, cause }),
@@ -422,6 +467,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
 type RestoreError =
   | WorktreeRecreateError
   | WorktreeRecreateNoBaseError
+  | GoneBranchError
   | TaskFolders.TaskFolderCheckoutBlockedError;
 
 export class ThreadWorktreeRestore extends Context.Service<

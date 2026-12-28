@@ -39,6 +39,7 @@ import * as SourceControlProviderRegistry from "../src/sourceControl/SourceContr
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
+import * as TaskFolders from "../src/workspace/TaskFolders.ts";
 import {
   layerThreadWorktreeRestore,
   ThreadWorktreeRestore,
@@ -218,6 +219,8 @@ export interface ProviderReplayLayerOptions {
   readonly providerInstances?: Partial<
     ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
   >;
+  /** What turn start finds of a thread's worktrees, such as one that can't come back. */
+  readonly taskFolders?: Partial<TaskFolders.TaskFolders["Service"]>;
   /** Answers title generation; a test that queues one and leaves this out fails loudly. */
   readonly textGeneration?: Partial<TextGeneration.TextGeneration["Service"]>;
   /**
@@ -435,7 +438,16 @@ export function layerWithRegistry<Error>(
         }),
       ),
     ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    Layer.provide(
+      options.taskFolders === undefined
+        ? ProviderTurnStartServiceTestkit.layer
+        : Layer.effect(
+            TaskFolders.TaskFolders,
+            Effect.map(TaskFolders.TaskFolders, (real) =>
+              TaskFolders.TaskFolders.of({ ...real, ...options.taskFolders }),
+            ),
+          ).pipe(Layer.provideMerge(ProviderTurnStartServiceTestkit.layer)),
+    ),
     Layer.provide(
       Layer.mergeAll(
         options.providerInstances === undefined

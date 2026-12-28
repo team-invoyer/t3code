@@ -25,6 +25,7 @@ import * as HarnessGate from "./gate/HarnessGate.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as CopySetup from "./repositories/copySetup.ts";
+import * as GoneBranch from "./repositories/goneBranch.ts";
 import * as TicketCopies from "./repositories/TicketCopies.ts";
 import { loadPushConfig } from "./push/config.ts";
 import * as PushEvents from "./push/events.ts";
@@ -287,6 +288,8 @@ const layerEnginePort = Layer.effectContext(
  * `delegate_task` asks, and the seal check scheduled runs pass. Needs the account router.
  */
 export const layerSupervision = Supervisor.layer.pipe(
+  // T3's restore reads it, below the runtime.
+  Layer.merge(GoneBranch.layer),
   Layer.provideMerge(UnitBoard.layer),
   Layer.provide(ClaudeReach.layer),
   Layer.provideMerge(layerEnginePort),

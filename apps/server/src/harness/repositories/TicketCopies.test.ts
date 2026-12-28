@@ -18,6 +18,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
+import { layerRealGit } from "../../../testkit/ProviderTurnStartFixtures.ts";
 import * as ServerConfig from "../../config.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import { ClaudeProviderCapabilities } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
@@ -38,6 +39,7 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import {
   layerThreadWorktreeRestore,
   makeRestoreMissingWorktree,
+  ThreadWorktreeRestore,
 } from "../../workspace/restoreMissingWorktree.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import {
@@ -57,6 +59,7 @@ import { UnitBoard } from "../units/UnitBoard.ts";
 import * as UnitMerges from "../units/UnitMerges.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
 import { prepareCopy } from "./copySetup.ts";
+import * as GoneBranch from "./goneBranch.ts";
 import * as TicketCopies from "./TicketCopies.ts";
 
 const TICKET = ThreadId.make("thread:ticket");
@@ -1316,6 +1319,10 @@ const withApp = <A, E>(
     /** Starts the ticket as the owner's click does, up to its first turn. */
     readonly start: Effect.Effect<OrchestrationV2ThreadShell, never, ThreadManagementService>;
     readonly engine: HarnessEngine["Service"];
+    /** Puts back what is missing of a chat's folder, as its next turn does. */
+    readonly nextTurn: (threadId: ThreadId) => Effect.Effect<void, Error>;
+    /** What happens in a main folder once a copy's checkout begins, before it looks for its branch. */
+    readonly onCheckout: { run: (mainFolder: string) => Effect.Effect<void> };
   }) => Effect.Effect<
     A,
     E,
@@ -1350,13 +1357,43 @@ const withApp = <A, E>(
     const layerGate = Layer.effect(HarnessGate.HarnessGate, makeOwnersGate(tmp)).pipe(
       Layer.provide(HarnessGate.memoryLedgerLayer),
     );
+    const onCheckout: Parameters<typeof test>[0]["onCheckout"] = { run: () => Effect.void };
+    // The rule asks the engine, which itself restores: bound once it runs, as in the app.
+    const running = yield* Deferred.make<HarnessEngine["Service"]>();
+    const layerGoneBranch = GoneBranch.layer.pipe(
+      Layer.provide(
+        Layer.succeed(HarnessEngine, {
+          ticketFolder: (threadId: string) =>
+            Effect.flatMap(Deferred.await(running), (engine) => engine.ticketFolder(threadId)),
+        } as never),
+      ),
+    );
     const layerEngine = Layer.effect(HarnessEngine, EngineLive.make).pipe(
       Layer.provide(Layer.fresh(ThreadLaunch.layer)),
+      // The test server's own one looks into another folder store, and its git can't tell what a
+      // main folder has checked out.
+      Layer.provideMerge(
+        Layer.fresh(layerThreadWorktreeRestore).pipe(
+          Layer.provide(
+            Layer.effect(
+              GitWorkflowService.GitWorkflowService,
+              Effect.map(GitWorkflowService.GitWorkflowService, (git) =>
+                GitWorkflowService.GitWorkflowService.of({
+                  ...git,
+                  pruneWorktrees: (input) =>
+                    Effect.suspend(() => onCheckout.run(input.cwd)).pipe(
+                      Effect.andThen(git.pruneWorktrees(input)),
+                    ),
+                }),
+              ),
+            ).pipe(Layer.provide(layerRealGit)),
+          ),
+          Layer.provide(layerGoneBranch),
+        ),
+      ),
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(ProviderSessionManagerV2, {} as never),
-          // The test server's own one looks into another folder store.
-          Layer.fresh(layerThreadWorktreeRestore),
           Layer.succeed(ProjectFolders, {} as never),
           Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
             runForThread: ({ worktreePath }) =>
@@ -1379,7 +1416,9 @@ const withApp = <A, E>(
     return yield* Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const engine = yield* HarnessEngine;
+      yield* Deferred.succeed(running, engine);
       const threads = yield* ThreadManagementService;
+      const worktrees = yield* ThreadWorktreeRestore;
       yield* projects.create({
         commandId: CommandId.make("project"),
         projectId,
@@ -1398,7 +1437,20 @@ const withApp = <A, E>(
         yield* untilStarting(id);
         return (yield* threads.getThreadShell(id))!;
       }).pipe(Effect.orDie);
-      return yield* test({ shop, api, repositories, setupSaw, start, engine });
+      const nextTurn = (threadId: ThreadId) =>
+        threads
+          .getThreadProjection(threadId)
+          .pipe(Effect.flatMap(({ thread }) => worktrees.restore(thread)));
+      return yield* test({
+        shop,
+        api,
+        repositories,
+        setupSaw,
+        start,
+        engine,
+        nextTurn,
+        onCheckout,
+      });
     }).pipe(Effect.provide(layerApp));
   }).pipe(Effect.provide(layerTestGit), Effect.scoped);
 
@@ -1415,6 +1467,86 @@ const archiveInApp = Effect.fnUntraced(function* (threadId: ThreadId) {
   yield* TicketCopies.tidyArchived(archived.payload);
 });
 
+const unarchive = Effect.fnUntraced(function* (threadId: ThreadId) {
+  yield* (yield* ThreadManagementService).dispatch({
+    type: "thread.unarchive",
+    commandId: CommandId.make(`unarchive:${threadId}`),
+    threadId,
+  });
+});
+
+/** Starts a sub-session of the ticket in its own copy of one repository, up to its first turn. */
+const delegate = Effect.fnUntraced(function* (
+  ticket: OrchestrationV2ThreadShell,
+  repository: string,
+) {
+  const threads = yield* ThreadManagementService;
+  const parent = (yield* threads.getThreadProjection(ticket.id)).runs[0]!;
+  const commandId = CommandId.make("delegate");
+  const { storedEvents } = yield* threads.dispatch({
+    type: "delegated_task.request",
+    createdBy: "agent",
+    creationSource: "mcp",
+    commandId,
+    parentThreadId: ticket.id,
+    parentRunId: parent.id,
+    parentNodeId: parent.rootNodeId!,
+    task: "Work on api",
+    title: "Unit",
+    modelSelection: ticket.modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: {
+      type: "worktree",
+      baseRef: ticket.branch!,
+      branch: "unit/one",
+      repositories: [{ path: repository }],
+    },
+    completionWake: "always",
+  });
+  const created = storedEvents.find(
+    ({ event }) => event.type === "run.created" && event.threadId !== ticket.id,
+  )!.event;
+  assert(created.type === "run.created");
+  const { threadId, payload } = created;
+  yield* (yield* ThreadLaunch.ThreadLaunchService).prepareRun({
+    commandId,
+    threadId,
+    runId: payload.id,
+  });
+  yield* untilStarting(threadId);
+  return threadId;
+});
+
+/** Ends the sub-session's work, so it and its ticket may be archived. */
+const finish = Effect.fnUntraced(function* (ticketId: ThreadId, unitId: ThreadId) {
+  const threads = yield* ThreadManagementService;
+  const now = yield* DateTime.now;
+  const { runs, subagents } = yield* threads.getThreadProjection(ticketId);
+  const finished = (yield* threads.getThreadProjection(unitId)).runs[0]!;
+  const done = { status: "completed" as const, completedAt: now };
+  yield* (yield* EventSink.EventSinkV2).write({
+    events: [
+      {
+        id: EventId.make("unit:done"),
+        type: "run.updated",
+        threadId: unitId,
+        runId: finished.id,
+        occurredAt: now,
+        payload: { ...finished, ...done },
+      },
+      {
+        id: EventId.make("task:done"),
+        type: "subagent.updated",
+        threadId: ticketId,
+        runId: runs[0]!.id,
+        occurredAt: now,
+        payload: { ...subagents[0]!, ...done, updatedAt: now },
+      },
+    ],
+  });
+});
+
 it.live("a sub-session of a ticket that is in the archive already is tidied", () =>
   withApp(({ api, repositories, start }) =>
     Effect.gen(function* () {
@@ -1425,71 +1557,14 @@ it.live("a sub-session of a ticket that is in the archive already is tidied", ()
         threadId: ticket.id,
         repository: "api",
       });
-      const parent = (yield* threads.getThreadProjection(ticket.id)).runs[0]!;
-      const commandId = CommandId.make("delegate");
-      const { storedEvents } = yield* threads.dispatch({
-        type: "delegated_task.request",
-        createdBy: "agent",
-        creationSource: "mcp",
-        commandId,
-        parentThreadId: ticket.id,
-        parentRunId: parent.id,
-        parentNodeId: parent.rootNodeId!,
-        task: "Work on api",
-        title: "Unit",
-        modelSelection: ticket.modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        workspaceStrategy: {
-          type: "worktree",
-          baseRef: ticket.branch!,
-          branch: "unit/one",
-          repositories: [{ path: api }],
-        },
-        completionWake: "always",
-      });
-      const created = storedEvents.find(
-        ({ event }) => event.type === "run.created" && event.threadId !== ticket.id,
-      )!.event;
-      assert(created.type === "run.created");
-      const { threadId: unitId, payload: unitRun } = created;
-      yield* (yield* ThreadLaunch.ThreadLaunchService).prepareRun({
-        commandId,
-        threadId: unitId,
-        runId: unitRun.id,
-      });
-      yield* untilStarting(unitId);
+      const unitId = yield* delegate(ticket, api);
       const unit = (yield* threads.getThreadShell(unitId))!;
       const unitCopy = path.join(unit.worktreePath!, "api");
       yield* commit(unitCopy, "unit-work.txt");
       yield* run(copy, "merge", "--ff-only", "unit/one");
       yield* run(copy, "push", "origin", "HEAD:main");
 
-      // It is done, so its ticket may be archived.
-      const now = yield* DateTime.now;
-      const task = (yield* threads.getThreadProjection(ticket.id)).subagents[0]!;
-      const done = { status: "completed" as const, completedAt: now };
-      const finished = (yield* threads.getThreadProjection(unitId)).runs[0]!;
-      yield* (yield* EventSink.EventSinkV2).write({
-        events: [
-          {
-            id: EventId.make("unit:done"),
-            type: "run.updated",
-            threadId: unitId,
-            runId: finished.id,
-            occurredAt: now,
-            payload: { ...finished, ...done },
-          },
-          {
-            id: EventId.make("task:done"),
-            type: "subagent.updated",
-            threadId: ticket.id,
-            runId: parent.id,
-            occurredAt: now,
-            payload: { ...task, ...done, updatedAt: now },
-          },
-        ],
-      });
+      yield* finish(ticket.id, unitId);
       yield* archiveInApp(ticket.id);
       assert.isFalse(yield* fileSystem.exists(ticket.worktreePath!));
       yield* archiveInApp(unitId);
@@ -1577,3 +1652,205 @@ it.live("a chat is given the git data of the copies it has, as the main reposito
     }),
   ),
 );
+
+describe("a copy whose branch was deleted while its chat was in the archive", () => {
+  type App = Parameters<Parameters<typeof withApp>[0]>[0];
+
+  /** The branch in a main folder; empty when there is none. */
+  const branchIn = ({ shop, repositories }: App, repository: string, branch: string) =>
+    repositories.run(
+      repositories.path.join(shop, repository),
+      "branch",
+      "--list",
+      "--format=%(refname:short)",
+      branch,
+    );
+
+  /**
+   * A ticket with copies of `api` and `web`, their work on the main branch, archived and tidied.
+   * By then the main folder of `api` stands on another ticket's branch, with a commit of its own.
+   */
+  const archivedTicket = Effect.fnUntraced(function* (
+    app: App,
+    deleted: ReadonlyArray<"api" | "web">,
+  ) {
+    const { fileSystem, path, run, commit } = app.repositories;
+    const copies = yield* TicketCopies.TicketCopies;
+    const ticket = yield* app.start;
+    const folder = ticket.worktreePath!;
+    const branch = ticket.branch!;
+    for (const repository of ["api", "web"]) {
+      const { path: copy } = yield* copies.add({ threadId: ticket.id, repository });
+      yield* commit(copy, "work.txt");
+      yield* run(copy, "push", "origin", "HEAD:main");
+    }
+    yield* archiveInApp(ticket.id);
+    assert.isFalse(yield* fileSystem.exists(folder));
+    yield* run(app.api, "switch", "-c", "feature/other");
+    const other = yield* commit(app.api, "other-ticket.txt");
+    for (const repository of deleted) {
+      yield* run(path.join(app.shop, repository), "branch", "-D", branch);
+    }
+    const names = (threadId: ThreadId) =>
+      copies
+        .list(threadId)
+        .pipe(Effect.map((list) => list?.map(({ repository }) => repository.name)));
+    /** The main folder of `api` is as the other ticket left it. */
+    const mainUntouched = Effect.gen(function* () {
+      assert.strictEqual(yield* run(app.api, "symbolic-ref", "--short", "HEAD"), "feature/other");
+      assert.strictEqual(yield* run(app.api, "rev-parse", "HEAD"), other);
+      assert.strictEqual(yield* run(app.api, "status", "--porcelain"), "");
+    });
+    return { ticket, folder, branch, copies, names, mainUntouched };
+  });
+
+  it.live(
+    "a ticket started again comes back without it, and takes it in from the main branch",
+    () =>
+      withApp((app) =>
+        Effect.gen(function* () {
+          const { fileSystem, path, tmp, run, publish } = app.repositories;
+          const { folder, branch, copies, names, mainUntouched } = yield* archivedTicket(app, [
+            "api",
+          ]);
+          yield* run(path.join(tmp, "publishers", "api"), "pull", "--ff-only", "origin", "main");
+          const newest = yield* publish("shop/api", "newer.txt");
+
+          const again = yield* app.start;
+          assert.strictEqual(again.worktreePath, folder);
+          const [copy, web] = [path.join(folder, "api"), path.join(folder, "web")];
+          assert.isFalse(yield* fileSystem.exists(copy));
+          assert.strictEqual(yield* branchIn(app, "api", branch), "");
+          assert.strictEqual(yield* run(web, "symbolic-ref", "--short", "HEAD"), branch);
+          assert.isTrue(yield* fileSystem.exists(path.join(web, "work.txt")));
+          assert.deepStrictEqual(yield* names(again.id), ["web"]);
+          yield* mainUntouched;
+
+          yield* copies.add({ threadId: again.id, repository: "api" });
+          assert.strictEqual(yield* run(copy, "rev-parse", "HEAD"), newest);
+          assert.strictEqual(yield* run(copy, "symbolic-ref", "--short", "HEAD"), branch);
+          assert.deepStrictEqual(yield* names(again.id), ["web", "api"]);
+          yield* mainUntouched;
+        }),
+      ),
+  );
+
+  it.live("the same chat out of the archive too, and a branch only on the remote comes back", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, run } = app.repositories;
+        const { ticket, folder, branch, names } = yield* archivedTicket(app, ["api"]);
+        const main = path.join(app.shop, "web");
+        const work = yield* run(main, "rev-parse", branch);
+        yield* run(main, "push", "origin", branch);
+        yield* run(main, "branch", "-D", branch);
+
+        yield* unarchive(ticket.id);
+        yield* app.nextTurn(ticket.id);
+        assert.isFalse(yield* fileSystem.exists(path.join(folder, "api")));
+        assert.strictEqual(yield* branchIn(app, "api", branch), "");
+        assert.strictEqual(yield* run(path.join(folder, "web"), "rev-parse", "HEAD"), work);
+        assert.strictEqual(yield* branchIn(app, "web", branch), branch);
+        assert.deepStrictEqual(yield* names(ticket.id), ["web"]);
+      }),
+    ),
+  );
+
+  it.live("with every branch gone and GitHub out of reach the ticket still starts", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, originOf } = app.repositories;
+        const { folder, copies, names } = yield* archivedTicket(app, ["api", "web"]);
+        for (const repository of ["shop/api", "shop/web"]) {
+          yield* fileSystem.remove(originOf(repository), { recursive: true });
+        }
+        const again = yield* app.start;
+        assert.strictEqual(again.worktreePath, folder);
+        assert.deepStrictEqual(yield* fileSystem.readDirectory(folder), []);
+        assert.deepStrictEqual(yield* names(again.id), []);
+        assert.strictEqual(
+          yield* refusal(copies.add({ threadId: again.id, repository: "api" })),
+          "api could not be fetched from GitHub, so no copy was made. Try again when it can be reached.",
+        );
+      }),
+    ),
+  );
+
+  it.live("what a removal left of it makes room for the new copy, an own file does not", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, run } = app.repositories;
+        const { folder, branch, copies } = yield* archivedTicket(app, ["api", "web"]);
+        const [api, web] = [path.join(folder, "api"), path.join(folder, "web")];
+        for (const copy of [api, web]) {
+          yield* fileSystem.makeDirectory(path.join(copy, "node_modules", "left"), {
+            recursive: true,
+          });
+        }
+        yield* fileSystem.writeFileString(path.join(web, "notes.txt"), "mine\n");
+
+        const { id: threadId } = yield* app.start;
+        yield* copies.add({ threadId, repository: "api" });
+        assert.strictEqual(yield* run(api, "symbolic-ref", "--short", "HEAD"), branch);
+        assert.isFalse(yield* fileSystem.exists(path.join(api, "node_modules")));
+
+        assert.include(
+          yield* refusal(copies.add({ threadId, repository: "web" })),
+          `${web} already holds files, so no worktree can go there.`,
+        );
+        assert.deepStrictEqual((yield* fileSystem.readDirectory(web)).toSorted(), [
+          "node_modules",
+          "notes.txt",
+        ]);
+      }),
+    ),
+  );
+
+  it.live("a branch deleted while the ticket comes back is not made anew either", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, run } = app.repositories;
+        const { ticket, folder, branch, names, mainUntouched } = yield* archivedTicket(app, []);
+        yield* unarchive(ticket.id);
+        app.onCheckout.run = (mainFolder) =>
+          mainFolder === app.api
+            ? run(app.api, "branch", "-D", branch).pipe(Effect.orDie, Effect.asVoid)
+            : Effect.void;
+        yield* app.nextTurn(ticket.id).pipe(Effect.ignore);
+        assert.isFalse(yield* fileSystem.exists(path.join(folder, "api")));
+        assert.strictEqual(yield* branchIn(app, "api", branch), "");
+        yield* mainUntouched;
+
+        yield* app.nextTurn(ticket.id);
+        assert.deepStrictEqual(yield* names(ticket.id), ["web"]);
+      }),
+    ),
+  );
+
+  it.live("a sub-session is refused, and nothing is made", () =>
+    withApp((app) =>
+      Effect.gen(function* () {
+        const { fileSystem, run, commit } = app.repositories;
+        const threads = yield* ThreadManagementService;
+        const ticket = yield* app.start;
+        yield* (yield* TicketCopies.TicketCopies).add({ threadId: ticket.id, repository: "api" });
+        const unitId = yield* delegate(ticket, app.api);
+        const unit = (yield* threads.getThreadShell(unitId))!;
+        yield* finish(ticket.id, unitId);
+        yield* archiveInApp(unitId);
+        assert.isFalse(yield* fileSystem.exists(unit.worktreePath!));
+        yield* run(app.api, "switch", "-c", "feature/other");
+        yield* commit(app.api, "other-ticket.txt");
+        yield* run(app.api, "branch", "-D", "unit/one");
+
+        yield* unarchive(unitId);
+        assert.strictEqual(
+          yield* refusal(app.nextTurn(unitId)),
+          "The branch unit/one of api is gone, so this session's copy can't come back. Start a new session.",
+        );
+        assert.isFalse(yield* fileSystem.exists(unit.worktreePath!));
+        assert.strictEqual(yield* branchIn(app, "api", "unit/one"), "");
+      }),
+    ),
+  );
+});
