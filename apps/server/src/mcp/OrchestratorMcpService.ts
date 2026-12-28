@@ -228,7 +228,9 @@ export class DelegatedWorktree extends Context.Reference<
   | {
       readonly branch?: string | undefined;
       readonly baseRef?: string | undefined;
-      readonly repository?: { readonly path: string; readonly copy: string } | undefined;
+      readonly repository?:
+        | { readonly name: string; readonly path: string; readonly copy: string }
+        | undefined;
     }
   | undefined
 >("t3/mcp/OrchestratorMcpService/DelegatedWorktree", { defaultValue: () => undefined }) {}
@@ -3540,6 +3542,7 @@ const make = Effect.gen(function* () {
             branch: worktree?.branch ?? parent.thread.branch,
             // Only start_session's units run beside the others; a delegate_task one waits its turn.
             worktree: worktree !== undefined && input.isolation === "worktree",
+            ...(worktree?.repository === undefined ? {} : { repository: worktree.repository.name }),
           })
           .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
         if (slot === "running") {

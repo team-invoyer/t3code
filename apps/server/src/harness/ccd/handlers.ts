@@ -314,7 +314,10 @@ const makeSession = Effect.gen(function* () {
     if (Option.isNone(found)) {
       return yield* invalid(`source_branch ${source} does not exist in ${repository.name}.`);
     }
-    return { baseRef: source, repository: { path: repository.folder, copy: copy.path } };
+    return {
+      baseRef: source,
+      repository: { name: repository.name, path: repository.folder, copy: copy.path },
+    };
   });
 
   /** What a session that shares the caller's folder is told of the repository it is meant for. */

@@ -3073,7 +3073,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         model: "gpt-5.4",
         status: "running",
       });
-      const repository = { path: "/work/acme/admin", copy: "/worktrees/acme/ACME-7/admin" };
+      const repository = {
+        name: "admin",
+        path: "/work/acme/admin",
+        copy: "/worktrees/acme/ACME-7/admin",
+      };
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const start = (title: string) =>
@@ -3105,11 +3109,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(askedForAll, ["/worktrees/acme/ACME-7"]);
         // Merged and Ready to archive look in the ticket's copy; delegate_task's as before.
         assert.deepEqual(
-          requests.map(({ folder, worktree }) => [folder, worktree]),
+          requests.map((unit) => [unit.folder, unit.worktree, unit.repository]),
           [
-            [repository.copy, true],
-            [repository.copy, true],
-            ["/worktrees/acme/ACME-7", false],
+            [repository.copy, true, "admin"],
+            [repository.copy, true, "admin"],
+            ["/worktrees/acme/ACME-7", false, undefined],
           ],
         );
       }).pipe(

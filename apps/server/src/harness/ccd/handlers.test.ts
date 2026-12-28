@@ -122,7 +122,9 @@ interface Seen {
       | {
           readonly branch?: string | undefined;
           readonly baseRef?: string | undefined;
-          readonly repository?: { readonly path: string; readonly copy: string } | undefined;
+          readonly repository?:
+            | { readonly name: string; readonly path: string; readonly copy: string }
+            | undefined;
         }
       | undefined;
   }>;
@@ -451,7 +453,7 @@ describe("ccd_session", () => {
   it.effect("start_session's own copy is cut from the ticket's branch or the one it names", () =>
     Effect.gen(function* () {
       const { call, seen } = yield* makeCcd({ status: "", merged: true, several: ["api", "web"] });
-      const repository = { path: "/repo/api", copy: "/t/api" };
+      const repository = { name: "api", path: "/repo/api", copy: "/t/api" };
       for (const cwd of ["api", "/t/api"]) {
         yield* call("session", "start_session", { prompt: "x", cwd, branch_name: "unit/one" });
       }
