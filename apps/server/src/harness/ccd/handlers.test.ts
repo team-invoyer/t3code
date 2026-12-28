@@ -6,16 +6,10 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  GitCommandError,
-  NodeId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestratorMcpDelegateTaskInput,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpDelegateTaskInput } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

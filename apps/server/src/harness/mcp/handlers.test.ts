@@ -1,11 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 import * as Effect from "effect/Effect";

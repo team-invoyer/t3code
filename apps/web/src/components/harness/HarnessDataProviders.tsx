@@ -11,7 +11,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { CREDENTIALS_WS_METHODS } from "@t3tools/contracts/credentialVault";
-import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import {
   HARNESS_ACCOUNT_WS_METHODS,
   HarnessAccountError,

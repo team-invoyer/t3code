@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";

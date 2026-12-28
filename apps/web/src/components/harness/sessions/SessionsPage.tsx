@@ -3,7 +3,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
 import { part, plural, useGT, useMessages } from "gt-react";
 

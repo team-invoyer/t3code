@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import { T } from "gt-react";

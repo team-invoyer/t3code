@@ -1,12 +1,10 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import type {
-  EnvironmentId,
-  PullRequestState,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PullRequestState } from "@t3tools/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { ownPullRequest, type TicketComment } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";

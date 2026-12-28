@@ -1,11 +1,7 @@
-import {
-  ProviderDriverKind,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ServerSettings,
-  type ThreadIssueKey,
-  type ThreadIssueLink,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadIssueKey, ThreadIssueLink } from "@t3tools/contracts/issue";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   INVOYER_HOST,
   INVOYER_KIND,

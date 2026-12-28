@@ -1,4 +1,4 @@
-import type { ScheduledTask } from "@t3tools/contracts";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { HarnessScheduledRow, HarnessScheduledState } from "@t3tools/contracts/harnessTools";
 
 import { SWITCHED_OFF } from "../scheduled/sealLedger.ts";

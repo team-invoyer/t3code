@@ -1,4 +1,4 @@
-import { AuthAccessWriteScope, type AuthEnvironmentScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope, type AuthEnvironmentScope } from "@t3tools/contracts/auth";
 
 const minted = new WeakSet<object>();
 

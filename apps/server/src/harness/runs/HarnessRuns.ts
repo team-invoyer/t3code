@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a long-lived child needs its pid and process group, which Effect's spawner does not expose.
 import * as NodeChildProcess from "node:child_process";
 
-import type { OrchestrationProjectShell } from "@t3tools/contracts";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   HarnessToolsError,
   type HarnessRunCommand,

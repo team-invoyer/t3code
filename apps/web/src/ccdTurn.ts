@@ -1,4 +1,4 @@
-import { MessageId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { CCD_WRAP_UP_MESSAGE_ID_PREFIX, type CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
 

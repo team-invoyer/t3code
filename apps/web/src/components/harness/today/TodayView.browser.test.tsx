@@ -1,4 +1,5 @@
-import { type EnvironmentId, ThreadId, type ThreadIssueLink } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { page } from "vite-plus/test/browser";

@@ -1,10 +1,7 @@
-import {
-  CommandId,
-  type GitCommandError,
-  type OrchestrationV2AppThread,
-  type TaskFolder,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { GitCommandError } from "@t3tools/contracts/git";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessWaitingServerItem } from "@t3tools/contracts/harnessWaiting";
 import * as Effect from "effect/Effect";
 

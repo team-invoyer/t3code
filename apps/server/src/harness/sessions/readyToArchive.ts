@@ -1,4 +1,5 @@
-import { ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { HarnessReadyToArchive } from "@t3tools/contracts/harnessSessions";
 import * as Effect from "effect/Effect";
 

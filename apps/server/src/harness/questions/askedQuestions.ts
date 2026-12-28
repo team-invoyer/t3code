@@ -6,16 +6,10 @@ import {
   type HarnessQuestionsListInput,
   HarnessQuestionsRpcs,
 } from "@t3tools/contracts/harnessQuestions";
-import {
-  OrchestrationV2UserInputQuestion,
-  ProviderUserInputAnswers,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  ThreadIssueLink,
-  TurnItemId,
-  UserInputAttachments,
-} from "@t3tools/contracts";
+import { RunId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
+import { ProviderUserInputAnswers, UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import { getQuestionAnswerText } from "@t3tools/shared/questionAnswers";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

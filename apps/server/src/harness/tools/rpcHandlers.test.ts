@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import { HARNESS_TOOLS_WS_METHODS as M, HarnessToolsRpcs } from "@t3tools/contracts/harnessTools";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

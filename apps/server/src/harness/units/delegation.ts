@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the unit id is a plain synchronous sha256 of its coordinator and title.
 import * as NodeCrypto from "node:crypto";
 
-import { ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

@@ -3,7 +3,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { resolveSnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import { ownPullRequest } from "@t3tools/contracts/tickets";
 import { Link, useNavigate } from "@tanstack/react-router";

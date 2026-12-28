@@ -2,12 +2,12 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentId,
-  type OrchestrationV2GetTurnItemResult,
   ProjectId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2GetTurnItemResult } from "@t3tools/contracts/orchestrationV2";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
