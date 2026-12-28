@@ -5,7 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as Migrator from "effect/sql/Migrator";
 
-import { BUILD_MIGRATION_HEAD, FIRST_OWN_MIGRATION_ID } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, FIRST_OWN_MIGRATION_ID, OWN_MIGRATION_TABLE } from "./Migrations.ts";
 
 // Creating a new database can discard committed pages in a previous database's WAL.
 export function missingDatabaseError(databasePath: string) {
@@ -29,7 +29,7 @@ export function missingDatabaseError(databasePath: string) {
   });
 }
 
-/** Read the history startup will see. An unreadable history is unknown. */
+/** Read the history startup will see, from both record tables. An unreadable history is unknown. */
 export function recordedMigrations(
   databasePath: string,
 ): ReadonlyArray<{ readonly id: number; readonly name: string }> | Migrator.MigrationError | null {
@@ -46,15 +46,12 @@ export function recordedMigrations(
       : [];
   }
   try {
-    const hasTable = db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'",
+    const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+    return ["effect_sql_migrations", OWN_MIGRATION_TABLE]
+      .filter((table) => hasTable.get(table) !== undefined)
+      .flatMap((table) =>
+        db.prepare(`SELECT migration_id, name FROM ${table} ORDER BY migration_id`).all(),
       )
-      .get();
-    if (hasTable === undefined) return [];
-    return db
-      .prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
-      .all()
       .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
   } catch {
     return null;

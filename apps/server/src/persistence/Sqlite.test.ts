@@ -219,18 +219,20 @@ it.layer(NodeServices.layer)("a database that recorded 1001 in T3's table", (it)
     return dbPath;
   });
 
-  const oldDatabase = makeDatabase(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
-      yield* HarnessImportArchive;
-      yield* sql`INSERT INTO effect_sql_migrations (migration_id, created_at, name)
-        VALUES (1001, ${recordedAt}, 'HarnessImportArchive')`;
-      yield* sql`INSERT INTO harness_archived_sessions
-        (old_id, claude_session_id, title, cwd, state, imported_at)
-        VALUES (7, 'session-7', 'Archived session', '/repo', 1, ${recordedAt})`;
-    }),
-  );
+  const oldDatabaseAt = (upstreamHead: number) =>
+    makeDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: upstreamHead });
+        yield* HarnessImportArchive;
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, created_at, name)
+          VALUES (1001, ${recordedAt}, 'HarnessImportArchive')`;
+        yield* sql`INSERT INTO harness_archived_sessions
+          (old_id, claude_session_id, title, cwd, state, imported_at)
+          VALUES (7, 'session-7', 'Archived session', '/repo', 1, ${recordedAt})`;
+      }),
+    );
+  const oldDatabase = oldDatabaseAt(BUILD_MIGRATION_HEAD);
 
   const opened = <A, E>(dbPath: string, read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     read.pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath)));
@@ -287,6 +289,27 @@ it.layer(NodeServices.layer)("a database that recorded 1001 in T3's table", (it)
     }),
   );
 
+  it.effect("applies T3's next change to a database that recorded 1001", () =>
+    Effect.gen(function* () {
+      const dbPath = yield* oldDatabaseAt(BUILD_MIGRATION_HEAD - 1);
+
+      assert.deepEqual(yield* opened(dbPath, records), moved);
+    }),
+  );
+
+  it.effect("moves the fork's record when only part of T3's list is asked for", () =>
+    Effect.gen(function* () {
+      const dbPath = yield* oldDatabase;
+
+      const after = yield* Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+        return yield* records;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      assert.deepEqual(after, moved);
+    }),
+  );
+
   it.effect("runs a later own change when T3's list is current", () =>
     Effect.gen(function* () {
       const dbPath = yield* makeDatabase(
@@ -329,6 +352,30 @@ it.layer(NodeServices.layer)("a database that recorded 1001 in T3's table", (it)
 
       yield* checkDatabaseFile(dbPath);
 
+      assert.deepEqual(yield* fs.readFile(dbPath), before);
+    }),
+  );
+
+  it.effect.each([
+    { table: "harness_sql_migrations", id: 1002, name: "Later" },
+    { table: "effect_sql_migrations", id: 9999, name: "FutureLayout" },
+  ])("refuses the unknown own change $id in $table and writes nothing", ({ table, id, name }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dbPath = yield* makeDatabase(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations();
+          yield* sql`INSERT INTO ${sql(table)} (migration_id, name) VALUES (${id}, ${name})`;
+        }),
+      );
+      const before = yield* fs.readFile(dbPath);
+
+      for (const check of [checkDatabaseFile(dbPath), opened(dbPath, Effect.void)]) {
+        const failure = yield* Effect.flip(check);
+        assert.equal(failure._tag, "MigrationError");
+        assert.include(failure.message, `does not support database migration ${id}_${name}`);
+      }
       assert.deepEqual(yield* fs.readFile(dbPath), before);
     }),
   );
