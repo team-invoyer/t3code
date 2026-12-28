@@ -8,6 +8,7 @@ import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCc
 
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import type { TicketFolder } from "../units/HarnessEngine.ts";
 import {
   assertSharedHomeQuery,
   buildAccountEnvironment,
@@ -19,9 +20,11 @@ import {
 
 const T3_MCP_SERVER = "t3-code";
 
+const WORK_IN_REPOSITORY = "Work in this folder, on a git branch of this repository.";
+
 /** What every Harness session is told on top of the owner's own instructions. */
 export const SESSION_RULES =
-  "This session runs inside the Resolver app. Work in this folder, on a git branch of this repository. " +
+  `This session runs inside the Resolver app. ${WORK_IN_REPOSITORY} ` +
   "Never create a git worktree, a clone or a copy of the project yourself: the app refuses it. " +
   "A sub-session in its own worktree comes only from mcp__ccd_session__start_session. " +
   "If the folder holds changes that are not yours, stop and ask the owner. " +
@@ -32,6 +35,30 @@ export const SESSION_RULES =
 
 /** A sub-session ends with its report, which the coordinator reads; only the owner reads the card. */
 const MAIN_SESSION_RULES = `${SESSION_RULES} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up.`;
+
+/** Where a chat in a ticket folder works, in place of `WORK_IN_REPOSITORY`. */
+const ticketFolderRule = (
+  { projectFolder, repositories, ownCopies }: TicketFolder,
+  input: { readonly mainSession: boolean; readonly branch: string | null },
+) => {
+  if (ownCopies.length > 0) {
+    const on = input.branch === null ? "" : `, on the branch ${input.branch}`;
+    const copies = ownCopies.map((name) => `Your copy of ${name} is ./${name}${on}.`);
+    return `${copies.join(" ")} Work only there; run git there, not in this folder.`;
+  }
+  const project =
+    `This project has several repositories: ${repositories.join(", ")}. ` +
+    `Their main folders are ${projectFolder}/<name>; read them, never change them. ` +
+    "This folder is the ticket's own.";
+  return input.mainSession
+    ? `${project} To work in a repository, call mcp__${T3_MCP_SERVER}__add_repository first: it puts the ticket's copy at ./<name>, on the ticket's branch. ` +
+        "A sub-session works on one of these copies: name it with cwd."
+    : project;
+};
+
+/** Where Claude keeps its notes of a folder, by the CLI's own naming. */
+const notesFolder = (home: string, folder: string) =>
+  `${home}/.claude/projects/${folder.replace(/[^a-zA-Z0-9]/gu, "-")}/memory`;
 
 const DISALLOWED_TOOLS: ReadonlyArray<string> = [
   "EnterWorktree",
@@ -144,6 +171,7 @@ export type HarnessQueryFields = Pick<
   | "mcpServers"
   | "allowedTools"
   | "hooks"
+  | "settings"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
 const appendRules = (
@@ -209,9 +237,13 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     readonly login: LoginLaunch | null;
     /** Who Main is signed in as, for a chat on Main while logins have a Chrome of their own. */
     readonly mainEmail?: string | null;
+    /** The ticket folder the chat works in, in a project with several repositories. */
+    readonly ticketFolder?: TicketFolder | null;
+    /** The chat's own branch, named with its copy. */
+    readonly branch?: string | null;
   },
 ) {
-  const { login } = input;
+  const { login, ticketFolder = null, branch = null } = input;
   const env = yield* buildAccountEnvironment({
     token: input.token,
     base: { ...(base.env ?? input.hostEnvironment) },
@@ -225,7 +257,13 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
   // The owner's servers first, so none of them takes the place of one of the app's.
   const mcpServers = login === null ? base.mcpServers : { ...login.mcpServers, ...base.mcpServers };
-  const rules = input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES;
+  const oneRepository = input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES;
+  const rules =
+    ticketFolder === null
+      ? oneRepository
+      : oneRepository.replace(WORK_IN_REPOSITORY, () =>
+          ticketFolderRule(ticketFolder, { mainSession: input.mainSession, branch }),
+        );
   const chromeRule = !input.chrome
     ? ""
     : login !== null
@@ -241,6 +279,15 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     allowDangerouslySkipPermissions: true,
     extraArgs: { ...extraArgs, [input.chrome ? "chrome" : "no-chrome"]: null },
     systemPrompt: appendRules(base.systemPrompt, rules + chromeRule),
+    // Settings kept in a file (a string) can't be added to; the chat then has notes of its own.
+    ...(ticketFolder === null || typeof base.settings === "string"
+      ? {}
+      : {
+          settings: {
+            ...base.settings,
+            autoMemoryDirectory: notesFolder(home, ticketFolder.projectFolder),
+          },
+        }),
     ...(mcpServers === undefined ? {} : { mcpServers: withCcdMcpServers(mcpServers) }),
     ...(base.allowedTools === undefined
       ? {}

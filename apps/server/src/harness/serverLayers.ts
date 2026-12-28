@@ -267,6 +267,9 @@ const layerEnginePort = Layer.effectContext(
       releaseCut: Effect.fn("HarnessEngine.releaseCut")(function* (cut) {
         return yield* (yield* engine).releaseCut(cut);
       }),
+      ticketFolder: Effect.fn("HarnessEngine.ticketFolder")(function* (threadId) {
+        return yield* (yield* engine).ticketFolder(threadId);
+      }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);
       }),

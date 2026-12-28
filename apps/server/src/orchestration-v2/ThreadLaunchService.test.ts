@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -56,12 +57,19 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 };
 
+/** Resolver's sessions run on Claude only, each under a ticket code. */
+const claudeSelection = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-haiku-5-5",
+} as const;
+
 interface LaunchFixtureOptions {
   readonly workspaceRoot: string;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly ticketSessions?: boolean;
 }
 
 const makeLaunchFixture = (options: LaunchFixtureOptions) => {
@@ -87,9 +95,18 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
     prefix: "t3-launch-test-",
     name: "thread-launch",
     baseDir: options.workspaceRoot,
-    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+      codexAdapter,
+      {
+        ...codexAdapter,
+        instanceId: claudeSelection.instanceId,
+        driver: HarnessSessionRule.CLAUDE_DRIVER,
+      },
+    ]),
     ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
-  });
+  }).pipe((layer) =>
+    options.ticketSessions === true ? layer.pipe(Layer.provide(HarnessSessionRule.layer)) : layer,
+  );
   const overrides = Layer.mergeAll(
     Layer.effect(
       ProjectService.ProjectService,
@@ -847,4 +864,174 @@ it.live(
         }).pipe(Effect.provide(layerTaskFolders));
       }),
     ),
+);
+
+/** A project folder that is no repository and holds two, with a launch over real Git. */
+const withSeveralRepositories = <A, E>(
+  prefix: string,
+  run: (ctx: {
+    readonly umbrella: string;
+    readonly command: (cwd: string, ...args: ReadonlyArray<string>) => Effect.Effect<string>;
+    readonly fixture: ReturnType<typeof makeLaunchFixture>;
+    readonly taskFolders: TaskFolders.TaskFolders["Service"];
+  }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  options: Pick<LaunchFixtureOptions, "ticketSessions"> & { readonly inRepository?: boolean } = {},
+) =>
+  withGitRepo(prefix, ({ tmp, git }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const umbrella = path.join(tmp, "umbrella");
+      const command = (cwd: string, ...args: ReadonlyArray<string>) =>
+        git.execute({ operation: "launch-test", cwd, args }).pipe(
+          Effect.map((result) => result.stdout.trim()),
+          Effect.orDie,
+        );
+      for (const name of [...(options.inRepository === true ? ["."] : []), "api", "web"]) {
+        const repository = path.join(umbrella, name);
+        yield* fs.makeDirectory(repository, { recursive: true });
+        yield* command(repository, "init", "-b", "main");
+        yield* command(repository, "config", "user.email", "launch@example.test");
+        yield* command(repository, "config", "user.name", "Launch");
+        yield* command(repository, "commit", "--allow-empty", "-m", "initial");
+      }
+      yield* fs.makeDirectory(path.join(umbrella, "docs"));
+      yield* fs.writeFileString(path.join(umbrella, "docs", "plan.txt"), "plan\n");
+      const layerGit = GitVcsDriver.layer.pipe(
+        Layer.provideMerge(ServerConfig.layerTest(umbrella, { prefix })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const layerTaskFolders = layerTaskFoldersWithGit({
+        workspaceRoot: umbrella,
+        trackedFolders: [],
+        thread: null,
+      }).pipe(Layer.provide(layerGit), Layer.orDie);
+      return yield* Effect.gen(function* () {
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const fixture = makeLaunchFixture({
+          workspaceRoot: umbrella,
+          taskFolders: Layer.succeed(TaskFolders.TaskFolders, taskFolders),
+          ...options,
+        });
+        return yield* run({ umbrella, command, fixture, taskFolders });
+      }).pipe(Effect.provide(layerTaskFolders));
+    }),
+  );
+
+it.live(
+  "a launch with no repository chosen makes a folder with links only and the chat runs in it",
+  () =>
+    withSeveralRepositories("launch-empty-folder-", ({ umbrella, fixture, taskFolders }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const launched = yield* launches.launch(
+          launchInput({
+            command: "launch:ticket",
+            thread: "thread:ticket",
+            message: "T-1",
+            workspace: {
+              type: "worktree",
+              baseRef: "HEAD",
+              branch: "feature/T-1",
+              repositories: [],
+            },
+          }),
+        );
+        const settled = yield* preparationSettled(launched.threadId);
+        assert.equal(settled.runs[0]?.status, "starting");
+        assert.equal(settled.thread.branch, "feature/T-1");
+        const folder = settled.thread.worktreePath;
+        assert(folder !== null);
+        assert.notEqual(folder, umbrella);
+        assert.deepEqual(yield* fs.readDirectory(folder), ["docs"]);
+        assert.equal(yield* fs.readLink(path.join(folder, "docs")), path.join(umbrella, "docs"));
+        assert.deepEqual((yield* taskFolders.find(folder))?.repositories, []);
+        assert.equal(fixture.setupCalls[0]?.worktreePath, folder);
+      }).pipe(Effect.provide(fixture.layer)),
+    ),
+);
+
+it.live("the same folder is used again after the chat was archived", () =>
+  withSeveralRepositories("launch-folder-again-", ({ umbrella, command, fixture, taskFolders }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const first = yield* launches.launch(
+        launchInput({
+          command: "launch:first",
+          thread: "thread:first",
+          message: "T-1",
+          workspace: {
+            type: "worktree",
+            baseRef: "HEAD",
+            branch: "feature/T-1",
+            repositories: [{ path: path.join(umbrella, "api") }],
+          },
+        }),
+      );
+      const { worktreePath, branch } = (yield* preparationSettled(first.threadId)).thread;
+      assert(worktreePath !== null && branch !== null);
+      yield* threads.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive:first"),
+        threadId: first.threadId,
+      });
+
+      const second = yield* launches.launch(
+        launchInput({
+          command: "launch:second",
+          thread: "thread:second",
+          message: "T-1",
+          workspace: { type: "existing_worktree", worktreePath, branch },
+        }),
+      );
+      const settled = yield* preparationSettled(second.threadId);
+      assert.equal(settled.runs[0]?.status, "starting");
+      assert.equal(settled.thread.worktreePath, worktreePath);
+      assert.equal(settled.thread.branch, "feature/T-1");
+      assert.lengthOf((yield* taskFolders.find(worktreePath))?.repositories ?? [], 1);
+      assert.equal(
+        yield* command(path.join(worktreePath, "api"), "symbolic-ref", "--short", "HEAD"),
+        "feature/T-1",
+      );
+    }).pipe(Effect.provide(fixture.layer)),
+  ),
+);
+
+it.live.each([
+  { project: "a plain folder", inRepository: false, name: "ACME-7" },
+  { project: "a repository", inRepository: true, name: null },
+])("a ticket's folder is called like the ticket, project is $project", ({ inRepository, name }) =>
+  withSeveralRepositories(
+    "launch-ticket-name-",
+    ({ fixture }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const launched = yield* launches.launch({
+          ...launchInput({
+            command: "launch:named",
+            thread: "thread:named",
+            message: "ACME-7",
+            workspace: {
+              type: "worktree",
+              baseRef: "main",
+              branch: "feature/ACME-7",
+              repositories: [],
+            },
+          }),
+          modelSelection: claudeSelection,
+          ticketCode: "ACME-7",
+        });
+        const settled = yield* preparationSettled(launched.threadId);
+        assert.equal(settled.runs[0]?.status, "starting");
+        const folder = path.basename(settled.thread.worktreePath ?? "");
+        if (name === null) assert.match(folder, /^(umbrella|feature-ACME-7-[0-9a-f]{16})$/u);
+        else assert.equal(folder, name);
+      }).pipe(Effect.provide(fixture.layer)),
+    { ticketSessions: true, inRepository },
+  ),
 );

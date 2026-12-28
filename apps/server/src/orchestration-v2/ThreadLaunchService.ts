@@ -76,6 +76,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { ticketCodeOf } from "../harness/tickets/sessionRule.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -959,6 +960,19 @@ const make = Effect.gen(function* () {
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
         };
+        // Resolver: a ticket's own chat in a plain project folder; its sub-sessions are named after
+        // their branches.
+        const ticketFolderName =
+          taskPlan === null || taskPlan.projectIsRepository
+            ? null
+            : yield* threads.getThreadShell(threadId).pipe(
+                Effect.map((shell) =>
+                  shell === null || shell.lineage.parentThreadId !== null
+                    ? null
+                    : ticketCodeOf(shell),
+                ),
+                Effect.mapError(mapError(input, "provision-worktree", threadId)),
+              );
         const worktree =
           taskPlan === null
             ? (yield* git
@@ -992,6 +1006,7 @@ const make = Effect.gen(function* () {
                 .create({
                   plan: taskPlan,
                   branch: branch!,
+                  name: ticketFolderName ?? undefined,
                   projectStart: { refName: startRef, baseRefName },
                   baseBranch: input.workspaceStrategy.baseRef,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,

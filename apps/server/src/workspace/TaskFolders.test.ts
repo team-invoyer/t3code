@@ -1751,3 +1751,85 @@ it.effect("findWorktreeThreadIds matches threads that store a symlink alias of t
     assert.deepEqual(matched, [aliasOwnerId]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live("the folder is called like the ticket, with a number while that one is in use", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const shop = path.join(tmp, "shop");
+      yield* repository("shop/api");
+      state.workspaceRoot = shop;
+      const ticketFolder = Effect.gen(function* () {
+        const plan = yield* taskFolders.plan({ projectId, repositories: [] });
+        const { taskFolder, branch } = yield* taskFolders.create({
+          plan: plan!,
+          branch: "feature/T-1",
+          name: "T-1",
+          projectStart: { refName: "HEAD", baseRefName: "HEAD" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        });
+        assert.equal(branch, "feature/T-1");
+        return taskFolder.root;
+      });
+      const config = yield* ServerConfig.ServerConfig;
+      const named = path.join(config.worktreesDir, "shop", "T-1");
+      const remove = (root: string, forget: boolean) =>
+        taskFolders.remove({ root, force: false, forget, projectCommands: "permitted" });
+
+      // Two at once never share one.
+      const both = yield* Effect.all([ticketFolder, ticketFolder], { concurrency: "unbounded" });
+      assert.deepEqual(both.toSorted(), [named, `${named}-2`]);
+
+      // Gone from the disk but remembered for the chat that comes back to it: still in use.
+      yield* remove(named, false);
+      assert.isFalse(yield* fileSystem.exists(named));
+      assert.equal(yield* ticketFolder, `${named}-3`);
+
+      yield* remove(`${named}-2`, true);
+      assert.equal(yield* ticketFolder, `${named}-2`);
+    }),
+  ),
+);
+
+it.live("repositories and git worktrees are not linked", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      yield* repository("shop/left-out");
+      const elsewhere = yield* repository("elsewhere");
+      yield* run(api, "worktree", "add", "-b", "T-9", path.join(shop, "api-9"));
+      yield* fileSystem.symlink(elsewhere, path.join(shop, "linked"));
+      yield* fileSystem.makeDirectory(path.join(shop, "docs"));
+      yield* fileSystem.writeFileString(
+        path.join(shop, "t3.json"),
+        JSON.stringify({ ignoreRepositories: ["left-out"] }),
+      );
+      state.workspaceRoot = shop;
+
+      const { taskFolder } = yield* create("feature", []);
+      const root = taskFolder.root;
+      const loose = ["docs", "t3.json"];
+      assert.deepEqual((yield* fileSystem.readDirectory(root)).toSorted(), loose);
+
+      // Nor when the folder is made again for a chat that comes back.
+      yield* taskFolders.remove({
+        root,
+        force: false,
+        forget: false,
+        projectCommands: "permitted",
+      });
+      yield* taskFolders.restore({
+        taskFolder,
+        branch: "feature",
+        projectCommands: "permitted",
+        recreate: () => Effect.die("it has no repository"),
+      });
+      assert.deepEqual((yield* fileSystem.readDirectory(root)).toSorted(), loose);
+    }),
+  ),
+);
