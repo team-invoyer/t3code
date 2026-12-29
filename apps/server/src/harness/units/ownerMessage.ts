@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- randomUUID only makes dispatch command ids unique; nothing replays or seeds them.
 import * as NodeCrypto from "node:crypto";
 
-import { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

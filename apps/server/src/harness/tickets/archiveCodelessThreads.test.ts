@@ -1,10 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  IssueTrackerKind,
-  type OrchestrationV2ServerCommand,
-  ThreadId,
-  type ThreadIssueKey,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind, type ThreadIssueKey } from "@t3tools/contracts/issue";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

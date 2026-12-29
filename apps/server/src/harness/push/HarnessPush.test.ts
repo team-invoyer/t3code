@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";
-import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import { HARNESS_PUSH_WS_METHODS, type HarnessPushDevice } from "@t3tools/contracts/harnessPush";
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";

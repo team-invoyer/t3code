@@ -1,4 +1,4 @@
-import type { ProviderAuthState } from "@t3tools/contracts";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { HarnessAccountView } from "@t3tools/contracts/harnessAccounts";
 import { T, useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";

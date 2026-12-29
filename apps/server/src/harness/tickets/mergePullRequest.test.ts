@@ -1,14 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AuthAccessWriteScope,
-  AuthOrchestrationReadScope,
-  IssueTrackerKind,
-  ProjectId,
-  type PullRequestActionInput,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { PullRequestActionInput } from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";

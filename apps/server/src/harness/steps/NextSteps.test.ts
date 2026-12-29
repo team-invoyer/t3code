@@ -1,17 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { EventId, ProjectId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  EventId,
   HARNESS_SETTINGS_PENDING_ERROR_CODE,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { ACCOUNTS_DRY_TOPIC } from "@t3tools/contracts/harnessWaiting";

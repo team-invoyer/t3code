@@ -1,16 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthAccessWriteScope,
-  AuthOrchestrationReadScope,
   CommandId,
-  IssueTrackerKind,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";

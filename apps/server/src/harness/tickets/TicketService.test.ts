@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
+import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";

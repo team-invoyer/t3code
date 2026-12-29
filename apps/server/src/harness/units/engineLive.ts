@@ -3,17 +3,20 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   CommandId,
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_BY_PROVIDER,
-  defaultInstanceIdForDriver,
   MessageId,
   RunId,
   ThreadId,
-  isListedThreadLineage,
-  ProviderDriverKind,
-  type OrchestrationV2ThreadShell,
   type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
 import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";

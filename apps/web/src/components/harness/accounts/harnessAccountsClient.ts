@@ -1,4 +1,4 @@
-import type { ProviderAuthState } from "@t3tools/contracts";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type {
   HarnessAccountAddInput,
   HarnessAccountIdentity,

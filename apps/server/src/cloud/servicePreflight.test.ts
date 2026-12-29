@@ -92,6 +92,13 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       previewDb.close();
       expect(preflight(preview).status).toBe("ready");
 
+      db.exec(
+        "CREATE TABLE harness_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT); INSERT INTO harness_sql_migrations VALUES (1002, 'Later')",
+      );
+      const ownChange = preflight();
+      expect(ownChange.status === "blocked" ? ownChange.reason : "").toContain("1002_Later");
+      db.exec("DROP TABLE harness_sql_migrations");
+
       const newerId = BUILD_MIGRATION_HEAD + 1;
       insert.run(newerId, "FromNightly");
       db.close();

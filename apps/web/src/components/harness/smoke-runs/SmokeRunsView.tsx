@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, RunId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

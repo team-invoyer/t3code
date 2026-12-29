@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, type TaskFolder } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";

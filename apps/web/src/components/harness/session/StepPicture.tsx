@@ -1,5 +1,5 @@
 import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 

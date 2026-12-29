@@ -1,10 +1,10 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { CredentialsStatus } from "@t3tools/contracts/credentialVault";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";

@@ -1,12 +1,11 @@
+import { type RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HARNESS_SETTINGS_PENDING_ERROR_CODE,
   isListedThreadLineage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
-  type RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import {
   HarnessChatStep,

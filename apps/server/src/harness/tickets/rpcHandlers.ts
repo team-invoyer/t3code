@@ -1,4 +1,4 @@
-import type { AuthEnvironmentScope } from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import {
   TICKET_WS_METHODS,
   TicketError,
