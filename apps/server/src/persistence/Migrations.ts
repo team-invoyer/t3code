@@ -476,7 +476,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 
 // The migrator skips every id below the highest recorded one, so the fork's changes keep their own
 // record: in T3's table they would hide each later T3 change.
-const OWN_MIGRATION_TABLE = "harness_sql_migrations";
+export const OWN_MIGRATION_TABLE = "harness_sql_migrations";
 export const FIRST_OWN_MIGRATION_ID = 1001;
 export const ownMigrationEntries = [
   [1001, "HarnessImportArchive", () => import("./Migrations/1001_HarnessImportArchive.ts")],
@@ -531,20 +531,23 @@ type MigrationRow = { readonly id: number; readonly name: string };
 
 // A track switch is safe only when this build knows the recorded V2 history. Older
 // databases can have site-local migrations before V2, so those remain warnings.
+// Pass the rows of both record tables: a newer build's own change is refused too.
 export function checkMigrationHistory(
   recordedRows: ReadonlyArray<MigrationRow>,
   throughId = BUILD_MIGRATION_HEAD,
   manifest: ReadonlyArray<readonly [id: number, name: string]> = migrationManifest,
 ) {
-  const recorded = recordedRows.filter(({ id }) => id < FIRST_OWN_MIGRATION_ID);
-  const known = new Set(manifest.map(([id]) => id));
-  const unknown = recorded.findLast(({ id }) => id >= FIRST_V2_MIGRATION_ID && !known.has(id));
+  const known = new Set([...manifest, ...ownMigrationEntries].map(([id]) => id));
+  const unknown = recordedRows.findLast(({ id }) => id >= FIRST_V2_MIGRATION_ID && !known.has(id));
   if (unknown) {
+    const latest =
+      unknown.id >= FIRST_OWN_MIGRATION_ID ? ownMigrationEntries.at(-1)![0] : BUILD_MIGRATION_HEAD;
     return {
-      reason: `This Resolver build does not support database migration ${unknown.id}_${unknown.name}. Its latest migration is ${BUILD_MIGRATION_HEAD}. Start the build that wrote the database or update to a release that includes this migration.`,
+      reason: `This Resolver build does not support database migration ${unknown.id}_${unknown.name}. Its latest migration is ${latest}. Start the build that wrote the database or update to a release that includes this migration.`,
     };
   }
 
+  const recorded = recordedRows.filter(({ id }) => id < FIRST_OWN_MIGRATION_ID);
   // Preview ids move before the migrator skips everything up to the highest recorded id.
   const history =
     throughId < FIRST_V2_MIGRATION_ID ? recorded : reconciledV2PreviewHistory(recorded);
@@ -568,30 +571,26 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded };
 }
 
-const pendingOwnMigrations = Effect.fn("pendingOwnMigrations")(function* () {
+const recordedRowsOf = Effect.fn("recordedRowsOf")(function* (table: string) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${OWN_MIGRATION_TABLE}
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${table}
   `;
-  if (tables.length === 0) return ownMigrationEntries;
-  const recorded = yield* sql<{ readonly id: number }>`
-    SELECT migration_id AS id FROM ${sql(OWN_MIGRATION_TABLE)}
+  if (tables.length === 0) return [];
+  return yield* sql<MigrationRow>`
+    SELECT migration_id AS id, name FROM ${sql(table)} ORDER BY migration_id
   `;
+});
+
+const pendingOwnMigrations = Effect.fn("pendingOwnMigrations")(function* () {
+  const recorded = yield* recordedRowsOf(OWN_MIGRATION_TABLE);
   return ownMigrationEntries.filter(([id]) => !recorded.some((row) => row.id === id));
 });
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
-  const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-  `;
-  if (tables.length === 0) {
-    return { latest: 0, preview: false, ownMisplaced: false, ownPending: true };
-  }
-  const recorded = yield* sql<MigrationRow>`
-    SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
-  `;
-  const result = checkMigrationHistory(recorded, throughId);
+  const recorded = yield* recordedRowsOf("effect_sql_migrations");
+  const ownRecorded = yield* recordedRowsOf(OWN_MIGRATION_TABLE);
+  const result = checkMigrationHistory([...recorded, ...ownRecorded], throughId);
   if (result.reason !== undefined) {
     return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
   }

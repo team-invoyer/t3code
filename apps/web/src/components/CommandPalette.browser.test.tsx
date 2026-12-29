@@ -232,7 +232,7 @@ describe("CommandPalette open intents", () => {
   it("lists Resolver screens and today's tickets, and opens a typed task code first", async () => {
     setup({
       threads: [
-        makeThreadFixture({ id: ThreadId.make("notes-thread"), title: "Notes on BRC-120" }),
+        makeThreadFixture({ id: ThreadId.make("notes-thread"), title: "Notes on ABC-120" }),
       ],
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
@@ -247,15 +247,15 @@ describe("CommandPalette open intents", () => {
     await expect.element(page.getByRole("option", { name: /KAS-003/ })).toBeVisible();
     await expect.element(page.getByRole("option", { name: /^Open / })).not.toBeInTheDocument();
 
-    await userEvent.fill(input, "brc-120");
-    await expect.element(page.getByRole("option", { name: /Notes on BRC-120/ })).toBeVisible();
+    await userEvent.fill(input, "abc-120");
+    await expect.element(page.getByRole("option", { name: /Notes on ABC-120/ })).toBeVisible();
     const options = page.getByRole("option").elements();
     expect(options.map((option) => option.textContent)).toEqual([
-      expect.stringContaining("Open BRC-120"),
-      expect.stringContaining("Notes on BRC-120"),
+      expect.stringContaining("Open ABC-120"),
+      expect.stringContaining("Notes on ABC-120"),
     ]);
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/tickets/BRC-120"));
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/tickets/ABC-120"));
   });
 
   it("adds a project on Resolver's own page and offers no T3 project settings", async () => {
