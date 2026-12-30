@@ -10,6 +10,7 @@ function Description(props: { errorCode: string; stopRequested: boolean }) {
     runId: RunId.make("run-1"),
     ...props,
     resetAt: null,
+    isRetry: false,
     stoppedAt: "2026-12-22T10:00:00.000Z",
     settled: false,
     requestPending: false,

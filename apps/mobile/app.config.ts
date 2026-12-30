@@ -1,6 +1,7 @@
 import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
+import { MOBILE_APP_NAMES } from "../../scripts/lib/mobile-app-names.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 type AppVariant = "development" | "preview" | "production";
@@ -18,6 +19,7 @@ const runtimeVersionPolicy =
 
 const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+const iosTeamId = isIosPersonalTeamBuild ? undefined : repoEnv.T3CODE_IOS_TEAM_ID?.trim();
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
 // Expo's own ingest before observe.ts turns it off; `.invalid` never resolves (RFC 6761).
@@ -36,6 +38,10 @@ if (
   throw new Error(
     "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
+}
+
+if (iosTeamId && !/^[A-Z0-9]{10}$/.test(iosTeamId)) {
+  throw new Error("T3CODE_IOS_TEAM_ID must be the 10-character Apple Team ID.");
 }
 
 const DEVELOPMENT_ASSETS = {
@@ -73,21 +79,21 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "Resolver Dev",
+    appName: MOBILE_APP_NAMES.development,
     scheme: "harness-dev",
     iosBundleIdentifier: "com.invoyer.harness.dev",
     androidPackage: "com.invoyer.harness.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "Resolver Preview",
+    appName: MOBILE_APP_NAMES.preview,
     scheme: "harness-preview",
     iosBundleIdentifier: "com.invoyer.harness.preview",
     androidPackage: "com.invoyer.harness.preview",
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "Resolver",
+    appName: MOBILE_APP_NAMES.production,
     scheme: "harness",
     iosBundleIdentifier: "com.invoyer.harness",
     androidPackage: "com.invoyer.harness",
@@ -129,73 +135,36 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   {
     bundleIdentifier: `${iosBundleIdentifier}.widgets`,
     groupIdentifier: `group.${iosBundleIdentifier}`,
-    enablePushNotifications: true,
-    // Frequent updates need the iOS entitlement to avoid early throttling.
-    frequentUpdates: true,
-    enableAndroid: true,
     widgets: [
       {
-        name: "SubscriptionUsage",
-        displayName: "Subscription usage",
-        description: "Subscription quotas from your connected Resolver environments.",
+        name: "LockScreen",
+        displayName: "Next steps",
+        description: "What waits for you, as ticket codes only.",
+        android: null,
         ios: {
-          configuration: {
-            title: "Subscription usage",
-            description:
-              "Both shows Session and Weekly when available. The Lock Screen shows the tightest selected limit.",
-            parameters: {
-              codexPeriod: {
-                title: "Codex limits",
-                type: "enum",
-                default: "auto",
-                values: [
-                  { name: "Both", value: "auto" },
-                  { name: "Session", value: "session" },
-                  { name: "Weekly", value: "weekly" },
-                ],
-              },
-              claudePeriod: {
-                title: "Claude limits",
-                type: "enum",
-                default: "auto",
-                values: [
-                  { name: "Both", value: "auto" },
-                  { name: "Session", value: "session" },
-                  { name: "Weekly", value: "weekly" },
-                ],
-              },
-            },
-          },
-          supportedFamilies: [
-            "systemSmall",
-            "systemMedium",
-            "systemLarge",
-            "systemExtraLarge",
-            "accessoryRectangular",
-          ],
-        },
-        android: {
-          minWidth: 250,
-          minHeight: 180,
-          minResizeWidth: 180,
-          minResizeHeight: 130,
-          targetCellWidth: 4,
-          targetCellHeight: 3,
-          resizeMode: "both",
-          // The embedded layout renders before first launch; publishing replaces it with stored props.
-          initialLayout: "./src/widgets/SubscriptionUsage.android.tsx",
+          supportedFamilies: ["accessoryCircular", "accessoryRectangular"],
+          // Drawn before the app has run once; the app replaces it when it tells the widgets more.
+          initialLayout: "./src/widgets/LockScreen.tsx",
         },
       },
       {
-        name: "AgentActivity",
-        displayName: "Agent Activity",
-        description: "Shows the current state of active Resolver agents.",
+        name: "NextSteps",
+        displayName: "Next steps",
+        description: "What waits for you and what is being worked on.",
         android: null,
         ios: {
-          supportedFamilies: ["systemSmall", "systemMedium", "accessoryRectangular"],
-          // Embeds the layout so the gallery preview and a new widget render
-          // before the app has run once; the app replaces it on publish.
-          initialLayout: "./src/widgets/AgentActivityWidget.tsx",
+          supportedFamilies: ["systemSmall", "systemMedium", "systemLarge"],
+          initialLayout: "./src/widgets/NextSteps.tsx",
+        },
+      },
+      {
+        name: "ClaudeUsage",
+        displayName: "Claude usage",
+        description: "How much of its limit each Claude account has used.",
+        android: null,
+        ios: {
+          supportedFamilies: ["systemSmall"],
+          initialLayout: "./src/widgets/ClaudeUsage.tsx",
         },
       },
     ],
@@ -205,19 +174,8 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   "expo-sharing",
   {
-    ios: {
-      // Personal Teams cannot sign App Groups or extension targets; keep local builds usable.
-      enabled: !isIosPersonalTeamBuild,
-      extensionBundleIdentifier: `${iosBundleIdentifier}.sharing`,
-      appGroupId: `group.${iosBundleIdentifier}`,
-      activationRule: {
-        supportsText: true,
-        supportsWebUrlWithMaxCount: 1,
-        supportsImageWithMaxCount: 8,
-        supportsMovieWithMaxCount: 8,
-        supportsFileWithMaxCount: 8,
-      },
-    },
+    // A share starts a chat without a ticket, which Resolver refuses.
+    ios: { enabled: false },
     android: {
       enabled: true,
       singleShareMimeTypes: ["*/*"],
@@ -236,7 +194,7 @@ const config: ExpoConfig = {
   slug: "harness",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -255,10 +213,10 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    // Absent without a team: any id in the project keeps Expo from making signing profiles.
+    ...(iosTeamId ? { appleTeamId: iosTeamId } : {}),
     entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
@@ -360,19 +318,16 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "expo-sqlite",
-    ...(isIosPersonalTeamBuild
-      ? [sharingPlugin]
-      : ["./plugins/withShareExtensionDisplayName.cjs", sharingPlugin]),
+    sharingPlugin,
     [
       "expo-notifications",
       {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
-        mode: APP_VARIANT === "development" ? "development" : "production",
+        enableRemoteNotifications: !isIosPersonalTeamBuild,
       },
     ],
-    // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
-    ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild }],
+    ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: false }],
     "expo-web-browser",
     [
       "expo-quick-actions",
@@ -459,9 +414,9 @@ const config: ExpoConfig = {
     "./plugins/withIosCocoaPodsUuidCache.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
-    // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    widgetsPlugin,
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidOptionalHardwareFeatures.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
@@ -471,7 +426,6 @@ const config: ExpoConfig = {
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
     "./plugins/withAndroidFreshLaunchIntent.cjs",
-    ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],
   extra: {
     appVariant: APP_VARIANT,

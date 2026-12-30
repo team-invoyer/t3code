@@ -4,14 +4,18 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadFamily,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadFamily,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
@@ -681,6 +685,26 @@ describe("v2 thread shell lists", () => {
     expect(resolveThreadListStatus(registry.get(parent)!)).toBe("input");
     expect(registry.get(inputs).map((thread) => thread.id)).toEqual([child.id]);
 
+    // An approval has a card in the parent, the wait beside it has none.
+    const approving = {
+      ...child,
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("run-build"),
+        kind: "command" as const,
+        createdAt: v2Now,
+      },
+    };
+    const waits = (pendingBackgroundTasks: typeof login) => {
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [root, { ...approving, pendingBackgroundTasks }],
+      });
+      return registry.get(inputs).map((thread) => thread.hasPendingUserInput);
+    };
+    expect([waits([]), waits(login), waits([])]).toEqual([[false], [true], [false]]);
+
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
@@ -740,6 +764,24 @@ describe("v2 thread shell lists", () => {
     const asking = registry.get(inputs);
     expect(asking.map((thread) => thread.id)).toEqual([grandchild.id]);
     expect(childThreadInputsTitle(asking)).toBe("Subagent needs approval");
+
+    // Its own background agent can ask after the helper's run ended.
+    const ended = {
+      ...grandchild,
+      status: "completed" as const,
+      activityRunStatus: null,
+      pendingRuntimeRequest: approval,
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, child, { ...ended, runningSubagentCount: 1 }],
+    });
+    expect(registry.get(inputs).map((thread) => thread.id)).toEqual([grandchild.id]);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, child, ended],
+    });
+    expect(registry.get(inputs)).toEqual([]);
 
     // A question stops at the running reviewer and reaches the root once the reviewer stops.
     const question = {

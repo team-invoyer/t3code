@@ -1,5 +1,5 @@
-import { WS_METHODS } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   createAtomCommandScheduler,
@@ -29,14 +29,6 @@ export function createSourceControlEnvironmentAtoms<R, E>(
     checkAppAccess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:source-control:check-app-access",
       tag: WS_METHODS.sourceControlAppAccess,
-    }),
-    checkStarred: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:source-control:check-starred",
-      tag: WS_METHODS.sourceControlStarred,
-    }),
-    star: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:source-control:star",
-      tag: WS_METHODS.sourceControlStar,
     }),
     repository: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:source-control:repository",

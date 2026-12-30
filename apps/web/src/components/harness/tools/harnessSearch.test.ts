@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { LIVE_STEP_THREAD } from "@t3tools/contracts/harnessSessions";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -22,8 +23,8 @@ const shell = (
 });
 
 const SHELLS = [
-  shell("live", "KAS-042 coordinator", null, "KAS-042"),
-  shell("old", "Widget embed", "2026-12-12T10:00:00.000Z", "BRC-2497"),
+  shell("live", "ABC-042 coordinator", null, "ABC-042"),
+  shell("old", "Widget embed", "2026-12-12T10:00:00.000Z", "DEF-2497"),
   shell("loose", "Scratch notes", "2026-12-10T10:00:00.000Z", null),
 ];
 
@@ -33,8 +34,8 @@ describe("Resolver search and archive", () => {
       {
         threadId: "old",
         title: "Widget embed",
-        ticketCode: "BRC-2497",
-        ticketTitle: "BRC-2497 task",
+        ticketCode: "DEF-2497",
+        ticketTitle: "DEF-2497 task",
         archivedAt: "2026-12-12T10:00:00.000Z",
       },
       {
@@ -51,7 +52,7 @@ describe("Resolver search and archive", () => {
     const issue = link("github", "14", "Cart loses items");
     const at = "2026-12-12T10:00:00.000Z";
     const shells = [
-      shell("both", "Cart", at, "KAS-050-2", issue),
+      shell("both", "Cart", at, "ABC-050-2", issue),
       shell("github", "Notes", at, null, issue),
     ];
     expect(
@@ -61,7 +62,7 @@ describe("Resolver search and archive", () => {
         thread.ticketTitle,
       ]),
     ).toEqual([
-      ["both", "KAS-050-2", "KAS-050-2 task"],
+      ["both", "ABC-050-2", "ABC-050-2 task"],
       ["github", null, null],
     ]);
     const found = (query: string, ticketCodes: ReadonlyArray<string> = []) =>
@@ -70,13 +71,33 @@ describe("Resolver search and archive", () => {
         hit.ticketCode,
       ]);
     const all = [
-      ["both", "KAS-050-2"],
+      ["both", "ABC-050-2"],
       ["github", ""],
     ];
     expect(found("#14")).toEqual(all);
     expect(found("loses items")).toEqual(all);
-    expect(found("kas-050")).toEqual([["both", "KAS-050-2"]]);
-    expect(found("nothing", ["KAS-050-2"])).toEqual([["both", "KAS-050-2"]]);
+    expect(found("abc-050")).toEqual([["both", "ABC-050-2"]]);
+    expect(found("nothing", ["ABC-050-2"])).toEqual([["both", "ABC-050-2"]]);
+  });
+
+  it("finds a live step by its title and its ticket's code, but not as the ticket's chat", () => {
+    const id = `${LIVE_STEP_THREAD}1`;
+    const title = "Live step of ABC-042";
+    const live = shell(id, title, null, "ABC-042");
+    const hits = searchHits({
+      query: "abc-042",
+      matches: [],
+      shells: [...SHELLS, live],
+      ticketCodes: ["ABC-042"],
+    });
+    expect(hits.map((hit) => [hit.threadId, hit.ticketCode, hit.title])).toEqual([
+      ["live", "ABC-042", "ABC-042 coordinator"],
+      [id, "", title],
+    ]);
+    const archivedAt = "2026-12-29T10:00:00.000Z";
+    expect(archivedThreads([{ ...live, archivedAt }])).toEqual([
+      { threadId: id, title, ticketCode: null, ticketTitle: null, archivedAt },
+    ]);
   });
 
   it("lists an archived session without a ticket, but none of its helpers", () => {
@@ -122,13 +143,13 @@ describe("Resolver search and archive", () => {
         },
       ],
       shells: SHELLS,
-      ticketCodes: ["BRC-2497"],
+      ticketCodes: ["DEF-2497"],
     });
     expect(hits).toEqual([
       {
         threadId: "live",
-        title: "KAS-042 coordinator",
-        ticketCode: "KAS-042",
+        title: "ABC-042 coordinator",
+        ticketCode: "ABC-042",
         archived: false,
         matches: 3,
         excerpt: { before: "syncs ", match: "Lessons", after: " on save" },
@@ -136,7 +157,7 @@ describe("Resolver search and archive", () => {
       {
         threadId: "old",
         title: "Widget embed",
-        ticketCode: "BRC-2497",
+        ticketCode: "DEF-2497",
         archived: true,
         matches: 1,
         excerpt: null,

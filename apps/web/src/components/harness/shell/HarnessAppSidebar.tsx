@@ -1,3 +1,5 @@
+import { ownersChats } from "@t3tools/client-runtime/harness/next-steps";
+import { ownListStatus, sidebarSessions } from "@t3tools/client-runtime/harness/ticket-groups";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 
@@ -6,10 +8,9 @@ import { isMacPlatform } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 
-import { ownersChats, useChatSteps, useStepsAnswer } from "../steps/nextSteps";
+import { useChatSteps, useStepsAnswer } from "../steps/nextSteps";
 import { useHarnessConnectionProblem } from "../waiting/harnessWaitingData";
 import { HarnessSidebar } from "./HarnessSidebar";
-import { ownListStatus, sidebarSessions } from "./sidebarSessions";
 
 /** The sidebar with the counts the app already knows; the rest wait for their screens' data. */
 export function HarnessAppSidebar() {

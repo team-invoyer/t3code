@@ -181,6 +181,22 @@ describe("ClientSettings notifications", () => {
   });
 });
 
+// T3 Code ships other values for these, and Resolver hides the pages that would change them.
+it("keeps Resolver's own defaults", () => {
+  const client = decodeClientSettings({});
+  const server = decodeServerSettings({});
+  expect([client.telemetryTier, server.telemetryTier]).toEqual(["off", "off"]);
+  expect(server.agentFeedback.mode).toBe("off");
+  expect(client.fileLinkOpenTarget).toBe("panel");
+  expect(server.deleteOldToolCalls).toBe(false);
+  const { worktreeKeepWhen: _keepWhen, ...cleanups } = server.storageCleanup;
+  expect(Object.entries(cleanups).filter(([, when]) => when !== null && when !== false)).toEqual(
+    [],
+  );
+  expect(client.confirmQuit).toBe("double-click");
+  expect(client.notificationMode).toBe("notifications");
+});
+
 describe("ClientSettings quit confirmation", () => {
   it("quits on a second press by default and keeps a saved choice", () => {
     expect(decodeClientSettings({}).confirmQuit).toBe("double-click");

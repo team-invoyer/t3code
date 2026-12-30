@@ -20,11 +20,7 @@ const setClientSettings = vi.hoisted(() => {
 import { HarnessSettingsPage } from "./HarnessSettingsPage";
 
 // The original General page has this row too, but no link leads there any more.
-it.each([
-  { platform: "MacIntel", shortcut: "⌘Q" },
-  { platform: "Win32", shortcut: "Ctrl+Q" },
-])("the desktop app on $platform saves how $shortcut quits", async ({ platform, shortcut }) => {
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+it("the desktop app saves how its shortcut quits", async () => {
   using _settings = {
     [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
   };
@@ -32,22 +28,15 @@ it.each([
   await using _screen = await render(<HarnessSettingsPage />);
   const choices = page.getByRole("group", { name: "Quit shortcut" });
   const choice = (name: string) => choices.getByRole("button", { name });
-  const holdNote = `Hold ${shortcut} for about a second to quit.`;
   await expect.element(choice("Hold")).toHaveAttribute("aria-pressed", "true");
-  await expect.element(page.getByText(holdNote)).toBeVisible();
 
-  for (const { name, confirmQuit, note } of [
-    {
-      name: "Press twice",
-      confirmQuit: "double-click",
-      note: `Press ${shortcut} twice, quickly, to quit.`,
-    },
-    { name: "At once", confirmQuit: "direct", note: `One press of ${shortcut} quits.` },
-    { name: "Hold", confirmQuit: "hold", note: holdNote },
-  ]) {
+  for (const [name, confirmQuit] of [
+    ["Press twice", "double-click"],
+    ["At once", "direct"],
+    ["Hold", "hold"],
+  ] as const) {
     await userEvent.click(choice(name));
     await expect.element(choice(name)).toHaveAttribute("aria-pressed", "true");
-    await expect.element(page.getByText(note)).toBeVisible();
     await vi.waitFor(() =>
       expect(setClientSettings).toHaveBeenLastCalledWith(expect.objectContaining({ confirmQuit })),
     );

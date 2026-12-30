@@ -30,16 +30,18 @@ it("moves the desktop window by its title bars but not by their controls", async
         <SessionHeader
           session={{
             environmentId: EnvironmentId.make("env-1"),
-            ticketCode: "INVR-596",
+            ticketCode: "JKLM-596",
             ticketTitle: "Harness hello",
-            branch: "chore/INVR-596-harness-hello",
+            branch: "chore/JKLM-596-harness-hello",
             pullRequest: null,
           }}
           stage="coding"
           tab="chat"
           onTabChange={() => {}}
-          railOpen
+          railShown
+          alert={null}
           onToggleRail={() => {}}
+          panel={{ open: false, shortcutLabel: null, onToggle: () => {} }}
         />
       </div>
     </div>,
@@ -56,8 +58,8 @@ it("moves the desktop window by its title bars but not by their controls", async
   expect(region(document.elementFromPoint(100, 1))).toBe("drag");
 
   const controls = [...topBar.querySelectorAll("button"), ...sessionBar.querySelectorAll("button")];
-  // Search and the action; three tabs and the Ticket toggle.
-  expect(controls).toHaveLength(6);
+  // Search and the action; three tabs, the Ticket toggle and the panel's.
+  expect(controls).toHaveLength(7);
   for (const control of controls) expect(region(control)).toBe("no-drag");
   expect(region(screen.container.querySelector('[data-harness-nav="today"]'))).not.toBe("drag");
 });

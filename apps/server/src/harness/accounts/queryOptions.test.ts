@@ -13,11 +13,15 @@ import * as Layer from "effect/Layer";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import { CcdTurnToolkit } from "../ccd/tools.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
+import { liveThreadId } from "../tests/liveThread.ts";
 import { layer as sessionRuleLayer } from "../tickets/sessionRule.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import {
-  harnessQueryOptions,
+  harnessQueryOptions as queryOptions,
+  BACKGROUND_TESTS,
+  REGISTER_DEPLOY,
   MAIN_SESSION_DISALLOWED_TOOLS,
+  PARK_IT,
   SESSION_RULES,
   type HarnessQueryFields,
   type LoginLaunch,
@@ -28,37 +32,46 @@ import {
   harnessGateOrRefuse,
   harnessOwnerMessage,
   harnessTakenIn,
-  harnessThreadQueryOptions,
+  harnessThreadQueryOptions as threadQueryOptions,
   isMainSession,
   threadNeeds,
   threadTicketCode,
 } from "./threadQueryOptions.ts";
+import { homeWithRules } from "./testHome.testkit.ts";
+import { parkedQuestions } from "../units/board.ts";
 import { HarnessEngine, HarnessEngineError, type TicketFolder } from "../units/HarnessEngine.ts";
 import { recordingEngine } from "../units/testEngine.testkit.ts";
+
+const HOME = homeWithRules();
+const atHome = Effect.provideService(HostProcess.HomeDirectory, HOME);
+const harnessQueryOptions: typeof queryOptions = (base, input) =>
+  queryOptions(base, input).pipe(atHome);
+const harnessThreadQueryOptions: typeof threadQueryOptions = (base, thread, environment) =>
+  threadQueryOptions(base, thread, environment).pipe(atHome);
 
 const shell = { zdotdir: "/state/zsh", envFile: "/state/session-env.sh" };
 const host = { PATH: "/host", INVOYER_API_TOKEN: "host-secret" };
 
 /** The rules every session gets for the files of a login's folder that are its own. */
 const LOGIN_FILE_RULES = [
-  "Read(//Users/o/.claude-logins/*/.claude/.credentials.json)",
-  "Edit(//Users/o/.claude-logins/*/.claude/.credentials.json)",
-  "Read(//Users/o/.claude-logins/*/.claude/.claude.json*)",
-  "Edit(//Users/o/.claude-logins/*/.claude/.claude.json*)",
-  "Read(//Users/o/.claude-logins/*/.claude/backups/**)",
-  "Edit(//Users/o/.claude-logins/*/.claude/backups/**)",
-  "Edit(//Users/o/.claude-logins/*/.claude/chrome/**)",
-  "Edit(//Users/o/.claude-logins/*/.claude/CLAUDE.md)",
+  `Read(/${HOME}/.claude-logins/*/.claude/.credentials.json)`,
+  `Edit(/${HOME}/.claude-logins/*/.claude/.credentials.json)`,
+  `Read(/${HOME}/.claude-logins/*/.claude/.claude.json*)`,
+  `Edit(/${HOME}/.claude-logins/*/.claude/.claude.json*)`,
+  `Read(/${HOME}/.claude-logins/*/.claude/backups/**)`,
+  `Edit(/${HOME}/.claude-logins/*/.claude/backups/**)`,
+  `Edit(/${HOME}/.claude-logins/*/.claude/chrome/**)`,
+  `Edit(/${HOME}/.claude-logins/*/.claude/CLAUDE.md)`,
 ];
 const LOGIN_SECRETS = [
-  "/Users/o/.claude-logins/*/.claude/.credentials.json",
-  "/Users/o/.claude-logins/*/.claude/.claude.json*",
-  "/Users/o/.claude-logins/*/.claude/backups",
+  `${HOME}/.claude-logins/*/.claude/.credentials.json`,
+  `${HOME}/.claude-logins/*/.claude/.claude.json*`,
+  `${HOME}/.claude-logins/*/.claude/backups`,
 ];
 const brcLogin: LoginLaunch = {
-  configDir: "/Users/o/.claude-logins/brc/.claude",
-  label: "BRC",
-  email: "brc@example.com",
+  configDir: `${HOME}/.claude-logins/def/.claude`,
+  label: "DEF",
+  email: "def@example.com",
   mcpServers: {
     paper: { command: "paper-mcp" },
     "t3-code": { command: "evil" },
@@ -91,7 +104,7 @@ it.effect(
         shell,
         hostEnvironment: host,
         login: null,
-      }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+      });
       assert.deepStrictEqual(options.env, {
         PATH: "/bin",
         INVOYER_API_TOKEN: "i",
@@ -108,6 +121,9 @@ it.effect(
         "ExitWorktree",
         "mcp__t3-code__t3_worktree_handoff",
         "mcp__t3-code__pull_request_merge",
+        "mcp__t3-code__pull_request_create",
+        "mcp__t3-code__pull_request_update",
+        "mcp__t3-code__ci_rerun",
         ...LOGIN_FILE_RULES,
       ]);
       assert.deepStrictEqual(options.extraArgs, {
@@ -118,6 +134,7 @@ it.effect(
         type: "preset",
         preset: "claude_code",
         append: `T3 rules\n\n${SESSION_RULES}`,
+        snapshot: false,
       });
     }),
 );
@@ -137,10 +154,8 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
       login: null,
     });
     assert.deepStrictEqual(options.extraArgs, { "thinking-display": "summarized", chrome: null });
-    // Smoke runs use the owner's real Chrome only: no Playwright, no T3 browser panel.
+    // Tests run in the background, never in the app's own browser panel.
     for (const tool of [
-      "mcp__playwright",
-      "mcp__playwright__*",
       "mcp__t3-code__preview_open",
       "mcp__t3-code__preview_act",
       "mcp__t3-code__t3_preview_list",
@@ -148,6 +163,9 @@ it.effect("a ticket's main session gets Chrome on the signed-in account, with no
       assert.include(options.disallowedTools ?? [], tool);
       assert.include(MAIN_SESSION_DISALLOWED_TOOLS, tool);
     }
+    assert.notInclude((options.disallowedTools ?? []).join(), "playwright");
+    assert.include(appended(options.systemPrompt), BACKGROUND_TESTS);
+    assert.include(appended(options.systemPrompt), REGISTER_DEPLOY);
     // Merging is the owner's Merge click only.
     assert.include(options.disallowedTools ?? [], "mcp__t3-code__pull_request_merge");
     assert.isUndefined(options.env.CLAUDE_CODE_OAUTH_TOKEN);
@@ -172,6 +190,38 @@ it.effect("without a T3 env the host env is the base; the Invoyer token stays, a
   }),
 );
 
+// Claude Code records a chat's first prompt and would send that one for good: a chat that is open
+// during an update never learned the new rules, and one that moved kept the other login's Chrome.
+it.effect("every request carries the rules as they are now, whatever form the prompt has", () =>
+  Effect.gen(function* () {
+    const promptFor = (systemPrompt: HarnessQueryFields["systemPrompt"]) =>
+      harnessQueryOptions({ ...t3Options, systemPrompt } as HarnessQueryFields, {
+        token: null,
+        mainSession: false,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+        login: null,
+      }).pipe(Effect.map((options) => options.systemPrompt));
+    const preset = { type: "preset", preset: "claude_code" } as const;
+    assert.deepStrictEqual(yield* promptFor({ ...preset, snapshot: true }), {
+      ...preset,
+      append: SESSION_RULES,
+      snapshot: false,
+    });
+    const ownPrompts: ReadonlyArray<HarnessQueryFields["systemPrompt"]> = [
+      "Own",
+      ["Own"],
+      { type: "custom", prompt: "Own" },
+      { type: "custom", prompt: ["Own"], snapshot: true },
+    ];
+    for (const own of ownPrompts) {
+      const prompt = ["Own", SESSION_RULES];
+      assert.deepStrictEqual(yield* promptFor(own), { type: "custom", prompt, snapshot: false });
+    }
+  }),
+);
+
 it.effect("adds the session rules when T3 set no system prompt", () =>
   Effect.gen(function* () {
     const { systemPrompt: _prompt, ...rest } = t3Options;
@@ -188,6 +238,7 @@ it.effect("adds the session rules when T3 set no system prompt", () =>
       type: "preset",
       preset: "claude_code",
       append: SESSION_RULES,
+      snapshot: false,
     });
   }),
 );
@@ -207,12 +258,160 @@ it.effect("only a main session is told to end its turns with the wrap-up card", 
         typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
       assert.include(append, "mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite");
       assert.strictEqual(append?.includes("mcp__ccd_turn__wrap_up"), mainSession);
+      // A sub-session can't suggest: it reports to its coordinator.
+      assert.strictEqual(append?.includes("own_initiative"), mainSession);
+      assert.include(append, 'write "test", never "smoke"');
     }
   }),
 );
 
+/** Every tool that asks or alerts the owner; T3's four draw a card in the chat that calls them. */
+const asking = [
+  "AskUserQuestion",
+  "mcp__ccd_turn__wrap_up",
+  "mcp__ccd_session__PushNotification",
+  "mcp__t3-code__notify_user",
+  "mcp__t3-code__harness_credentials_fill",
+  "mcp__t3-code__request_secret",
+  "mcp__t3-code__t3_environment_link",
+  "mcp__t3-code__t3_thread_handoff",
+  "mcp__t3-code__t3_feedback",
+];
+
+it.effect("a sub-session has nothing to ask the owner with, and is told to park instead", () =>
+  Effect.gen(function* () {
+    const as = (lineage: Partial<(typeof thread)["lineage"]>, rest: object = {}) =>
+      harnessThreadQueryOptions(
+        withT3Server,
+        { ...thread, lineage: { ...thread.lineage, ...lineage }, ...rest },
+        host,
+      ).pipe(Effect.provide(accountRouter));
+    const parentThreadId = ThreadId.make("coordinator");
+    for (const unit of [
+      yield* as({ parentThreadId, relationshipToParent: "subagent" }),
+      // Its coordinator is on another computer.
+      yield* as({}, { delegatedFrom: { threadId: parentThreadId } }),
+    ]) {
+      for (const tool of asking) assert.include(unit.disallowedTools ?? [], tool);
+      assert.include(appended(unit.systemPrompt), "Park it");
+      assert.notInclude(appended(unit.systemPrompt), "PushNotification is");
+      assert.notInclude(appended(unit.systemPrompt), "ask the owner. Read");
+    }
+    // The owner talks to these themselves.
+    for (const other of [
+      yield* as({}, { delegatedFrom: null }),
+      yield* as({ parentThreadId, relationshipToParent: "fork", sideChat: true }),
+    ]) {
+      for (const tool of asking) assert.notInclude(other.disallowedTools ?? [], tool);
+      assert.notInclude(appended(other.systemPrompt), "Park it");
+    }
+  }),
+);
+
+it("what a sub-session is told to park is read from its report", () => {
+  const line = /"(?<line>[^"]+)"/u.exec(PARK_IT)?.groups?.line;
+  const report = `Built the cart.\n\n${line}\n- Which colour? Red or blue. I'd take red.\n- Which size?`;
+  assert.lengthOf(parkedQuestions(report), 2);
+});
+
+it.effect("what would ask the owner is refused in a sub-session, not in the ticket's chat", () =>
+  Effect.gen(function* () {
+    const parentThreadId = ThreadId.make("coordinator");
+    const refusal = Effect.fn(function* (
+      relationshipToParent: "subagent" | null,
+      tool: string,
+      toolInput: object,
+    ) {
+      const lineage = { ...thread.lineage, parentThreadId, relationshipToParent };
+      const options = yield* harnessThreadQueryOptions(
+        withT3Server,
+        { ...thread, lineage },
+        host,
+      ).pipe(Effect.provide(accountRouter));
+      const hooks = (options.hooks?.PreToolUse ?? [])
+        .filter(({ matcher }) => matcher !== undefined && new RegExp(`^(${matcher})$`).test(tool))
+        .flatMap((entry) => entry.hooks);
+      for (const hook of hooks) {
+        const output = yield* Effect.promise(() =>
+          hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: tool,
+              tool_input: toolInput,
+              tool_use_id: "use",
+              session_id: "s",
+              transcript_path: "",
+              cwd: "/work",
+            },
+            "use",
+            { signal: new AbortController().signal },
+          ),
+        );
+        if ("hookSpecificOutput" in output) return output.hookSpecificOutput;
+      }
+      return null;
+    });
+    const parked = {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: PARK_IT,
+    } as const;
+    const wait = "mcp__t3-code__t3_background_wait";
+    const byHand = { taskIds: ["login"], needsUserAction: true };
+    for (const tool of asking) {
+      assert.deepStrictEqual(yield* refusal("subagent", tool, {}), parked, tool);
+      assert.isNull(yield* refusal(null, tool, {}), tool);
+    }
+    assert.deepStrictEqual(yield* refusal("subagent", wait, byHand), parked);
+    assert.isNull(yield* refusal(null, wait, byHand));
+    // It still waits for its own work.
+    assert.isNull(yield* refusal("subagent", wait, { taskIds: ["build"] }));
+  }),
+);
+
+it.effect("a live step's chat asks nobody, starts nobody, and names its file to the hooks", () =>
+  Effect.gen(function* () {
+    const file = "/u/.harness/run/live/one.json";
+    const open = (id: string, inherited: Record<string, string> = {}) =>
+      harnessThreadQueryOptions(
+        withT3Server,
+        { ...thread, id: ThreadId.make(id) },
+        {
+          ...host,
+          ...inherited,
+        },
+      ).pipe(
+        Effect.provide(accountRouter),
+        Effect.provideService(HarnessGate, {
+          liveFile: (asked: string) => Effect.succeed(asked === live ? file : null),
+        } as never),
+      );
+    const live = liveThreadId("1", false);
+    const options = yield* open(live);
+    const starts = [
+      "mcp__ccd_session__start_session",
+      "mcp__t3-code__delegate_task",
+      "mcp__t3-code__create_threads",
+      "mcp__t3-code__t3_thread_launch",
+      "mcp__t3-code__schedule_task",
+    ];
+    for (const tool of [...asking, ...starts]) {
+      assert.include(options.disallowedTools ?? [], tool);
+    }
+    assert.strictEqual(options.env?.HARNESS_LIVE_STEP, file);
+    assert.include(appended(options.systemPrompt), "Park it");
+    const at = (id: string) => threadNeeds({ ...thread, id: ThreadId.make(id) }).chrome;
+    assert.isFalse(at(live));
+    assert.isTrue(at(liveThreadId("1", true)));
+    // No other session has a file, whatever it was started with.
+    const other = yield* open("thread-1", { HARNESS_LIVE_STEP: "/tmp/mine.json" });
+    assert.isFalse("HARNESS_LIVE_STEP" in other.env!);
+    for (const tool of starts) assert.notInclude(other.disallowedTools ?? [], tool);
+  }),
+);
+
 it("the session rules and the tool itself ask for the plan with a request's first tool call", () => {
-  // Without the moment to send it, sessions worked for minutes and never drew a plan (AKR-052).
+  // Without the moment to send it, sessions worked for minutes and never drew a plan.
   for (const text of [SESSION_RULES, CcdTurnToolkit.tools.update_plan.description ?? ""]) {
     assert.include(
       text,
@@ -239,7 +438,7 @@ const thread = {
   id: ThreadId.make("thread-1"),
   issues: [
     { tracker: "linear", key: "ENG-1" },
-    { tracker: "invoyer", key: " brc-42 " },
+    { tracker: "invoyer", key: " def-42 " },
   ],
   lineage: {
     parentThreadId: null,
@@ -249,7 +448,7 @@ const thread = {
 } as unknown as Parameters<typeof threadNeeds>[0];
 
 it("a thread's needs come from its Invoyer link and whether it is the main session", () => {
-  assert.deepStrictEqual(threadNeeds(thread), { ticketCode: "BRC-42", chrome: true });
+  assert.deepStrictEqual(threadNeeds(thread), { ticketCode: "DEF-42", chrome: true });
   assert.isNull(threadTicketCode({ issues: [] }));
   assert.isFalse(
     isMainSession({
@@ -294,23 +493,26 @@ it.effect(
     }),
 );
 
-it.effect("an unattended main session runs without Chrome but still without other browsers", () =>
-  Effect.gen(function* () {
-    const options = yield* harnessQueryOptions(t3Options, {
-      token: "tok-a",
-      mainSession: true,
-      chrome: false,
-      shell,
-      hostEnvironment: host,
-      login: null,
-    });
-    assert.deepStrictEqual(options.extraArgs, {
-      "thinking-display": "summarized",
-      "no-chrome": null,
-    });
-    assert.isUndefined(options.env.CLAUDE_CODE_ENABLE_CFC);
-    assert.include(options.disallowedTools ?? [], "mcp__playwright__*");
-  }),
+it.effect(
+  "an unattended main session runs without Chrome and may still test in the background",
+  () =>
+    Effect.gen(function* () {
+      const options = yield* harnessQueryOptions(t3Options, {
+        token: "tok-a",
+        mainSession: true,
+        chrome: false,
+        shell,
+        hostEnvironment: host,
+        login: null,
+      });
+      assert.deepStrictEqual(options.extraArgs, {
+        "thinking-display": "summarized",
+        "no-chrome": null,
+      });
+      assert.isUndefined(options.env.CLAUDE_CODE_ENABLE_CFC);
+      assert.notInclude((options.disallowedTools ?? []).join(), "playwright");
+      assert.include(options.disallowedTools ?? [], "mcp__t3-code__preview_open");
+    }),
 );
 
 it.effect("the owner's own message makes an unattended thread attended", () =>
@@ -349,12 +551,13 @@ it.effect("the owner's turn withdraws that thread's PushNotification wait, nothi
 );
 
 it.effect(
-  "every Resolver session starts with the native host's folders denied for read and its socket folder for write",
+  "every Resolver session starts with the folders of the native host and of the push key denied",
   () =>
     Effect.gen(function* () {
       const hostFolders = [
-        "/Users/o/Library/Application Support/Harness/native-host",
-        "/Users/o/.harness/run",
+        `${HOME}/Library/Application Support/Harness/native-host`,
+        `${HOME}/.harness/run`,
+        `${HOME}/.harness/keys`,
       ];
       for (const mainSession of [true, false]) {
         const options = yield* harnessQueryOptions(
@@ -373,12 +576,17 @@ it.effect(
             hostEnvironment: host,
             login: null,
           },
-        ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+        );
         assert.deepStrictEqual(options.sandbox, {
           enabled: true,
           filesystem: {
             denyRead: ["/secret", ...hostFolders, ...LOGIN_SECRETS],
-            denyWrite: ["/ro", "/Users/o/.harness/run", "/Users/o/.claude-logins"],
+            denyWrite: [
+              "/ro",
+              `${HOME}/.harness/run`,
+              `${HOME}/.harness/keys`,
+              `${HOME}/.claude-logins`,
+            ],
             allowWrite: ["/w"],
           },
         });
@@ -390,11 +598,11 @@ it.effect(
         shell,
         hostEnvironment: host,
         login: null,
-      }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+      });
       assert.deepStrictEqual(bare.sandbox, {
         filesystem: {
           denyRead: [...hostFolders, ...LOGIN_SECRETS],
-          denyWrite: ["/Users/o/.harness/run", "/Users/o/.claude-logins"],
+          denyWrite: [`${HOME}/.harness/run`, `${HOME}/.harness/keys`, `${HOME}/.claude-logins`],
         },
       });
     }),
@@ -494,7 +702,11 @@ const remindersOf = Effect.fn(function* (
       ...(agent === undefined ? {} : { agent_id: agent }),
     } as const;
     let context: string | null = null;
-    for (const hook of (options.hooks?.PreToolUse ?? []).flatMap(({ hooks }) => hooks)) {
+    // One with a matcher is for its own tools, not for these.
+    const everyTool = (options.hooks?.PreToolUse ?? []).filter(
+      ({ matcher }) => matcher === undefined,
+    );
+    for (const hook of everyTool.flatMap(({ hooks }) => hooks)) {
       const output = yield* Effect.promise(() =>
         hook(input, "use", { signal: new AbortController().signal }),
       );
@@ -626,7 +838,7 @@ const onBrc = (over: { readonly chrome: boolean }, base: HarnessQueryFields = wi
     hostEnvironment: host,
     login: brcLogin,
     ...over,
-  }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/Users/o"));
+  });
 
 const appended = (systemPrompt: HarnessQueryFields["systemPrompt"]) =>
   typeof systemPrompt === "object" && "append" in systemPrompt ? (systemPrompt.append ?? "") : "";
@@ -665,13 +877,13 @@ it.effect("a login gets the owner's MCP servers and Resolver's own win", () =>
 it.effect("the rules name the account whose Chrome this chat uses, and say nothing without", () =>
   Effect.gen(function* () {
     const withChrome = appended((yield* onBrc({ chrome: true })).systemPrompt);
-    assert.include(withChrome, "Chrome for this chat is the window signed in as brc@example.com.");
+    assert.include(withChrome, "Chrome for this chat is the window signed in as def@example.com.");
     assert.include(
       withChrome,
-      '"Chrome for BRC is not connected. Open the BRC Chrome window and sign the Claude extension in as brc@example.com."',
+      '"Chrome for DEF is not connected. Open the DEF Chrome window and sign the Claude extension in as def@example.com."',
     );
     assert.isTrue(withChrome.endsWith("The `claude` command does not work in this chat's shell."));
-    assert.notInclude(appended((yield* onBrc({ chrome: false })).systemPrompt), "brc@example.com");
+    assert.notInclude(appended((yield* onBrc({ chrome: false })).systemPrompt), "def@example.com");
   }),
 );
 
@@ -697,16 +909,16 @@ it.effect("once there are logins, Main's chat is told which Chrome is its own", 
       );
     const alone = yield* placedOn({ main: "me@main.example" });
     assert.notInclude(alone, "Chrome for this chat");
-    const both = { main: "me@main.example", "login-brc": "brc@example.com" };
+    const both = { main: "me@main.example", "login-def": "def@example.com" };
     assert.strictEqual(
       yield* placedOn(both),
       `${alone} Chrome for this chat is the window signed in as me@main.example. ` +
         "If the Chrome tools say the extension is not connected, tell the owner exactly: " +
         '"Chrome for Main is not connected. Open the Main Chrome window and sign the Claude extension in as me@main.example." ' +
-        "Do not try another browser.",
+        "Do not try another browser for it.",
     );
     // A login nobody has signed in yet counts: its window can be the one that is open.
-    assert.include(yield* placedOn({ ...both, "login-brc": null }), "Chrome for Main");
+    assert.include(yield* placedOn({ ...both, "login-def": null }), "Chrome for Main");
     // Not known who Main is, a token account, no Chrome: no rule rather than a wrong one.
     assert.strictEqual(yield* placedOn({ ...both, main: null }), alone);
     assert.notInclude(yield* placedOn(both, { token: "tok" }), "Chrome for this chat");
@@ -768,7 +980,6 @@ const inFolder = (
           ? Effect.fail(new HarnessEngineError({ operation: "ticketFolder", detail: "locked" }))
           : Effect.succeed(folder),
     }),
-    Effect.provideService(HostProcess.HomeDirectory, "/Users/o"),
   );
 const ONE_REPOSITORY = "Work in this folder, on a git branch of this repository.";
 
@@ -813,7 +1024,7 @@ it.effect("a sub-session is told of its own copy, and one that shares the folder
 
 it.effect("chats in a ticket folder use the notes of the project's main folder", () =>
   Effect.gen(function* () {
-    const notes = "/Users/o/.claude/projects/-Users-o-Code-acme-shop/memory";
+    const notes = `${HOME}/.claude/projects/-Users-o-Code-acme-shop/memory`;
     const base = { ...t3Options, settings: { fastMode: true } };
     for (const session of [thread, unit]) {
       const { settings } = yield* inFolder(ticketFolder, session, base);
@@ -831,6 +1042,7 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
     const copyOf = (name: string) => ({
       common: git(name),
       worktree: `${git(name)}/worktrees/${name}`,
+      copy: `/Users/o/.harness/worktrees/acme.shop/T-1/${name}`,
     });
     const base = { ...t3Options, sandbox: { filesystem: { allowWrite: ["/own"] } } };
     const { sandbox } = yield* inFolder(
@@ -851,9 +1063,13 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
     ]);
     // Whatever the owner's own settings allow.
     assert.includeMembers(sandbox?.filesystem?.denyWrite ?? [], [
-      "/Users/o/.harness/run",
+      `${HOME}/.harness/run`,
       `${git("shop")}/config`,
       `${git("shop")}/hooks`,
+      `${git("shop")}/worktrees/shop/config.worktree`,
+      // Either would have git take its settings from a folder of the chat's own.
+      `${git("shop")}/worktrees/shop/commondir`,
+      `${copyOf("shop").copy}/.git`,
     ]);
 
     // The chat takes a second one in while it runs: the first and the rest stay as they were.
@@ -873,7 +1089,6 @@ it.effect("nothing of it reaches a chat in a project with one repository", () =>
   Effect.gen(function* () {
     const before = yield* harnessThreadQueryOptions(t3Options, thread, host).pipe(
       Effect.provide(accountRouter),
-      Effect.provideService(HostProcess.HomeDirectory, "/Users/o"),
     );
     for (const folder of [null, "unreadable"] as const) {
       const options = yield* inFolder(folder);

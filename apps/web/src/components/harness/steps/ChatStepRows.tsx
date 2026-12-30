@@ -1,19 +1,20 @@
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import type { WaitingIcon } from "@t3tools/client-runtime/harness/waiting-items";
+import { type ChatAtStep, keyOf } from "@t3tools/client-runtime/harness/next-steps";
+import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { Link } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatRelativeTime } from "~/timestampFormat";
+import { formatAge } from "../formatAge";
 
-import { ticketCodeOf } from "../shell/sidebarSessions";
+import { useComputerLabel, useComputers } from "../computers";
 import { WaitingIconGlyph } from "../waiting/WaitingIcons";
-import type { WaitingIcon } from "../waiting/waitingModel";
-import { type ChatAtStep, keyOf } from "./nextSteps";
 import { StepActions } from "./stepActions";
-import { stepCopy } from "./stepCopy";
 
 function iconOf(step: HarnessNextStep): WaitingIcon {
   switch (step.kind) {
@@ -29,6 +30,24 @@ function iconOf(step: HarnessNextStep): WaitingIcon {
   }
 }
 
+/** Where a row's thing is, once there are several computers. */
+export function ComputerName({
+  name,
+  className,
+}: {
+  readonly name: string;
+  readonly className?: string;
+}) {
+  return (
+    <span
+      className={cn("max-w-44 shrink-0 truncate text-xs text-label-tertiary", className)}
+      data-harness-row-computer=""
+    >
+      {name}
+    </span>
+  );
+}
+
 /** The chats that stand still until the owner acts, as Waiting on you and Today both list them. */
 export function ChatStepRows({
   chats,
@@ -40,14 +59,16 @@ export function ChatStepRows({
   readonly notes?: ReadonlyMap<string, string> | undefined;
   readonly onReviewSettings?: ((threadId: string) => void) | undefined;
 }) {
-  const gt = useGT();
   const m = useMessages();
+  const computers = useComputers();
+  const labelOf = useComputerLabel();
   // The minute store holds a UTC ISO string cut to minutes.
   const now = Date.parse(`${useNowMinute()}:00Z`);
   return chats.map(({ shell, chat }, index) => {
     const { step } = chat;
     const icon = iconOf(step);
-    const copy = stepCopy(step, gt);
+    const broken = isLiveBroken(step);
+    const copy = stepCopy(step, m);
     const { title } = copy;
     const note = notes?.get(keyOf(shell));
     // A blocked ticket's reason often is the same batch of questions.
@@ -56,6 +77,12 @@ export function ChatStepRows({
         .filter(Boolean)
         .join(" · ") || null;
     const threadRef = scopeThreadRef(shell.environmentId, shell.id);
+    // The folder whose settings wait can be a sub-session's.
+    const held = (step.kind === "request" && step.from?.threadId) || shell.id;
+    const computer =
+      computers.length > 1
+        ? computers.find(({ environmentId }) => environmentId === shell.environmentId)
+        : undefined;
     return (
       <div
         key={keyOf(shell)}
@@ -65,7 +92,11 @@ export function ChatStepRows({
         <span
           className={cn(
             "flex size-6 shrink-0 items-center justify-center rounded-md",
-            icon === "pullRequest" ? "bg-info-subtle text-info" : "bg-accent-subtle text-primary",
+            broken
+              ? "bg-destructive-subtle text-destructive"
+              : icon === "pullRequest"
+                ? "bg-info-subtle text-info"
+                : "bg-accent-subtle text-primary",
           )}
         >
           <WaitingIconGlyph icon={icon} />
@@ -79,15 +110,23 @@ export function ChatStepRows({
           <span className="w-23 shrink-0 truncate font-mono text-xs font-medium text-accent-text">
             {ticketCodeOf(shell) ?? shell.title}
           </span>
-          <span className="min-w-0 grow truncate text-harness-nav font-medium text-label-primary">
+          <span
+            className={cn(
+              "min-w-0 grow truncate text-harness-nav font-medium",
+              broken ? "text-destructive" : "text-label-primary",
+            )}
+          >
             {title}
             {detail === null ? null : (
-              <span className="text-xs font-normal text-label-secondary">{` · ${detail}`}</span>
+              <span className={cn("text-xs font-normal", broken || "text-label-secondary")}>
+                {` · ${detail}`}
+              </span>
             )}
           </span>
         </Link>
+        {computer === undefined ? null : <ComputerName name={labelOf(computer)} />}
         <p className="w-18 shrink-0 text-right text-xs text-label-secondary max-lg:hidden">
-          {formatRelativeTime(chat.since, now, m)?.value ?? ""}
+          {formatAge(chat.since, now, m)}
         </p>
         <div className="flex shrink-0 justify-end gap-1.5 lg:min-w-52">
           <StepActions
@@ -97,7 +136,7 @@ export function ChatStepRows({
             place="row"
             primary={index === 0}
             onReviewSettings={
-              onReviewSettings === undefined ? undefined : () => onReviewSettings(shell.id)
+              onReviewSettings === undefined ? undefined : () => onReviewSettings(held)
             }
           />
         </div>

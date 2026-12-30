@@ -3,6 +3,7 @@ import {
   WORKSPACE_TAB_LABELS,
   NAVIGATION_TAB_ICONS,
   useEnabledNavigationTabs,
+  useNavigationTabBadges,
 } from "./navigation-tabs";
 import {
   useEffect,
@@ -40,6 +41,12 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
+
+const SELECTED_ICONS = {
+  waiting: "tray.fill",
+  tickets: "ticket.fill",
+  threads: "text.bubble.fill",
+} as const;
 
 /** Retain each native controller tree; removing its root can leave RNS's stack empty. */
 function RetainedWorkspaceTab(props: {
@@ -163,6 +170,7 @@ export function WorkspaceNativeTabs(props: {
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
+  const badges = useNavigationTabBadges();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
@@ -245,6 +253,7 @@ export function WorkspaceNativeTabs(props: {
                 key={slot}
                 screenKey={slot}
                 title=""
+                badgeValue={!settings && badges[tab] ? String(badges[tab]) : undefined}
                 tabBarItemAccessibilityLabel={
                   settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
                 }
@@ -267,9 +276,12 @@ export function WorkspaceNativeTabs(props: {
                           }
                         : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
                   selectedIcon:
-                    !settings && tab === "threads"
-                      ? { type: "sfSymbol", name: "text.bubble.fill" }
-                      : undefined,
+                    settings || !(tab in SELECTED_ICONS)
+                      ? undefined
+                      : {
+                          type: "sfSymbol",
+                          name: SELECTED_ICONS[tab as keyof typeof SELECTED_ICONS],
+                        },
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >

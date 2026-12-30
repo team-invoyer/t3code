@@ -102,7 +102,12 @@ describe("routeAgentNotificationResponseOnce", () => {
         getLastResponse: () => Promise.resolve(response),
         clearLastResponse,
         handleResponse: (response) =>
-          routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate }),
+          routeAgentNotificationResponseOnce({
+            handledResponseIds,
+            response,
+            navigate,
+            openTest: vi.fn(),
+          }),
       });
 
     await consume();
@@ -114,9 +119,41 @@ describe("routeAgentNotificationResponseOnce", () => {
     expect(navigate).toHaveBeenLastCalledWith("/threads/env/thread");
     expect(clearLastResponse).toHaveBeenCalledOnce();
 
-    routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate });
+    routeAgentNotificationResponseOnce({
+      handledResponseIds,
+      response,
+      navigate,
+      openTest: vi.fn(),
+    });
     expect(navigate).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("an alert about a test", () => {
+  const open = (data: Record<string, unknown>) => {
+    const navigate = vi.fn();
+    const openTest = vi.fn();
+    const handledResponseIds = new Set<string>();
+    const response = responseWithData(data);
+    routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate, openTest });
+    routeAgentNotificationResponseOnce({ handledResponseIds, response, navigate, openTest });
+    return [...openTest.mock.calls, ...navigate.mock.calls];
+  };
+
+  it("opens the ticket's test, not its chat", () => {
+    expect(open({ environmentId: "env", threadId: "thread", test: "ABC-160" })).toEqual([
+      [{ environmentId: "env", ticket: "ABC-160" }],
+    ]);
+  });
+
+  it.each([undefined, 7, "", "../ABC-160", "ABC-160/3f9a2c1e"])(
+    "opens the chat when it names no ticket: %j",
+    (test) => {
+      expect(open({ environmentId: "env", threadId: "thread", test })).toEqual([
+        ["/threads/env/thread"],
+      ]);
+    },
+  );
 });
 
 describe("installAgentNotificationNavigation", () => {
@@ -139,7 +176,7 @@ describe("installAgentNotificationNavigation", () => {
       });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const navigate = vi.fn();
-      const dispose = installAgentNotificationNavigation(navigate);
+      const dispose = installAgentNotificationNavigation(navigate, vi.fn());
 
       try {
         await getLastResponse.mock.results[0]!.value;
@@ -187,7 +224,7 @@ describe("installAgentNotificationNavigation", () => {
     consumeLaunchIntent.mockReset().mockResolvedValue(true);
 
     const navigate = vi.fn();
-    const disposeAfterClear = installAgentNotificationNavigation(navigate);
+    const disposeAfterClear = installAgentNotificationNavigation(navigate, vi.fn());
     await getLastResponse.mock.results[0]!.value;
     await clearLastResponse.mock.results[0]!.value;
     await Promise.resolve();
@@ -207,7 +244,7 @@ describe("installAgentNotificationNavigation", () => {
     );
     consumeLaunchIntent.mockReset().mockResolvedValue(true);
 
-    const disposeDuringClear = installAgentNotificationNavigation(navigate);
+    const disposeDuringClear = installAgentNotificationNavigation(navigate, vi.fn());
     await getLastResponse.mock.results[0]!.value;
     disposeDuringClear();
     resolveClear();

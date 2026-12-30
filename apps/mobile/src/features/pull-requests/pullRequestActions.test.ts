@@ -1,15 +1,9 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  allowedMergeMethods,
-  canPerformPullRequestAction,
-  mergeUnavailableReason,
-  resolveMergeMethod,
-} from "./pullRequestActions";
+import type { PullRequestActionSubject } from "@t3tools/client-runtime/pull-request-actions";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { pullRequestNextAction, pullRequestRowMenu } from "./pullRequestActions";
 
-const GITHUB = sourceControlClients.get("github").changeRequest;
-
-import type { PullRequestAction } from "@t3tools/contracts";
+import type { PullRequestAction } from "@t3tools/contracts/pullRequest";
 
 const ALL_PR_ACTIONS: readonly PullRequestAction[] = [
   "merge",
@@ -25,7 +19,7 @@ const ALL_PR_ACTIONS: readonly PullRequestAction[] = [
   "delete-branch",
 ];
 
-type Detail = Parameters<typeof allowedMergeMethods>[0];
+type Detail = PullRequestActionSubject;
 
 function detail(overrides: Partial<Detail> = {}): Detail {
   return {
@@ -45,32 +39,30 @@ function detail(overrides: Partial<Detail> = {}): Detail {
 }
 
 describe("mobile pull request actions", () => {
-  it("requires both provider support and account permission", () => {
-    expect(
-      canPerformPullRequestAction(detail({ viewerPermissions: { actions: [] } }), "merge"),
-    ).toBe(false);
-    expect(
-      canPerformPullRequestAction(
-        detail({ capabilities: { actions: [], mergeMethods: ["merge"] } }),
-        "merge",
-      ),
-    ).toBe(false);
-    expect(mergeUnavailableReason(detail(), false, GITHUB)).toContain("read-only");
+  it.each([
+    ["nothing for one that could be merged", {}, null],
+    ["nothing for one that waits for auto-merge", { autoMergeEnabled: true }, null],
+    ["ready for a draft", { isDraft: true }, "ready"],
+    ["reopen for a closed one", { state: "closed" as const }, "reopen"],
+  ])("offers %s", (_, overrides, action) => {
+    expect(pullRequestNextAction(detail(overrides))).toBe(action);
   });
 
-  it("picks the chosen, project default, then last used merge method the repository allows", () => {
-    const pr = detail();
-    expect(resolveMergeMethod(pr, null, "merge", "squash")).toBe("merge");
-    expect(resolveMergeMethod(pr, "squash", "merge", "merge")).toBe("squash");
-    expect(resolveMergeMethod(pr, null, "rebase", "merge")).toBe("merge");
-    expect(resolveMergeMethod(pr, null, null, undefined)).toBe("squash");
-    expect(
-      resolveMergeMethod(
-        detail({ mergeCapabilities: { merge: true, squash: false, rebase: false } }),
-        null,
-        null,
-        "rebase",
-      ),
-    ).toBe("merge");
+  it.each([{ isDraft: true }, { state: "closed" as const }])(
+    "offers nothing that the server leaves to the ticket's chat, for %o",
+    (overrides) => {
+      const viewerPermissions = { actions: ["disable-auto-merge" as const], updateMethods: [] };
+      expect(pullRequestNextAction(detail({ ...overrides, viewerPermissions }))).toBeNull();
+    },
+  );
+
+  it("opens and shares from a row, and changes nothing", () => {
+    const menu = pullRequestRowMenu({ provider: SourceControlProviderKind.make("github") });
+    expect(menu.map((action) => action.title)).toEqual([
+      "Open pull request",
+      "Share…",
+      "Copy link",
+      "Open on GitHub",
+    ]);
   });
 });

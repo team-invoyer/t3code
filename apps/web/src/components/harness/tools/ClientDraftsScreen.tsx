@@ -9,7 +9,6 @@ import {
   HarnessPage,
   ListBox,
   Muted,
-  PageHeading,
   PillButton,
   ROW,
   SectionHeading,
@@ -39,18 +38,9 @@ export function ClientDraftsScreen() {
   };
 
   return (
-    <HarnessPage
-      title={gt`Client drafts`}
-      subtitle={gt`${{ count: pending.length }} waiting for your approval`}
-    >
-      <PageHeading
-        title={gt`Client drafts`}
-        description={gt`Texts an agent wrote for a ticket. Nothing is posted to Invoyer until you approve it here.`}
-      />
+    <HarnessPage title={gt`Client drafts`}>
       {drafts.status === "failed" ? <ErrorLine>{drafts.error.message}</ErrorLine> : null}
-      {drafts.status === "ready" && pending.length === 0 ? (
-        <Muted>{gt`No drafts wait for you.`}</Muted>
-      ) : null}
+      {drafts.status === "ready" && pending.length === 0 ? <Muted>{gt`No drafts`}</Muted> : null}
       {pending.map((draft) => (
         <DraftCard key={draft.id} draft={draft} onDecided={onDecided} />
       ))}
@@ -86,6 +76,12 @@ export function ClientDraftsScreen() {
     </HarnessPage>
   );
 }
+
+/** The cursor goes behind what is there. */
+const writeOn = (field: HTMLTextAreaElement | null) => {
+  field?.focus();
+  field?.setSelectionRange(field.value.length, field.value.length);
+};
 
 function DraftCard(props: {
   readonly draft: HarnessClientDraft;
@@ -146,12 +142,10 @@ function DraftCard(props: {
         </span>
       </div>
       <div className="flex flex-col gap-1 rounded-lg bg-muted px-2.5 py-2">
-        <div className="flex gap-2.5 text-2xs leading-3.5">
-          <span className="grow text-label-tertiary">{gt`Written by the agent, not checked by the app`}</span>
-          <span className="font-medium text-label-secondary">{draft.label}</span>
-        </div>
+        <p className="text-2xs leading-3.5 text-label-tertiary">{gt`Not checked by the app`}</p>
         {editing ? (
           <textarea
+            ref={writeOn}
             aria-label={gt`Draft text`}
             className="min-h-14 max-w-190 rounded-lg border border-input bg-card px-2.5 py-2 text-harness-nav leading-4.5 text-label-primary outline-none focus:border-primary"
             value={text}
@@ -179,11 +173,9 @@ function DraftCard(props: {
         <PillButton disabled={busy} onClick={discard}>
           {gt({ context: "verb, discards a draft" })`Discard`}
         </PillButton>
-        <p className="grow text-right text-2xs leading-3.5 text-label-tertiary">
-          {edited
-            ? gt`Edited by you · posts your text, not the agent's`
-            : gt`From the session ${{ threadId: draft.threadId }}`}
-        </p>
+        {edited ? (
+          <p className="grow text-right text-2xs leading-3.5 text-label-tertiary">{gt`Edited by you`}</p>
+        ) : null}
       </div>
     </article>
   );

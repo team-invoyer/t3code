@@ -1,9 +1,9 @@
+import { localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../../CommandPalette.logic";
-import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
 import { ALL_ITEMS, type HarnessNavTarget } from "./harnessNav";
 import { harnessNavIcons } from "./HarnessNavIcons";

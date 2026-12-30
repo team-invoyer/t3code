@@ -21,7 +21,7 @@ import {
 
 describe("workspace root navigation", () => {
   it("retains separate queries and positions across tabs, and cancels only the current search", () => {
-    let state = initialWorkspaceTabsState();
+    let state = initialWorkspaceTabsState("threads");
     state = workspaceTabsReducer(state, { type: "scroll", tab: "threads", offset: 640 });
     state = workspaceTabsReducer(state, { type: "search" });
     state = workspaceTabsReducer(state, { type: "query", query: "keyboard" });
@@ -167,7 +167,7 @@ vi.mock("../adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: mocks.openWorkspaceTab }),
 }));
 vi.mock("./navigation-tabs", () => ({
-  useEnabledNavigationTabs: () => ["threads", "pullRequests", "usage"],
+  useEnabledNavigationTabs: () => ["waiting", "tickets", "threads"],
 }));
 vi.mock("./WorkspaceTabsContext", async () => {
   const { createContext, useContext } = await import("react");
@@ -254,8 +254,8 @@ function pressBack() {
   return [...mocks.backListeners].reverse().some((listener) => listener());
 }
 
-it("Back from the Pulls tab returns to Threads instead of leaving the app", async () => {
-  using _actEnvironment = setup(false, false, selected("pullRequests"));
+it("Back from the Chats tab returns to Waiting instead of leaving the app", async () => {
+  using _actEnvironment = setup(false, false, selected("threads"));
   const opened: string[] = [];
   mocks.openWorkspaceTab = (tab) => opened.push(tab);
   const root = createRoot(document.createElement("div"));
@@ -263,7 +263,7 @@ it("Back from the Pulls tab returns to Threads instead of leaving the app", asyn
   await act(async () => root.render(createElement(WorkspaceRootScreen)));
 
   expect(pressBack()).toBe(true);
-  expect(opened).toEqual(["threads"]);
+  expect(opened).toEqual(["waiting"]);
 });
 
 it("aligns split-view floating compose FAB with listPaneWidth and avoids doubling bottomClearance when nested disabled", async () => {

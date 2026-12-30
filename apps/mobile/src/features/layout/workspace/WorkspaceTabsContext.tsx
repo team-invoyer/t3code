@@ -1,5 +1,6 @@
-import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext, useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
@@ -32,6 +33,9 @@ export const WorkspaceTabsContext = createContext<{
   /** Leaves search and returns the list to where it was when search began. */
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
 } | null>(null);
+
+/** The tab a link names, which is followed outside the tabs; a new object for each link. */
+export const linkedWorkspaceTabAtom = Atom.make<{ readonly tab: WorkspaceTab } | null>(null);
 
 const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
 
@@ -81,6 +85,8 @@ function resolveWorkspaceTabsSelection(
 function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
   const stored = Atom.make(initialWorkspaceTabsState(selectedTab));
   const scrollOffsets: Record<WorkspaceSearchTab, number> = {
+    waiting: 0,
+    tickets: 0,
     threads: 0,
     pullRequests: 0,
     issues: 0,
@@ -115,6 +121,9 @@ export function WorkspaceTabsProvider(props: {
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });
   };
+  useAtomSubscribe(linkedWorkspaceTabAtom, (linked) => {
+    if (linked !== null) dispatch({ type: "select", tab: linked.tab });
+  });
   const context = {
     stateAtom: model.resolved,
     dispatch,

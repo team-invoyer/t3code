@@ -31,7 +31,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { filterSettingsSections } from "./settings-search";
+import { filterSettingsSections, type SettingsSearchRow } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
 import { openAccount } from "../layout/account-presentation";
@@ -104,7 +104,7 @@ export function SettingsListScreen(props: {
   );
 }
 
-type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: string };
+type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
 
 interface SettingsListSection {
   readonly title?: string;
@@ -134,12 +134,8 @@ function ConfiguredSettingsRouteScreen() {
           onPress: openAccount,
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
+        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
+        notificationsRow(gt`Notifications`),
       ]}
     />
   );
@@ -150,7 +146,11 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
+        notificationsRow(gt`Notifications`),
+      ]}
     />
   );
 }
@@ -163,6 +163,25 @@ function environmentsRow(label: string, count: number): SettingsListRow {
     value: `${count}`,
     valuePosition: "trailing",
     target: "SettingsEnvironments",
+  };
+}
+
+function accessRow(label: string, environmentCount: number): SettingsListRow {
+  return {
+    id: "SettingsAccess",
+    icon: "person.2",
+    label,
+    disabled: environmentCount === 0,
+    target: "SettingsAccess",
+  };
+}
+
+function notificationsRow(label: string): SettingsListRow {
+  return {
+    id: "SettingsNotifications",
+    icon: "bell.badge",
+    label,
+    target: "SettingsNotifications",
   };
 }
 
@@ -258,7 +277,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
         page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
         page("SettingsKeyboard", "keyboard", gt`Keyboard`),
         page("SettingsVoice", "mic", gt`Voice`),
       ],
@@ -267,8 +285,10 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt`Agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        page("HarnessAccounts", "chart.bar.xaxis", gt`Accounts & usage`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        serverPage("SettingsTools", "wrench.and.screwdriver", gt`Tools`),
       ],
     },
     {

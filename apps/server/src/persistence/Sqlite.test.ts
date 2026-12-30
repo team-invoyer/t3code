@@ -325,6 +325,25 @@ it.layer(NodeServices.layer)("a database that recorded 1001 in T3's table", (it)
     }),
   );
 
+  it.effect("runs an own change that is missing for a command line call too", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { dbPath, stateDir } = yield* ServerConfig.ServerConfig;
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD }).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: dbPath })),
+      );
+      SqlitePersistence.lastSetup.migrated = false;
+
+      const { own } = yield* records.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+
+      assert.lengthOf(own, 1);
+      assert.isTrue(SqlitePersistence.lastSetup.migrated);
+    }).pipe(
+      Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-cli-own-change-" })),
+    ),
+  );
+
   it.effect("gives a new database the same tables", () =>
     Effect.gen(function* () {
       const schema = Effect.gen(function* () {

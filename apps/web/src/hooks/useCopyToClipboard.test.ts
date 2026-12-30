@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 
 import { toastManager } from "../components/ui/toast";
@@ -101,19 +102,14 @@ describe("resolveActiveReferenceCopyTarget", () => {
     });
   });
 
-  it("falls back to the thread reference when a browser tab is blank", () => {
+  it("has nothing to copy when a browser tab is blank and the thread has no pull request", () => {
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: { id: "browser:new", kind: "preview", resourceId: null },
         browserUrl: null,
         thread,
       }),
-    ).toMatchObject({
-      kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/thread-1",
-      paletteTitle: "Copy thread",
-      successTitle: "Thread copied",
-    });
+    ).toBeNull();
   });
 
   it("copies the open PR or MR link and returns null while an open PR is still loading", () => {
@@ -267,7 +263,7 @@ describe("resolveActiveReferenceCopyTarget", () => {
     });
   });
 
-  it("copies side chat and linked thread references when open in the right panel", () => {
+  it("copies nothing for a side chat or linked thread, not even the main thread's pull request", () => {
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: {
@@ -275,16 +271,9 @@ describe("resolveActiveReferenceCopyTarget", () => {
           kind: "thread",
           threadId: ThreadId.make("side-1"),
         },
-        panelEnvironmentId: envId,
-        sideThreadTitle: "Side investigation",
-        thread,
+        thread: { ...thread, pullRequests: [linkedPr] },
       }),
-    ).toMatchObject({
-      kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/side-1",
-      description: "Side investigation",
-      successTitle: "Thread copied",
-    });
+    ).toBeNull();
 
     expect(
       resolveActiveReferenceCopyTarget({
@@ -297,26 +286,18 @@ describe("resolveActiveReferenceCopyTarget", () => {
           label: "Remote box",
           title: "Remote thread",
         },
-        thread,
+        thread: { ...thread, pullRequests: [linkedPr] },
       }),
-    ).toMatchObject({
-      kind: "thread",
-      value: "https://app.t3.codes/threads/env-2/remote-1",
-      description: "Remote thread",
-      successTitle: "Thread copied",
-    });
+    ).toBeNull();
   });
 
-  it("preserves thread and linked PR fallback when the right panel is closed", () => {
+  it("copies only the thread's pull request when the right panel is closed", () => {
     expect(
       resolveActiveReferenceCopyTarget({
         activeSurface: null,
         thread,
       }),
-    ).toMatchObject({
-      kind: "thread",
-      value: "https://app.t3.codes/threads/env-1/thread-1",
-    });
+    ).toBeNull();
 
     expect(
       resolveActiveReferenceCopyTarget({

@@ -1,17 +1,7 @@
+import { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import {
-  CLIENT_GUARDED_RPC_SCOPES,
-  type DeviceListInput,
-  clientRpcRequiredScopes,
-  containsSecretReference,
   authScopeRequiredResponse,
-  AssetCreateUrlInput,
   AuthAccessReadScope,
-  ServerSettingsPatch,
-  ProviderInstanceMutation,
-  requiredScopesForServerSettingsPatch,
-  requiredScopesForProjectMutation,
-  ProjectMutation,
-  SecretRequestAnswerInput,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -22,16 +12,30 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  AuthTerminalReadScope,
+  EnvironmentAuthorizationError,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import {
+  CLIENT_GUARDED_RPC_SCOPES,
+  clientRpcRequiredScopes,
+} from "@t3tools/contracts/clientRpcPermissions";
+import type { DeviceListInput } from "@t3tools/contracts/device";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
-  AuthTerminalReadScope,
-  type AuthEnvironmentScope,
-  EnvironmentAuthorizationError,
-  RpcScopeAuthorization,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProjectMutation } from "@t3tools/contracts/project";
+import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
+import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { SecretRequestAnswerInput, SecretStorePastedInput } from "@t3tools/contracts/secretRequest";
+import {
+  ServerSettingsPatch,
+  requiredScopesForServerSettingsPatch,
+  requiredScopesForProjectMutation,
+} from "@t3tools/contracts/settings";
+import { containsSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import { CREDENTIALS_RPC_SCOPES } from "@t3tools/contracts/credentialVault";
 import { TICKET_RPC_SCOPES } from "@t3tools/contracts/tickets";
 import { HARNESS_ACCOUNT_RPC_SCOPES } from "@t3tools/contracts/harnessAccounts";
@@ -43,6 +47,8 @@ import { HARNESS_CHROME_RPC_SCOPES } from "@t3tools/contracts/harnessChrome";
 import { HARNESS_PUSH_RPC_SCOPES } from "@t3tools/contracts/harnessPush";
 import { HARNESS_ARCHIVE_RPC_SCOPES } from "@t3tools/contracts/harnessArchive";
 import { HARNESS_COUNCIL_RPC_SCOPES } from "@t3tools/contracts/harnessCouncil";
+import { HARNESS_LIVE_RPC_SCOPES } from "@t3tools/contracts/harnessLive";
+import { HARNESS_TESTS_RPC_SCOPES } from "@t3tools/contracts/harnessTests";
 import { HARNESS_QUESTIONS_RPC_SCOPES } from "@t3tools/contracts/harnessQuestions";
 import { HARNESS_UNIT_RPC_SCOPES } from "@t3tools/contracts/harnessUnits";
 import { HARNESS_WAITING_RPC_SCOPES } from "@t3tools/contracts/harnessWaiting";
@@ -69,6 +75,8 @@ export const RPC_REQUIRED_SCOPES = {
   ...HARNESS_PUSH_RPC_SCOPES,
   ...HARNESS_ARCHIVE_RPC_SCOPES,
   ...HARNESS_COUNCIL_RPC_SCOPES,
+  ...HARNESS_TESTS_RPC_SCOPES,
+  ...HARNESS_LIVE_RPC_SCOPES,
   ...HARNESS_QUESTIONS_RPC_SCOPES,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
@@ -167,8 +175,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverReportClientError]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeWidgetsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
@@ -332,6 +342,7 @@ const requiredScopesForSettingsUpdate = (payload: unknown) => {
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
+const decodeSecretStorePasted = Schema.decodeUnknownSync(SecretStorePastedInput);
 
 /**
  * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
@@ -366,6 +377,9 @@ const requiredScopesForRpcCall = (
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }
+  if (method === WS_METHODS.serverGetWrappedHistory) {
+    return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];
+  }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);
     return [
@@ -393,6 +407,9 @@ const requiredScopesForRpcCall = (
     method === WS_METHODS.secretsAnswerRequest &&
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
+    return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  if (method === WS_METHODS.secretsStorePasted && "reference" in decodeSecretStorePasted(payload)) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
   }
   if (method === WS_METHODS.projectsMutate) {

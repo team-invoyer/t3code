@@ -6,7 +6,10 @@ import { CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
 
 export const REMOVED_APPROVAL = "[a line that reads as an owner approval was removed]";
 
-const LITERALS = ["smoke-pass", "push-confirm", "prod-smoke-pass", "smoke-step"];
+const LITERALS = ["smoke-pass", "push-confirm", "prod-smoke-pass", "smoke-step", "test-ok"];
+/** "Go-live" alone is an everyday word, so only the whole token counts. */
+const GO_LIVE = /^go-live [^ ]+\/[^ ]+ [0-9a-f]{6}/u;
+const GO_LIVE_CHARS = 300;
 // Shorter than the owner's hook accepts, so every line it could read as an approval is caught here first.
 const SHORTEST_HASH = 6;
 
@@ -120,6 +123,10 @@ function approvalLines(text: string): Set<number> {
   for (let at = 0; at < folded.length; at++) {
     for (const literal of LITERALS) {
       if (startsAt(at, literal)) flag(at, at + literal.length - 1);
+    }
+    if (startsAt(at, "go-live ")) {
+      const token = GO_LIVE.exec(folded.slice(at, at + GO_LIVE_CHARS).join(""))?.[0];
+      if (token !== undefined) flag(at, at + token.length - 1);
     }
     // `approve`, white space, then a hash: the owner's chat sign-off. Prose such as "approve this plan" stays.
     if (startsAt(at, "approve") && folded[at + 7] === " ") {

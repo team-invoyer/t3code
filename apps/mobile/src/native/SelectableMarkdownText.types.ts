@@ -73,6 +73,13 @@ export interface MarkdownLinkCustomization {
 
 export interface SelectableMarkdownTextProps {
   readonly markdown: string;
+  /** A file's Markdown reads as it is written; an agent's text shows as `ownerText`. */
+  readonly asWritten?: boolean;
+  /**
+   * A client, Invoyer or the owner wrote it, no agent: it shows as it stands. Unless said, that is a
+   * user message.
+   */
+  readonly byOthers?: boolean;
   readonly userMessage?: boolean;
   readonly textStyle: NativeMarkdownTextStyle;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
@@ -92,6 +99,7 @@ export interface SelectableMarkdownTextProps {
   readonly contextClipboardFragment?: string;
   readonly renderImage?: MarkdownImageRenderer;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
+  readonly localFileLinks?: boolean;
   /** The host's `windowsDrivePaths` capability; `false` leaves inline `C:\x` as code. */
   readonly windowsDrivePaths?: boolean;
   readonly resolveImageSource?: MarkdownImageSourceResolver;

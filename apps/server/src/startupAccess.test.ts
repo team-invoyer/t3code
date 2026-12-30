@@ -6,12 +6,12 @@ import type * as NodeOS from "node:os";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { ServerDirectEndpoint } from "@t3tools/contracts";
+import type { ServerDirectEndpoint } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as NetAddress from "effect/net/NetAddress";
@@ -282,6 +282,7 @@ describe("headlessServeOutput", () => {
     expect(pairingUrl.origin).toBe(expectedOrigin);
     expect(pairingUrl.pathname).toBe("/pair");
     expect(new URLSearchParams(pairingUrl.hash.slice(1)).get("token")).toBe(credential);
+    expect(text).not.toContain("harness://");
   };
 
   const output = (

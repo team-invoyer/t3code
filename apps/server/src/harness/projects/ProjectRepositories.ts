@@ -47,6 +47,10 @@ export class ProjectRepositories extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ProjectRepository>, ProjectRepositoriesError>;
     /** The project's folder is no repository and holds at least one. */
     readonly several: (projectId: ProjectId) => Effect.Effect<boolean, ProjectRepositoriesError>;
+    /** Where the worktrees of a project with one repository are registered; null without one. */
+    readonly mainFolder: (
+      projectId: ProjectId,
+    ) => Effect.Effect<string | null, ProjectRepositoriesError>;
     /** By name, by main folder or by a path in a ticket folder of the project. */
     readonly resolve: (
       projectId: ProjectId,
@@ -120,6 +124,20 @@ const make = Effect.gen(function* () {
   )(function* (projectId) {
     const root = yield* rootOf(projectId);
     return !(yield* isRepository(root)) && (yield* repositoriesIn(root)).length > 0;
+  });
+
+  const mainFolder: ProjectRepositories["Service"]["mainFolder"] = Effect.fn(
+    "ProjectRepositories.mainFolder",
+  )(function* (projectId) {
+    const common = yield* git
+      .execute({
+        operation: "ProjectRepositories.mainFolder",
+        cwd: yield* rootOf(projectId),
+        args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.mapError(unread));
+    return common.exitCode === 0 ? path.dirname(common.stdout.trim()) : null;
   });
 
   const resolve: ProjectRepositories["Service"]["resolve"] = Effect.fn(
@@ -225,7 +243,15 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ProjectRepositories.of({ list, several, resolve, start, knownBase, remoteBranch });
+  return ProjectRepositories.of({
+    list,
+    several,
+    mainFolder,
+    resolve,
+    start,
+    knownBase,
+    remoteBranch,
+  });
 });
 
 export const layer = Layer.effect(ProjectRepositories, make);

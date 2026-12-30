@@ -1,15 +1,16 @@
 // oxlint-disable t3code/no-untranslated-copy -- Sample Invoyer data standing in for the server until wiring (U14 P1).
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
+import * as Atom from "effect/reactivity/Atom";
 
 import { HarnessSourceError, type HarnessSource } from "./harnessSource";
 
 // shortcut: typed sample data until the coordinator wires the RPC-backed source (U14 P1).
 
 const project = (id: number, name: string) => ({ id, name });
-const KASDAR = project(41, "kasdar");
-const NORD = project(12, "nordpresta");
-const BRC = project(7, "BRC");
+const LINDEN = project(41, "linden");
+const WXYZ = project(12, "moduleshop");
+const DEF = project(7, "DEF");
 
 const summary = (
   code: string,
@@ -32,16 +33,16 @@ const summary = (
 });
 
 const TODAY: ReadonlyArray<TicketSummary> = [
-  summary("KAS-042", "Marketplace buyer journey", 7, "Ready for testing", KASDAR, {
+  summary("OPQ-042", "Marketplace buyer journey", 7, "Ready for testing", LINDEN, {
     severityLabel: "High",
   }),
-  summary("NORD-121", "Omniva parcel terminals module · release prep", 2, "Scoped", NORD),
-  summary("BRC-118", "Supplier price import retries", 6, "In development", BRC),
-  summary("KAS-051", "Seller payouts", 13, "Blocked", KASDAR, {
+  summary("WXYZ-121", "Omniva parcel terminals module · release prep", 2, "Scoped", WXYZ),
+  summary("DEF-118", "Supplier price import retries", 6, "In development", DEF),
+  summary("OPQ-051", "Seller payouts", 13, "Blocked", LINDEN, {
     blockedReason: "3 parked questions",
   }),
   summary(
-    "GRD-008",
+    "GHI-008",
     "Garden booking reminder email",
     12,
     "Verified live",
@@ -68,8 +69,8 @@ const detail = (ticket: TicketSummary): TicketDetail => ({
 });
 
 const FOLDERS: Record<number, string> = {
-  41: "~/Code/kasdar",
-  7: "~/Code/brc",
+  41: "~/Code/linden",
+  7: "~/Code/def",
   9: "~/Code/garden-booking",
 };
 
@@ -98,12 +99,18 @@ const confirmed = (message: string, code: string | null = null) => ({
   code,
 });
 
+const UNKNOWN = Atom.make(null);
+const NO_HOMES = Atom.make(new Map<string, null>());
+const CONNECTED = Atom.make({ connected: "this", connecting: false });
+
 export const mockHarnessSource: HarnessSource = {
+  connectionsAtom: CONNECTED,
+
   today: () => Promise.resolve(TODAY),
   ticket: (code) => resolved(() => detail(findTicket(code))),
   invoyerProjects: () =>
-    Promise.resolve([KASDAR, BRC, NORD, project(9, "Garden booking"), project(3, "Webstrum site")]),
-  createTask: () => Promise.resolve(confirmed("Created.", "NORD-130")),
+    Promise.resolve([LINDEN, DEF, WXYZ, project(9, "Garden booking"), project(3, "Lakeside site")]),
+  createTask: () => Promise.resolve(confirmed("Created.", "WXYZ-130")),
   createSubtask: (input) => Promise.resolve(confirmed("Created.", `${input.parentCode}-8`)),
 
   sessionPreview: (code) =>
@@ -120,15 +127,18 @@ export const mockHarnessSource: HarnessSource = {
       };
     }),
   runningSession: (code) =>
-    Promise.resolve(code.toUpperCase() === "BRC-118" ? "thread-brc-118" : null),
+    Promise.resolve(code.toUpperCase() === "DEF-118" ? "thread-def-118" : null),
   continueSession: (code) =>
     Promise.resolve({
       threadId: `thread-${code.toLowerCase()}`,
-      reopened: code.toUpperCase() === "BRC-118",
+      reopened: code.toUpperCase() === "DEF-118",
     }),
   coordinators: () =>
-    Promise.resolve([{ code: "BRC-118", threadId: "thread-brc-118", state: "working" }]),
+    Promise.resolve([{ code: "DEF-118", threadId: "thread-def-118", state: "working" }]),
   openSession: () => {},
+  ticketHomeAtom: () => UNKNOWN,
+  ticketHomesAtom: () => NO_HOMES,
+  startChoicesAtom: () => UNKNOWN,
 
   projects: () =>
     Promise.resolve({
@@ -136,16 +146,16 @@ export const mockHarnessSource: HarnessSource = {
       projects: [
         {
           invoyerProjectId: 41,
-          name: "kasdar",
-          folder: "~/Code/kasdar",
+          name: "linden",
+          folder: "~/Code/linden",
           linked: true,
           runningSessions: 2,
           choices: [],
         },
         {
           invoyerProjectId: 7,
-          name: "BRC",
-          folder: "~/Code/brc",
+          name: "DEF",
+          folder: "~/Code/def",
           linked: true,
           runningSessions: 1,
           choices: [],
@@ -160,21 +170,21 @@ export const mockHarnessSource: HarnessSource = {
         },
         {
           invoyerProjectId: 12,
-          name: "nordpresta",
-          folder: "~/Code/nordpresta",
+          name: "moduleshop",
+          folder: "~/Code/moduleshop",
           linked: false,
           runningSessions: 0,
-          choices: [{ folder: "~/Code/nordpresta", existing: false }],
+          choices: [{ folder: "~/Code/moduleshop", existing: false }],
         },
         {
           invoyerProjectId: 3,
-          name: "Webstrum site",
-          folder: "~/Code/webstrum",
+          name: "Lakeside site",
+          folder: "~/Code/lakeside",
           linked: false,
           runningSessions: 0,
           choices: [
-            { folder: "~/Code/webstrum", existing: true },
-            { folder: "~/Code/webstrum-site-2", existing: false },
+            { folder: "~/Code/lakeside", existing: true },
+            { folder: "~/Code/lakeside-site-2", existing: false },
           ],
         },
       ],
@@ -182,8 +192,8 @@ export const mockHarnessSource: HarnessSource = {
   linkProject: (invoyerProjectId, folder) =>
     Promise.resolve({
       invoyerProjectId,
-      name: "nordpresta",
-      folder: folder ?? "~/Code/nordpresta",
+      name: "moduleshop",
+      folder: folder ?? "~/Code/moduleshop",
       linked: true,
       runningSessions: 0,
       choices: [],
@@ -191,14 +201,14 @@ export const mockHarnessSource: HarnessSource = {
   unlinkProject: () => Promise.resolve({ stoppedSessions: 2 }),
   folderSessions: (folder) =>
     Promise.resolve(
-      folder === "~/Code/kasdar"
+      folder === "~/Code/linden"
         ? [
             {
               threadId: "t1",
-              title: "KAS-042 · main · Chrome",
-              branch: "feature/KAS-042-buyer-journey",
+              title: "OPQ-042 · main · Chrome",
+              branch: "feature/OPQ-042-buyer-journey",
             },
-            { threadId: "t2", title: "KAS-042 · unit U4", branch: "feature/KAS-042-u4" },
+            { threadId: "t2", title: "OPQ-042 · unit U4", branch: "feature/OPQ-042-u4" },
           ]
         : [],
     ),
@@ -206,16 +216,16 @@ export const mockHarnessSource: HarnessSource = {
   queueRows: () =>
     Promise.resolve([
       {
-        code: "AKM-001",
+        code: "ABC-001",
         title: "iOS MVP",
-        project: "akountable.me",
+        project: "ledgerbook.me",
         stage: 6,
-        folder: "~/Code/akountable-me",
+        folder: "~/Code/ledgerbook-me",
         queueable: true,
         reason: "Coding start recorded · unit 3 of 4 next",
       },
       {
-        code: "NORD-121",
+        code: "WXYZ-121",
         title: "Synonym groups for storefront search",
         project: "nordsearch",
         stage: 5,
@@ -224,16 +234,16 @@ export const mockHarnessSource: HarnessSource = {
         reason: "Coding start recorded today",
       },
       {
-        code: "KAS-042",
+        code: "OPQ-042",
         title: "Marketplace buyer journey",
-        project: "kasdar",
+        project: "linden",
         stage: 13,
-        folder: "~/Code/kasdar",
+        folder: "~/Code/linden",
         queueable: false,
         reason: "Blocked: 7 parked questions wait for you",
       },
       {
-        code: "GRD-008",
+        code: "GHI-008",
         title: "Supplier price import",
         project: "grida-soft",
         stage: 2,
@@ -253,40 +263,40 @@ export const mockHarnessSource: HarnessSource = {
     ),
   queueRuns: () =>
     Promise.resolve([
-      { date: "2026-12-18", code: "AKM-001", title: "iOS MVP", threadId: "thread-akm" },
+      { date: "2026-12-18", code: "ABC-001", title: "iOS MVP", threadId: "thread-abc" },
     ]),
 
   board: () =>
     Promise.resolve([
       {
-        ticket: "AKM-001",
-        coordinatorThreadId: "thread-akm",
+        ticket: "ABC-001",
+        coordinatorThreadId: "thread-abc",
         units: [
           {
             id: "u4",
             title: "U4 · Push notifications",
-            branch: "akm-001/u4-push",
+            branch: "abc-001/u4-push",
             column: "working",
             note: "working",
           },
           {
             id: "u3",
             title: "U3 · Paywall screen",
-            branch: "akm-001/u3-paywall",
+            branch: "abc-001/u3-paywall",
             column: "done",
             note: "46 tests green",
           },
           {
             id: "u2",
             title: "U2 · Sign in with Apple",
-            branch: "akm-001/u2-apple",
+            branch: "abc-001/u2-apple",
             column: "merged",
             note: "merged",
           },
         ],
       },
       {
-        ticket: "ISM-071",
+        ticket: "EFG-071",
         coordinatorThreadId: "thread-ism",
         units: [
           {
@@ -314,7 +324,7 @@ export const mockHarnessSource: HarnessSource = {
         title: "Morning ticket triage",
         prompt: "List which tickets need my answer first.",
         enabled: true,
-        code: "NORD-100",
+        code: "WXYZ-100",
         state: "on",
         note: null,
         seen: "a1",
@@ -325,9 +335,9 @@ export const mockHarnessSource: HarnessSource = {
         taskId: "s2",
         title: "Weekly testing of checkout",
         prompt:
-          "Open https://staging.kasdar.lt/checkout with headless Playwright. Add the test product to the cart, go to the payment step and stop before paying. Report each step as PASS or FAIL with a screenshot. Change no data and send no e-mail.",
+          "Open https://staging.linden.example/checkout with headless Playwright. Add the test product to the cart, go to the payment step and stop before paying. Report each step as PASS or FAIL with a screenshot. Change no data and send no e-mail.",
         enabled: false,
-        code: "KAS-042",
+        code: "OPQ-042",
         state: "waiting",
         note: null,
         seen: "9c41e0a2",
@@ -358,6 +368,20 @@ export const mockHarnessSource: HarnessSource = {
         nextRunAt: null,
         lastRunError: null,
       },
+      {
+        taskId: "s5",
+        title: "Monday report",
+        prompt: "Report what went live last week.",
+        enabled: true,
+        code: "OPQ-042",
+        state: "on",
+        note: null,
+        seen: "11d0",
+        nextRunAt: "2026-12-28T07:00:00.000Z",
+        lastRunError: null,
+        cannotRun:
+          "A scheduled task can't start a chat of its own: every chat needs an Invoyer task code. Let it run in an existing chat.",
+      },
     ]),
   scheduledView: () => Promise.resolve("5d2f"),
   scheduledApprove: () => Promise.resolve(),
@@ -367,8 +391,8 @@ export const mockHarnessSource: HarnessSource = {
     Promise.resolve([
       {
         id: "d1",
-        ticketCode: "BRC-2497",
-        threadId: "thread-brc",
+        ticketCode: "DEF-2497",
+        threadId: "thread-def",
         label: "Status update",
         text: "Labas, Loreta. Pokalbių langas jau veikia gyvai: klientai gali rašyti iš bet kurio puslapio, o žinutės ateina į jūsų el. paštą.",
         createdAt: "2026-12-19T09:14:00.000Z",
@@ -377,8 +401,8 @@ export const mockHarnessSource: HarnessSource = {
       },
       {
         id: "d2",
-        ticketCode: "GRD-008",
-        threadId: "thread-grd",
+        ticketCode: "GHI-008",
+        threadId: "thread-ghi",
         label: "Estimate",
         text: "Sveiki, Tomai. Tiekėjų kainų importas: 4,5 val.",
         createdAt: "2026-12-19T09:40:00.000Z",
@@ -395,10 +419,10 @@ export const mockHarnessSource: HarnessSource = {
       commands: [
         {
           id: "c1",
-          project: "akountable.me",
+          project: "ledgerbook.me",
           name: "dev server",
           command: "npm run dev",
-          address: "akm.test:5173",
+          address: "abc.test:5173",
           heavy: false,
           status: "running",
           startedAt: "2026-12-19T08:02:00.000Z",
@@ -439,7 +463,7 @@ export const mockHarnessSource: HarnessSource = {
     }),
   startRun: () => Promise.resolve(),
   stopRun: () => Promise.resolve(),
-  runLog: () => Promise.resolve(["VITE ready in 312 ms", "Local: http://akm.test:5173/"]),
+  runLog: () => Promise.resolve(["VITE ready in 312 ms", "Local: http://abc.test:5173/"]),
 
   search: (query) =>
     Promise.resolve(
@@ -448,16 +472,16 @@ export const mockHarnessSource: HarnessSource = {
         : [
             {
               threadId: "t-ism",
-              title: "ISM-071 coordinator",
-              ticketCode: "ISM-071",
+              title: "EFG-071 coordinator",
+              ticketCode: "EFG-071",
               archived: false,
               matches: 14,
               excerpt: { before: "…syncs lessons into ", match: query, after: " on save…" },
             },
             {
-              threadId: "t-nord",
+              threadId: "t-wxyz",
               title: "Search engine spike",
-              ticketCode: "NORD-118",
+              ticketCode: "WXYZ-118",
               archived: true,
               matches: 3,
               excerpt: null,
@@ -469,22 +493,22 @@ export const mockHarnessSource: HarnessSource = {
     Promise.resolve([
       {
         threadId: "a1",
-        title: "BRC-2497 coordinator",
-        ticketCode: "BRC-2497",
+        title: "DEF-2497 coordinator",
+        ticketCode: "DEF-2497",
         ticketTitle: "Loreta chat widget",
         archivedAt: "2026-12-15",
       },
       {
         threadId: "a2",
         title: "U1 Widget embed",
-        ticketCode: "BRC-2497",
+        ticketCode: "DEF-2497",
         ticketTitle: "Loreta chat widget",
         archivedAt: "2026-12-12",
       },
       {
         threadId: "a3",
         title: "Search engine spike",
-        ticketCode: "NORD-118",
+        ticketCode: "WXYZ-118",
         ticketTitle: "Search engine spike",
         archivedAt: "2026-12-09",
       },
@@ -502,7 +526,7 @@ export const mockHarnessSource: HarnessSource = {
       sessions: [
         {
           oldId: 42,
-          ticketCode: "KAS-031",
+          ticketCode: "OPQ-031",
           title: "Checkout totals",
           state: 6,
           createdAt: "2026-12-08",

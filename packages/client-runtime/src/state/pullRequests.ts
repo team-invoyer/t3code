@@ -1,11 +1,11 @@
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import {
-  WS_METHODS,
   PullRequestActivity,
   PullRequestDetail as PullRequestDetailSchema,
   PullRequestPreview,
-  PullRequestReviewGuideResult,
   PullRequestStack,
   PullRequestListResult,
   PullRequestChecks,
@@ -13,8 +13,7 @@ import {
   PullRequestChangeBreakdown,
   PullRequestFilesViewedResult,
   PullRequestLinkedThreadsResult,
-  type EnvironmentId,
-  type ProjectId,
+  PullRequestSummary,
   type PullRequestActor,
   type PullRequestActionInput,
   type PullRequestListInput,
@@ -25,7 +24,6 @@ import {
   type PullRequestDiffInput,
   type PullRequestListEntry,
   type PullRequestRef,
-  type PullRequestMergeMethod,
   type PullRequestLabel,
   type PullRequestLabelCandidateList,
   type PullRequestRefreshEvent,
@@ -33,11 +31,10 @@ import {
   type PullRequestRefreshScope,
   type PullRequestState,
   type PullRequestSubscribeRefreshesInput,
-  PullRequestOperationError,
-  PullRequestSummary,
-  type ThreadPullRequestLink,
-  type VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
+import { PullRequestReviewGuideResult } from "@t3tools/contracts/pullRequestReviewGuide";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -46,7 +43,9 @@ import { persistPullRequestStats } from "./pullRequestStatsPersistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   type AtomCommand,
@@ -57,6 +56,7 @@ import {
   createEnvironmentQueryAtomFamily,
   queryPersistenceKey,
   type QueryAnswerHandler,
+  revalidateOnMount,
 } from "./runtime.ts";
 import { createPullRequestRouter } from "./pullRequestRouting.ts";
 import { resendAfterSocketLoss } from "../operations/commands.ts";
@@ -1566,7 +1566,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     mode: "serial",
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   } as const;
-  const activity = writableQueryFamily(
+  const heldActivity = writableQueryFamily(
     createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:pull-requests:activity",
       persistence: persistQuery(PullRequestActivity),
@@ -1576,6 +1576,16 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       refreshTrigger: refRefreshTrigger,
     }),
   );
+  // The held reader keeps the query built for its idle TTL, so the query's own check on mount
+  // does not run when a view returns. Nothing polls activity: without this layer a returning
+  // view shows the comments it left with until a refresh event arrives.
+  const activityReaders = Atom.family(
+    (held: ReturnType<typeof heldActivity>) =>
+      // `Atom.transform` forwards writes to a writable source; the layer's signature drops that.
+      held.pipe(revalidateOnMount(PULL_REQUEST_ACTIVITY_STALE_TIME_MS)) as typeof held,
+  );
+  const activity = (target: Parameters<typeof heldActivity>[0]) =>
+    activityReaders(heldActivity(target));
   const detailAnswerAtoms = Atom.family((_key: string) =>
     Atom.make<{ readonly value: PullRequestDetail; readonly version: number } | null>(null).pipe(
       Atom.setIdleTTL(5 * 60_000),
@@ -1809,56 +1819,9 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     return yield* loader.load(prepared.value, input);
   });
 
-  const runAction = Effect.fn("PullRequests.runAction")(function* (
-    input: PullRequestActionInput & {
-      readonly resolveMergeMethod?: (detail: PullRequestDetail) => PullRequestMergeMethod;
-    },
-  ) {
-    const { resolveMergeMethod, ...actionInput } = input;
-    let preparedInput = actionInput;
-    if (actionInput.action === "merge" && resolveMergeMethod !== undefined) {
-      const { projectId, host, repository, number } = actionInput;
-      const reference = { projectId, host, repository, number, allowStale: false };
-      const detail = yield* routedRequest(WS_METHODS.pullRequestsDetail, reference);
-      if (
-        detail.state !== "open" ||
-        detail.isDraft ||
-        !detail.capabilities.actions.includes("merge") ||
-        !detail.viewerPermissions.actions.includes("merge")
-      ) {
-        return yield* new PullRequestOperationError({
-          operation: "runAction",
-          detail: "This pull request cannot be merged.",
-        });
-      }
-      if (detail.capabilities.stackActions) {
-        const stack = yield* routedRequest(WS_METHODS.pullRequestsStack, reference);
-        if (stack !== null) {
-          return yield* new PullRequestOperationError({
-            operation: "runAction",
-            detail: "Open this pull request to merge its stack.",
-          });
-        }
-      }
-      const mergeMethod = yield* Effect.try({
-        try: () => resolveMergeMethod(detail),
-        catch: (cause) =>
-          new PullRequestOperationError({
-            operation: "runAction",
-            detail: cause instanceof Error ? cause.message : "Could not choose a merge method.",
-          }),
-      });
-      // Without a head the caller showed, pin to the one this read judged mergeable.
-      preparedInput = {
-        ...actionInput,
-        mergeMethod,
-        ...(actionInput.expectedHeadSha === undefined && detail.headSha !== undefined
-          ? { expectedHeadSha: detail.headSha }
-          : {}),
-      };
-    }
+  const runAction = Effect.fn("PullRequests.runAction")(function* (input: PullRequestActionInput) {
     return yield* routedRequest(WS_METHODS.pullRequestsRunAction, {
-      ...preparedInput,
+      ...input,
       replyWithSummary: true,
     });
   });

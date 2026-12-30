@@ -49,10 +49,10 @@ describe("CouncilStore", () => {
     Effect.gen(function* () {
       const store = yield* CouncilStore.CouncilStore;
       assert.deepStrictEqual(yield* listed, []);
-      yield* store.record(review("KAS-1"));
-      yield* store.record(review("KAS-1", 2));
+      yield* store.record(review("ABC-1"));
+      yield* store.record(review("ABC-1", 2));
       const again = yield* store.record({
-        ...review("KAS-1"),
+        ...review("ABC-1"),
         scores: [{ lens: "Correctness", score: 8 }],
       });
       assert.isTrue(again.replaced);
@@ -74,12 +74,12 @@ describe("CouncilStore", () => {
       const store = yield* CouncilStore.CouncilStore;
       yield* Effect.forEach(
         Array.from({ length: 205 }, (_, index) => index),
-        (index) => store.record(review(`KAS-${index}`)),
+        (index) => store.record(review(`ABC-${index}`)),
         { concurrency: "unbounded" },
       );
       const reviews = yield* listed;
       assert.strictEqual(new Set(reviews.map(({ ticketCode }) => ticketCode)).size, 200);
-      assert.strictEqual(reviews[0]!.ticketCode, "KAS-204");
+      assert.strictEqual(reviews[0]!.ticketCode, "ABC-204");
     }).pipe(Effect.provide(services)),
   );
 
@@ -87,7 +87,7 @@ describe("CouncilStore", () => {
     Effect.gen(function* () {
       const store = yield* CouncilStore.CouncilStore;
       const result = yield* store.record({
-        ...review("KAS-1"),
+        ...review("ABC-1"),
         findings: [
           {
             id: "F1",
@@ -95,8 +95,8 @@ describe("CouncilStore", () => {
             title: "x".repeat(2_000),
             location: " ",
             verdict: "rejected",
-            claim: `the seed logs in with ghp_${"a1B2".repeat(9)} and postgres://app:hunter2@db/kas`,
-            reason: `${"y".repeat(490)} postgres://app:hunter2@db/kas`,
+            claim: `the seed logs in with ghp_${"a1B2".repeat(9)} and postgres://app:hunter2@db/abc`,
+            reason: `${"y".repeat(490)} postgres://app:hunter2@db/abc`,
           },
         ],
       });

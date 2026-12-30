@@ -95,31 +95,19 @@ export function ChromeLiveFrame({
       ) : (
         <div className="flex grow flex-col items-center justify-center gap-1 bg-muted px-6 text-center">
           {connected ? (
-            <>
-              <p className="text-xs font-medium text-label-secondary">
-                <T>No live tab yet</T>
-              </p>
-              <p className="text-2xs text-label-tertiary">
-                <T>The tab Claude drives shows here once the step opens it.</T>
-              </p>
-            </>
+            <p className="text-xs font-medium text-label-secondary">
+              <T>No live tab yet</T>
+            </p>
           ) : (
-            <>
-              <p className="text-xs font-medium text-label-secondary">
-                {stepNumber === null ? (
-                  <T>No live view.</T>
-                ) : (
-                  <T>
-                    No live view. Step <Var>{stepNumber}</Var> has not run.
-                  </T>
-                )}
-              </p>
-              <p className="text-2xs text-label-tertiary">
+            <p className="text-xs font-medium text-label-secondary">
+              {stepNumber === null ? (
+                <T>No live view.</T>
+              ) : (
                 <T>
-                  The live view of your Chrome comes back here once Claude in Chrome reconnects.
+                  No live view. Step <Var>{stepNumber}</Var> has not run.
                 </T>
-              </p>
-            </>
+              )}
+            </p>
           )}
         </div>
       )}

@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "./auth.ts";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
 
 export const HARNESS_UNIT_WS_METHODS = {
   ticket: "harnessUnits.ticket",
@@ -15,8 +15,8 @@ export const HARNESS_UNIT_WS_METHODS = {
 
 export const HARNESS_UNIT_RPC_SCOPES = {
   [HARNESS_UNIT_WS_METHODS.ticket]: AuthOrchestrationReadScope,
-  // An answer is a message to the coordinator thread, as sending one there is.
-  [HARNESS_UNIT_WS_METHODS.answerParked]: AuthOrchestrationOperateScope,
+  // The answers reach the coordinator thread as the owner's own words.
+  [HARNESS_UNIT_WS_METHODS.answerParked]: AuthAccessWriteScope,
 } as const;
 
 export const HarnessUnitColumn = Schema.Literals(["working", "parked", "done", "merged"]);
@@ -32,6 +32,16 @@ export const HarnessUnitRow = Schema.Struct({
   note: Schema.String,
   /** Questions of this unit still waiting for the owner. */
   parked: Schema.Array(Schema.String),
+  /** Its own chat, known once it has ended for the first time. */
+  threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** How its last run ended: a column alone does not tell a failed one from one that is done. */
+  end: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(["completed", "failed", "cancelled", "interrupted"])),
+  ),
+  /** The first line of its report, in the agent's words: plain text. */
+  report: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Its ticket has started others since this one ended. */
+  past: Schema.optionalKey(Schema.Boolean),
 });
 export type HarnessUnitRow = typeof HarnessUnitRow.Type;
 

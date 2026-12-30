@@ -54,34 +54,29 @@ export async function consumeInitialAppURL(input: {
 const CLOUD_ONLY_LINK_PATH =
   /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?(?:connect-onboarding|settings\/(?:auth|waitlist))\/*$/i;
 
+/** Converts the cached Android notification URL to an app-relative thread path. */
+export function takeCachedAndroidNotificationPath(
+  linking: { getLinkingURL(): string | null; clearInitialURL(): void },
+  receivedURL?: string,
+): string | undefined {
+  const url = linking.getLinkingURL();
+  if (!url || (receivedURL !== undefined && receivedURL !== url)) return undefined;
+  const path = /^t3code(?:-dev|-preview)?:\/\/(threads\/[^/?#]+\/[^/?#]+)$/.exec(url)?.[1];
+  if (!path) return undefined;
+  linking.clearInitialURL();
+  try {
+    decodeURI(path);
+    return `/${path}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A file path param spanning every remaining segment. React Navigation 7 has no `:param*`
  * wildcard; it reads that as a one-segment param named `path*`.
  */
 export const FILE_PATH_LINK_PARAM = ":path(.+)";
-
-/** Keep the published draft URLs while using the root thread screen. */
-export function restoreDraftLinkState(
-  state: PartialState<NavigationState> | undefined,
-  path: string,
-) {
-  const pathname = path.split("?")[0]?.replace(/^\/+|\/+$/g, "");
-  if (!state || !pathname || !/^new\/draft(?:\/|$)/.test(pathname)) return state;
-  const target = state.routes.at(-1);
-  if (!target) return state;
-  // The draft screen checks out its branch on mount; the checkout comes from the draft, not the link.
-  const {
-    branch: _branch,
-    worktreePath: _worktreePath,
-    ...draft
-  } = (target.params ?? {}) as {
-    readonly [param: string]: unknown;
-  };
-  const routes = state.routes.slice(0, -1);
-  routes.push({ name: "Thread", params: { draft } });
-  if (pathname !== "new/draft") routes.push(target);
-  return { ...state, index: routes.length - 1, routes };
-}
 
 type LinkState = PartialState<NavigationState>;
 type LinkRoute = LinkState["routes"][number];

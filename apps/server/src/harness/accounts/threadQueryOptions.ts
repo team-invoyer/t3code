@@ -4,12 +4,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { HarnessGate, HarnessGateError } from "../gate/HarnessGate.ts";
-import { HarnessSessionRule, ticketCodeOf } from "../tickets/sessionRule.ts";
+import { HarnessSessionRule, sessionCodeOf } from "../tickets/sessionRule.ts";
+import { isLiveThread, liveThreadHasChrome } from "../tests/liveThread.ts";
 import { AccountRefused, AccountRouter } from "./AccountRouter.ts";
 import { withPlanReminder } from "./planReminder.ts";
 import {
   harnessQueryOptions,
   type HarnessQueryFields,
+  parksForOwner,
   T3_MCP_SERVER,
   withGitData,
 } from "./queryOptions.ts";
@@ -24,16 +26,30 @@ type ThreadFacts = Pick<
 
 /** The thread's own Invoyer task code, from its linked Invoyer issue. */
 export const threadTicketCode = (thread: Pick<ThreadFacts, "issues">): string | null =>
-  ticketCodeOf(thread);
+  sessionCodeOf(thread);
 
 /** A ticket's main session: not a unit, subagent, side chat, fork or workflow step. */
-export const isMainSession = (thread: Omit<ThreadFacts, "id" | "issues" | "branch">): boolean =>
+export const isMainSession = (thread: Omit<ThreadFacts, "issues" | "branch">): boolean =>
+  !isLiveThread(thread) &&
   thread.lineage.parentThreadId === null &&
   thread.lineage.sideChat !== true &&
   thread.lineage.workflowStep !== true &&
   // MCP-launched threads store `delegatedFrom: null` at runtime.
   thread.delegatedFrom == null &&
   thread.workflowRun == null;
+
+/** Started by another chat, also on another computer, which reads its report. */
+const isDelegated = (thread: Pick<ThreadFacts, "id" | "lineage" | "delegatedFrom">): boolean =>
+  isLiveThread(thread) ||
+  thread.lineage.relationshipToParent === "subagent" ||
+  thread.delegatedFrom != null;
+
+/** Whether this session's questions stay with its coordinator. T3's own threads always ask. */
+export const asksNobody = (thread: Pick<ThreadFacts, "id" | "lineage" | "delegatedFrom">) =>
+  Effect.map(
+    Effect.serviceOption(HarnessSessionRule),
+    (rule) => Option.isSome(rule) && isDelegated(thread),
+  );
 
 /** Whether the thread's chat shows its plan: a side chat's or workflow step's panel does not. */
 const pinsPlan = (thread: Pick<ThreadFacts, "lineage" | "workflowRun">): boolean =>
@@ -44,7 +60,7 @@ const pinsPlan = (thread: Pick<ThreadFacts, "lineage" | "workflowRun">): boolean
 /** What the thread's shell says; the router fills in the inherited ticket and unattended runs. */
 export const threadNeeds = (thread: ThreadFacts): SessionNeeds => ({
   ticketCode: threadTicketCode(thread),
-  chrome: isMainSession(thread),
+  chrome: isMainSession(thread) || liveThreadHasChrome(thread),
 });
 
 /** The threads whose ticket a unit or fork without its own runs under, nearest first. */
@@ -72,7 +88,9 @@ export const harnessOwnerMessage = Effect.fn("HarnessAccounts.ownerMessage")(fun
 });
 
 /** Unreadable, it counts as none: a project with one repository must start all the same. */
-const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(function* (threadId: string) {
+export const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(function* (
+  threadId: string,
+) {
   const engine = yield* Effect.serviceOption(HarnessEngine);
   if (Option.isNone(engine)) return null;
   return yield* engine.value
@@ -84,6 +102,12 @@ const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(function* (th
         ),
       ),
     );
+});
+
+/** What a live step's chat may put live, for the owner's own hooks; the gate knows it. */
+const liveFileOf = Effect.fn("HarnessAccounts.liveFileOf")(function* (threadId: string) {
+  const gate = yield* Effect.serviceOption(HarnessGate);
+  return Option.isNone(gate) ? null : yield* gate.value.liveFile(threadId);
 });
 
 /**
@@ -112,6 +136,7 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
   const options = yield* harnessQueryOptions(base, {
     token: placement.token,
     mainSession: isMainSession(thread),
+    subSession: isDelegated(thread),
     chrome: placement.needs.chrome,
     shell: router.value.agentShell,
     hostEnvironment,
@@ -119,7 +144,12 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
     mainEmail,
     ticketFolder: yield* ticketFolderOf(thread.id),
     branch: thread.branch,
+    liveStep: isLiveThread(thread) ? { file: yield* liveFileOf(thread.id) } : null,
   });
+  if (isDelegated(thread)) {
+    const before = options.hooks?.PreToolUse ?? [];
+    options.hooks = { ...options.hooks, PreToolUse: [...before, parksForOwner] };
+  }
   return pinsPlan(thread) ? withPlanReminder(options) : options;
 });
 

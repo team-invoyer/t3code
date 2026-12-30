@@ -109,6 +109,19 @@ function pushOntoShownDetail(
   };
 }
 
+/**
+ * The stack without the page native Back is popping. `navigate` writes the new params into an open
+ * page of the same kind, and the leaving one would take them along: one ticket, Back, the next
+ * ticket, and nothing opens.
+ */
+function withoutLeavingPage(state: StackNavigationState<ParamListBase>, action: NavigationAction) {
+  if (action.type !== "NAVIGATE" || nativelyPoppingRoute === null) return state;
+  if (action.source === nativelyPoppingRoute) return state;
+  const routes = state.routes.filter((route) => route.key !== nativelyPoppingRoute);
+  if (routes.length === 0 || routes.length === state.routes.length) return state;
+  return { ...state, index: routes.length - 1, routes };
+}
+
 /** Root stack router overrides that handle `selectWorkspaceDetail` and repeated detail pushes. */
 export function workspaceDetailRouter<Action extends NavigationAction>(
   original: Router<StackNavigationState<ParamListBase>, Action>,
@@ -117,7 +130,8 @@ export function workspaceDetailRouter<Action extends NavigationAction>(
     getStateForAction(state, action, options) {
       if (action.type !== SELECT_WORKSPACE_DETAIL) {
         return (
-          pushOntoShownDetail(state, action) ?? original.getStateForAction(state, action, options)
+          pushOntoShownDetail(state, action) ??
+          original.getStateForAction(withoutLeavingPage(state, action), action, options)
         );
       }
       const { detail, sheet } = (action as unknown as SelectWorkspaceDetailAction).payload;

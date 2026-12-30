@@ -11,6 +11,8 @@ export interface WorkRoots {
   /** `$TMPDIR` as the session sees it. */
   readonly tempDir: string;
   readonly home: string;
+  /** A ticket's folder and its project's: the app links the project's plain files and folders into it. */
+  readonly linked?: { readonly from: string; readonly to: string } | undefined;
 }
 
 const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];

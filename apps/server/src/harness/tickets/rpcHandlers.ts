@@ -9,6 +9,7 @@ import {
 import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 
+import type { BaseChanges } from "./BaseChanges.ts";
 import { mergeTicketPullRequest, pullRequestHead } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
 import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
@@ -49,6 +50,7 @@ export const ticketRpcHandlers = (currentSession: {
         | PullRequestService
         | PullRequestSyncReactor
         | HarnessEngine
+        | BaseChanges
       >();
       const owner = Effect.fn("TicketRpcs.owner")(function* (operation: string) {
         const confirmation = mintOwnerConfirmation(currentSession);

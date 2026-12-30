@@ -1,5 +1,8 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
   fullAccessOverrideExplanation,
@@ -10,30 +13,44 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
-import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
+import { childThreadApprovalsAtom } from "../harness/steps/nextSteps";
+import { Button, InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
-function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
+function ChildApproval({
+  entry,
+  onOpenThread,
+}: {
+  entry: ChildThreadApproval;
+  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+}) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
   const messages = useMessages();
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Two clicks can arrive before the buttons are off, and an answered card stays a moment.
+  const answered = useRef(false);
   const { approval } = entry;
+  const title = ownerText(entry.title);
+  const openChild = () => onOpenThread(entry.thread.threadId, entry.thread.environmentId);
+  const childLink = <InlineButton onClick={openChild}>{title}</InlineButton>;
   return (
     <section
-      aria-label={gt`Approval from ${{ title: entry.title }}`}
+      aria-label={gt`Approval from ${{ title }}`}
       className="rounded-lg border border-border bg-background p-3 text-xs"
+      data-child-approval={entry.thread.threadId}
     >
       <p className="mb-2 font-medium">
         <T>
-          Approval needed from <Var>{entry.title}</Var>
+          Approval needed from <Var>{childLink}</Var>
         </T>
       </p>
       {approval.pushHooks ? (
@@ -50,7 +67,9 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
         </p>
       ) : null}
-      {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="mt-2 text-muted-foreground">{ownerText(approval.reason)}</p>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="mt-2 text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
@@ -65,14 +84,17 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           disabled={!canRespond}
           options={approval.options}
           onRespondToApproval={async (requestId, decision) => {
-            if (!canRespond || responding) return;
+            if (!canRespond || answered.current) return;
+            answered.current = true;
             setResponding(true);
             setError(null);
             const result = await respond({
               environmentId: entry.thread.environmentId,
               input: { threadId: entry.thread.threadId, requestId, decision },
             });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            if (result._tag === "Success") return result;
+            answered.current = false;
+            if (!isAtomCommandInterrupted(result)) {
               const failure = squashAtomCommandFailure(result);
               setError(
                 failure instanceof Error
@@ -84,6 +106,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
             return result;
           }}
         />
+        {approval.responseCapability === "live" ? null : (
+          <Button size="compact" variant="outline" onClick={openChild}>
+            <T>Open the sub-session</T>
+          </Button>
+        )}
       </div>
       {error !== null ? (
         <p role="alert" className="mt-2 text-destructive">
@@ -94,11 +121,23 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   );
 }
 
-export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
+export function ChildThreadApprovals({
+  threadRef,
+  onOpenThread,
+}: {
+  threadRef: ScopedThreadRef | null;
+  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+}) {
+  const gt = useGT();
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
   return (
     <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
+      {approvals.length === 1 ? null : (
+        <p className="px-1 text-xs text-muted-foreground">
+          {gt`${{ count: approvals.length }} approvals wait, the oldest first`}
+        </p>
+      )}
       {approvals.map((entry) => (
         <ChildApproval
           key={JSON.stringify([
@@ -107,6 +146,7 @@ export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef
             entry.approval.requestId,
           ])}
           entry={entry}
+          onOpenThread={onOpenThread}
         />
       ))}
     </div>

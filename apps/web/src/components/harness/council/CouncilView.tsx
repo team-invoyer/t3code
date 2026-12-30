@@ -47,18 +47,12 @@ export function CouncilView({
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
-        <HarnessTopBar
-          title={gt`Council`}
-          subtitle={gt`Read-only · you answer rejected findings in the ticket's session`}
-        />
+        <HarnessTopBar title={gt`Council`} oneComputer />
         {ticket === undefined ? (
           <HarnessContentCard className="text-xs">
             <HarnessNotice>
               {reviews !== null ? (
-                <T>
-                  No council review is recorded yet. Sessions could not record one before this
-                  version, so earlier reviews are only in their chats.
-                </T>
+                <T>No council review yet</T>
               ) : (
                 (error ?? <T>Reading council reviews…</T>)
               )}
@@ -113,6 +107,11 @@ function TicketCouncil({
   const review = rounds.find(({ round }) => round === picked.round) ?? reviews[0]!;
   const lenses = lensScores(rounds);
   const counts = verdictCounts(review);
+  const verdicts = [
+    { label: gt`Fixed`, count: counts.fixed },
+    { label: gt`Parked`, count: counts.parked },
+    { label: gt`Rejected`, count: counts.rejected },
+  ].filter(({ count }) => count > 0);
   const missing = gt`not recorded`;
   const targetLabel: Record<HarnessCouncilTarget, string> = {
     plan: gt`Part 1 · spec and plan`,
@@ -123,48 +122,45 @@ function TicketCouncil({
     <div className="flex min-h-0 grow overflow-x-auto text-xs">
       <div className="flex w-62 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border px-4 py-5">
         {picker}
-        {(["plan", "diff"] as const).map((target) => (
-          <div key={target} className="flex flex-col gap-1">
-            <p className="pt-2.5 text-2xs font-medium tracking-wide text-label-tertiary uppercase">
-              {targetLabel[target]}
-            </p>
-            {roundsOf(target).map((entry) => {
-              const active = entry === review;
-              return (
-                <button
-                  key={entry.round}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setPicked({ target, round: entry.round })}
-                  className={cn(
-                    "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    active && "bg-accent-subtle font-semibold",
-                  )}
-                >
-                  <span className="grow text-harness-nav text-label-primary">
-                    {gt`Round ${{ round: entry.round }}`}
-                  </span>
-                  <span className="text-2xs text-label-secondary">
-                    {gt`${plural({ count: entry.findings.length }, { one: part`${{ count: entry.findings.length }} finding`, other: part`${{ count: entry.findings.length }} findings` })}`}
-                  </span>
-                </button>
-              );
-            })}
-            {roundsOf(target).length === 0 ? (
-              <p className="px-2 text-label-tertiary">{missing}</p>
-            ) : null}
-          </div>
-        ))}
+        {(["plan", "diff"] as const)
+          .filter((target) => roundsOf(target).length > 0)
+          .map((target) => (
+            <div key={target} className="flex flex-col gap-1">
+              <p className="pt-2.5 text-2xs font-medium tracking-wide text-label-tertiary uppercase">
+                {targetLabel[target]}
+              </p>
+              {roundsOf(target).map((entry) => {
+                const active = entry === review;
+                return (
+                  <button
+                    key={entry.round}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPicked({ target, round: entry.round })}
+                    className={cn(
+                      "flex h-6.5 shrink-0 items-center gap-2 rounded-harness-row px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      active && "bg-accent-subtle font-semibold",
+                    )}
+                  >
+                    <span className="grow text-harness-nav text-label-primary">
+                      {gt`Round ${{ round: entry.round }}`}
+                    </span>
+                    <span className="text-2xs text-label-secondary">
+                      {gt`${plural({ count: entry.findings.length }, { one: part`${{ count: entry.findings.length }} finding`, other: part`${{ count: entry.findings.length }} findings` })}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
       </div>
 
       <div className="flex min-w-120 grow basis-0 flex-col gap-4 overflow-y-auto px-7 py-5">
-        <section aria-label={gt`Scores`} className="flex flex-col gap-1.5">
-          <h2 className="text-lg font-semibold text-label-primary">
-            <T>Scores per lens and round</T>
-          </h2>
-          {lenses.length === 0 ? (
-            <p className="text-label-tertiary">{missing}</p>
-          ) : (
+        {lenses.length === 0 ? null : (
+          <section aria-label={gt`Scores`} className="flex flex-col gap-1.5">
+            <h2 className="text-lg font-semibold text-label-primary">
+              <T>Scores</T>
+            </h2>
             <div className="overflow-clip rounded-harness-card border border-border">
               <table className="w-full text-left">
                 <thead>
@@ -203,8 +199,8 @@ function TicketCouncil({
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
         <section aria-label={gt`Findings`} className="flex flex-col gap-1.5">
           <h2 className="text-lg font-semibold text-label-primary">
@@ -212,7 +208,7 @@ function TicketCouncil({
           </h2>
           {review.findings.length === 0 ? (
             <p className="text-label-secondary">
-              <T>This round recorded no findings.</T>
+              <T>No findings</T>
             </p>
           ) : (
             <ul className="flex flex-col overflow-clip rounded-harness-card border border-border">
@@ -221,7 +217,6 @@ function TicketCouncil({
                 <Finding
                   key={`${finding.id} ${finding.title}`}
                   finding={finding}
-                  target={review.target}
                   missing={missing}
                 />
               ))}
@@ -236,24 +231,23 @@ function TicketCouncil({
             label={gt`Recorded`}
             value={formatDateTimeTimestamp(review.recordedAt, timestampFormat)}
           />
-          <RailRow
-            label={gt`Files`}
-            value={review.diff === null ? missing : String(review.diff.files)}
-          />
-          <RailRow
-            label={gt`Lines`}
-            value={review.diff === null ? missing : `+${review.diff.added} −${review.diff.removed}`}
-          />
-          <RailRow
-            label={gt`Reviewer tokens`}
-            value={review.tokens === null ? missing : review.tokens.toLocaleString()}
-          />
+          {review.diff === null ? null : (
+            <>
+              <RailRow label={gt`Files`} value={String(review.diff.files)} />
+              <RailRow label={gt`Lines`} value={`+${review.diff.added} −${review.diff.removed}`} />
+            </>
+          )}
+          {review.tokens === null ? null : (
+            <RailRow label={gt`Reviewer tokens`} value={review.tokens.toLocaleString()} />
+          )}
         </RailSection>
-        <RailSection title={gt`Verdicts`}>
-          <RailRow label={gt`Fixed`} value={String(counts.fixed)} />
-          <RailRow label={gt`Parked`} value={String(counts.parked)} />
-          <RailRow label={gt`Rejected`} value={String(counts.rejected)} />
-        </RailSection>
+        {verdicts.length === 0 ? null : (
+          <RailSection title={gt`Verdicts`}>
+            {verdicts.map(({ label, count }) => (
+              <RailRow key={label} label={label} value={String(count)} />
+            ))}
+          </RailSection>
+        )}
       </div>
     </div>
   );
@@ -261,11 +255,9 @@ function TicketCouncil({
 
 function Finding({
   finding,
-  target,
   missing,
 }: {
   readonly finding: HarnessCouncilFinding;
-  readonly target: HarnessCouncilTarget;
   readonly missing: string;
 }) {
   const gt = useGT();
@@ -294,22 +286,14 @@ function Finding({
           </p>
           <p className="text-2xs wrap-anywhere text-label-secondary">
             <span className="font-mono">{finding.id}</span>
-            {" · "}
-            {finding.location === null ? (
-              gt`place not recorded`
-            ) : (
-              <span className="font-mono">{finding.location}</span>
+            {finding.location === null ? null : (
+              <span className="font-mono">{` · ${finding.location}`}</span>
             )}
           </p>
         </div>
         {finding.verdict === "fixed" ? (
           <HarnessPill tone="success">
-            {/* A plan is not committed, so its fixes have no commit to miss. */}
-            {target === "plan"
-              ? gt`Fixed`
-              : finding.commit === null
-                ? gt`Fixed · commit not recorded`
-                : gt`Fixed · ${{ commit: finding.commit }}`}
+            {finding.commit === null ? gt`Fixed` : gt`Fixed · ${{ commit: finding.commit }}`}
           </HarnessPill>
         ) : (
           <HarnessPill tone={rejected ? "destructive" : "warning"}>

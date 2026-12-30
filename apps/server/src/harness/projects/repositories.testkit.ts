@@ -64,9 +64,14 @@ export const makeRepositories = Effect.gen(function* () {
     return folder;
   });
   /** Someone else's commit reaches the remote's `branch`; the clone has not fetched it. */
-  const publish = Effect.fnUntraced(function* (relative: string, file: string, branch = "main") {
+  const publish = Effect.fnUntraced(function* (
+    relative: string,
+    file: string,
+    branch = "main",
+    text?: string,
+  ) {
     const publisher = publisherOf(relative);
-    const sha = yield* commit(publisher, file);
+    const sha = yield* commit(publisher, file, text);
     yield* run(publisher, "push", "origin", `HEAD:${branch}`);
     return sha;
   });

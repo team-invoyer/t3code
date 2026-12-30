@@ -1,29 +1,43 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
+import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
+import { layerRealGit } from "../../../testkit/ProviderTurnStartFixtures.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import { ClaudeProviderCapabilities } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
+import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
 import { TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
+import { emptyHome, homeWithRules, writeOwnerRules } from "../accounts/testHome.testkit.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import * as ProjectRepositoriesModule from "../projects/ProjectRepositories.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
-import { HarnessPush } from "../push/HarnessPush.ts";
-import type { PushAlert } from "../push/senders.ts";
+import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
+import { liveThreadId } from "../tests/liveThread.ts";
+import * as HarnessSessionRule from "../tickets/sessionRule.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
 import { make as makeEngine } from "./engineLive.ts";
+import { HarnessEngine } from "./HarnessEngine.ts";
 import { baseLayer } from "./testEngine.testkit.ts";
 
 // The live engine over T3 services that only record what they were asked: what the owner is
@@ -79,6 +93,9 @@ const shell = (
   pendingRuntimeRequest: options.asking === true ? { id: "request-1" } : null,
 });
 
+/** The owner's Claude rules are on this computer, as every start needs them. */
+const HOME = homeWithRules();
+
 const services = (
   shells: Array<ReturnType<typeof shell>> = [],
   /** The launched thread shows in the shells only when the test adds it, as a lagging projection does. */
@@ -87,6 +104,7 @@ const services = (
   records: unknown = null,
   /** The repositories of a project that has several; none makes it an ordinary project. */
   repositories: ReadonlyArray<string> = [],
+  home = HOME,
 ) => {
   const dispatched: Array<unknown> = [];
   const recovered: Array<unknown> = [];
@@ -129,6 +147,7 @@ const services = (
           ),
         ),
     } as never),
+    Layer.succeed(HostProcess.HomeDirectory, home),
     Layer.succeed(ProviderSessionManagerV2, {} as never),
     Layer.succeed(ProjectService, {
       getByWorkspaceRoot: () => Effect.succeedSome({ id: ProjectId.make("project-1") }),
@@ -140,7 +159,10 @@ const services = (
       }),
     } as never),
     Layer.succeed(ProjectFolders, {} as never),
-    Layer.succeed(ThreadWorktreeRestore, { restore: () => Effect.void } as never),
+    Layer.succeed(ThreadWorktreeRestore, {
+      restore: () => Effect.void,
+      setupDone: () => Effect.void,
+    } as never),
     Layer.succeed(ProjectRepositories, {
       several: () => Effect.succeed(repositories.length > 0),
       list: () =>
@@ -189,14 +211,14 @@ describe("live HarnessEngine", () => {
       // What notify_user hands the engine for a session blocked on the owner.
       yield* engine.notifyOwner({
         topic: "thread t1: smoke-pass click",
-        title: "INVR-595 · smoke-pass click",
+        title: "JKLM-595 · smoke-pass click",
         body: 'From the session "t1": Step 3 needs you',
         threadId: "t1",
       });
       // The parked batch of a ticket goes the same way, not to its coordinator.
       yield* engine.notifyOwner({
-        topic: "parked:INVR-595",
-        title: "INVR-595: 1 parked question",
+        topic: "parked:JKLM-595",
+        title: "JKLM-595: 1 parked question",
         body: "1. Unit A: CSV or XLSX?",
         threadId: "coordinator",
       });
@@ -205,14 +227,54 @@ describe("live HarnessEngine", () => {
         (yield* notices.list()).map((notice) => [notice.id, notice.threadId]),
         [
           ["thread t1: smoke-pass click", "t1"],
-          ["parked:INVR-595", "coordinator"],
+          ["parked:JKLM-595", "coordinator"],
         ],
       );
       yield* engine.withdrawOwnerNotice("thread t1: smoke-pass click");
       assert.deepStrictEqual(
         (yield* notices.list()).map((notice) => notice.id),
-        ["parked:INVR-595"],
+        ["parked:JKLM-595"],
       );
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("a live step works on the commit that went live, under its ticket's code", () => {
+    const recorded = services();
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const step = {
+        threadId: "thread:harness-live:1",
+        ticket: "ABC-160",
+        folder: "/work/shop",
+        title: "Live step of ABC-160",
+        prompt: "Look at the menu.",
+      };
+      yield* engine.startLiveStep({ ...step, commit: null });
+      yield* engine.startLiveStep({ ...step, commit: "b".repeat(40) });
+      const [reads, runs] = recorded.launched;
+      assert.deepInclude(reads, {
+        threadId: step.threadId,
+        ticketCode: "ABC-160",
+        workspaceStrategy: { type: "root" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      assert.strictEqual(reads!.initialMessage?.text, step.prompt);
+      assert.deepInclude(runs!.workspaceStrategy, { type: "worktree", baseRef: "b".repeat(40) });
+      assert.deepStrictEqual(recorded.dispatched, []);
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("a live step's commands do not run in a project of several repositories", () => {
+    const recorded = services([], false, undefined, null, ["shop", "api"]);
+    return Effect.gen(function* () {
+      const engine = yield* makeEngine;
+      const step = { threadId: "t", ticket: "T-1", folder: "/work/acme", title: "T", prompt: "P" };
+      const refused = yield* Effect.flip(engine.startLiveStep({ ...step, commit: "b".repeat(40) }));
+      assert.include(refused.detail, "several repositories");
+      assert.deepStrictEqual(recorded.launched, []);
+      yield* engine.startLiveStep({ ...step, commit: null });
+      assert.lengthOf(recorded.launched, 1);
     }).pipe(Effect.provide(recorded.layer));
   });
 
@@ -221,14 +283,20 @@ describe("live HarnessEngine", () => {
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       const text = "The owner merged PR #1 with the Merge button.";
-      for (const kind of ["handoffRequest", "scheduled", "nightQueue", "ownerMerged"] as const) {
+      for (const kind of [
+        "handoffRequest",
+        "scheduled",
+        "nightQueue",
+        "ownerMerged",
+        "liveStep",
+      ] as const) {
         yield* engine.sendMessage({ threadId: "t1", text, kind });
       }
       const sent = recorded.dispatched.map(
         (command) => (command as { readonly text: string }).text,
       );
       const note = `[Resolver: app note] ${text}`;
-      assert.deepStrictEqual(sent, [note, note, note, note]);
+      assert.deepStrictEqual(sent, [note, note, note, note, note]);
 
       const byAgent = (said: string) =>
         withMessageSenderNote(
@@ -263,31 +331,45 @@ describe("live HarnessEngine", () => {
     },
   );
 
-  it.effect("an outage is listed but alerts no phone; a session that gave up does", () => {
-    const recorded = services();
-    const alerts: Array<PushAlert> = [];
-    const push = Layer.succeed(HarnessPush, {
-      register: () => Effect.succeed(true),
-      unregister: () => Effect.void,
-      alert: (alert) => Effect.sync(() => void alerts.push(alert)),
-      drain: Effect.void,
-    });
+  it.effect("no chat is made on a computer without the owner's rules", () => {
+    const home = emptyHome();
+    const open = shell("open", { code: "JKLM-1" });
+    const recorded = services([open], false, undefined, { thread: open }, [], home);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
-      const notices = yield* OwnerNotices.OwnerNotices;
-      const notice = { body: "Its own words.", threadId: null };
-      // It goes on by itself, and offline an alert could not leave this Mac anyway.
-      yield* engine.notifyOwner({ ...notice, topic: "claude_unreachable", title: "Outage" });
-      yield* engine.notifyOwner({ ...notice, topic: "push:t1", title: "Gave up" });
-      assert.deepStrictEqual(
-        (yield* notices.list()).map(({ id }) => id),
-        ["claude_unreachable", "push:t1"],
-      );
-      assert.deepStrictEqual(
-        alerts.map(({ kind, title }) => [kind, title]),
-        [["waiting", "Gave up"]],
-      );
-    }).pipe(Effect.provide(Layer.merge(recorded.layer, push)));
+      const ticket = { code: "JKLM-7", title: "JKLM-7 Work", folder: "/work/jklm" };
+      const says = "This computer has none of your Claude rules.";
+      for (const start of [
+        engine.startTicketSession({ ...ticket, unattended: true }),
+        engine.startTicketSession({ ...ticket, unattended: false }),
+        engine.continueTicketSession(ticket),
+        engine.startRolledThread({ fromThreadId: "open", prompt: "Go on." }),
+        engine.startLiveStep({
+          threadId: "live",
+          ticket: ticket.code,
+          folder: ticket.folder,
+          title: "Live step",
+          prompt: "Look.",
+          commit: null,
+        }),
+      ]) {
+        const refused = yield* Effect.flip(Effect.asVoid(start));
+        assert.include(refused.detail, says);
+      }
+      assert.include(yield* engine.whyNoStart(), says);
+      assert.deepStrictEqual([recorded.launched, recorded.unattended], [[], []]);
+      // A chat the ticket has is only opened.
+      assert.deepStrictEqual(yield* engine.continueTicketSession({ ...ticket, code: "JKLM-1" }), {
+        threadId: "open",
+        reopened: true,
+      });
+
+      // Copied meanwhile, no restart is needed.
+      writeOwnerRules(home);
+      assert.isNull(yield* engine.whyNoStart());
+      assert.isFalse((yield* engine.continueTicketSession(ticket)).reopened);
+      assert.lengthOf(recorded.launched, 1);
+    }).pipe(Effect.provide(recorded.layer));
   });
 
   it.effect("a night-queue session is marked unattended before it launches", () => {
@@ -295,9 +377,9 @@ describe("live HarnessEngine", () => {
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       const threadId = yield* engine.startTicketSession({
-        code: "INVR-7",
-        title: "INVR-7 Night work",
-        folder: "/work/invr",
+        code: "JKLM-7",
+        title: "JKLM-7 Night work",
+        folder: "/work/jklm",
         unattended: true,
       });
       assert.deepStrictEqual(recorded.order, ["mark", "launch"]);
@@ -315,9 +397,9 @@ describe("live HarnessEngine", () => {
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       yield* engine.startTicketSession({
-        code: "INVR-7",
-        title: "INVR-7 Day work",
-        folder: "/work/invr",
+        code: "JKLM-7",
+        title: "JKLM-7 Day work",
+        folder: "/work/jklm",
         unattended: false,
       });
       assert.deepStrictEqual(recorded.order, ["launch"]);
@@ -331,9 +413,9 @@ describe("live HarnessEngine", () => {
       const engine = yield* makeEngine;
       for (const unattended of [false, true]) {
         yield* engine.startTicketSession({
-          code: "INVR-7",
-          title: "INVR-7 Work",
-          folder: "/work/invr",
+          code: "JKLM-7",
+          title: "JKLM-7 Work",
+          folder: "/work/jklm",
           unattended,
         });
       }
@@ -350,18 +432,18 @@ describe("live HarnessEngine", () => {
 
   it.effect("Continue reopens the ticket's newest open root session and starts none", () => {
     const recorded = services([
-      shell("older", { code: "INVR-7", at: 1 }),
-      shell("newer", { code: "INVR-7", at: 2 }),
-      shell("archived", { code: "INVR-7", at: 3, archived: true }),
-      shell("child", { code: "INVR-7", at: 4, parent: "newer" }),
-      shell("other", { code: "INVR-8", at: 5 }),
+      shell("older", { code: "JKLM-7", at: 1 }),
+      shell("newer", { code: "JKLM-7", at: 2 }),
+      shell("archived", { code: "JKLM-7", at: 3, archived: true }),
+      shell("child", { code: "JKLM-7", at: 4, parent: "newer" }),
+      shell("other", { code: "JKLM-8", at: 5 }),
     ]);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       const result = yield* engine.continueTicketSession({
-        code: "INVR-7",
-        title: "INVR-7 Day work",
-        folder: "/work/invr",
+        code: "JKLM-7",
+        title: "JKLM-7 Day work",
+        folder: "/work/jklm",
       });
       assert.deepStrictEqual(result, { threadId: "newer", reopened: true });
       assert.deepStrictEqual(recorded.launched, []);
@@ -370,21 +452,28 @@ describe("live HarnessEngine", () => {
 
   it.effect("Continue without an open coordinator starts one as the owner's own turn", () => {
     const recorded = services([
-      shell("archived", { code: "INVR-7", archived: true }),
-      shell("child", { code: "INVR-7", parent: "elsewhere" }),
+      shell("archived", { code: "JKLM-7", archived: true }),
+      shell("child", { code: "JKLM-7", parent: "elsewhere" }),
     ]);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       const result = yield* engine.continueTicketSession({
-        code: "INVR-7",
-        title: "INVR-7 Day work",
-        folder: "/work/invr",
+        code: "JKLM-7",
+        title: "JKLM-7 Day work",
+        folder: "/work/jklm",
       });
       assert.isFalse(result.reopened);
       assert.isFalse(result.threadId.startsWith("thread:harness-night:"));
       const [launch] = recorded.launched;
       assert.strictEqual(launch?.threadId, result.threadId);
-      assert.strictEqual(launch?.initialMessage?.text, "INVR-7");
+      assert.strictEqual(launch?.initialMessage?.text, "JKLM-7");
+      yield* engine.continueTicketSession({
+        code: "JKLM-8",
+        title: "JKLM-8 Suggested",
+        folder: "/work/jklm",
+        firstMessage: "JKLM-8 brainstorm",
+      });
+      assert.strictEqual(recorded.launched.at(-1)?.initialMessage?.text, "JKLM-8 brainstorm");
       assert.strictEqual(launch?.createdBy, "user");
       assert.strictEqual(launch?.creationSource, "web");
       assert.deepStrictEqual(recorded.unattended, []);
@@ -395,7 +484,7 @@ describe("live HarnessEngine", () => {
     const recorded = services();
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
-      const input = { code: "INVR-7", title: "INVR-7 Day work", folder: "/work/invr" };
+      const input = { code: "JKLM-7", title: "JKLM-7 Day work", folder: "/work/jklm" };
       const [first, second] = yield* Effect.all(
         [engine.continueTicketSession(input), engine.continueTicketSession(input)],
         { concurrency: 2 },
@@ -411,14 +500,14 @@ describe("live HarnessEngine", () => {
     const recorded = services(shells, true);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
-      const input = { code: "INVR-7", title: "INVR-7 Day work", folder: "/work/invr" };
+      const input = { code: "JKLM-7", title: "JKLM-7 Day work", folder: "/work/jklm" };
       const first = yield* engine.continueTicketSession(input);
       const second = yield* engine.continueTicketSession(input);
       assert.strictEqual(recorded.launched.length, 1);
       assert.deepStrictEqual(second, { threadId: first.threadId, reopened: true });
       // Once it shows and is archived, Continue starts a new one.
       shells.push({
-        ...shell(first.threadId, { code: "INVR-7", at: 100 }),
+        ...shell(first.threadId, { code: "JKLM-7", at: 100 }),
         archivedAt: DateTime.makeUnsafe(2),
       });
       const third = yield* engine.continueTicketSession(input);
@@ -432,7 +521,7 @@ describe("live HarnessEngine", () => {
     const recorded = services(shells, true);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
-      const input = { code: "INVR-7", title: "INVR-7 Day work", folder: "/work/invr" };
+      const input = { code: "JKLM-7", title: "JKLM-7 Day work", folder: "/work/jklm" };
       const first = yield* engine.continueTicketSession(input);
       // The thread reads as open, but the active snapshot does not list it as a coordinator yet.
       shells.push(shell(first.threadId, { at: 100 }));
@@ -444,17 +533,17 @@ describe("live HarnessEngine", () => {
 
   it.effect("coordinators report working, waiting on the owner, or idle", () => {
     const recorded = services([
-      shell("a", { code: "INVR-1", running: true }),
-      shell("b", { code: "INVR-2", running: true, asking: true }),
-      shell("c", { code: "INVR-3" }),
+      shell("a", { code: "JKLM-1", running: true }),
+      shell("b", { code: "JKLM-2", running: true, asking: true }),
+      shell("c", { code: "JKLM-3" }),
       shell("free"),
     ]);
     return Effect.gen(function* () {
       const engine = yield* makeEngine;
       assert.deepStrictEqual(yield* engine.ticketCoordinators(), [
-        { code: "INVR-1", threadId: "a", state: "working" },
-        { code: "INVR-2", threadId: "b", state: "waiting" },
-        { code: "INVR-3", threadId: "c", state: "idle" },
+        { code: "JKLM-1", threadId: "a", state: "working" },
+        { code: "JKLM-2", threadId: "b", state: "waiting" },
+        { code: "JKLM-3", threadId: "c", state: "idle" },
       ]);
     }).pipe(Effect.provide(recorded.layer));
   });
@@ -754,7 +843,7 @@ describe("HarnessEngine launching a thread the accounts already know", () => {
     engine.startRolledThread({ fromThreadId: "t1", prompt: "x" }),
   );
   const night = Effect.flatMap(makeEngine, (engine) =>
-    engine.startTicketSession({ code: "INVR-1", title: "T", folder: "/work", unattended: true }),
+    engine.startTicketSession({ code: "JKLM-1", title: "T", folder: "/work", unattended: true }),
   );
 
   it.effect("a rolled thread is told its Chrome before its first turn can start", () => {
@@ -867,7 +956,7 @@ describe("a ticket of a project with several repositories", () => {
       const restore = () => Effect.fail("feature/newer is open in the main folder");
       const layer = Layer.merge(
         blocked.layer,
-        Layer.succeed(ThreadWorktreeRestore, { restore } as never),
+        Layer.succeed(ThreadWorktreeRestore, { restore, setupDone: () => Effect.void } as never),
       );
       assert.deepStrictEqual(yield* start({ ...blocked, layer }), again("feature/newer"));
     }),
@@ -936,5 +1025,224 @@ describe("a ticket of a project with several repositories", () => {
       const engine = yield* makeEngine;
       assert.isNull(yield* engine.ticketFolder("ticket"));
     }).pipe(Effect.provide(services([shell("ticket", { worktreePath: own })]).layer)),
+  );
+});
+
+/**
+ * The app's own stores, orchestrator and launch over real Git, with the rule that every session
+ * runs on Claude and under a task code. Only the turns never run.
+ */
+const withSessionRule = <A, E>(
+  test: (made: {
+    readonly folder: string;
+    readonly commit: string;
+    readonly engine: HarnessEngine["Service"];
+  }) => Effect.Effect<A, E, ThreadManagementService>,
+) =>
+  Effect.gen(function* () {
+    const { cloned, run } = yield* makeRepositories;
+    const folder = yield* cloned("shop");
+    const commit = yield* run(folder, "rev-parse", "HEAD");
+    const driver = HarnessSessionRule.CLAUDE_DRIVER;
+    const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+      prefix: "harness-session-rule-",
+      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+        {
+          instanceId: ProviderInstanceId.make(driver),
+          driver,
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+          openSession: () => Effect.die("no turn runs here"),
+        },
+      ]),
+    }).pipe(Layer.provide(HarnessSessionRule.layer));
+    const layerApp = Layer.effect(HarnessEngine, makeEngine).pipe(
+      Layer.provide(Layer.succeed(HostProcess.HomeDirectory, HOME)),
+      Layer.provide(Layer.fresh(ThreadLaunch.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ProviderSessionManagerV2, {} as never),
+          Layer.succeed(ProjectFolders, {} as never),
+          Layer.succeed(ThreadWorktreeRestore, {} as never),
+          Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
+            runForThread: () => Effect.succeed({ status: "no-script" as const }),
+          }),
+          Layer.effect(
+            GitWorkflowService.GitWorkflowService,
+            GitWorkflowService.GitWorkflowService,
+          ).pipe(Layer.provide(layerRealGit)),
+        ),
+      ),
+      Layer.provideMerge(Layer.mergeAll(ProjectRepositoriesModule.layer, OwnerNotices.layer)),
+      Layer.provideMerge(layerBase),
+    );
+    return yield* Effect.gen(function* () {
+      yield* (yield* ProjectService).create({
+        commandId: CommandId.make("project"),
+        projectId: ProjectId.make("project:shop"),
+        title: "Shop",
+        workspaceRoot: folder,
+      });
+      return yield* test({ folder, commit, engine: yield* HarnessEngine });
+    }).pipe(Effect.provide(layerApp));
+  }).pipe(Effect.provide(layerTestGit), Effect.scoped);
+
+/** Until a chat's first turn is next: its folder is made then. */
+const untilStarting = Effect.fnUntraced(function* (id: string) {
+  const threads = yield* ThreadManagementService;
+  const threadId = ThreadId.make(id);
+  const { runs } = yield* threads.getThreadProjection(threadId);
+  if (runs[0]?.status === "preparing") {
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        ({ event }) => event.type === "run.updated" && event.payload.status !== "preparing",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+  }
+  const { runs: now, thread } = yield* threads.getThreadProjection(threadId);
+  assert.strictEqual(now[0]?.status, "starting");
+  return thread;
+});
+
+describe("starts of the server under the session rule", () => {
+  const ticket = { code: "ABC-160", title: "ABC-160 The menu" };
+
+  it.live("a live step starts, on the commit that went live and under its ticket's code", () =>
+    withSessionRule(({ folder, commit, engine }) =>
+      Effect.gen(function* () {
+        const own = yield* engine.startTicketSession({ ...ticket, folder, unattended: false });
+        const step = { ticket: ticket.code, title: "Live step of ABC-160", prompt: "Look at it." };
+        for (const [id, at] of [
+          [liveThreadId("reads", true), null],
+          [liveThreadId("runs", false), commit],
+        ] as const) {
+          yield* engine.startLiveStep({ ...step, threadId: id, folder, commit: at });
+          const thread = yield* untilStarting(id);
+          assert.strictEqual(thread.title, step.title);
+          assert.strictEqual(thread.issues?.[0]?.key, ticket.code);
+          assert.strictEqual(thread.worktreePath === null, at === null);
+        }
+        // The ticket's own chat is the older one, and stays it.
+        assert.deepStrictEqual(
+          (yield* engine.ticketCoordinators()).map(({ code, threadId }) => [code, threadId]),
+          [[ticket.code, own]],
+        );
+        assert.deepStrictEqual(yield* engine.continueTicketSession({ ...ticket, folder }), {
+          threadId: own,
+          reopened: true,
+        });
+      }),
+    ),
+  );
+
+  it.live("a chat takes the first answer to its step, and refuses one from another window", () =>
+    withSessionRule(({ folder, engine }) =>
+      Effect.gen(function* () {
+        const works = yield* engine.startTicketSession({ ...ticket, folder, unattended: false });
+        yield* untilStarting(works);
+        const threads = yield* ThreadManagementService;
+        const answer = (id: string, n: number, text: string, click = true) =>
+          threads.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`answer:${n}`),
+            threadId: ThreadId.make(id),
+            messageId: MessageId.make(`${click ? CCD_WRAP_UP_MESSAGE_ID_PREFIX : "typed:"}${n}`),
+            text,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "queue_after_active" },
+          });
+        // It works already: whoever clicks now looks at an old step.
+        const late = yield* Effect.flip(answer(works, 1, "Continue"));
+        assert.include(JSON.stringify(late), "This step was answered already.");
+        // What the owner writes themself still waits its turn.
+        yield* answer(works, 2, "One more thing", false);
+        const rests = ThreadId.make("thread:rests");
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:rests"),
+          threadId: rests,
+          projectId: ProjectId.make("project:shop"),
+          title: "ABC-160",
+          ticketCode: ticket.code,
+          modelSelection: {
+            instanceId: ProviderInstanceId.make(HarnessSessionRule.CLAUDE_DRIVER),
+            model: "claude-haiku-5-5",
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const both = yield* Effect.all(
+          [Effect.result(answer(rests, 3, "Go on")), Effect.result(answer(rests, 4, "Not now"))],
+          { concurrency: 2 },
+        );
+        assert.deepStrictEqual(
+          both.map(({ _tag }) => _tag),
+          ["Success", "Failure"],
+        );
+        // The same click once more, after its answer got lost on the way.
+        assert.isTrue((yield* answer(rests, 3, "Go on")).replayed);
+      }),
+    ),
+  );
+
+  it.live("a note that the chat has yet to read is replaced, and one it has read stays", () =>
+    withSessionRule(({ folder, engine }) =>
+      Effect.gen(function* () {
+        const threads = yield* ThreadManagementService;
+        const threadId = yield* engine.startTicketSession({ ...ticket, folder, unattended: false });
+        yield* untilStarting(threadId);
+        const again = { threadId, begins: "PR #4 is", text: "PR #4 is merged, and more." };
+        assert.isFalse(yield* engine.replaceNote(again));
+        for (const text of ["PR #4 is merged.", "PR #42 is merged."]) {
+          yield* engine.sendMessage({ threadId, kind: "ownerMerged", text });
+        }
+        assert.isTrue(yield* engine.replaceNote(again));
+        const { messages, runs } = yield* threads.getThreadProjection(ThreadId.make(threadId));
+        assert.deepStrictEqual(
+          messages.slice(1).map(({ text, createdBy }) => [text, createdBy]),
+          [
+            ["[Resolver: app note] PR #4 is merged, and more.", "agent"],
+            ["[Resolver: app note] PR #42 is merged.", "agent"],
+          ],
+        );
+        assert.lengthOf(runs, 3);
+        yield* threads.dispatch({
+          type: "queued-run.cancel",
+          commandId: CommandId.make("read"),
+          threadId: ThreadId.make(threadId),
+          runId: runs[1]!.id,
+        });
+        assert.isFalse(yield* engine.replaceNote(again));
+        // Said once for good, also after a restart: the orchestrator keeps which it took.
+        const one = { threadId, kind: "ownerMerged", text: "PR #7 is merged.", once: "7" } as const;
+        assert.deepStrictEqual(
+          [yield* engine.sendMessage(one), yield* engine.sendMessage(one)],
+          [true, false],
+        );
+        assert.lengthOf((yield* threads.getThreadProjection(ThreadId.make(threadId))).runs, 4);
+      }),
+    ),
+  );
+
+  it.live("a night run starts, and so does the chat that goes on after a full context", () =>
+    withSessionRule(({ folder, engine }) =>
+      Effect.gen(function* () {
+        const night = yield* engine.startTicketSession({ ...ticket, folder, unattended: true });
+        const next = yield* engine.startRolledThread({ fromThreadId: night, prompt: "Go on." });
+        for (const id of [night, next]) {
+          assert.strictEqual((yield* untilStarting(id)).issues?.[0]?.key, ticket.code);
+        }
+        const [chat] = yield* engine.ticketCoordinators();
+        assert.strictEqual(chat?.threadId, next);
+      }),
+    ),
   );
 });

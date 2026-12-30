@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import * as InvoyerApi from "./InvoyerApi.ts";
@@ -46,7 +47,7 @@ function fakeInvoyer(answers: Record<string, () => Response>) {
   return { tracker, paths };
 }
 
-const target = { cwd: "/w", host: "invoyer.cloud", scope: "today", key: "INVR-595" };
+const target = { cwd: "/w", host: "invoyer.cloud", scope: "today", key: "JKLM-595" };
 const listInput = {
   ...target,
   state: "all",
@@ -88,8 +89,8 @@ describe("InvoyerIssueTracker", () => {
         });
       for (const status of [503, 200]) {
         const tracker = yield* fakeInvoyer({
-          "/api/tasks/INVR-595": html(status),
-          "/api/tasks/INVR-595/comments": html(status),
+          "/api/tasks/JKLM-595": html(status),
+          "/api/tasks/JKLM-595/comments": html(status),
         }).tracker;
         // A defect would escape `flip` and fail the test.
         const error = yield* Effect.flip(tracker.getIssue(target));
@@ -101,7 +102,7 @@ describe("InvoyerIssueTracker", () => {
   it.effect("rate-limited carries retryAt", () =>
     Effect.gen(function* () {
       const tracker = yield* fakeInvoyer({
-        "/api/tasks/INVR-595": () =>
+        "/api/tasks/JKLM-595": () =>
           new Response("", { status: 429, headers: { "retry-after": "30" } }),
       }).tracker;
       const error = yield* Effect.flip(tracker.getIssue(target));
@@ -114,17 +115,17 @@ describe("InvoyerIssueTracker", () => {
   it.effect("getIssue lists 13 stages in order", () =>
     Effect.gen(function* () {
       const { tracker, paths } = fakeInvoyer({
-        "/api/tasks/INVR-595": () => Response.json(TASK),
-        "/api/tasks/INVR-595/comments": () => Response.json(COMMENTS),
+        "/api/tasks/JKLM-595": () => Response.json(TASK),
+        "/api/tasks/JKLM-595/comments": () => Response.json(COMMENTS),
       });
-      const issue = yield* (yield* tracker).getIssue({ ...target, key: " invr-595 " });
+      const issue = yield* (yield* tracker).getIssue({ ...target, key: " jklm-595 " });
       const names = issue.states.map((state) => state.name);
       assert.strictEqual(names.length, 13);
       assert.strictEqual(names[0], "Not started");
       assert.strictEqual(names[11], "Verified live");
       assert.strictEqual(names[12], "Blocked");
       assert.strictEqual(issue.state.name, "Spec approved");
-      assert.strictEqual(issue.displayKey, "INVR-595");
+      assert.strictEqual(issue.displayKey, "JKLM-595");
       assert.strictEqual(issue.body, TASK.data.scope);
       assert.deepStrictEqual(issue.viewerPermissions, {
         setState: false,
@@ -137,14 +138,14 @@ describe("InvoyerIssueTracker", () => {
         issue.comments.map((comment) => [comment.id, comment.author?.login, comment.internal]),
         [
           ["9101", "Demo Client", undefined],
-          ["9102", "Karolis", undefined],
+          ["9102", "Alex", undefined],
         ],
       );
       assert.strictEqual(issue.comments[0]?.body, "<p>Pricing looks right on staging, thanks.</p>");
       assert.strictEqual(issue.comments[0]?.createdAt, "2026-12-04T09:15:00.000000Z");
       assert.strictEqual(issue.commentCount, 2);
       assert.isNull(issue.commentsCursor);
-      assert.sameMembers(paths, ["/api/tasks/INVR-595", "/api/tasks/INVR-595/comments?page=1"]);
+      assert.sameMembers(paths, ["/api/tasks/JKLM-595", "/api/tasks/JKLM-595/comments?page=1"]);
     }),
   );
 
@@ -179,15 +180,15 @@ describe("InvoyerIssueTracker", () => {
           meta: { current_page: current, last_page: 2, per_page: 1, total: 2 },
         });
       const first = fakeInvoyer({
-        "/api/tasks/INVR-595": () => Response.json(TASK),
-        "/api/tasks/INVR-595/comments": page(1, [{ ...COMMENTS.data[0], is_internal: true }]),
+        "/api/tasks/JKLM-595": () => Response.json(TASK),
+        "/api/tasks/JKLM-595/comments": page(1, [{ ...COMMENTS.data[0], is_internal: true }]),
       });
       const issue = yield* (yield* first.tracker).getIssue(target);
       assert.strictEqual(issue.commentsCursor, "2");
       assert.isTrue(issue.comments[0]?.internal);
 
       const second = fakeInvoyer({
-        "/api/tasks/INVR-595/comments": page(2, [COMMENTS.data[1]]),
+        "/api/tasks/JKLM-595/comments": page(2, [COMMENTS.data[1]]),
       });
       const rest = yield* (yield* second.tracker).getComments({ ...target, cursor: "2" });
       assert.deepStrictEqual(
@@ -195,14 +196,14 @@ describe("InvoyerIssueTracker", () => {
         ["9102"],
       );
       assert.isNull(rest.nextCursor);
-      assert.deepStrictEqual(second.paths, ["/api/tasks/INVR-595/comments?page=2"]);
+      assert.deepStrictEqual(second.paths, ["/api/tasks/JKLM-595/comments?page=2"]);
     }),
   );
 
   it.effect("a comment that cannot be read is named as such, the rest still load", () =>
     Effect.gen(function* () {
       const tracker = yield* fakeInvoyer({
-        "/api/tasks/INVR-595/comments": () =>
+        "/api/tasks/JKLM-595/comments": () =>
           Response.json({
             ...COMMENTS,
             data: [
@@ -226,8 +227,8 @@ describe("InvoyerIssueTracker", () => {
     Effect.gen(function* () {
       const withLink = (deeplink: string) =>
         fakeInvoyer({
-          "/api/tasks/INVR-595": () => Response.json({ ...TASK, data: { ...TASK.data, deeplink } }),
-          "/api/tasks/INVR-595/comments": () => Response.json(COMMENTS),
+          "/api/tasks/JKLM-595": () => Response.json({ ...TASK, data: { ...TASK.data, deeplink } }),
+          "/api/tasks/JKLM-595/comments": () => Response.json(COMMENTS),
         }).tracker.pipe(Effect.flatMap((tracker) => tracker.getIssue(target)));
       assert.strictEqual(
         (yield* withLink("https://invoyer.cloud/t/42")).url,

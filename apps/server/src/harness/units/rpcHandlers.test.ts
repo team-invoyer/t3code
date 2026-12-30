@@ -46,6 +46,7 @@ describe("harnessUnits RPCs", () => {
           ["u2", undefined],
         ],
       );
+      assert.deepInclude(units[0], { threadId: null, end: null, report: null, past: false });
       // The board screen reads the same units.
       const [ticket] = yield* board.board();
       assert.deepStrictEqual(
@@ -76,8 +77,8 @@ describe("harnessUnits RPCs", () => {
       const board = yield* UnitBoard;
       yield* board.request({
         id: "u3",
-        ticket: "kas-042",
-        folder: "/work/kas",
+        ticket: "abc-042",
+        folder: "/work/abc",
         title: "U3 Cart",
         coordinatorThreadId: "coordinator",
         brief: "Cart",
@@ -92,7 +93,7 @@ describe("harnessUnits RPCs", () => {
         Effect.provide(handlers.pipe(Layer.provide(Layer.succeed(UnitBoard, board)))),
       );
 
-      const before = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "KAS-042" });
+      const before = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
       assert.strictEqual(before.coordinatorThreadId, "coordinator");
       assert.deepStrictEqual(before.units[0]?.parked, ["VAT at checkout?", "Ship to Latvia?"]);
 
@@ -101,19 +102,19 @@ describe("harnessUnits RPCs", () => {
         { question: "Ship to Latvia?", answer: null },
       ];
       const failed = yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({
-        ticket: "kas-042",
+        ticket: "abc-042",
         answers,
       }).pipe(Effect.flip);
       assert.strictEqual(failed.reason, "not-delivered");
-      const kept = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "KAS-042" });
+      const kept = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
       assert.strictEqual(kept.units[0]?.parked.length, 2);
 
-      yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({ ticket: "kas-042", answers });
+      yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({ ticket: "abc-042", answers });
       assert.strictEqual(delivered.length, 1);
       assert.strictEqual(delivered[0]?.threadId, "coordinator");
       assert.include(delivered[0]?.text, "Answer: Per seller line");
       assert.include(delivered[0]?.text, "Skipped");
-      const after = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "KAS-042" });
+      const after = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
       assert.deepStrictEqual(after.units[0]?.parked, []);
     }).pipe(Effect.provide(services));
   });

@@ -6,6 +6,7 @@ import {
   HarnessCouncilTarget,
   HarnessCouncilVerdict,
 } from "@t3tools/contracts/harnessCouncil";
+import { HarnessTestLiveResult, HarnessTestRun } from "@t3tools/contracts/harnessTests";
 import { TicketDetail, TicketError, TicketWriteResult } from "@t3tools/contracts/tickets";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
@@ -17,6 +18,7 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
+import { LiveRuns } from "../tests/LiveRuns.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
 import { HarnessStateError } from "../units/jsonState.ts";
@@ -34,6 +36,7 @@ const dependencies = [
   CouncilStore,
   CredentialsService,
   TicketCopies,
+  LiveRuns,
 ];
 
 export const HarnessToolError = Schema.Union([
@@ -377,6 +380,39 @@ const CredentialsFillTool = Tool.make("harness_credentials_fill", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ReportLiveStepTool = Tool.make("report_live_step", {
+  description:
+    "Report how this live step went, once, at its end. Only what you saw yourself. The ticket's chat hears it and goes on.",
+  parameters: Schema.Struct({
+    result: HarnessTestLiveResult.annotate({
+      description:
+        "good: all fine. owed: a part still waits, named in `owed`. bad: a wrong version, an error, a failed command, or neither version nor log can be read.",
+    }),
+    note: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+      description: "What you saw, in one to three plain sentences.",
+    }),
+    owed: Schema.optional(
+      Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(200)))
+        .check(Schema.isMaxLength(5))
+        .annotate({ description: "What still waits, only with owed." }),
+    ),
+    pictures: Schema.optional(
+      HarnessTestRun.annotate({ description: "The run of your record, when it has pictures." }),
+    ),
+  }),
+  success: Schema.Struct({}),
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Report a live step")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  // Its chat ends with this call, so it must not wait behind tool search.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.liveStepsOnly);
+
 export const HarnessToolkit = Toolkit.make(
   GetTicketTool,
   UpdateTicketTool,
@@ -387,4 +423,5 @@ export const HarnessToolkit = Toolkit.make(
   RecordCouncilReviewTool,
   AddRepositoryTool,
   CredentialsFillTool,
+  ReportLiveStepTool,
 );

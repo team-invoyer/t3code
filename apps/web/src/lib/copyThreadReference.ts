@@ -1,22 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import {
-  resolveThreadReferenceCopyTarget,
-  threadChipCopyTarget,
-  type ThreadReferenceCopyTarget,
-} from "@t3tools/client-runtime/thread-reference";
-import type {
-  ComposerContextClipboardFragment,
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import {
-  COMPOSER_CONTEXT_CLIPBOARD_MIME,
-  encodeComposerContextFragment,
-} from "@t3tools/shared/composerContextClipboard";
+import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { mSource, getMessages, msg, select } from "gt-react";
 
@@ -25,7 +12,6 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { DiffPanelSelection } from "../diffPanelStore";
 import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../i18n/messages";
-import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
@@ -42,14 +28,12 @@ export type ActiveReferenceCopyKind =
   | "issue"
   | "file"
   | "folder"
-  | "commit"
-  | "thread";
+  | "commit";
 
 export interface ActiveReferenceCopyTarget {
   readonly kind: ActiveReferenceCopyKind;
   readonly value: string;
   readonly description: string;
-  readonly fragment?: ComposerContextClipboardFragment;
   readonly clipboardTarget: ClipboardTarget;
   readonly paletteTitle: string;
   readonly paletteSearchTerms: ReadonlyArray<string>;
@@ -64,15 +48,12 @@ export interface ResolveActiveReferenceCopyTargetInput {
   readonly issueUrl?: string | null | undefined;
   readonly workspaceRoot?: string | null | undefined;
   readonly diffSelection?: DiffPanelSelection | null | undefined;
-  readonly sideThreadTitle?: string | null | undefined;
-  readonly panelEnvironmentId?: EnvironmentId | null | undefined;
   readonly thread: {
     readonly threadRef: ScopedThreadRef;
     readonly title: string;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
     readonly linkedPullRequestUrl?: string | null | undefined;
   } | null;
-  readonly hostedAppUrl?: string | undefined;
 }
 
 function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveReferenceCopyTarget {
@@ -113,7 +94,16 @@ function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveRef
         },
       )} link`,
     ),
-    paletteSearchTerms: ["copy", "pull request", "pr", "mr", "link", "url", "reference"],
+    paletteSearchTerms: [
+      "copy",
+      "pull request",
+      "pr",
+      "merge request",
+      "mr",
+      "link",
+      "url",
+      "reference",
+    ],
     successTitle: resolve(
       msg`${select(
         { term },
@@ -134,27 +124,6 @@ function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveRef
         },
       )} link`,
     ),
-  };
-}
-
-function threadCopyTarget(
-  target: ThreadReferenceCopyTarget,
-  resolve: MessageResolver,
-): ActiveReferenceCopyTarget {
-  return {
-    kind: "thread",
-    value: target.value,
-    description: target.description,
-    ...(target.fragment === undefined ? {} : { fragment: target.fragment }),
-    clipboardTarget: {
-      target: target.clipboardTarget,
-      unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
-      failureMessage: msg("Failed to copy thread to the clipboard."),
-    },
-    paletteTitle: resolve(msg("Copy thread")),
-    paletteSearchTerms: ["copy", "thread", "thread id", "link", "reference"],
-    successTitle: target.successTitle,
-    failureTitle: target.failureTitle,
   };
 }
 
@@ -296,24 +265,10 @@ export function resolveActiveReferenceCopyTarget(
         }
         break;
       }
-      case "thread": {
-        if (input.panelEnvironmentId) {
-          const ref = scopeThreadRef(input.panelEnvironmentId, activeSurface.threadId);
-          return threadCopyTarget(
-            threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl, resolve),
-            resolve,
-          );
-        }
-        break;
-      }
-      case "linked-thread": {
-        const ref = scopeThreadRef(activeSurface.environmentId, activeSurface.threadId);
-        const title = linkedThreadTitle(activeSurface, activeSurface.label);
-        return threadCopyTarget(
-          threadChipCopyTarget(ref, title, input.hostedAppUrl, resolve),
-          resolve,
-        );
-      }
+      // A link to that thread would lead to T3's website, and the main thread's pull request is not it.
+      case "thread":
+      case "linked-thread":
+        return null;
       case "pull-requests":
       case "subagents":
       case "device":
@@ -334,14 +289,10 @@ export function resolveActiveReferenceCopyTarget(
       ...(input.thread.linkedPullRequestUrl === undefined
         ? {}
         : { linkedPullRequestUrl: input.thread.linkedPullRequestUrl }),
-      ...(input.hostedAppUrl === undefined ? {} : { hostedAppUrl: input.hostedAppUrl }),
     },
     resolve,
   );
-  if (fallback === null) return null;
-  return fallback.kind === "pull-request"
-    ? pullRequestCopyTarget(fallback.value, resolve)
-    : threadCopyTarget(fallback, resolve);
+  return fallback === null ? null : pullRequestCopyTarget(fallback.value, resolve);
 }
 
 function showCopySuccessToast(title: string, description: string): void {
@@ -362,52 +313,8 @@ export async function copyActiveReference(
   target: ActiveReferenceCopyTarget,
   options?: CopyReferenceOptions,
 ): Promise<void> {
-  const fragment = target.fragment ? encodeComposerContextFragment(target.fragment) : null;
   try {
-    const didCopy = await writeTextToClipboard(
-      target.value,
-      target.clipboardTarget,
-      fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
-    );
-    if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, target.description);
-    }
-  } catch (error) {
-    console.error(error);
-    const m = await getMessages();
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: target.failureTitle,
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-      }),
-    );
-  }
-}
-
-export async function copyThreadReference(
-  target: ThreadReferenceCopyTarget,
-  options?: CopyReferenceOptions,
-): Promise<void> {
-  const fragment = target.fragment ? encodeComposerContextFragment(target.fragment) : null;
-  try {
-    const didCopy = await writeTextToClipboard(
-      target.value,
-      target.kind === "pull-request"
-        ? {
-            target: target.clipboardTarget,
-            unavailableMessage: msg(
-              "Clipboard API is unavailable while copying pull request link.",
-            ),
-            failureMessage: msg("Failed to copy pull request link to the clipboard."),
-          }
-        : {
-            target: target.clipboardTarget,
-            unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
-            failureMessage: msg("Failed to copy thread to the clipboard."),
-          },
-      fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
-    );
+    const didCopy = await writeTextToClipboard(target.value, target.clipboardTarget);
     if (didCopy && options?.notifySuccess) {
       showCopySuccessToast(target.successTitle, target.description);
     }

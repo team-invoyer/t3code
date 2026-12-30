@@ -3,6 +3,8 @@ import * as NodeURL from "node:url";
 import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
+import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
+
 const reactTests = [
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/settings/ReadAloudSection.test.tsx",
@@ -14,6 +16,7 @@ const reactTests = [
   "src/features/threads/git/GitCommitSheet.test.tsx",
   "src/features/threads/new-task-flow-provider.test.tsx",
   "src/features/layout/workspace/workspace-tabs-state.test.ts",
+  "src/features/layout/useCollapsedSplitColumn.test.tsx",
   "src/state/use-thread-pr.demand.test.tsx",
   "src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
   "src/features/threads/git/GitBranchesSheet.pagination.test.tsx",
@@ -57,7 +60,22 @@ const reactTests = [
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/keyboard/keyboardControllerState.test.tsx",
-  "src/widgets/SubscriptionUsageCoordinator.test.tsx",
+  "src/features/harness/useNewSession.test.tsx",
+  "src/features/harness/useCommandsFirst.test.tsx",
+  "src/features/harness/useTakeBack.test.tsx",
+  "src/features/harness/useHeldAnswer.test.tsx",
+  "src/features/harness/useDismissNotice.test.tsx",
+  "src/features/harness/useTicketPlace.test.tsx",
+  "src/features/harness/useParkedAnswers.test.tsx",
+  "src/features/harness/useClientComment.test.tsx",
+  "src/features/harness/useStepActions.test.tsx",
+  "src/features/harness/useMerge.test.tsx",
+  "src/features/harness/useTestAnswer.test.tsx",
+  "src/features/harness/useOpenSimulator.test.tsx",
+  "src/features/harness/useCard.test.tsx",
+  "src/features/harness/useSuggestion.test.tsx",
+  "src/features/harness/useHeldConnection.test.tsx",
+  "src/widgets/useWidgetPublisher.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
@@ -72,11 +90,26 @@ const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
 
 export default defineConfig({
+  run: {
+    tasks: {
+      test: {
+        command: "vp test run --project unit --project react",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          env: ["T3_MOBILE_TEST_PLATFORM"],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
+    },
+  },
   resolve: {
     // gt-react-native loads react-native; its testing entry does not, and renders English with no provider.
     alias: [{ find: /^gt-react-native$/, replacement: "gt-react-native/testing" }],
   },
   test: {
+    ...testWorkerLimit(),
     hookTimeout: 60_000,
     testTimeout: 60_000,
     projects: [

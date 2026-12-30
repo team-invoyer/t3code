@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import { parseHandoff } from "./handoff.ts";
 
-const HANDOFF = `<h2>CURRENT STATE: BRC-042 - Sorting</h2>
+const HANDOFF = `<h2>CURRENT STATE: DEF-042 - Sorting</h2>
 <p><strong>Updated:</strong> 2026-12-06</p>
 <p><strong>Parked Questions:</strong> open: CSV or XLSX? / CSV; answered: keep sort in URL / yes</p>
 <p><strong>Deviation Log:</strong> none</p>
@@ -22,7 +22,7 @@ describe("parseHandoff", () => {
     assert.strictEqual(handoff.nextAction, "run the smoke test");
     assert.deepStrictEqual(handoff.blocks[0], {
       kind: "heading",
-      text: "CURRENT STATE: BRC-042 - Sorting",
+      text: "CURRENT STATE: DEF-042 - Sorting",
     });
     assert.deepStrictEqual(
       handoff.blocks.filter((block) => block.kind === "item").map((block) => block.text),
@@ -62,7 +62,7 @@ describe("parseHandoff", () => {
   it("lists no parked question once the owner answered them", () => {
     const parked = (value: string) =>
       parseHandoff(`<p><strong>Parked Questions:</strong> ${value}</p>`).parked;
-    const answered = "ANSWERED 2026-12-22 by Karolis: users who may tick are managers and sales";
+    const answered = "ANSWERED 2026-12-22 by Alex: users who may tick are managers and sales";
     assert.deepStrictEqual(parked(answered), []);
     assert.deepStrictEqual(parked(`none open. ${answered}`), []);
     const both = `open: CSV or XLSX? ${answered}`;
@@ -77,7 +77,7 @@ describe("parseHandoff", () => {
     assert.isTrue(confirmed("Confirmed; owner said Start coding, 2026-12-21"));
     assert.isTrue(confirmed("Coding-start confirmation: Confirmed; owner said Start coding"));
     assert.isTrue(confirmed("coding-start confirmed 2026-12-21"));
-    // A coordinator's own words, INVR-598.
+    // A coordinator's own words.
     assert.isTrue(
       confirmed("Coding-start confirmation CONFIRMED 2026-12-22 (owner: Start coding, scope)"),
     );

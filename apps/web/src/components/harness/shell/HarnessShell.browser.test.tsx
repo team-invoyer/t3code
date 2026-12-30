@@ -3,7 +3,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -157,14 +158,50 @@ describe("Resolver shell", () => {
     expect(currentRows(screen.container)).toEqual(["2 · Coding"]);
   });
 
+  it("shows the row of the page that is open, wherever the menu was scrolled to", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1200, 500);
+    await using screen = await render(
+      <div className="flex h-dvh w-62.5 flex-col">
+        <HarnessSidebar />
+      </div>,
+      { router: "/today" },
+    );
+    const box = (selector: string) =>
+      screen.container.querySelector(selector)!.getBoundingClientRect();
+    const foot = () => box('[data-harness-nav="rules"]').top;
+    expect(box('[data-harness-nav="archived"]').bottom).toBeGreaterThan(foot());
+    // The command palette opens a page without a click in the menu.
+    await act(() => screen.router!.navigate({ to: "/archived" }));
+    await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Archived"]));
+    expect(box('[data-harness-nav="archived"]').bottom).toBeLessThanOrEqual(foot());
+    await act(() => screen.router!.navigate({ to: "/today" }));
+    await vi.waitFor(() => expect(currentRows(screen.container)).toEqual(["Today"]));
+    expect(box('[data-harness-nav="today"]').top).toBeGreaterThanOrEqual(
+      box("[data-harness-sidebar-title]").bottom,
+    );
+  });
+
   it("nests sub-sessions under their coordinator and opens the one clicked", async () => {
     const registry = registryWith(
       [
-        session("coordinator", { code: "INVR-595", title: "INVR-595 Resolver gaps" }),
+        session("coordinator", { code: "JKLM-595", title: "JKLM-595 Resolver gaps" }),
         session("child", { parent: "coordinator", at: 1, title: "Sidebar" }),
         session("other", { at: 2, title: "Untitled work" }),
+        session("merged", { at: 3, code: "JKLM-596", title: "JKLM-596 Badge" }),
       ],
-      [chatStep("child", COMMAND)],
+      [
+        chatStep("child", COMMAND),
+        chatStep("merged", {
+          kind: "none",
+          recap: null,
+          reportsTo: null,
+          waitsFor: { computer: "Mac B", running: false },
+        }),
+      ],
     );
     await using screen = await render(
       <RegistryContext value={registry}>
@@ -173,10 +210,14 @@ describe("Resolver shell", () => {
     );
     const group = page.getByRole("group", { name: "Open sessions" });
     await expect.element(group).toBeVisible();
-    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "other"]);
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "merged", "other"]);
+    // Nothing of it is the owner's while another computer does the live step.
+    await expect
+      .element(group.getByRole("link", { name: "JKLM-596 Badge · Waits for Mac B", exact: true }))
+      .toHaveTextContent("JKLM-596Waits for Mac B");
     // The coordinator repeats nothing: only the asking session says it waits.
     await expect
-      .element(group.getByRole("link", { name: "INVR-595 Resolver gaps · Idle", exact: true }))
+      .element(group.getByRole("link", { name: "JKLM-595 Resolver gaps · Idle", exact: true }))
       .toBeVisible();
     const child = group.getByRole("link", { name: "Sidebar · Allow a command · waits on you" });
 
@@ -188,22 +229,124 @@ describe("Resolver shell", () => {
     expect(currentRows(screen.container)).toHaveLength(1);
 
     // Folded, the coordinator stands for the sub-session that waits.
-    const fold = group.getByRole("button", { name: "Sub-sessions of INVR-595" });
+    const fold = group.getByRole("button", { name: "Sub-sessions of JKLM-595" });
     await userEvent.click(fold);
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
-    expect(sessionRows(screen.container)).toEqual(["coordinator", "other"]);
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "merged", "other"]);
     expect(
       screen.container.querySelector('[data-harness-sidebar-session="coordinator"]')?.textContent,
-    ).toBe("INVR-595Resolver gaps1");
+    ).toBe("JKLM-595Resolver gaps1");
     await expect
       .element(
         group.getByRole("link", {
-          name: "INVR-595 Resolver gaps · Idle · 1 waiting on you in sub-sessions",
+          name: "JKLM-595 Resolver gaps · Idle · 1 waiting on you in sub-sessions",
         }),
       )
       .toBeVisible();
     await userEvent.click(fold);
-    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "other"]);
+    expect(sessionRows(screen.container)).toEqual(["coordinator", "child", "merged", "other"]);
+  });
+
+  it("shows every session that waits on the owner, and finished sub-sessions only when asked", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 700);
+    const numbers = Array.from({ length: 10 }, (_, index) => index);
+    const waits = numbers.map((index) => `waits-${index}`);
+    const shells = [
+      ...numbers.flatMap((index) => [
+        session(`waits-${index}`, { at: index, code: `ABC-${index + 1}` }),
+        session(`done-${index}-a`, { at: 20, parent: `waits-${index}` }),
+        session(`done-${index}-b`, { at: 21, parent: `waits-${index}` }),
+      ]),
+      session("asks", { at: 22, parent: "waits-9", title: "Prices" }),
+      ...numbers.map((index) => session(`idle-${index}`, { at: 30 + index })),
+    ];
+    const STAGE = { kind: "stage", stage: 8, stageLabel: null, failed: false, note: null } as const;
+    const chats = [
+      ...waits.map((id, index) =>
+        chatStep(id, STAGE, { since: `2026-12-22T0${index}:00:00.000Z` }),
+      ),
+      chatStep("asks", COMMAND),
+    ];
+    await using screen = await render(
+      <RegistryContext value={registryWith(shells, chats)}>
+        <div className="flex h-dvh w-62.5 flex-col">
+          <HarnessAppSidebar />
+        </div>
+      </RegistryContext>,
+    );
+    await expect.element(page.getByText("11 wait on you")).toBeVisible();
+    const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
+    const bottom = list.getBoundingClientRect().bottom;
+    const inSight = sessionRows(screen.container).filter(
+      (id) =>
+        list.querySelector(`[data-harness-sidebar-session="${id}"]`)!.getBoundingClientRect()
+          .bottom <=
+        bottom + 1,
+    );
+    expect(inSight).toEqual([...waits, "asks"]);
+    const fold = page.getByRole("button", { name: "Sub-sessions of ABC-1", exact: true });
+    await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(fold);
+    expect(sessionRows(screen.container).slice(0, 4)).toEqual([
+      "waits-0",
+      "done-0-a",
+      "done-0-b",
+      "waits-1",
+    ]);
+    await userEvent.click(fold);
+    expect(sessionRows(screen.container).slice(0, 2)).toEqual(["waits-0", "waits-1"]);
+  });
+
+  it("keeps the row of the open page clear of the edge while the open sessions grow", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1200, 760);
+    const registry = registryWith([]);
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <div className="flex h-dvh w-62.5 flex-col">
+          <HarnessAppSidebar />
+        </div>
+      </RegistryContext>,
+      { router: "/scheduled" },
+    );
+    const nav = screen.container.querySelector('[data-slot="scroll-area-viewport"]')!;
+    const row = screen.container.querySelector('[data-harness-nav="scheduled"]')!;
+    const FADE = 24;
+    const room = () => nav.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
+    const grow = (count: number) =>
+      act(() =>
+        registry
+          .ensureNode(environmentThreadShells.quietThreadShellsAtom)
+          .setInitialValue(
+            Array.from({ length: count }, (_, index) => session(`more-${index}`, { at: index })),
+          ),
+      );
+    for (const count of [4, 8]) {
+      await grow(count);
+      await vi.waitFor(() => expect(room(), `${count} sessions`).toBeGreaterThanOrEqual(FADE));
+    }
+    // The owner scrolled away: the menu stays where they put it.
+    nav.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true }));
+    nav.scrollTop = 0;
+    await grow(6);
+    await grow(8);
+    const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
+    // Told after the menu's own observer, which was there first.
+    await new Promise<void>((resolve) => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(list);
+    });
+    expect(nav.scrollTop).toBe(0);
   });
 
   it("scrolls 60 sessions inside their section and lists them once per change", async () => {
@@ -253,8 +396,11 @@ describe("Resolver shell", () => {
     };
     const sidebarOf = (count: number) => {
       const shells = Array.from({ length: count }, (_, index) =>
-        // The first has a sub-session, which can be folded.
-        session(`session-${index}`, { at: index, ...(index === 1 && { parent: "session-0" }) }),
+        // The first has a sub-session at work, which can be folded.
+        session(`session-${index}`, {
+          at: index,
+          ...(index === 1 && { parent: "session-0", hasPendingUserInput: true }),
+        }),
       );
       return (
         <RegistryContext key={count} value={registryWith(shells)}>
@@ -268,7 +414,7 @@ describe("Resolver shell", () => {
     const box = (selector: string) =>
       screen.container.querySelector(selector)!.getBoundingClientRect();
     const list = () => screen.container.querySelector("[data-harness-sidebar-sessions]")!;
-    const nav = () => screen.container.querySelector("[data-harness-sidebar]")!;
+    const nav = () => screen.container.querySelector('[data-slot="scroll-area-viewport"]')!;
     const inView = (id: string) => box(`[data-harness-nav="${id}"]`).bottom <= window.innerHeight;
     const parts = '[role="group"][aria-label="Parts"]';
 
@@ -284,18 +430,58 @@ describe("Resolver shell", () => {
     expect(inView("settings")).toBe(true);
     expect(box(parts).top).toBeGreaterThanOrEqual(list().getBoundingClientRect().bottom);
 
-    // A low window keeps eight rows, and the menu scrolls to the rest.
+    // A low window keeps eight rows, and the menu scrolls to the rest between its name and foot.
     await page.viewport(1200, 500);
     expect(list().clientHeight).toBe(8 * 26);
     expect(box(parts).top).toBeGreaterThanOrEqual(list().getBoundingClientRect().bottom);
-    expect(inView("settings")).toBe(false);
-    screen.container.querySelector('[data-harness-nav="settings"]')!.scrollIntoView();
+    const foot = () => box('[data-harness-nav="rules"]').top;
+    const archived = '[data-harness-nav="archived"]';
+    expect(box(archived).bottom).toBeGreaterThan(foot());
+    screen.container.querySelector(archived)!.scrollIntoView();
+    expect(box(archived).bottom).toBeLessThanOrEqual(foot());
     expect(inView("settings")).toBe(true);
+    expect(box("[data-harness-sidebar-title]").top).toBeGreaterThanOrEqual(0);
     // Few sessions, or folded ones, leave no gap.
     await screen.rerender(sidebarOf(3));
     expect(list().clientHeight).toBe(3 * 26);
     await userEvent.click(page.getByRole("button", { name: /^Sub-sessions of/u }));
     expect(list().clientHeight).toBe(2 * 26);
+  });
+
+  it("says that open sessions go on below, and brings the open one into sight", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1200, 700);
+    const shells = Array.from({ length: 20 }, (_, index) =>
+      session(`session-${index}`, { at: index }),
+    );
+    await using screen = await render(
+      <RegistryContext value={registryWith(shells)}>
+        <div className="flex h-dvh w-62.5 flex-col">
+          <HarnessAppSidebar />
+        </div>
+      </RegistryContext>,
+    );
+    const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
+    const inList = (id: string) => {
+      const row = list.querySelector(`[data-harness-sidebar-session="${id}"]`)!;
+      const [one, all] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
+      return one.top >= all.top - 1 && one.bottom <= all.bottom + 1;
+    };
+    const more = page.getByRole("button", { name: "More below" });
+    const ids = sessionRows(screen.container);
+    const [first, last] = [ids[0]!, ids.at(-1)!];
+    await expect.element(more).toBeVisible();
+    expect(inList(last)).toBe(false);
+    await act(() => screen.router!.navigate({ href: `/environment-test/${last}` }));
+    await vi.waitFor(() => expect(inList(last)).toBe(true));
+    await expect.element(more).not.toBeInTheDocument();
+    await act(() => screen.router!.navigate({ href: `/environment-test/${first}` }));
+    await vi.waitFor(() => expect(inList(first)).toBe(true));
+    await userEvent.click(more);
+    await vi.waitFor(() => expect(list.scrollTop).toBeGreaterThan(0));
   });
 
   it("has no session section without open sessions", async () => {

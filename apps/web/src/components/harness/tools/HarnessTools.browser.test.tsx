@@ -1,10 +1,13 @@
+import { RegistryContext } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ReactNode } from "react";
 
 import "~/index.css";
 
-import { render } from "../../../../test/render";
+import { act, render } from "../../../../test/render";
 import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { NewSessionScreen } from "../new-session/NewSessionScreen";
 import { NewTaskScreen } from "../new-session/NewTaskScreen";
@@ -33,18 +36,40 @@ describe("Resolver tool screens", () => {
 
     await userEvent.type(field, "fix the checkout{Enter}");
     await expect
-      .element(page.getByRole("alert").getByText("That is not a task code.", { exact: false }))
+      .element(page.getByRole("alert").getByText("That is not a task code, such as ABC-042."))
       .toBeVisible();
     expect(sessionPreview).not.toHaveBeenCalled();
 
     await userEvent.clear(field);
-    await userEvent.type(field, "kas-042{Enter}");
+    await userEvent.type(field, "opq-042{Enter}");
     await expect.element(page.getByRole("region", { name: "Session preview" })).toBeVisible();
-    expect(sessionPreview).toHaveBeenCalledWith("KAS-042");
+    expect(sessionPreview).toHaveBeenCalledWith("OPQ-042");
     expect(continueSession).not.toHaveBeenCalled();
 
     await userEvent.click(page.getByRole("button", { name: "Start", exact: true }));
-    await vi.waitFor(() => expect(continueSession).toHaveBeenCalledWith("KAS-042"));
+    await vi.waitFor(() => expect(continueSession).toHaveBeenCalledWith("OPQ-042"));
+  });
+
+  it("says why no chat can start on this computer, and offers no Start", async () => {
+    const cannotStart = "This computer has none of your Claude rules. Copy them first.";
+    const sessionPreview = async (code: string) => ({
+      ...(await mockHarnessSource.sessionPreview(code)),
+      cannotStart,
+    });
+    const runningSession = vi.fn((_code: string) => Promise.resolve<string | null>(null));
+    await using _screen = await render(
+      withSource({ sessionPreview, runningSession }, <NewSessionScreen initialCode="OPQ-042" />),
+    );
+    const enter = async () => userEvent.type(page.getByLabelText("Task code"), "{Enter}");
+    await enter();
+    await expect.element(page.getByText(cannotStart)).toBeVisible();
+    expect(page.getByRole("button", { name: "Start", exact: true }).query()).toBeNull();
+
+    // A chat the ticket has is still opened.
+    runningSession.mockResolvedValue("thread-open");
+    await enter();
+    await expect.element(page.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+    await expect.element(page.getByText(cannotStart)).not.toBeInTheDocument();
   });
 
   it("says it reads the projects and the plan, and counts neither before they are there", async () => {
@@ -57,12 +82,62 @@ describe("Resolver tool screens", () => {
     expect(screen.container.textContent).not.toMatch(/\d+ (not )?linked/u);
 
     answer.resolve();
-    await expect.element(page.getByText(/^[1-9]\d* linked/u)).toBeInTheDocument();
+    await expect.element(page.getByText(/^[1-9]\d* not linked$/u)).toBeInTheDocument();
     await expect.element(page.getByText("Reading projects…")).not.toBeInTheDocument();
-    expect(screen.container.textContent).not.toMatch(/none planned|No tasks planned/u);
+    expect(screen.container.textContent).not.toMatch(/planned today/u);
 
     plan.resolve();
-    await expect.element(page.getByText(/^(none|\d+) planned$/u).first()).toBeVisible();
+    await expect.element(page.getByText(/planned today$/u)).toBeVisible();
+  });
+
+  it("reads again once the connection stands, and says nothing while it is made", async () => {
+    const registry = AtomRegistry.make();
+    const connections = Atom.make({ connected: "", connecting: true });
+    const today = vi.fn(async (date: string) => {
+      if (registry.get(connections).connected === "") throw new Error("Mac A is not connected.");
+      return mockHarnessSource.today(date);
+    });
+    const list = page.getByRole("button", { name: /OPQ-042/u });
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        {withSource({ today, connectionsAtom: connections }, <NewSessionScreen />)}
+      </RegistryContext>,
+    );
+    await vi.waitFor(() => expect(today).toHaveBeenCalledTimes(1));
+    expect(page.getByText("Planned today").elements()).toHaveLength(0);
+    expect(page.getByRole("alert").elements()).toHaveLength(0);
+
+    // The first try did not work, and the next one takes its time.
+    await act(() => registry.set(connections, { connected: "", connecting: false }));
+    await expect.element(page.getByText("Mac A is not connected.")).toBeVisible();
+
+    await act(() => registry.set(connections, { connected: "a", connecting: false }));
+    await expect.element(list).toBeVisible();
+    expect(page.getByRole("alert").elements()).toHaveLength(0);
+
+    // What was read stays: another computer that comes or goes says nothing about it.
+    const reads = today.mock.calls.length;
+    await act(() => registry.set(connections, { connected: "a b", connecting: false }));
+    await act(() => registry.set(connections, { connected: "", connecting: false }));
+    expect(today).toHaveBeenCalledTimes(reads);
+    await expect.element(list).toBeVisible();
+  });
+
+  it("reads again when the connection came while the read was failing", async () => {
+    const registry = AtomRegistry.make();
+    const connections = Atom.make({ connected: "", connecting: true });
+    const first = Promise.withResolvers<never>();
+    const board = vi.fn(mockHarnessSource.board).mockImplementationOnce(() => first.promise);
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        {withSource({ board, connectionsAtom: connections }, <UnitsBoardScreen />)}
+      </RegistryContext>,
+    );
+    await act(() => registry.set(connections, { connected: "a", connecting: false }));
+    expect(board).toHaveBeenCalledTimes(1);
+    first.reject(new Error("Mac A is not connected."));
+    await vi.waitFor(() => expect(board).toHaveBeenCalledTimes(2));
+    expect(page.getByText("Mac A is not connected.").elements()).toHaveLength(0);
   });
 
   it("counts no projects when they could not be read", async () => {
@@ -81,7 +156,7 @@ describe("Resolver tool screens", () => {
     const dialog = page.getByRole("alertdialog");
     await expect
       .element(
-        dialog.getByText("2 sessions running in ~/Code/kasdar will be stopped.", { exact: false }),
+        dialog.getByText("2 sessions running in ~/Code/linden will be stopped.", { exact: false }),
       )
       .toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -105,17 +180,17 @@ describe("Resolver tool screens", () => {
     await userEvent.click(rowLinks.nth(0));
     const dialog = page.getByRole("alertdialog");
     await expect
-      .element(dialog.getByText("A new folder ~/Code/nordpresta is made for it."))
+      .element(dialog.getByText("A new folder ~/Code/moduleshop is made for it."))
       .toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect.element(dialog).not.toBeInTheDocument();
     expect(linkProject).not.toHaveBeenCalled();
 
     await userEvent.click(rowLinks.nth(1));
-    await expect.element(dialog.getByText("~/Code/webstrum", { exact: true })).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: /webstrum-site-2/u }));
+    await expect.element(dialog.getByText("~/Code/lakeside", { exact: true })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: /lakeside-site-2/u }));
     await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
-    await vi.waitFor(() => expect(linkProject).toHaveBeenCalledWith(3, "~/Code/webstrum-site-2"));
+    await vi.waitFor(() => expect(linkProject).toHaveBeenCalledWith(3, "~/Code/lakeside-site-2"));
     await expect.element(dialog).not.toBeInTheDocument();
   });
 
@@ -135,7 +210,7 @@ describe("Resolver tool screens", () => {
       return mockHarnessSource.projects();
     });
     await userEvent.click(dialog.getByRole("button", { name: "Link", exact: true }));
-    expect(linkProject).toHaveBeenCalledWith(12, "~/Code/nordpresta");
+    expect(linkProject).toHaveBeenCalledWith(12, "~/Code/moduleshop");
     await vi.waitFor(() => expect(projects.mock.calls.length).toBeGreaterThan(loads));
     // While the list reloads the dialog stays open with the reason, and after it too.
     await expect.element(dialog.getByText("That folder is not offered.")).toBeVisible();
@@ -167,13 +242,24 @@ describe("Resolver tool screens", () => {
     expect(linkProject).not.toHaveBeenCalled();
   });
 
+  it("goes on in the text itself once a client draft is edited", async () => {
+    await using _screen = await render(withSource({}, <ClientDraftsScreen />));
+    const card = page.getByRole("article", { name: "Draft for DEF-2497" });
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    const text = card.getByRole("textbox", { name: "Draft text" });
+    const before = (text.element() as HTMLTextAreaElement).value;
+    // Typed at once, without another click: also a space, which would press a button.
+    await userEvent.keyboard(" Thanks");
+    await expect.element(text).toHaveValue(`${before} Thanks`);
+  });
+
   it("posts a client draft only on Approve and post, with the owner's edit", async () => {
     const approveDraft = vi.fn(mockHarnessSource.approveDraft);
     const discardDraft = vi.fn(mockHarnessSource.discardDraft);
     await using _screen = await render(
       withSource({ approveDraft, discardDraft }, <ClientDraftsScreen />),
     );
-    const card = page.getByRole("article", { name: "Draft for BRC-2497" });
+    const card = page.getByRole("article", { name: "Draft for DEF-2497" });
     await expect.element(card).toBeVisible();
     expect(approveDraft).not.toHaveBeenCalled();
 
@@ -190,7 +276,7 @@ describe("Resolver tool screens", () => {
     expect(discardDraft).not.toHaveBeenCalled();
 
     // A draft whose last post Invoyer did not confirm says so before anything is clicked.
-    const unconfirmed = page.getByRole("article", { name: "Draft for GRD-008" });
+    const unconfirmed = page.getByRole("article", { name: "Draft for GHI-008" });
     await expect
       .element(
         unconfirmed.getByText("Invoyer did not confirm the last write. Check Invoyer first."),
@@ -220,38 +306,91 @@ describe("Resolver tool screens", () => {
     await vi.waitFor(() =>
       expect(scheduledApprove).toHaveBeenCalledWith({
         taskId: "s2",
-        code: "KAS-042",
+        code: "OPQ-042",
         seen: "9c41e0a2",
       }),
     );
   });
 
+  it("a scheduled task without a chat can't run: it says so, and leads to where that is changed", async () => {
+    await using screen = await render(withSource({}, <ScheduledScreen />));
+    const title = page.getByText("Monday report");
+    await expect.element(title).toBeVisible();
+    const row = title.element().closest("[data-scheduled-state]")!;
+    expect(row.textContent).toContain("Can't run");
+    expect(row.querySelector("[data-scheduled-next-run]")).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Show all" }).last());
+    await expect.element(page.getByText(/Let it run in an existing chat\.$/u)).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Change it in Settings" }))
+      .toHaveAttribute("href", "/settings/scheduled-tasks");
+    expect(screen.container.textContent).not.toContain("Approve and switch on");
+  });
+
   it("never makes a subtask under a parent the field no longer names", async () => {
     const createSubtask = vi.fn(mockHarnessSource.createSubtask);
     const ticket = async (code: string) => ({
-      ...(await mockHarnessSource.ticket("KAS-042")),
+      ...(await mockHarnessSource.ticket("OPQ-042")),
       code,
       title: `Parent ${code}`,
     });
     await using _screen = await render(withSource({ createSubtask, ticket }, <NewTaskScreen />));
     await userEvent.fill(page.getByLabelText("Title"), "Cart totals");
     const parent = page.getByLabelText("Parent task code (optional)");
-    await userEvent.fill(parent, "KAS-1");
+    await userEvent.fill(parent, "OPQ-1");
     await userEvent.tab();
-    await expect.element(page.getByText(/^Parent KAS-1 ·/)).toBeVisible();
+    await expect.element(page.getByText("Parent OPQ-1", { exact: true })).toBeVisible();
 
     // Enter sends the form before the field loses focus and the new code is looked up.
-    await userEvent.fill(parent, "KAS-2");
-    await expect.element(page.getByText(/^Parent KAS-1 ·/)).not.toBeInTheDocument();
+    await userEvent.fill(parent, "OPQ-2");
+    await expect.element(page.getByText("Parent OPQ-1", { exact: true })).not.toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Check the parent task code first.")).toBeVisible();
     expect(createSubtask).not.toHaveBeenCalled();
 
     await userEvent.tab();
-    await expect.element(page.getByText(/^Parent KAS-2 ·/)).toBeVisible();
+    await expect.element(page.getByText("Parent OPQ-2", { exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Create in Invoyer" }));
     await vi.waitFor(() => expect(createSubtask).toHaveBeenCalledOnce());
-    expect(createSubtask.mock.calls[0]![0]).toMatchObject({ parentCode: "KAS-2" });
+    expect(createSubtask.mock.calls[0]![0]).toMatchObject({ parentCode: "OPQ-2" });
+  });
+
+  it("empties the form once a task is there, and shows it with its Start; a doubtful one stays", async () => {
+    const outcomes = ["not_confirmed", "confirmed"] as const;
+    const createTask = vi.fn(async () => ({
+      outcome: outcomes[createTask.mock.calls.length - 1]!,
+      message: "",
+      code: createTask.mock.calls.length === 1 ? null : "OPQ-508",
+    }));
+    const invoyerProjects = async () => [{ id: 7, name: "Opal Queue" }];
+    await using _screen = await render(
+      withSource({ createTask, invoyerProjects }, <NewTaskScreen />),
+    );
+    const project = page.getByLabelText("Project");
+    await expect.element(project.getByRole("option", { name: "Opal Queue" })).toBeInTheDocument();
+    await userEvent.selectOptions(project, "Opal Queue");
+    const title = page.getByLabelText("Title");
+    const description = page.getByLabelText("Description");
+    await userEvent.fill(title, "Cart totals");
+    await userEvent.fill(description, "Line one");
+    const create = page.getByRole("button", { name: "Create in Invoyer" });
+    await userEvent.click(create);
+    await expect.element(page.getByText(/^Invoyer did not confirm the task/u)).toBeVisible();
+    await expect.element(title).toHaveValue("Cart totals");
+
+    await userEvent.click(create);
+    const made = page.getByRole("status");
+    await expect.element(made.getByRole("link", { name: "OPQ-508" })).toBeVisible();
+    await expect.element(made.getByText("Cart totals")).toBeVisible();
+    await expect.element(made.getByRole("button", { name: "Start OPQ-508" })).toBeVisible();
+    await expect.element(title).toHaveValue("");
+    await expect.element(description).toHaveValue("");
+    await expect.element(project).toHaveValue("7");
+    // A second press makes no second task.
+    await userEvent.click(create);
+    await expect.element(page.getByText("Create failed: title is required.")).toBeVisible();
+    expect(createTask).toHaveBeenCalledTimes(2);
+    await expect.element(made.getByText("Cart totals")).toBeVisible();
   });
 
   it("shows a unit's repository beside its branch on the board, and nothing without", async () => {
@@ -281,7 +420,7 @@ describe("Resolver tool screens", () => {
 
   it("groups archived sessions by task, and lists those without one after them", async () => {
     const groups = groupArchivedByTicket(await mockHarnessSource.archived());
-    expect(groups.map((group) => group.ticketCode)).toEqual(["BRC-2497", "NORD-118"]);
+    expect(groups.map((group) => group.ticketCode)).toEqual(["DEF-2497", "WXYZ-118"]);
 
     const unarchive = vi.fn(async () => {});
     await using screen = await render(withSource({ unarchive }, <ArchivedScreen />));
@@ -291,10 +430,9 @@ describe("Resolver tool screens", () => {
       [...screen.container.querySelectorAll("section")].map((group) =>
         group.getAttribute("aria-label"),
       ),
-    ).toEqual(["BRC-2497", "NORD-118", "No ticket", "Old Harness"]);
+    ).toEqual(["DEF-2497", "WXYZ-118", "No ticket", "Old Harness"]);
     // They share no task, so one click must not bring all of them back.
     expect(section.getByRole("button", { name: "Unarchive task" }).elements()).toHaveLength(0);
-    await expect.element(page.getByText("2 tasks · 4 sessions")).toBeVisible();
 
     await userEvent.click(section.getByRole("button", { name: "Unarchive" }));
     expect(unarchive).toHaveBeenCalledExactlyOnceWith(["a4"]);
@@ -304,7 +442,7 @@ describe("Resolver tool screens", () => {
     const archived = async () =>
       (await mockHarnessSource.archived()).filter((thread) => thread.ticketCode !== null);
     await using screen = await render(withSource({ archived }, <ArchivedScreen />));
-    await expect.element(page.getByText("2 tasks · 3 sessions")).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "DEF-2497" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("No ticket");
   });
 
@@ -323,7 +461,6 @@ describe("Resolver tool screens", () => {
     await expect.element(section.getByText("Chat 59", { exact: true })).toBeVisible();
     const rows = () => section.getByRole("button", { name: "Unarchive" }).elements();
     expect(rows()).toHaveLength(50);
-    await expect.element(section.getByText("60 sessions")).toBeVisible();
     expect(section.getByText("Chat 9", { exact: true }).elements()).toHaveLength(0);
 
     await userEvent.click(section.getByRole("button", { name: "Show more" }));
@@ -372,15 +509,15 @@ describe("Resolver tool screens", () => {
       .not.toBeInTheDocument();
   });
 
-  it("says when nothing came from old Harness", async () => {
+  it("has no part for old Harness when nothing came from it", async () => {
     await using _screen = await render(
       withSource(
         { oldHarnessArchive: async () => ({ sessions: [], nextCursor: null, total: 0 }) },
         <ArchivedScreen />,
       ),
     );
-    const section = page.getByRole("region", { name: "Old Harness" });
-    await expect.element(section.getByText("Nothing was imported from old Harness.")).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "No ticket" })).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Old Harness" })).not.toBeInTheDocument();
   });
 
   it("starts and stops commands only on click, and says when Mailpit is down", async () => {

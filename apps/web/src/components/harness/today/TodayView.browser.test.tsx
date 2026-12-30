@@ -1,3 +1,5 @@
+import type { ChatAtStep } from "@t3tools/client-runtime/harness/next-steps";
+import type { TodaySession } from "@t3tools/client-runtime/harness/ticket-groups";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
@@ -11,8 +13,6 @@ import { makeThreadFixture } from "~/test-fixtures";
 
 import { chatStep } from "../../../../test/chatSteps";
 import { render } from "../../../../test/render";
-import type { ChatAtStep } from "../steps/nextSteps";
-import type { TodaySession } from "./todayModel";
 import { TodayView, type TodayViewProps } from "./TodayView";
 
 const environmentId = "env-1" as EnvironmentId;
@@ -25,16 +25,16 @@ const chat = (id: string, code: string, step: HarnessNextStep): ChatAtStep => ({
   chat: chatStep(id, step),
 });
 const CHATS = [
-  chat("t-1", "KAS-042", { kind: "request", request: "questions", questions: 2, signoff: null }),
-  chat("t-2", "NORD-121", { kind: "stage", stage: 4, stageLabel: null, failed: false, note: null }),
+  chat("t-1", "OPQ-042", { kind: "request", request: "questions", questions: 2, signoff: null }),
+  chat("t-2", "WXYZ-121", { kind: "stage", stage: 4, stageLabel: null, failed: false, note: null }),
 ];
 
 const SESSIONS: ReadonlyArray<TodaySession> = [
   {
     environmentId,
     threadId: "t-3" as ThreadId,
-    title: "AKM-001 U3 · Rows",
-    branch: "akm-001-1-u3-rows",
+    title: "ABC-001 U3 · Rows",
+    branch: "abc-001-1-u3-rows",
     activeAt: "2026-12-14T09:41:00.000Z",
     step: { kind: "working", plan: { step: 2, of: 4, name: "Rows" } },
   },
@@ -56,11 +56,11 @@ function ticket(code: string, stage: number, overrides: Partial<TicketSummary> =
 }
 
 const TICKETS = [
-  ticket("NORD-121", 4),
-  ticket("AKM-001", 6, { authorizationConfirmed: true }),
+  ticket("WXYZ-121", 4),
+  ticket("ABC-001", 6, { authorizationConfirmed: true }),
   ticket("INVOYER-021", 8, { authorizationConfirmed: true }),
-  ticket("KAS-042", 13),
-  ticket("BRC-2497", 12, { finished: true }),
+  ticket("OPQ-042", 13),
+  ticket("DEF-2497", 12, { finished: true }),
 ];
 
 function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
@@ -70,7 +70,7 @@ function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
     chats: CHATS,
     steps: new Map([
       ...CHATS.map(({ chat: at, shell }) => [shell.issues![0]!.key, at] as const),
-      ["AKM-001", chatStep("t-3", SESSIONS[0]!.step!)] as const,
+      ["ABC-001", chatStep("t-3", SESSIONS[0]!.step!)] as const,
     ]),
     sessions: SESSIONS,
     tickets: TICKETS,
@@ -84,7 +84,7 @@ const state = (container: HTMLElement) =>
   container.querySelector<HTMLElement>("[data-harness-today-state]")?.dataset.harnessTodayState;
 
 describe("Today", () => {
-  it("switches between waiting, all clear and broke", async () => {
+  it("switches between waiting, clear and broke", async () => {
     await using screen = await render(<TodayView {...props()} />);
     await expect.element(page.getByText("2 chats wait on you")).toBeVisible();
     expect(state(screen.container)).toBe("waiting");
@@ -95,7 +95,7 @@ describe("Today", () => {
     ).toEqual([
       "You: continue the brainstorm",
       "Working · step 2 of 4",
-      "No chat yet",
+      "",
       "You: answer 2 questions",
     ]);
     expect(screen.container.querySelectorAll("[data-harness-waits] a")).toHaveLength(2);
@@ -104,22 +104,21 @@ describe("Today", () => {
         (group) => group.dataset.harnessPart,
       ),
     ).toEqual(["brainstorm", "coding", "testing", "blocked"]);
-    expect(screen.container.textContent).not.toContain("BRC-2497");
+    expect(screen.container.textContent).not.toContain("DEF-2497");
     expect(
       [...screen.container.querySelectorAll("[data-harness-part] a")].map((row) =>
         row.getAttribute("href"),
       ),
     ).toEqual([
-      "/tickets/NORD-121",
-      "/tickets/AKM-001",
+      "/tickets/WXYZ-121",
+      "/tickets/ABC-001",
       "/tickets/INVOYER-021",
-      "/tickets/KAS-042",
+      "/tickets/OPQ-042",
     ]);
 
     await screen.rerender(<TodayView {...props({ chats: [] })} />);
     await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
     expect(state(screen.container)).toBe("clear");
-    expect(screen.container.querySelector("[data-harness-all-clear]")).not.toBeNull();
     expect(screen.container.querySelector("[data-harness-waits]")).toBeNull();
 
     await screen.rerender(
@@ -133,10 +132,38 @@ describe("Today", () => {
     expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(4);
   });
 
+  it("shows a project's name with some letters of it, or not at all, whatever the title leaves", async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await using _size = {
+      [Symbol.asyncDispose]: () => page.viewport(before.width, before.height),
+    };
+    const project = { id: 1, name: "Abacus Shop" };
+    // Stage 6 without a confirmation: "no coding start" stands between the two.
+    const tickets = Array.from({ length: 60 }, (_, index) =>
+      ticket(`ABC-${100 + index}`, 6, {
+        title: "Smoked sausages get their own shelf ".repeat(4).slice(0, 20 + index * 2),
+        authorizationConfirmed: false,
+        project,
+      }),
+    );
+    for (const width of [1440, 1100]) {
+      await page.viewport(width, 900);
+      await using screen = await render(<TodayView {...props({ tickets })} />);
+      await expect.element(page.getByText("ABC-100", { exact: true })).toBeVisible();
+      const names = [
+        ...screen.container.querySelectorAll<HTMLElement>("[data-harness-ticket-project]"),
+      ];
+      expect(names).toHaveLength(60);
+      const shown = names.filter((name) => name.offsetWidth > 0);
+      expect(shown.length).toBeGreaterThan(0);
+      for (const { clientWidth } of shown) expect(clientWidth).toBeGreaterThanOrEqual(40);
+    }
+  });
+
   it("marks only the tickets that are not on the day's plan", async () => {
     const tickets = [
-      ticket("NORD-121", 4),
-      ticket("INVR-595", 6, { authorizationConfirmed: true, planned: false }),
+      ticket("WXYZ-121", 4),
+      ticket("JKLM-595", 6, { authorizationConfirmed: true, planned: false }),
     ];
     await using screen = await render(<TodayView {...props({ tickets })} />);
     await expect.element(page.getByText("Not planned today")).toBeVisible();
@@ -144,7 +171,7 @@ describe("Today", () => {
       [...screen.container.querySelectorAll("[data-harness-unplanned]")].map((mark) =>
         mark.closest("a")?.getAttribute("href"),
       ),
-    ).toEqual(["/tickets/INVR-595"]);
+    ).toEqual(["/tickets/JKLM-595"]);
   });
 
   it("routes stages 5–8 by the handoff's coding-start confirmation", async () => {

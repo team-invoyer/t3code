@@ -38,6 +38,10 @@ const clip = (text: string, chars = NOTE_CHARS) => {
   return all.length <= chars ? all.join("") : `${all.slice(0, chars - 1).join("")}…`;
 };
 
+/** The first line that says something, as long as a row can show; null without one. */
+export const firstLine = (text: string | null | undefined): string | null =>
+  clip(text?.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "") || null;
+
 const plainLine = (line: string) =>
   line
     .replace(/[*_`]/gu, "")
@@ -99,17 +103,17 @@ export function column(input: {
   readonly merged: boolean;
 }): { readonly column: Column; readonly note: string } {
   const report = input.report?.trim() || null;
-  const firstLine = report?.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "";
   if (input.merged) return { column: "merged", note: "merged into the coordinator's branch" };
   if (input.queued) return { column: "working", note: "queued: another unit works in this folder" };
   if (input.working || input.end === null) {
-    return { column: "working", note: report === null ? "working" : clip(firstLine) };
+    return { column: "working", note: firstLine(report) ?? "working" };
   }
   if (input.end === "interrupted") {
     return { column: "parked", note: "its process ended in the middle of a turn" };
   }
   const parked = parkedQuestions(report);
   if (parked.length > 0) return { column: "parked", note: clip(`Parked: ${parked.join("; ")}`) };
-  if (report === null) return { column: "parked", note: `${input.end} without a report` };
-  return { column: "done", note: clip(firstLine) };
+  const note = firstLine(report);
+  if (note === null) return { column: "parked", note: `${input.end} without a report` };
+  return { column: "done", note };
 }

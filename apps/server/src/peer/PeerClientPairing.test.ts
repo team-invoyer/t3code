@@ -1,18 +1,19 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthAccessWriteScope,
-  type AuthEnvironmentScope,
-  type AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRelayConfigureScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
-  type ExecutionEnvironmentDescriptor,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+  mcpClientScopes,
+  type AuthEnvironmentScope,
+  type AuthMcpClientAccess,
+} from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -23,10 +24,11 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
-import { Toolkit } from "effect/ai";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -156,6 +158,27 @@ it.effect(
         expect(late._tag).toBe("ServerAuthInvalidCredentialError");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("under Resolver a link hands out no more than it holds itself", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox().pipe(Effect.provide(HarnessSessionRule.layer));
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "full-access");
+      const phone = yield* a.client(AuthStandardClientScopes);
+
+      const result = yield* a.pairing.request({ environmentId: box.environmentId }, phone);
+      if (result.type !== "credential") return yield* Effect.die(result);
+      const { scope } = yield* b.auth.exchangeBootstrapCredentialForAccessToken(
+        result.credential,
+        undefined,
+        metadata,
+      );
+      // Neither the owner's right nor a terminal, which would give it.
+      expect(new Set(scope.split(" "))).toEqual(new Set(mcpClientScopes("full-access")));
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect.each(["auto"] as const)(

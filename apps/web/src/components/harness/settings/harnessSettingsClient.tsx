@@ -7,16 +7,14 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import { createContext, useContext, type ReactNode } from "react";
 
-import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
-import {
-  useEnvironmentProvidersIgnoringCheckedAt,
-  usePrimaryEnvironmentId,
-} from "~/state/environments";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 import { issueTrackerEnvironment } from "~/state/issueTrackers";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { HarnessDataState } from "../accounts/harnessAccountsClient";
+import { useChosenComputerId } from "../computers";
 import { refreshProjects } from "../HarnessDataProviders";
 import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import { refreshWaitingItems } from "../waiting/harnessWaitingData";
@@ -130,8 +128,11 @@ const CLAUDE_INSTANCE = defaultInstanceIdForDriver(ProviderDriverKind.make("clau
 /** The server's own default model setting, offered with the models its Claude instance lists. */
 function ClaudeModelProvider(props: { environmentId: EnvironmentId; children: ReactNode }) {
   const outer = useHarnessSettingsClient();
-  const selection = usePrimarySettings((settings) => settings.defaultModelSelection);
-  const updateSettings = useUpdatePrimarySettings();
+  const selection = useEnvironmentSettings(
+    props.environmentId,
+    (settings) => settings.defaultModelSelection,
+  );
+  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(props.environmentId);
   const claude = providers?.find((provider) => provider.instanceId === CLAUDE_INSTANCE);
   const claudeModel: HarnessDataState<ClaudeModelChoice> =
@@ -157,7 +158,7 @@ function ClaudeModelProvider(props: { environmentId: EnvironmentId; children: Re
 
 /** Invoyer rides on the issue-tracker RPCs that already exist; the rest waits for wiring. */
 export function HarnessSettingsLiveProvider({ children }: { readonly children: ReactNode }) {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useChosenComputerId();
   return environmentId === null ? (
     children
   ) : (

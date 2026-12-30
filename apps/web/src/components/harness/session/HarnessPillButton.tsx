@@ -7,6 +7,9 @@ const TONES = {
   success: "bg-success text-card",
   destructive: "bg-destructive text-card",
   outline: "border border-input bg-card text-label-primary",
+  /** An answer that can wait, beside a screen's one filled button. */
+  quiet: "bg-accent-subtle font-semibold text-accent-text",
+  ghost: "text-label-secondary hover:text-label-primary",
 } as const;
 
 /** Paper's 24px pill button (radius 12, 12px medium text). */

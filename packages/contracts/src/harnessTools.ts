@@ -12,7 +12,7 @@ import { TicketProject, TicketWriteResult } from "./tickets.ts";
 
 const TASK_CODE = /^[A-Z]+-\d+(?:-\d+)?$/;
 
-/** Trimmed and upper-cased, or null when it is not an Invoyer task code such as KAS-042-8. */
+/** Trimmed and upper-cased, or null when it is not an Invoyer task code such as ABC-042-8. */
 export function harnessTaskCode(raw: string): string | null {
   const code = raw.trim().toUpperCase();
   return TASK_CODE.test(code) ? code : null;
@@ -143,6 +143,8 @@ export const HarnessSessionPreview = Schema.Struct({
   blockedReason: Schema.NullOr(Schema.String),
   project: Schema.NullOr(TicketProject),
   folder: Schema.NullOr(Schema.String),
+  /** Why no chat can start on this computer, whatever the ticket. */
+  cannotStart: Schema.optional(Schema.String),
 });
 export type HarnessSessionPreview = typeof HarnessSessionPreview.Type;
 
@@ -202,6 +204,8 @@ export const HarnessBoardUnit = Schema.Struct({
   repository: Schema.optionalKey(Schema.NullOr(Schema.String)),
   column: HarnessUnitColumn,
   note: Schema.String,
+  /** Its own chat, known once it has ended for the first time. */
+  threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type HarnessBoardUnit = typeof HarnessBoardUnit.Type;
 
@@ -239,6 +243,8 @@ export const HarnessScheduledRow = Schema.Struct({
   seen: Schema.NullOr(Schema.String),
   nextRunAt: Schema.NullOr(Schema.String),
   lastRunError: Schema.NullOr(Schema.String),
+  /** Why it runs in no case, whatever the owner approved, and what works instead. */
+  cannotRun: Schema.optionalKey(Schema.String),
 });
 export type HarnessScheduledRow = typeof HarnessScheduledRow.Type;
 
@@ -250,6 +256,8 @@ export const HarnessClientDraft = Schema.Struct({
   id: Schema.String,
   ticketCode: Schema.String,
   threadId: Schema.String,
+  /** The chat's title. */
+  chat: Schema.optionalKey(Schema.String),
   label: Schema.String,
   text: Schema.String,
   createdAt: Schema.String,

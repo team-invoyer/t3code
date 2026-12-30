@@ -1,9 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import type { HarnessPushSettings, QuitConfirmationMode } from "@t3tools/contracts/settings";
+import type { HarnessPushSettings, ServerSettings } from "@t3tools/contracts/settings";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { use, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -21,16 +22,25 @@ import {
   getClientSettings,
   updateClientSettings,
   usePrimarySettings,
-  useUpdatePrimarySettings,
+  useUpdateEnvironmentSettings,
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { hasMcpFailuresAtom } from "~/state/presentation";
+import { serverEnvironment } from "~/state/server";
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
 
-import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
+import { type HarnessDataState } from "../accounts/harnessAccountsClient";
 import { HarnessPage } from "../accounts/HarnessParts";
+import {
+  useChosenComputerId,
+  useComputerLabel,
+  useComputers,
+  useOtherComputer,
+  useSeveralComputers,
+} from "../computers";
+import { chooseLiveComputer, shareLiveComputer, useLiveComputer } from "../live/liveComputer";
 import { HarnessDot } from "../shell/HarnessSidebar";
 import { useHarnessSettingsClient, type ClaudeModelChoice } from "./harnessSettingsClient";
 
@@ -41,6 +51,7 @@ const SECTIONS = [
   "onepassword",
   "notifications",
   "phone",
+  "live",
   "appearance",
 ] as const;
 type SectionId = (typeof SECTIONS)[number];
@@ -50,17 +61,11 @@ const sectionAnchor = (id: SectionId) => `harness-settings-${id}`;
 function Section(props: {
   readonly id: SectionId;
   readonly title: string;
-  readonly note?: string;
   readonly children: ReactNode;
 }) {
   return (
     <section id={sectionAnchor(props.id)} className="flex scroll-mt-5 flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <h2 className="shrink-0 text-harness-nav font-semibold text-label-primary">
-          {props.title}
-        </h2>
-        {props.note ? <p className="text-label-secondary">{props.note}</p> : null}
-      </div>
+      <h2 className="text-harness-nav font-semibold text-label-primary">{props.title}</h2>
       <div className="flex flex-col rounded-harness-card border border-border px-3 [&>*:last-child]:border-b-0">
         {props.children}
       </div>
@@ -82,12 +87,33 @@ function Row(props: {
         props.wraps && "flex-wrap justify-end",
       )}
     >
-      <div className={cn("flex min-w-0 grow items-center gap-2", props.wraps && "basis-64")}>
+      <div
+        className={cn(
+          "flex min-w-0 grow flex-wrap items-center gap-x-2",
+          props.wraps && "basis-64",
+        )}
+      >
         <p className="shrink-0 text-harness-nav font-medium text-label-primary">{props.label}</p>
-        {props.note ? <p className="min-w-0 truncate text-label-secondary">{props.note}</p> : null}
+        {props.note ? <p className="min-w-0 text-label-secondary">{props.note}</p> : null}
       </div>
       {props.children}
     </div>
+  );
+}
+
+/** The way to a page the row's label names already. */
+function PageLink(props: {
+  readonly to: "/accounts" | "/settings/tools" | "/settings/connections";
+  readonly label: string;
+}) {
+  return (
+    <Link
+      to={props.to}
+      aria-label={props.label}
+      className="shrink-0 text-accent-text hover:underline"
+    >
+      <T>Open →</T>
+    </Link>
   );
 }
 
@@ -226,42 +252,21 @@ function ClaudeModelSelect(props: {
 function ClaudeSection() {
   const gt = useGT();
   const client = useHarnessSettingsClient();
-  const accounts = useHarnessAccountsClient().accounts;
   const mcpFailed = useAtomValue(hasMcpFailuresAtom);
-  const names =
-    accounts.kind === "ready" ? accounts.value.accounts.map((account) => account.label) : [];
   return (
-    <Section
-      id="claude"
-      title={gt`Claude`}
-      note={gt`Every session runs on Claude Code. No other provider is offered here.`}
-    >
-      <Row
-        label={gt`Accounts`}
-        note={
-          names.length > 0
-            ? gt`${{ names: names.join(", ") }}. A session moves to another account when its 5 h window runs out.`
-            : gt`A session moves to another account when its 5 h window runs out.`
-        }
-      >
-        <Link to="/accounts" className="shrink-0 text-accent-text hover:underline">
-          <T>Accounts & usage →</T>
-        </Link>
+    <Section id="claude" title={gt`Claude`}>
+      <Row label={gt`Accounts`}>
+        <PageLink to="/accounts" label={gt`Accounts & usage`} />
       </Row>
-      <Row label={gt`Session model`} note={gt`Ticket sessions and night runs start on this model.`}>
+      <Row label={gt`Session model`}>
         <NotServed state={client.claudeModel}>
           {(choice) => <ClaudeModelSelect choice={choice} onChange={client.setClaudeModel} />}
         </NotServed>
       </Row>
-      <Row
-        label={gt`MCP servers`}
-        note={gt`See which MCP servers failed, and turn off or remove one.`}
-      >
+      <Row label={gt`MCP servers`}>
         <span className="flex shrink-0 items-center gap-2" data-harness-mcp-servers="">
           {mcpFailed ? <HarnessDot tone="warning" /> : null}
-          <Link to="/settings/tools" className="text-accent-text hover:underline">
-            <T>MCP servers →</T>
-          </Link>
+          <PageLink to="/settings/tools" label={gt`MCP servers`} />
         </span>
       </Row>
     </Section>
@@ -273,12 +278,8 @@ function InvoyerSection() {
   const client = useHarnessSettingsClient();
   const [replacing, setReplacing] = useState(false);
   return (
-    <Section
-      id="invoyer"
-      title={gt`Invoyer`}
-      note={gt`Tickets, stages, flowcharts and time entries come from invoyer.cloud.`}
-    >
-      <Row label={gt`API token`} note={gt`Kept in this Mac's Keychain. It is not shown again.`}>
+    <Section id="invoyer" title={gt`Invoyer`}>
+      <Row label={gt`API token`}>
         <NotServed state={client.invoyer}>
           {(invoyer) => (
             <>
@@ -313,14 +314,6 @@ function InvoyerSection() {
           }
         </NotServed>
       </Row>
-      <Row
-        label={gt`Writes to Invoyer`}
-        note={gt`Comments, stages, flowcharts and time entries wait for your click. This cannot be switched off.`}
-      >
-        <span className="shrink-0 text-label-secondary">
-          <T>Always ask</T>
-        </span>
-      </Row>
     </Section>
   );
 }
@@ -340,15 +333,8 @@ function ProjectsSection() {
     }
   };
   return (
-    <Section
-      id="projects"
-      title={gt`Projects`}
-      note={gt`Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.`}
-    >
-      <Row
-        label={gt`Projects root folder`}
-        note={gt`New project folders are created here. Changing it does not move existing folders.`}
-      >
+    <Section id="projects" title={gt`Projects`}>
+      <Row label={gt`Projects root folder`} note={gt`Doesn't move existing folders.`}>
         <NotServed state={client.projectsRoot}>
           {(root) =>
             editing === null ? (
@@ -388,36 +374,48 @@ function ProjectsSection() {
           {error}
         </p>
       ) : null}
-      <Row
-        label={gt`Folder names`}
-        note={gt`The Invoyer project name in lowercase kebab-case. A taken name gets -2, -3.`}
-      >
-        <span className="shrink-0 text-label-secondary">
-          <T>Garden booking → garden-booking</T>
-        </span>
-      </Row>
     </Section>
   );
+}
+
+const NOT_KNOWN = Atom.make((): ServerSettings | null => null);
+
+/** A setting that each computer keeps for itself; null until the shown one told it. */
+function useServerSetting<T>(select: (settings: ServerSettings) => T): T | null {
+  const other = useOtherComputer();
+  const here = usePrimarySettings(select);
+  const there = useAtomValue(
+    other === null ? NOT_KNOWN : serverEnvironment.settingsValueAtom(other.environmentId),
+  );
+  if (other === null) return here;
+  return there === null ? null : select(there);
 }
 
 /** A server setting shown as text, edited in place. */
 function TextSettingRow(props: {
   readonly label: string;
-  readonly note: string;
-  readonly value: string;
+  readonly note?: string;
+  /** Null while it is not known: it can't be changed then. */
+  readonly value: string | null;
   readonly placeholder: string;
   readonly onSave: (value: string) => void;
 }) {
   const gt = useGT();
+  const { value } = props;
   const [editing, setEditing] = useState<string | null>(null);
   return (
     <Row label={props.label} note={props.note}>
       {editing === null ? (
         <>
           <span className="font-mono text-label-secondary">
-            {props.value === "" ? gt`not set` : props.value}
+            {value === null ? "…" : value === "" ? gt`not set` : value}
           </span>
-          <Button size="xs-pill" variant="secondary" onClick={() => setEditing(props.value)}>
+          <Button
+            size="xs-pill"
+            variant="secondary"
+            disabled={value === null}
+            onClick={() => setEditing(value)}
+          >
             <T>Change…</T>
           </Button>
         </>
@@ -457,19 +455,12 @@ function OnePasswordSection() {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const client = useHarnessSettingsClient();
   const [error, setError] = useState<string | null>(null);
-  const opPath = usePrimarySettings((settings) => settings.harnessOpPath);
-  const vaultId = usePrimarySettings((settings) => settings.harnessVaultId);
-  const updateSettings = useUpdatePrimarySettings();
+  const opPath = useServerSetting((settings) => settings.harnessOpPath);
+  const vaultId = useServerSetting((settings) => settings.harnessVaultId);
+  const updateSettings = useUpdateEnvironmentSettings(useChosenComputerId());
   return (
-    <Section
-      id="onepassword"
-      title={gt`1Password`}
-      note={gt`Test sign-ins are filled from 1Password after Touch ID. Values never reach Claude.`}
-    >
-      <Row
-        label={gt`Vault access`}
-        note={gt`Unlocked for a day after Touch ID, kept in memory only.`}
-      >
+    <Section id="onepassword" title={gt`1Password`}>
+      <Row label={gt`Vault access`}>
         <NotServed state={client.credentials}>
           {(status) =>
             status.unlockedUntil === null ? (
@@ -508,14 +499,13 @@ function OnePasswordSection() {
       </Row>
       <TextSettingRow
         label={gt`1Password CLI`}
-        note={gt`Full path to op.`}
         value={opPath}
         placeholder="/opt/homebrew/bin/op"
         onSave={(value) => updateSettings({ harnessOpPath: value })}
       />
       <TextSettingRow
         label={gt`Vault id`}
-        note={gt`The Harness vault's id from op vault list.`}
+        note={gt`From op vault list.`}
         value={vaultId}
         placeholder={gt`26 lowercase letters and digits`}
         onSave={(value) => updateSettings({ harnessVaultId: value })}
@@ -578,16 +568,8 @@ function NotificationsSection() {
     else save({ notify: on });
   };
   return (
-    <Section
-      id="notifications"
-      title={gt`Notifications`}
-      note={gt`One push per wait, never one per question.`}
-    >
-      <Row
-        label={gt`Push when something waits on you`}
-        note={gt`Parked question batches, testing steps, PR review, merge and deploy OKs.`}
-        wraps={canAllow}
-      >
+    <Section id="notifications" title={gt`Notifications`}>
+      <Row label={gt`Push when something waits on you`} wraps={canAllow}>
         {canAllow ? (
           <Button size="xs-pill" variant="secondary" disabled={asking} onClick={() => void ask()}>
             <T>Allow notifications</T>
@@ -601,7 +583,7 @@ function NotificationsSection() {
           />
         )}
       </Row>
-      <Row label={gt`Sound`} note={gt`Play a sound with each push on this Mac.`}>
+      <Row label={gt`Sound`}>
         <Switch
           aria-label={gt`Sound`}
           checked={hasNotificationSound(mode)}
@@ -617,7 +599,7 @@ function NotificationsSection() {
       ) : null}
       {permission === "unsupported" ? (
         <p className="py-2 text-label-secondary">
-          {gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`}
+          {gt`Notifications need HTTPS or the desktop app.`}
         </p>
       ) : null}
     </Section>
@@ -629,57 +611,47 @@ type PushField = keyof HarnessPushSettings;
 /** APNs and FCM for this host's phone alerts: ids and key-file paths, never the keys. */
 function PhoneAlertsSection() {
   const gt = useGT();
-  const push = usePrimarySettings((settings) => settings.harnessPush);
-  const updateSettings = useUpdatePrimarySettings();
+  const push = useServerSetting((settings) => settings.harnessPush);
+  const updateSettings = useUpdateEnvironmentSettings(useChosenComputerId());
   // The server takes the group whole, so one field's save sends the other four as they are.
-  const save = (field: PushField) => (value: string) =>
-    updateSettings({ harnessPush: { ...push, [field]: value } });
+  const save = (field: PushField) => (value: string) => {
+    if (push !== null) updateSettings({ harnessPush: { ...push, [field]: value } });
+  };
   return (
-    <Section
-      id="phone"
-      title={gt`Phone alerts`}
-      note={gt`This Mac sends alerts to your phones itself. Empty fields fall back to the HARNESS_APNS_* and HARNESS_FCM_* environment.`}
-    >
-      <Row
-        label={gt`Phones and computers`}
-        note={gt`Pair a phone or another computer with this Mac, and see what is connected.`}
-      >
-        <Link to="/settings/connections" className="shrink-0 text-accent-text hover:underline">
-          <T>Environments →</T>
-        </Link>
+    <Section id="phone" title={gt`Phone alerts`}>
+      <Row label={gt`Phones and computers`}>
+        <PageLink to="/settings/connections" label={gt`Phones and computers`} />
       </Row>
       <TextSettingRow
         label={gt`APNs key id`}
-        note={gt`The 10-character id of the APNs key.`}
-        value={push.apnsKeyId}
+        value={push && push.apnsKeyId}
         placeholder="ABC123DEFG"
         onSave={save("apnsKeyId")}
       />
       <TextSettingRow
         label={gt`Apple team id`}
         note={gt`From Membership details on developer.apple.com.`}
-        value={push.apnsTeamId}
+        value={push && push.apnsTeamId}
         placeholder="TEAM123456"
         onSave={save("apnsTeamId")}
       />
       <TextSettingRow
         label={gt`iOS bundle id`}
-        note={gt`The Resolver app's bundle id.`}
-        value={push.apnsBundleId}
-        placeholder="com.example.harness"
+        note={gt`Leave empty for the Resolver app.`}
+        value={push && push.apnsBundleId}
+        placeholder="com.invoyer.harness"
         onSave={save("apnsBundleId")}
       />
       <TextSettingRow
         label={gt`APNs key file`}
-        note={gt`Full path to the AuthKey .p8 file.`}
-        value={push.apnsKeyPath}
+        note={gt`Keep it in ~/.harness/keys: agents can't read that folder.`}
+        value={push && push.apnsKeyPath}
         placeholder="/Users/you/.harness/keys/AuthKey_ABC123DEFG.p8"
         onSave={save("apnsKeyPath")}
       />
       <TextSettingRow
         label={gt`FCM service account`}
-        note={gt`Full path to the Firebase service-account JSON file.`}
-        value={push.fcmServiceAccountPath}
+        value={push && push.fcmServiceAccountPath}
         placeholder="/Users/you/.harness/keys/firebase-service-account.json"
         onSave={save("fcmServiceAccountPath")}
       />
@@ -687,17 +659,96 @@ function PhoneAlertsSection() {
   );
 }
 
+const OWN_COMPUTER = "own";
+
+/** The same for every computer, whichever one the page shows. */
+function LiveWorkSection() {
+  const gt = useGT();
+  const registry = use(RegistryContext);
+  const computers = useComputers();
+  const labelOf = useComputerLabel();
+  const { chosen, differs, later } = useLiveComputer();
+  const [saving, setSaving] = useState(false);
+  const known = computers.find(({ environmentId }) => environmentId === chosen?.environmentId);
+  // The chosen one stays in the list while it is off, or no longer known here.
+  const choices = computers.filter((computer) => computer.connected || computer === known);
+  const label = (value: string) => {
+    if (value === OWN_COMPUTER) return gt`The ticket's own computer`;
+    const computer = computers.find(({ environmentId }) => environmentId === value);
+    return computer === undefined ? (chosen?.name ?? value) : labelOf(computer);
+  };
+  const choose = (value: string) => {
+    const computer = computers.find(({ environmentId }) => environmentId === value);
+    if (value !== OWN_COMPUTER && computer === undefined) return;
+    setSaving(true);
+    void chooseLiveComputer(
+      registry,
+      computer === undefined
+        ? null
+        : { environmentId: computer.environmentId, name: computer.name },
+    ).then(() => setSaving(false));
+  };
+  return (
+    <Section id="live" title={gt`Live work`}>
+      <Row label={gt`Live work runs on`} note={gt`Resolver has to run there.`} wraps>
+        <Select
+          value={chosen?.environmentId ?? OWN_COMPUTER}
+          onValueChange={(value) => {
+            if (typeof value === "string") choose(value);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-56"
+            aria-label={gt`Live work runs on`}
+            disabled={saving || chosen === undefined}
+          >
+            <SelectValue>{(value: string) => label(value)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {[
+              OWN_COMPUTER,
+              ...choices.map(({ environmentId }) => environmentId),
+              ...(chosen && known === undefined ? [chosen.environmentId] : []),
+            ].map((value) => (
+              <SelectItem key={value} hideIndicator value={value}>
+                {label(value)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Row>
+      {later.length === 0 ? null : (
+        <p className="border-b border-border py-2 text-warning">
+          {gt`Not connected: ${{ computers: later.map(({ name }) => name).join(", ") }}. This is saved there at the next connection.`}
+        </p>
+      )}
+      {differs.map(({ environmentId, name }) => (
+        <div
+          key={environmentId}
+          className="flex min-h-10 items-center gap-3 border-b border-border py-1.5"
+        >
+          <p className="min-w-0 grow text-warning">
+            {gt`${{ computer: name }} still has another choice.`}
+          </p>
+          <Button
+            size="xs-pill"
+            variant="secondary"
+            onClick={() => shareLiveComputer(registry, environmentId)}
+          >
+            <T>Save there too</T>
+          </Button>
+        </div>
+      ))}
+    </Section>
+  );
+}
+
 function QuitShortcutRow() {
   const gt = useGT();
   const confirmQuit = usePrimarySettings((settings) => settings.confirmQuit);
-  const shortcut = isMacPlatform(navigator.platform) ? "⌘Q" : "Ctrl+Q";
-  const notes: Record<QuitConfirmationMode, string> = {
-    "double-click": gt`Press ${{ shortcut }} twice, quickly, to quit.`,
-    hold: gt`Hold ${{ shortcut }} for about a second to quit.`,
-    direct: gt`One press of ${{ shortcut }} quits.`,
-  };
   return (
-    <Row label={gt`Quit shortcut`} note={notes[confirmQuit]} wraps>
+    <Row label={gt`Quit shortcut`} wraps>
       <ToggleGroup
         aria-label={gt`Quit shortcut`}
         value={[confirmQuit]}
@@ -728,7 +779,7 @@ function AppearanceSection() {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   return (
     <Section id="appearance" title={gt`Appearance`}>
-      <Row label={gt`Theme`} note={gt`System follows macOS.`}>
+      <Row label={gt`Theme`}>
         <ToggleGroup
           aria-label={gt`Theme`}
           value={[appearanceMode]}
@@ -777,6 +828,10 @@ function AppearanceSection() {
 export function HarnessSettingsPage() {
   const gt = useGT();
   const [active, setActive] = useState<SectionId>("claude");
+  // With one computer there is nothing to choose.
+  const several = useSeveralComputers();
+  const { chosen } = useLiveComputer();
+  const sections = SECTIONS.filter((id) => id !== "live" || several || chosen != null);
   const labels: Record<SectionId, string> = {
     claude: gt`Claude`,
     invoyer: gt`Invoyer`,
@@ -784,16 +839,17 @@ export function HarnessSettingsPage() {
     onepassword: gt`1Password`,
     notifications: gt`Notifications`,
     phone: gt`Phone alerts`,
+    live: gt`Live work`,
     appearance: gt`Appearance`,
   };
   return (
-    <HarnessPage title={gt`Settings`} subtitle={gt`This Mac`}>
+    <HarnessPage title={gt`Settings`}>
       <div className="flex gap-6">
         <nav
           aria-label={gt`Settings sections`}
           className="sticky top-0 flex w-40 shrink-0 flex-col self-start"
         >
-          {SECTIONS.map((id) => (
+          {sections.map((id) => (
             <a
               key={id}
               href={`#${sectionAnchor(id)}`}
@@ -815,6 +871,7 @@ export function HarnessSettingsPage() {
           <OnePasswordSection />
           <NotificationsSection />
           <PhoneAlertsSection />
+          {sections.includes("live") ? <LiveWorkSection /> : null}
           <AppearanceSection />
         </div>
       </div>

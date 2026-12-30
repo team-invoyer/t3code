@@ -12,6 +12,7 @@ import {
   readGeneratedMobileThemeVariables,
 } from "./mobileTheme.test-support";
 import { getMobileThemeRuntimeVariables } from "./mobileThemeVariables";
+import { segmentedControlColors } from "../components/ui/segmentedControlColors";
 
 import {
   createMobileThemeVariables,
@@ -80,7 +81,13 @@ describe("mobile themes", () => {
       expect(variables["--color-thread-selected-foreground"]).toBe(
         themeColorToNativeColor(colors.sidebarForeground),
       );
-      expect(variables["--color-primary"]).toBe(themeColorToNativeColor(colors.messageAction));
+      // The desktop app's `--primary`.
+      const accent = appearance === "dark" ? "oklch(0.571 0.21 264)" : "#2e3192";
+      expect(variables["--color-primary"]).toBe(
+        themeColorToNativeColor(
+          themeId === DEFAULT_MOBILE_THEME_ID ? accent : colors.messageAction,
+        ),
+      );
       if (themeId !== DEFAULT_MOBILE_THEME_ID) {
         expect(variables["--color-user-bubble"]).toBe(
           themeColorToNativeColor(colors.messageSurface),
@@ -128,6 +135,27 @@ describe("mobile themes", () => {
       ).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it.each(["light", "dark"] as const)(
+    "shows %s buttons and row lines on their surfaces",
+    (mode) => {
+      const variables = getMobileThemeRuntimeVariables(DEFAULT_MOBILE_THEME_ID, mode, "ios");
+      const card = variables["--color-grouped-card"];
+      for (const surface of [variables["--color-sheet-solid"], variables["--color-card"], card]) {
+        expect(contrastRatio(variables["--color-secondary"], surface)).toBeGreaterThanOrEqual(1.1);
+      }
+      const line = flattenThemeColor(variables["--color-border-subtle"], card);
+      expect(contrastRatio(line, card)).toBeGreaterThanOrEqual(1.08);
+      const { selectedColor, trackColor } = segmentedControlColors(
+        variables,
+        mode,
+        undefined,
+        "ios",
+        DEFAULT_MOBILE_THEME_ID,
+      );
+      expect(contrastRatio(selectedColor, trackColor)).toBeGreaterThanOrEqual(1.12);
+    },
+  );
 
   it.each(MOBILE_THEME_IDS)("separates %s filled groups from their sheets", (themeId) => {
     for (const appearance of ["light", "dark"] as const) {

@@ -1,12 +1,16 @@
+import {
+  localIsoDate,
+  sidebarSessions,
+  ticketSteps,
+  todaySessions,
+} from "@t3tools/client-runtime/harness/ticket-groups";
+import { ownersChats } from "@t3tools/client-runtime/harness/next-steps";
 import { useLocale } from "gt-react";
 
 import { useQuietThreadShells } from "~/state/entities";
 
-import { sidebarSessions } from "../shell/sidebarSessions";
-import { ownersChats, useChatSteps, useStepsAnswer } from "../steps/nextSteps";
-import { localIsoDate } from "../tickets/ticketGroups";
+import { useAwayComputers, useChatSteps, useStepsAnswer } from "../steps/nextSteps";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
-import { todaySessions, ticketSteps } from "./todayModel";
 import { TodayView } from "./TodayView";
 
 export function TodayPage() {
@@ -16,6 +20,7 @@ export function TodayPage() {
   const shells = useQuietThreadShells();
   const steps = useChatSteps();
   const answer = useStepsAnswer();
+  const away = useAwayComputers();
   const dayLabel = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     month: "long",
@@ -25,6 +30,7 @@ export function TodayPage() {
     <TodayView
       dayLabel={dayLabel}
       answer={answer}
+      away={away}
       chats={ownersChats(shells, steps).waiting}
       steps={ticketSteps(sidebarSessions(shells, steps))}
       sessions={todaySessions(shells, steps)}

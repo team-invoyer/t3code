@@ -8,12 +8,10 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ScheduledTaskId,
-  ThreadId,
-  WS_METHODS,
-  type PeerLinkSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -139,6 +137,17 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
           const input = { actionId: "action", cwd: "/repo", action };
           const withThread = { ...input, threadId };
           const readsThread = action === "create_pr" || action === "commit_push_pr";
+          // Such a push can go to the default branch, which only the owner's devices may do.
+          if (action === "push" || action === "commit_push")
+            return [
+              Commands.expectDenied(target, WS_METHODS.gitRunStackedAction, {
+                input: withThread,
+                requiredPermission: AuthAccessWriteScope,
+              }),
+              Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, {
+                input: { ...withThread, featureBranch: true },
+              }),
+            ];
           return [
             Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, { input }),
             readsThread
@@ -157,7 +166,11 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
           input: prepareInput,
         }),
 
-        Commands.grant(target, [AuthSourceControlWriteScope, AuthOrchestrationReadScope]),
+        Commands.grant(target, [
+          AuthSourceControlWriteScope,
+          AuthOrchestrationReadScope,
+          AuthAccessWriteScope,
+        ]),
         ...stackedActions.map((action) =>
           Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, {
             input: { actionId: "action", cwd: "/repo", action, threadId },

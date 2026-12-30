@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
+  questionsLeftEmpty,
   resolvePendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
@@ -158,5 +159,22 @@ describe("buildPendingUserInputAnswers", () => {
         scope,
       }),
     ).toBeNull();
+  });
+});
+
+describe("the questions left empty", () => {
+  const colour = { id: "colour", options: [{ label: "Red" }] };
+  const places = { id: "places", options: [{ label: "In the list" }], multiSelect: true };
+
+  it("are named also where an empty answer could be sent", () => {
+    const drafts = { colour: { selectedOptionValues: ["Red"] } };
+    expect(buildPendingUserInputAnswers([colour, places], drafts)).not.toBeNull();
+    expect(questionsLeftEmpty([colour, places], drafts)).toEqual([places]);
+    expect(questionsLeftEmpty([colour, places], {})).toEqual([colour, places]);
+  });
+
+  it("do not include one answered in words or with a file", () => {
+    const drafts = { colour: { customAnswer: "Blue" }, places: { attachmentCount: 1 } };
+    expect(questionsLeftEmpty([colour, places], drafts)).toEqual([]);
   });
 });

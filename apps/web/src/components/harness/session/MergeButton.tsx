@@ -33,9 +33,12 @@ export function MergeButton({
   merge,
   tone = "primary",
   className,
+  disabled = false,
 }: ThreadMerge & {
   readonly tone?: "primary" | "outline";
   readonly className?: string | undefined;
+  /** The chat's computer is not connected, also once the dialog is open. */
+  readonly disabled?: boolean;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -65,8 +68,10 @@ export function MergeButton({
       if (!outcome.ok) {
         inFlight.current = false;
         toastManager.add({
-          type: "error",
-          title: gt`Could not merge PR #${{ number }}`,
+          type: outcome.waits ? "info" : "error",
+          title: outcome.waits
+            ? gt`PR #${{ number }} waits for its checks`
+            : gt`Could not merge PR #${{ number }}`,
           description: outcome.message,
         });
       } else if (!outcome.told) {
@@ -83,7 +88,7 @@ export function MergeButton({
       <HarnessPillButton
         tone={tone}
         className={className}
-        disabled={state !== "ready"}
+        disabled={disabled || state !== "ready"}
         onClick={ask}
       >
         {state === "merged" ? gt`Merged` : gt`Merge`}
@@ -108,7 +113,7 @@ export function MergeButton({
             <p
               className={cn(
                 "text-xs",
-                head?.ok === false ? "text-destructive" : "text-label-secondary",
+                head?.ok === false && !head.waits ? "text-destructive" : "text-label-secondary",
               )}
               role="status"
               data-harness-merge-head=""
@@ -124,7 +129,7 @@ export function MergeButton({
             <AlertDialogClose render={<Button variant="outline" />} disabled={busy}>
               {gt`Cancel`}
             </AlertDialogClose>
-            <Button onClick={confirm} disabled={busy || !head?.ok}>
+            <Button onClick={confirm} disabled={disabled || busy || !head?.ok}>
               {gt`Merge`}
             </Button>
           </AlertDialogFooter>

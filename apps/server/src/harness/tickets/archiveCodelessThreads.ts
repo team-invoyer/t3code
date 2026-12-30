@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { HarnessSessionRule, ticketCodeOf } from "./sessionRule.ts";
+import { HarnessSessionRule, sessionCodeOf } from "./sessionRule.ts";
 
 /**
  * Archives every active root session without an Invoyer task code; never deletes. Safe to run on
@@ -19,7 +19,7 @@ export const archiveCodelessThreads = Effect.fn("HarnessTickets.archiveCodelessT
     for (const entry of index) {
       if (entry.lineage.parentThreadId !== null || entry.lineage.sideChat === true) continue;
       const shell = yield* threads.getThreadShell(entry.id);
-      if (shell === null || shell.archivedAt !== null || ticketCodeOf(shell) !== null) continue;
+      if (shell === null || shell.archivedAt !== null || sessionCodeOf(shell) !== null) continue;
       yield* threads.dispatch({
         type: "thread.archive",
         commandId: CommandId.make(`harness-archive-codeless:${entry.id}`),

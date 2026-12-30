@@ -34,13 +34,25 @@ describe("showOwnerNotification", () => {
     expect(
       showOwnerNotification({
         mode,
-        title: "KAS-042",
+        title: "ABC-042",
         body: "Ready",
         threadOnScreen: false,
         onClick: () => {},
       }),
     ).toBe(true);
-    expect(created).toEqual([{ title: "KAS-042", body: "Ready" }]);
+    expect(created).toEqual([{ title: "ABC-042", body: "Ready" }]);
+  });
+
+  it("tells the owner in their own words", () => {
+    const created = stubNotification("granted");
+    showOwnerNotification({
+      mode,
+      title: "ABC-042 Smoke test the cart",
+      body: "Smoke NOT RUN",
+      threadOnScreen: false,
+      onClick: () => {},
+    });
+    expect(created).toEqual([{ title: "ABC-042 Test the cart", body: "Test NOT RUN" }]);
   });
 
   it("stays quiet only while the focused window shows that thread", () => {
@@ -48,7 +60,7 @@ describe("showOwnerNotification", () => {
     const show = (threadOnScreen: boolean) =>
       showOwnerNotification({
         mode,
-        title: "KAS-042",
+        title: "ABC-042",
         body: "Ready",
         threadOnScreen,
         onClick: () => {},
@@ -56,7 +68,7 @@ describe("showOwnerNotification", () => {
     expect(show(true)).toBe(false);
     // The window has focus, but on another route: the notice is not on screen.
     expect(show(false)).toBe(true);
-    expect(created).toEqual([{ title: "KAS-042", body: "Ready" }]);
+    expect(created).toEqual([{ title: "ABC-042", body: "Ready" }]);
   });
 
   it("shows nothing when permission was denied", () => {
@@ -64,7 +76,7 @@ describe("showOwnerNotification", () => {
     expect(
       showOwnerNotification({
         mode,
-        title: "KAS-042",
+        title: "ABC-042",
         body: "Ready",
         threadOnScreen: false,
         onClick: () => {},

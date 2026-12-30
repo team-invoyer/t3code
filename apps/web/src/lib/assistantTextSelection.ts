@@ -1,6 +1,10 @@
-import { type AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 
-import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
+import {
+  MARKDOWN_CHROME_SELECTOR,
+  mathWrapperOf,
+  writtenWrapperOf,
+} from "@t3tools/shared/markdownClipboard";
 
 export {
   createAssistantTextSelector,
@@ -45,7 +49,7 @@ const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hi
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
-/** A text node, or a whole rendered formula standing for its TeX. */
+/** A text node, or a whole rendered formula or reworded part standing for its source. */
 type TextChunk = { node: Text | Element; start: number; end: number };
 
 const isText = (node: Node): node is Text => node.nodeType === 3;
@@ -78,7 +82,9 @@ function readAssistantText(root: HTMLElement) {
     if (element.matches(EXCLUDED_SELECTOR)) return;
     const block = element.matches(BLOCK_SELECTOR);
     if (block || element.tagName === "BR") separator = true;
-    if (element.matches("[data-markdown-math]")) {
+    if (element.matches("[data-written]")) {
+      append(element, element.getAttribute("data-written") ?? "");
+    } else if (element.matches("[data-markdown-math]")) {
       append(element, element.getAttribute("data-markdown-copy")?.trim() ?? "");
     } else {
       for (const child of element.childNodes) visit(child);
@@ -149,12 +155,12 @@ export function captureAssistantTextSelection(
 
   // Paragraph selection can end at the next block's offset 0 or a parent
   // boundary. Validate the text actually selected, not that empty endpoint.
-  // An endpoint inside a formula's glyphs takes in the whole formula.
-  const startFormula = mathWrapperOf(first.parentElement);
-  const endFormula = mathWrapperOf(last.parentElement);
-  if (startFormula) range.setStartBefore(startFormula);
+  // An endpoint inside a formula's glyphs, or a reworded part, takes in the whole of it.
+  const startWhole = mathWrapperOf(first.parentElement) ?? writtenWrapperOf(first.parentElement);
+  const endWhole = mathWrapperOf(last.parentElement) ?? writtenWrapperOf(last.parentElement);
+  if (startWhole) range.setStartBefore(startWhole);
   else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
-  if (endFormula) range.setEndAfter(endFormula);
+  if (endWhole) range.setEndAfter(endWhole);
   else range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
   if (!isUsableRange(source, range)) return null;
 
@@ -223,7 +229,7 @@ export function resolveAssistantCitationRange(
   if (first === undefined || last === undefined) return null;
 
   const range = root.ownerDocument.createRange();
-  // A match that touches a formula covers the formula as rendered.
+  // A match that touches a formula or a reworded part covers it as rendered.
   if (isText(first.node)) range.setStart(first.node, Math.max(0, start - first.start));
   else range.setStartBefore(first.node);
   if (isText(last.node)) range.setEnd(last.node, Math.min(last.node.length, end - last.start));

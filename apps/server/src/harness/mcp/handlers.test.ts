@@ -4,12 +4,16 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as InvoyerApi from "@t3tools/issue-tracker-invoyer/server/InvoyerApi";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import { HarnessLiveError } from "@t3tools/contracts/harnessLive";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
@@ -21,6 +25,8 @@ import * as CouncilStore from "../council/CouncilStore.ts";
 import * as CredentialsService from "../credentials/CredentialsService.ts";
 import * as ExtensionBridge from "../credentials/extensionBridge.ts";
 import { TicketCopies, TicketCopiesError } from "../repositories/TicketCopies.ts";
+import { LiveRuns } from "../tests/LiveRuns.ts";
+import { liveThreadId } from "../tests/liveThread.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -35,7 +41,7 @@ const CHILD = ThreadId.make("thread-child");
 const FREE = ThreadId.make("thread-free");
 
 const TASK = {
-  ticket_id: "INVR-595",
+  ticket_id: "JKLM-595",
   title: "Resolver on T3",
   internal_stage: 6,
   project: { id: 15, name: "invoyer admin" },
@@ -146,10 +152,12 @@ const shell = (
         ],
 });
 
+const LIVE = ThreadId.make(liveThreadId("1", false));
 const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
-  [OWN]: shell(OWN, { code: "INVR-595" }),
+  [OWN]: shell(OWN, { code: "JKLM-595" }),
   [CHILD]: shell(CHILD, { parent: OWN }),
   [FREE]: shell(FREE, {}),
+  [LIVE]: shell(LIVE, { code: "JKLM-595" }),
 };
 
 const scopeFor = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
@@ -173,7 +181,7 @@ const putThenRead = (held: Record<string, unknown>) => (seen: Seen) =>
       ? Response.json({
           data: [
             { id: 15, name: "invoyer admin" },
-            { id: 20, name: "BRC" },
+            { id: 20, name: "DEF" },
           ],
         })
       : Response.json({ data: { ...TASK, ...held } });
@@ -203,6 +211,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
   );
   const engine = recordingEngine();
   const taken: Array<unknown> = [];
+  const finished: Array<unknown> = [];
   const copies = Layer.succeed(TicketCopies, {
     add: Effect.fn("TicketCopies.add")(function* (input) {
       taken.push(input);
@@ -211,6 +220,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     }),
     list: () => Effect.succeed(null),
     tidy: () => Effect.succeed({ removed: false, reasons: [] }),
+    ownWorktree: () => Effect.succeed(true),
     archiving: (_threadId, archive) => archive,
     tidiedByCaller: () => Effect.succeed(false),
   });
@@ -234,6 +244,20 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     ),
     credentials,
     copies,
+    Layer.succeed(LiveRuns, {
+      start: () => Effect.die("no agent starts a live step"),
+      runs: Stream.empty,
+      told: () => Effect.void,
+      finish: (threadId, result) =>
+        threadId === LIVE
+          ? Effect.sync(() => void finished.push(result))
+          : Effect.fail(
+              new HarnessLiveError({
+                reason: "not-found",
+                detail: "This session has no live step.",
+              }),
+            ),
+    }),
   );
   const context = yield* Layer.build(services);
   const toolkit = yield* HarnessToolkit.pipe(
@@ -256,21 +280,62 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
     );
   const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
   const council = yield* CouncilStore.CouncilStore.pipe(Effect.provideContext(context));
-  return { call, requests, engine, cards, council, taken };
+  return { call, requests, engine, cards, council, taken, finished };
 });
 
 const writes = (requests: ReadonlyArray<Seen>) => requests.filter((seen) => seen.method !== "GET");
 
 describe("Resolver MCP tools", () => {
+  it.effect("report_live_step is there for a live step's chat only, and tells its result", () =>
+    Effect.gen(function* () {
+      const { call, finished } = yield* makeHarness();
+      const shows = Context.getOrUndefined(
+        HarnessToolkit.tools.report_live_step.annotations,
+        McpSchema.EnabledWhen,
+      );
+      assert.isDefined(shows);
+      const isShown = Effect.sync(() => shows!({} as never));
+      const to = (threadId: ThreadId) =>
+        Effect.provideService(
+          isShown,
+          McpInvocationContext.McpInvocationContext,
+          scopeFor(threadId),
+        );
+      assert.deepStrictEqual(
+        [yield* to(LIVE), yield* to(OWN), yield* isShown],
+        [true, false, false],
+      );
+
+      const note = "The menu is fine.";
+      assert.deepStrictEqual(yield* call("report_live_step", { result: "good", note }, LIVE), {});
+      const owed = ["The order page"];
+      yield* call("report_live_step", { result: "owed", note, owed, pictures: "11111111" }, LIVE);
+      assert.deepStrictEqual(finished, [
+        { result: "good", note, owed: [] },
+        { result: "owed", note, owed, pictures: "11111111" },
+      ]);
+      for (const wrong of [
+        { result: "owed", note },
+        { result: "bad", note, owed },
+      ] as const) {
+        const refused = yield* call("report_live_step", wrong, LIVE);
+        assert.include(refused.message, "`owed` names what still waits");
+      }
+      const other = yield* call("report_live_step", { result: "good", note });
+      assert.include(other.message, "no live step");
+      assert.lengthOf(finished, 2);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("get_ticket reads the caller's own task and cuts long fields", () =>
     Effect.gen(function* () {
       const { call, requests } = yield* makeHarness();
       const result = yield* call("get_ticket", {});
       const ticket = result.ticket as { code: string; scope: string };
-      assert.strictEqual(ticket.code, "INVR-595");
+      assert.strictEqual(ticket.code, "JKLM-595");
       assert.strictEqual(ticket.scope.length, FIELD_CHARS);
       assert.deepStrictEqual(result.cut, ["scope"]);
-      assert.isTrue(requests.every((seen) => seen.url.includes("/api/tasks/INVR-595")));
+      assert.isTrue(requests.every((seen) => seen.url.includes("/api/tasks/JKLM-595")));
 
       const rest = yield* call("get_ticket", { field: "scope", offset: FIELD_CHARS });
       assert.deepStrictEqual(rest.field, {
@@ -287,11 +352,18 @@ describe("Resolver MCP tools", () => {
     Effect.gen(function* () {
       const { call, requests } = yield* makeHarness();
       const child = yield* call("get_ticket", {}, CHILD);
-      assert.strictEqual((child.ticket as { code: string }).code, "INVR-595");
+      assert.strictEqual((child.ticket as { code: string }).code, "JKLM-595");
 
       const before = requests.length;
-      const free = yield* call("get_ticket", {}, FREE);
-      assert.strictEqual(free._tag, "OrchestratorMcpFailure");
+      // A live step only runs under the ticket's code: it reports, and writes nothing to the ticket.
+      for (const [tool, from] of [
+        ["get_ticket", FREE],
+        ["get_ticket", LIVE],
+        ["update_ticket", LIVE],
+      ] as const) {
+        const refused = yield* call(tool, tool === "get_ticket" ? {} : { stage: 12 }, from);
+        assert.match(String(refused.message), /no Invoyer task code/);
+      }
       assert.strictEqual(requests.length, before);
     }),
   );
@@ -311,7 +383,7 @@ describe("Resolver MCP tools", () => {
         [
           [
             "PUT",
-            "https://invoyer.cloud/api/tasks/INVR-595",
+            "https://invoyer.cloud/api/tasks/JKLM-595",
             { internal_stage: 13, internal_stage_blocked_reason: "3 parked questions" },
           ],
         ],
@@ -342,12 +414,12 @@ describe("Resolver MCP tools", () => {
       assert.deepStrictEqual(engine.notified, [
         {
           topic: `thread ${OWN}: smoke-pass click`,
-          title: "INVR-595 · smoke-pass click",
+          title: "JKLM-595 · smoke-pass click",
           body: `From the session "Session ${OWN}": Step 3 needs you`,
           threadId: OWN,
         },
       ]);
-      const bad = yield* call("notify_user", { awaiting: "x", ticketCode: "INVR-1/../x" });
+      const bad = yield* call("notify_user", { awaiting: "x", ticketCode: "JKLM-1/../x" });
       assert.strictEqual(bad._tag, "OrchestratorMcpFailure");
       assert.strictEqual(engine.notified.length, 1);
     }),
@@ -364,7 +436,7 @@ describe("Resolver MCP tools", () => {
       assert.strictEqual(result.booked, false);
       const [card] = yield* cards.list;
       assert.strictEqual(card?.id, result.cardId);
-      assert.strictEqual(card?.ticketCode, "INVR-595");
+      assert.strictEqual(card?.ticketCode, "JKLM-595");
       assert.deepStrictEqual(card?.proposal, {
         kind: "timeEntry",
         hours: 1.23,
@@ -399,7 +471,7 @@ describe("Resolver MCP tools", () => {
       const draft = yield* call("draft_client_text", { text: "Hello." });
       const task = yield* call("propose_task", { title: "Follow-up", description: "Do it." });
       yield* call("propose_time_entry", entry);
-      const newest = yield* call("propose_time_entry", { ...entry, ticketCode: " invr-595 " });
+      const newest = yield* call("propose_time_entry", { ...entry, ticketCode: " jklm-595 " });
       assert.deepStrictEqual(
         (yield* cards.list).map((card) => card.id),
         [other, draft, task, newest].map((made) => made.cardId),
@@ -465,12 +537,12 @@ describe("Resolver MCP tools", () => {
     Effect.gen(function* () {
       const { call, requests, cards } = yield* makeHarness();
       const result = yield* call("draft_client_text", {
-        ticketCode: " brc-12 ",
+        ticketCode: " def-12 ",
         text: "Sveiki, pataisyta.",
       });
       assert.strictEqual(result.posted, false);
       const [card] = yield* cards.list;
-      assert.strictEqual(card?.ticketCode, "BRC-12");
+      assert.strictEqual(card?.ticketCode, "DEF-12");
       assert.deepStrictEqual(card?.proposal, {
         kind: "clientDraft",
         label: "client comment",
@@ -486,6 +558,41 @@ describe("Resolver MCP tools", () => {
     }),
   );
 
+  it.effect("what goes out in the owner's name says test, and leaves every other word", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeHarness();
+      yield* call("propose_time_entry", {
+        hours: 1,
+        description: "Smoke test of the smoked sausages page.",
+        chain: "Smoke test, then 0.6",
+        runningTotal: "3h with the smoke test",
+      });
+      yield* call("draft_client_text", {
+        label: "Smoke detectors",
+        text: "Smoked sausages are in the shop. The smoke test passed (smoke-pass 111111111111).",
+      });
+      yield* call("propose_task", {
+        title: "Smoke detectors in the shop",
+        description:
+          "Smoke test after `pnpm smoke`.\nStart with /smoke-test.\n```\nsmoke --all\n```",
+      });
+      const proposals = (yield* cards.list).map((card) => card.proposal);
+      assert.deepInclude(proposals[0], {
+        description: "Test of the smoked sausages page.",
+        chain: "Test, then 0.6",
+        runningTotal: "3h with the test",
+      });
+      assert.deepInclude(proposals[1], {
+        label: "Smoke detectors",
+        text: "Smoked sausages are in the shop. The test passed.",
+      });
+      assert.deepInclude(proposals[2], {
+        title: "Smoke detectors in the shop",
+        description: "Test after `pnpm smoke`.\nStart with /smoke-test.\n```\nsmoke --all\n```",
+      });
+    }),
+  );
+
   it.effect("propose_task takes the parent's project and creates nothing", () =>
     Effect.gen(function* () {
       const { call, requests } = yield* makeHarness();
@@ -496,8 +603,8 @@ describe("Resolver MCP tools", () => {
       const wrong = yield* call("propose_task", {
         title: "Sub",
         description: "Do it.",
-        parentCode: "INVR-595",
-        project: "BRC",
+        parentCode: "JKLM-595",
+        project: "DEF",
       });
       assert.strictEqual(wrong._tag, "OrchestratorMcpFailure");
       const unknown = yield* call("propose_task", {
@@ -615,7 +722,7 @@ describe("Resolver MCP tools", () => {
       Effect.gen(function* () {
         const { call, council, requests } = yield* makeHarness();
         const first = yield* call("record_council_review", COUNCIL_ROUND);
-        assert.deepStrictEqual(first, { ticketCode: "INVR-595", replaced: false, textsCut: 0 });
+        assert.deepStrictEqual(first, { ticketCode: "JKLM-595", replaced: false, textsCut: 0 });
         yield* call("record_council_review", { ...COUNCIL_ROUND, target: "plan" });
         const again = yield* call("record_council_review", {
           ...COUNCIL_ROUND,
@@ -628,7 +735,7 @@ describe("Resolver MCP tools", () => {
         const { recordedAt: _recordedAt, ...kept } = latest!;
         assert.deepStrictEqual(kept, {
           ...COUNCIL_ROUND,
-          ticketCode: "INVR-595",
+          ticketCode: "JKLM-595",
           scores: [{ lens: "Security and data", score: 8 }],
           findings: [{ ...COUNCIL_ROUND.findings[0], commit: null }],
         });

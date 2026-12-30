@@ -10,10 +10,10 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 import * as Dpop from "../cloud/dpop";
@@ -29,7 +29,6 @@ import {
 import {
   MobilePreferencesLoadError,
   MobilePreferencesStore,
-  type Preferences,
 } from "../../persistence/mobile-preferences";
 import { MobileSecureStorageError } from "../../persistence/mobile-secure-storage";
 import * as MobileStorage from "../../persistence/mobile-storage";
@@ -59,7 +58,6 @@ const widgetMocks = vi.hoisted(() => ({
   getInstances: vi.fn(() => []),
   start: vi.fn(() => ({})),
 }));
-const publishWidgetMock = vi.hoisted(() => vi.fn((_source: unknown) => Promise.resolve()));
 const environmentConfigsMock = vi.hoisted(() => ({
   configs: new Map<
     string,
@@ -94,10 +92,6 @@ vi.mock("expo-constants", () => ({
 
 vi.mock("expo-widgets", () => ({
   addPushToStartTokenListener: vi.fn(() => ({ remove: vi.fn() })),
-}));
-
-vi.mock("../../widgets/publishAgentActivityWidget", () => ({
-  publishAgentActivityWidget: publishWidgetMock,
 }));
 
 vi.mock("./agentLiveActivity", () => ({
@@ -352,7 +346,6 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     widgetMocks.getInstances.mockReset();
     widgetMocks.getInstances.mockReturnValue([]);
     widgetMocks.start.mockClear();
-    publishWidgetMock.mockClear();
     widgetMocks.dismissEnded.mockReset();
     environmentConfigsMock.configs.clear();
   });
@@ -575,7 +568,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       },
     };
 
-    // Sign-in first reads the widget snapshot, then registers the device; fail
+    // Sign-in first reads the activity snapshot, then registers the device; fail
     // both lookups so the queued registration is the one that must recover.
     const tokenProvider = vi
       .fn<() => Promise<string | null>>()
@@ -739,12 +732,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     },
   );
 
-  describe("home-screen widget", () => {
-    // These cover the widget path only, so keep the Live Activity from priming.
-    beforeEach(() => {
-      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: false } as Preferences);
-    });
-
+  describe("activity snapshot", () => {
     const aggregate: RelayAgentActivityAggregateState = {
       title: "Resolver",
       subtitle: "Agent work in progress",
@@ -755,7 +743,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           environmentId: "env-1" as EnvironmentId,
           threadId: "thread-1" as ThreadId,
           projectTitle: "t3code",
-          threadTitle: "Fix the widget",
+          threadTitle: "Fix the login",
           modelTitle: "GPT-5.5",
           phase: "running",
           status: "Working",
@@ -801,38 +789,9 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       ).pipe(Layer.merge(layerPersistenceTest));
     }
 
-    it.effect("registers an existing Live Activity before waiting on the widget read", () => {
-      const order: Array<string> = [];
-      const activity = {
-        getId: () => "activity-1",
-        getPushToken: vi.fn(() => {
-          order.push("push-token");
-          return Promise.resolve(null);
-        }),
-        addPushTokenListener: vi.fn(),
-      };
-      widgetMocks.getInstances.mockReturnValue([activity] as never);
-      const relay = fakeRelay(() =>
-        Effect.sync(() => {
-          order.push("widget-snapshot");
-          return { aggregate };
-        }),
-      );
-      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token"), "user-a");
-
-      return Effect.gen(function* () {
-        yield* refreshActiveLiveActivityRemoteRegistration();
-
-        expect(order).toEqual(["push-token", "widget-snapshot"]);
-        expect(publishWidgetMock).toHaveBeenLastCalledWith({
-          kind: "snapshot",
-          aggregate,
-        });
-      }).pipe(Effect.provide(relay));
-    });
-
     it.effect("drops a snapshot that arrives after a sign-out, even on re-sign-in", () =>
       Effect.gen(function* () {
+        vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
         const requested = yield* Deferred.make<void>();
         const response = yield* Deferred.make<{ readonly aggregate: typeof aggregate }>();
         const relay = fakeRelay(() =>
@@ -846,11 +805,11 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         yield* Deferred.await(requested);
         setAgentAwarenessRelayTokenProvider(null);
         setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-a"), "user-a");
-        publishWidgetMock.mockClear();
+        widgetMocks.start.mockClear();
         yield* Deferred.succeed(response, { aggregate });
         yield* Fiber.join(refresh);
 
-        expect(publishWidgetMock).not.toHaveBeenCalled();
+        expect(widgetMocks.start).not.toHaveBeenCalled();
       }),
     );
   });

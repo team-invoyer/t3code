@@ -1,4 +1,6 @@
-import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 
@@ -31,7 +33,6 @@ export type ThreadActionMenuId =
   | "copy"
   | "copy-path"
   | "copy-branch"
-  | "copy-thread"
   | "copy-thread-id"
   | "archive"
   | "delete";
@@ -170,7 +171,6 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy",
     "copy-path",
     "copy-branch",
-    "copy-thread",
     "copy-thread-id",
   ].includes(action);
 }
@@ -498,7 +498,6 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
-      { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
         label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
@@ -669,15 +668,10 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     {
-      id: "copy-thread",
-      label: resolve(msg("Copy link")),
-      icon: "message-square",
-      separatorBefore: true,
-    },
-    {
       id: "copy",
       label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
       icon: "copy",
+      separatorBefore: true,
       children: copyChildren(state.branch, resolve),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },

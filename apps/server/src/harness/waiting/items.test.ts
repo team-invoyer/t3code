@@ -3,13 +3,15 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { archiveCandidates, groupReady, idle, markMerged } from "../sessions/readyToArchive.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { baseLayer, recordingEngine } from "../units/testEngine.testkit.ts";
 import { layer as unitBoardLayer, UnitBoard } from "../units/UnitBoard.ts";
-import { signoffIn } from "../steps/signoff.ts";
+import { NextSteps } from "../steps/NextSteps.ts";
+import { signoffIn, testTokenIn } from "../steps/signoff.ts";
 import { noticeItems, openNotices, parkedItems, unitBranches } from "./items.ts";
 import { OwnerNotices } from "./OwnerNotices.ts";
 
@@ -20,8 +22,8 @@ const boardLayer = unitBoardLayer.pipe(
 
 const request = (id: string, branch: string | null = `feature/${id}`) => ({
   id,
-  ticket: "kas-042",
-  folder: "/work/kas",
+  ticket: "abc-042",
+  folder: "/work/abc",
   title: `U${id}`,
   coordinatorThreadId: "coordinator",
   brief: `Do ${id}`,
@@ -46,7 +48,7 @@ describe("Waiting items from the unit board", () => {
       assert.deepStrictEqual(parkedItems(yield* board.records()), [
         {
           kind: "parked",
-          ticket: "KAS-042",
+          ticket: "ABC-042",
           questions: 2,
           units: ["U1"],
           threadId: "coordinator",
@@ -54,7 +56,7 @@ describe("Waiting items from the unit board", () => {
       ]);
       const [first] = yield* board.records();
       assert.strictEqual(first?.threadId, "thread-u1");
-      yield* board.answerParked("KAS-042");
+      yield* board.answerParked("ABC-042");
       assert.deepStrictEqual(parkedItems(yield* board.records()), []);
     }).pipe(Effect.provide(boardLayer)),
   );
@@ -76,7 +78,7 @@ describe("Waiting items from the unit board", () => {
         ["1", "4"],
       );
       assert.deepStrictEqual(groupReady(candidates), [
-        { ticket: "KAS-042", units: ["U1", "U4"], threadIds: ["t1", "t4"] },
+        { ticket: "ABC-042", units: ["U1", "U4"], threadIds: ["t1", "t4"] },
       ]);
       // A merge seen once stays on the board, so deleting the branch later keeps it merged.
       yield* markMerged(board, ["1"]);
@@ -126,9 +128,83 @@ describe("signoffIn", () => {
     assert.isNull(signoffIn("Which price list should the import use?"));
     assert.isNull(signoffIn("smoke-pass"));
   });
+
+  it("finds the two questions about a test, by their token and not by the words", () => {
+    assert.strictEqual(signoffIn("ABC-160 is tested. test-ok 0123456789ab"), "test-ok");
+    assert.strictEqual(signoffIn("Now? go-live origin/release/2.x 0123456789ab"), "go-live");
+    for (const text of [
+      "When do we go-live with the shop?",
+      "The go-live origin/main date",
+      "test-ok",
+      "test-ok 0123",
+      "latest-ok 0123456789ab",
+      "test-ok 0123456789xyz",
+    ]) {
+      assert.isNull(signoffIn(text), text);
+    }
+  });
+
+  it("takes a question that names two contents for neither", () => {
+    const one = "test-ok 0123456789ab";
+    assert.deepStrictEqual(testTokenIn(`${one}: all fine`), {
+      kind: "test-ok",
+      tree: "0123456789ab",
+    });
+    assert.deepStrictEqual(testTokenIn("go-live origin/release/2.x 0123456789ab"), {
+      kind: "go-live",
+      branch: "release/2.x",
+      sha: "0123456789ab",
+    });
+    assert.isNull(testTokenIn(`${one} test-ok ba9876543210`));
+    assert.isNull(testTokenIn(`${one} go-live origin/main 0123456789ab`));
+  });
 });
 
+/** Where the owner acts for each sub-session. */
+const leadsTo = (chats: Readonly<Record<string, string>>) =>
+  Effect.provideService(NextSteps, {
+    changes: Stream.empty,
+    refresh: Effect.void,
+    asksIn: (id) => Effect.succeed(chats[id] ?? id),
+    ticketChat: () => Effect.succeed(null),
+  });
+
 describe("Waiting items from owner notices", () => {
+  it.effect(
+    "a notice about a sub-session leads to its ticket's chat, while it is open itself",
+    () =>
+      Effect.gen(function* () {
+        const shell = { archivedAt: null, deletedAt: null };
+        const notice = (threadId: string) => ({
+          id: `push:${threadId}`,
+          title: "A session no longer continues by itself",
+          body: "",
+          threadId,
+          since: "2026-12-22T09:30:00.000Z",
+        });
+        const open = yield* openNotices().pipe(
+          Effect.provideService(OwnerNotices, {
+            list: () => Effect.succeed(["unit", "coord", "ended"].map(notice)),
+            withdraw: () => Effect.void,
+          } as never),
+          Effect.provideService(ThreadManagementService, {
+            getThreadShell: (id: string) =>
+              Effect.succeed(
+                id === "ended" ? { ...shell, archivedAt: DateTime.makeUnsafe(1) } : shell,
+              ),
+          } as never),
+          leadsTo({ unit: "coord", ended: "coord" }),
+        );
+        assert.deepStrictEqual(
+          open.map(({ id, threadId }) => [id, threadId]),
+          [
+            ["push:unit", "coord"],
+            ["push:coord", "coord"],
+          ],
+        );
+      }),
+  );
+
   it.effect("a chat's notice ends once the owner wrote there or it started another turn", () =>
     Effect.gen(function* () {
       const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 22, 9, minute));
@@ -155,17 +231,18 @@ describe("Waiting items from owner notices", () => {
             Effect.succeed([
               ...Object.keys(shells).map((id) => notice(id, id)),
               notice("everyone", null),
-              notice("parked:KAS-042", "answered"),
+              notice("parked:ABC-042", "answered"),
             ]),
           withdraw: (id: string) => Effect.sync(() => void withdrawn.push(id)),
         } as never),
         Effect.provideService(ThreadManagementService, {
           getThreadShell: (id: string) => Effect.succeed(shells[id]),
         } as never),
+        leadsTo({}),
       );
       assert.deepStrictEqual(
         open.map(({ id }) => id),
-        ["quiet", "everyone", "parked:KAS-042"],
+        ["quiet", "everyone", "parked:ABC-042"],
       );
       assert.deepStrictEqual(withdrawn, ["answered", "moved", "archived", "gone"]);
     }),
@@ -212,6 +289,7 @@ describe("Waiting items from owner notices", () => {
         Effect.provideService(ThreadManagementService, {
           getThreadShell: (id: string) => Effect.succeed(shells[id]),
         } as never),
+        leadsTo({}),
       );
       assert.deepStrictEqual(
         open.map(({ id }) => id),
@@ -230,7 +308,7 @@ describe("Waiting items from owner notices", () => {
       since: "2026-12-19T10:00:00.000Z",
     };
     assert.deepStrictEqual(
-      noticeItems([notice, { ...notice, id: "parked:KAS-042", title: "KAS-042: 2 parked" }]),
+      noticeItems([notice, { ...notice, id: "parked:ABC-042", title: "ABC-042: 2 parked" }]),
       [{ kind: "notice", ...notice }],
     );
   });

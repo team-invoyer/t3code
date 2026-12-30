@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPairingAppLink, readPairingAppLink, resolveRemotePairingTarget } from "./remote.ts";
+import { readPairingAppLink, resolveRemotePairingTarget } from "./remote.ts";
 
 describe("remote", () => {
   it("derives backend urls and token from a pairing url", () => {
@@ -66,12 +66,11 @@ describe("remote", () => {
     });
   });
 
-  it("round-trips pairing urls through app links on every channel scheme", () => {
+  it("reads pairing urls from app links on every channel scheme", () => {
     const pairingUrl = "https://vps.example.com/pair#token=ABC123";
-    const appLink = buildPairingAppLink(pairingUrl);
-    expect(appLink.startsWith("harness://pair?")).toBe(true);
+    const appLink = `harness://pair?pairingUrl=${encodeURIComponent(pairingUrl)}`;
     expect(readPairingAppLink(appLink)).toBe(pairingUrl);
-    expect(readPairingAppLink(appLink.replace("t3code:", "harness-dev:"))).toBe(pairingUrl);
+    expect(readPairingAppLink(appLink.replace("harness:", "harness-dev:"))).toBe(pairingUrl);
     expect(readPairingAppLink("harness://pair")).toBeNull();
     expect(readPairingAppLink(appLink.replace("//pair?", "//pair/other?"))).toBeNull();
     expect(

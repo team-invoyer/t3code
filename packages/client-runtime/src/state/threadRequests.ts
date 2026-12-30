@@ -1,19 +1,19 @@
+import type { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  EnvironmentId,
-  ModelSelection,
-  ScopedThreadRef,
-  ThreadId,
   OrchestrationV2ThreadProjection,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
   ProviderApprovalFullAccessOverride,
   ProviderApprovalOption,
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
   ProviderRequestKind,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/providerPolicy";
+import * as Atom from "effect/reactivity/Atom";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   getProjectionArrayReplacementIndex,
@@ -290,7 +290,35 @@ export function approvalTextParts(
 }
 
 export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
-export const PROJECT_APPROVAL_LABEL = msg("Always allow in this project");
+const PROJECT_APPROVAL_LABEL = msg("Always allow in this project");
+const CANCEL = msg({ context: "verb, response to an approval request" })`Cancel`;
+const DENY = msg({ context: "verb, response to an approval request" })`Deny`;
+const ALLOW_ONCE = msg("Allow once");
+const ALLOW_FOR_SESSION = msg("Allow for this session");
+/** Every provider has words of its own for the same answers. */
+const APPROVAL_LABELS = new Map([
+  ["Decline", DENY],
+  ["Deny", DENY],
+  ["Approve", ALLOW_ONCE],
+  ["Allow once", ALLOW_ONCE],
+  ["Always allow this session", ALLOW_FOR_SESSION],
+]);
+
+/** For a provider that offers no answers of its own. */
+export const defaultApprovalOptions = (resolve: M): ReadonlyArray<ProviderApprovalOption> => [
+  { decision: "cancel", label: resolve(CANCEL) },
+  { decision: "decline", label: resolve(DENY) },
+  { decision: "acceptForSession", label: resolve(ALLOW_FOR_SESSION) },
+  { decision: "accept", label: resolve(ALLOW_ONCE) },
+];
+
+export function approvalOptionLabel(
+  { label, scope }: Pick<ProviderApprovalOption, "label" | "scope">,
+  resolve: M,
+): string {
+  const known = scope === "project" ? PROJECT_APPROVAL_LABEL : APPROVAL_LABELS.get(label);
+  return known === undefined ? label : resolve(known);
+}
 export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
 export interface ApprovalDetailRow {
@@ -418,7 +446,7 @@ export function pruneResolvedUserInputDrafts<T>(
     : Object.fromEntries(retained);
 }
 
-/** Custom answers typed for `unansweredRequestIds`, which a Stop or expiry closed unsent. */
+/** Custom answers typed for `unansweredRequestIds`, which closed unsent. */
 export function unsentCustomAnswers(
   draftsByRequestKey: Record<string, Record<string, PendingUserInputDraftAnswer>>,
   environmentId: string,
@@ -430,6 +458,15 @@ export function unsentCustomAnswers(
       .map((draft) => draft.customAnswer?.trim() ?? "")
       .filter((answer) => answer.length > 0),
   );
+}
+
+/** Typed answer text an option selection replaced, which belongs in the thread's draft; "" when none. */
+export function displacedCustomAnswer(
+  before: PendingUserInputDraftAnswer | undefined,
+  after: PendingUserInputDraftAnswer,
+): string {
+  const text = before?.customAnswer?.trim() ?? "";
+  return text.length > 0 && after.customAnswer !== before?.customAnswer ? text : "";
 }
 
 /** The composer text with unsent answers after it, each in its own paragraph. */
@@ -465,7 +502,7 @@ export interface ThreadRequestsResolved {
   readonly threadId: ThreadId;
   /** Every request the thread still waits on; drafts for any other request are stale. */
   readonly pendingRequestIds: ReadonlyArray<RuntimeRequestId>;
-  /** Requests that closed without an answer (cancelled or expired), so typed drafts were never sent. */
+  /** Requests that closed without an answer (stopped, expired or dismissed), so typed drafts were never sent. */
   readonly unansweredRequestIds: ReadonlyArray<RuntimeRequestId>;
 }
 
@@ -507,11 +544,11 @@ export function makeThreadRequestsResolvedAnnouncer(
 ) {
   let announced: ReadonlySet<RuntimeRequestId> | null = null;
   let lastRuntimeRequests: ReadonlyArray<
-    Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+    Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status" | "answers">
   > | null = null;
   return (
     runtimeRequests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status" | "answers">
     >,
   ) => {
     if (announced !== null && runtimeRequests === lastRuntimeRequests) return;
@@ -524,7 +561,7 @@ export function makeThreadRequestsResolvedAnnouncer(
     announced = pending;
     if (!resolvedSome) return;
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
-      request.status === "cancelled" || request.status === "expired" ? [request.id] : [],
+      request.status !== "pending" && request.answers === undefined ? [request.id] : [],
     );
     notifyThreadRequestsResolved({
       environmentId,
@@ -681,25 +718,51 @@ export interface ChildThreadApproval {
   readonly approval: ThreadPendingApproval;
 }
 
+/** The threads that ask for more than the approvals this chat shows as cards already. */
+export const childInputsWithoutCard = <
+  Child extends Pick<EnvironmentThreadShell, "id" | "hasPendingApprovals" | "hasPendingUserInput">,
+>(
+  children: ReadonlyArray<Child>,
+  cards: ReadonlyArray<Pick<ChildThreadApproval, "thread">>,
+): ReadonlyArray<Child> =>
+  children.filter(
+    ({ id, hasPendingUserInput }) =>
+      hasPendingUserInput || !cards.some(({ thread }) => thread.threadId === id),
+  );
+
 export function createChildThreadApprovalsAtom(input: {
   readonly childThreadInputsAtom: (
     ref: ScopedThreadRef,
   ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
   readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+  /** Threads that ask through this one without being its children, such as a moved chat's. */
+  readonly carriedAtom?: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<{ readonly threadId: ThreadId; readonly title: string }>>;
 }) {
   const family = Atom.family((key: string) => {
     let previous: ReadonlyArray<ChildThreadApproval> = [];
     return Atom.make((get) => {
-      const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
-        if (!child.hasPendingApprovals) return [];
-        const thread = { environmentId: child.environmentId, threadId: child.id };
+      const ref = parseThreadKey(key);
+      const asking = new Map<string, Omit<ChildThreadApproval, "approval">>();
+      for (const child of get(input.childThreadInputsAtom(ref))) {
         // Only children asking for approval need a detail subscription.
-        return (get(input.pendingRequestsAtom(thread))?.approvals ?? []).map((approval) => ({
-          thread,
-          title: child.title,
-          approval,
-        }));
-      });
+        if (!child.hasPendingApprovals) continue;
+        const thread = { environmentId: child.environmentId, threadId: child.id };
+        asking.set(threadKey(thread), { thread, title: child.title });
+      }
+      for (const { threadId, title } of input.carriedAtom ? get(input.carriedAtom(ref)) : []) {
+        const thread = { environmentId: ref.environmentId, threadId };
+        asking.set(threadKey(thread), { thread, title });
+      }
+      const next = [...asking.values()]
+        .flatMap((child) =>
+          (get(input.pendingRequestsAtom(child.thread))?.approvals ?? []).map((approval) => ({
+            ...child,
+            approval,
+          })),
+        )
+        .sort((a, b) => a.approval.createdAt.localeCompare(b.approval.createdAt));
       if (
         next.length === previous.length &&
         next.every((entry, index) => {

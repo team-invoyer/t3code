@@ -1,0 +1,93 @@
+import type { followedTests } from "@t3tools/client-runtime/harness/widget-facts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { expect, it } from "vite-plus/test";
+
+import { makeTestActivities, type TestActivityProps } from "./testActivities";
+
+type Followed = ReturnType<typeof followedTests>[number];
+const followed = (key: string, beside = "1 of 2 · 3 min", oldAt = 900_000): Followed => ({
+  key,
+  environmentId: EnvironmentId.make("env-a"),
+  chat: null,
+  oldAt,
+  facts: {
+    code: key,
+    words: "Testing",
+    beside,
+    asOf: "as of 14:02",
+    progress: "1 of 2",
+    tone: "now",
+    bar: ["now", "open"],
+  },
+});
+
+function setup(options: { readonly running?: number; readonly refuses?: () => boolean } = {}) {
+  const log: string[] = [];
+  const failures: unknown[] = [];
+  const sync = makeTestActivities({
+    running: () =>
+      Array.from({ length: options.running ?? 0 }, (_, index) => ({
+        end: async () => {
+          log.push(`end earlier ${index}`);
+        },
+      })),
+    start: (props: TestActivityProps, url, staleDate) => {
+      if (options.refuses?.()) throw new Error("Live activities are off");
+      log.push(`start ${props.code} ${url} until ${staleDate.getTime()}`);
+      return {
+        update: async (next, until) => {
+          log.push(`update ${next.code} ${next.beside} until ${until.getTime()}`);
+        },
+        end: async (when) => {
+          log.push(`end ${props.code} ${when}`);
+        },
+      };
+    },
+    failed: (error) => failures.push(error),
+  });
+  return {
+    sync: (...tests: ReadonlyArray<Followed>) => sync(tests, true, ({ key }) => `app://${key}`),
+    said: () => log.splice(0),
+    failures,
+  };
+}
+
+it("starts one for a test, tells it what changed, and ends it with the test", () => {
+  const { sync, said } = setup();
+  sync(followed("ABC-1"));
+  expect(said()).toEqual(["start ABC-1 app://ABC-1 until 900000"]);
+  sync(followed("ABC-1"));
+  expect(said()).toEqual([]);
+  sync(followed("ABC-1", "2 of 2 · 4 min", 960_000), followed("ABC-2"));
+  expect(said()).toEqual([
+    "update ABC-1 2 of 2 · 4 min until 960000",
+    "start ABC-2 app://ABC-2 until 900000",
+  ]);
+  sync(followed("ABC-2"));
+  expect(said()).toEqual(["end ABC-1 immediate"]);
+});
+
+it("ends those of an earlier start of the app once, before it starts its own", () => {
+  const { sync, said } = setup({ running: 2 });
+  sync(followed("ABC-1"));
+  expect(said()).toEqual([
+    "end earlier 0",
+    "end earlier 1",
+    "start ABC-1 app://ABC-1 until 900000",
+  ]);
+  sync();
+  expect(said()).toEqual(["end ABC-1 immediate"]);
+});
+
+it("does not ask again for one that iOS refused", () => {
+  let off = true;
+  const { sync, said, failures } = setup({ refuses: () => off });
+  sync(followed("ABC-1"));
+  off = false;
+  sync(followed("ABC-1", "2 of 2 · 4 min"));
+  sync();
+  expect(said()).toEqual([]);
+  expect(failures).toHaveLength(1);
+  sync(followed("ABC-2"));
+  expect(said()).toEqual(["start ABC-2 app://ABC-2 until 900000"]);
+});

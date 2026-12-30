@@ -1,13 +1,20 @@
-import { TicketError } from "@t3tools/contracts/tickets";
+import { useAtomValue } from "@effect/atom-react";
+import { localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
+import { TicketError, type TicketSummary } from "@t3tools/contracts/tickets";
 import * as Schema from "effect/Schema";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 
-import { localIsoDate } from "./ticketGroups";
-import { ticketsTodayQuery } from "./ticketsQuery";
+import {
+  alsoOpenAtom,
+  type KeptTickets,
+  keptTicketsAtom,
+  ticketsReaderAtom,
+  ticketsTodayQuery,
+} from "./ticketsQuery";
 import { TicketsView, type TicketsFailure } from "./TicketsView";
 
 const isTicketError = Schema.is(TicketError);
@@ -21,18 +28,26 @@ function ticketsFailure(
   return { unreachable: !refused, message: query.error };
 }
 
+const NO_TICKETS = Atom.make((): ReadonlyArray<TicketSummary> => []);
+const NOTHING_KEPT = Atom.make((): KeptTickets | null => null);
+
 /** `withOpen` adds the tickets with an open session that are not on the day's plan. */
 export function useTicketsToday(date: string, { withOpen = false } = {}) {
-  const environmentId = usePrimaryEnvironmentId();
+  const input = withOpen ? { date, withOpen } : { date };
+  const environmentId = useAtomValue(ticketsReaderAtom(input));
   const query = useEnvironmentQuery(
-    environmentId === null
-      ? null
-      : ticketsTodayQuery({ environmentId, input: withOpen ? { date, withOpen } : { date } }),
+    environmentId === null ? null : ticketsTodayQuery({ environmentId, input }),
   );
+  const kept = useAtomValue(query.data === null ? keptTicketsAtom(input) : NOTHING_KEPT);
+  const tickets = query.data ?? kept?.tickets ?? null;
+  const readAt = kept?.readAt ?? query.dataUpdatedAt;
+  const alsoOpen = useAtomValue(withOpen ? alsoOpenAtom(date) : NO_TICKETS);
+  const listed = new Set(tickets?.map(({ code }) => code));
+  const elsewhere = alsoOpen.filter(({ code }) => !listed.has(code));
   return {
-    tickets: query.data,
+    tickets: tickets === null || elsewhere.length === 0 ? tickets : [...tickets, ...elsewhere],
     failure: ticketsFailure(query),
-    syncedAt: query.dataUpdatedAt > 0 ? query.dataUpdatedAt : null,
+    syncedAt: readAt > 0 ? readAt : null,
     refresh: query.refresh,
   };
 }

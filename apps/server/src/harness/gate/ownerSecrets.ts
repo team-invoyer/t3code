@@ -6,11 +6,11 @@ import { braces } from "./outside.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and
-// socket, which hand out plaintext fills, and the files that say who an extra login is signed in
-// as. An agent's tools are refused them outright, never asked about.
+// socket, which hand out plaintext fills, the key that signs phone alerts, and the files that say
+// who an extra login is signed in as. An agent's tools are refused them outright, never asked about.
 
 export const OWNER_SECRET =
-  "That is one of the owner's secrets (a Resolver Keychain item, the 1Password native host or an account's sign-in), which agents may not touch.";
+  "That is one of the owner's secrets (a Resolver Keychain item, the 1Password native host, a push key or an account's sign-in), which agents may not touch.";
 
 // A folder that holds them counts too: a recursive search reads what is inside.
 const SECRET_NAMES = [
@@ -18,6 +18,7 @@ const SECRET_NAMES = [
   "credentials.sock",
   "native-host",
   "application support/harness",
+  ".harness/keys",
 ];
 // Harness Keychain services: `harness-account-*`, `gate-trusted-hosts`, `gate-project-settings`.
 // Claude Code keeps Main's token as `Claude Code-credentials`, a login's with a hash behind it.
@@ -41,13 +42,13 @@ const LOGIN_SHARED = new RegExp(
 const plainSlashes = (text: string) => text.replace(/\/(\.?\/)+/gu, "/").replace(/\/\.$/u, "/");
 
 const namesSecret = (text: string) => {
-  const lower = text.toLowerCase();
-  return SECRET_NAMES.some((name) => lower.includes(name)) || LOGIN_FILES.test(plainSlashes(lower));
+  const lower = plainSlashes(text.toLowerCase());
+  return SECRET_NAMES.some((name) => lower.includes(name)) || LOGIN_FILES.test(lower);
 };
 
 /**
  * Why a shell command is refused, or undefined. Quotes, escapes and a glob from the home folder do
- * not hide a name; one built at runtime, or a `cd` there in steps, still passes: best effort.
+ * not hide a name; one built at runtime still passes: best effort.
  */
 export function secretCommandRefusal(command: string, home: string): string | undefined {
   const plain = command.replace(/["'\\]/g, "");
@@ -64,10 +65,14 @@ export function secretCommandRefusal(command: string, home: string): string | un
   return undefined;
 }
 
-/** The folders that hold the native host's secret and socket. */
+/** The key that signs phone alerts lies there, under a name Apple gave it. */
+const pushKeyFolder = (home: string) => NodePath.join(home, ".harness", "keys");
+
+/** The folders that hold the native host's secret and socket, and the push key. */
 const secretFolders = (home: string) => [
   NodePath.join(home, "Library", "Application Support", "Harness", "native-host"),
   NodePath.join(home, ".harness", "run"),
+  pushKeyFolder(home),
 ];
 
 /** The secret folders, their files and the Harness folders above them that a recursive read reaches. */
@@ -81,6 +86,7 @@ const unsandboxedTargets = (home: string) => {
     NodePath.join(home, ".harness"),
     run,
     NodePath.join(run, "credentials.sock"),
+    pushKeyFolder(home),
   ].map((target) => target.toLowerCase());
 };
 
@@ -138,16 +144,46 @@ const globNames = (glob: string, path: string): boolean => {
   return reached.has(path.length);
 };
 
-/** What a command's words may name: `~`, `$HOME` and `{a,b}` written out, behind `=` and `:` too. */
-const commandPaths = (command: string, home: string): ReadonlyArray<string> =>
-  shellWords(command)
-    .flatMap((word) => (/[=:]/u.test(word) ? [word, ...word.split(/[=:]/u)] : [word]))
-    .flatMap((word) =>
+/** What a word may name: `~`, `$HOME` and `{a,b}` written out, behind `=` and `:` too. */
+const wordPaths = (word: string, home: string): ReadonlyArray<string> =>
+  (/[=:]/u.test(word) ? [word, ...word.split(/[=:]/u)] : [word])
+    .flatMap((part) =>
       braces(
-        word.replace(/^~(?=\/|$)/u, home).replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home),
+        part.replace(/^~(?=\/|$)/u, home).replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, home),
       ),
     )
     .map(plainSlashes);
+
+const commandPaths = (command: string, home: string): ReadonlyArray<string> =>
+  shellWords(command).flatMap((word) => wordPaths(word, home));
+
+/** A `cd` with nothing behind it goes home. */
+const BARE_CD = /(?<![\w./-])cd(?=[ \t]*(?:$|[;&|)\n]))/gu;
+
+/** macOS takes no longer path, so a folder beyond it is none. */
+const PATH_MAX = 1024;
+
+/** What a command names, each relative path from the folder the command went into before it. */
+function* reachedPaths(command: string, home: string) {
+  // Where the command starts is not known here.
+  let folder: string | null = null;
+  let entering = false;
+  for (const word of shellWords(command.replace(BARE_CD, "cd ~"))) {
+    const paths = wordPaths(word, home);
+    for (const path of paths) {
+      if (path.includes("/")) yield path;
+      if (folder !== null && !path.startsWith("/")) yield `${folder}/${path}`;
+    }
+    if (word === "cd" || word === "pushd") entering = true;
+    else if (entering && !word.startsWith("-")) {
+      const [path = ""] = paths;
+      if (path.startsWith("/")) folder = NodePath.normalize(path);
+      else if (folder !== null) folder = NodePath.join(folder, path);
+      if (folder !== null && folder.length > PATH_MAX) folder = null;
+      entering = false;
+    }
+  }
+}
 
 /** Whether a path reaches a login's folder outside what it shares: whoever does is that account. */
 const reachesLogin = (path: string, home: string): boolean => {
@@ -163,20 +199,52 @@ const reachesLogin = (path: string, home: string): boolean => {
   );
 };
 
+// Apple calls the file AuthKey_<id>.p8, and the owner may have it in another folder as well.
+const KEY_FILE = /\.p8(?![a-z0-9_])|authkey_/iu;
+const A_KEY_FILE = "authkey_x.p8";
+/** What a glob for any file matches too, so it says nothing about keys. */
+const ANOTHER_FILE = "authkey_x.py";
+/** What a search for keys looks for, in names or in what the files say. */
+const KEY_WORDS = /(?<![a-z0-9])p8(?![a-z0-9])|private.{0,3}key/iu;
+/** Programs that always search the whole disk. */
+const DISK_SEARCH = /(?:^|\/)(?:mdfind|g?locate)$/u;
+
+/** Whether a command names a push key's file, or looks for one in the whole home folder. */
+const looksForKey = (command: string, home: string): boolean => {
+  const paths = commandPaths(command, home);
+  const namesFile = (path: string) => {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    return KEY_FILE.test(path) || (globNames(name, A_KEY_FILE) && !globNames(name, ANOTHER_FILE));
+  };
+  if (paths.some(namesFile)) return true;
+  if (!KEY_WORDS.test(command.replace(/["'\\]/gu, ""))) return false;
+  const parts = home.toLowerCase().split("/");
+  const homeAndAbove = parts.map((_, at) => parts.slice(0, at + 1).join("/") || "/");
+  return paths.some((path) => {
+    const folder = path.replace(/(?<=.)\/$/u, "");
+    return DISK_SEARCH.test(path) || homeAndAbove.some((above) => globNames(folder, above));
+  });
+};
+
 /**
  * Why an unsandboxed shell command is refused, or undefined. Outside the sandbox the read-deny
- * list does not hold, so a glob or a `~`/`$HOME` path that reaches the native host's folders, or
- * a Harness folder above them, is refused too.
+ * list does not hold, so a glob or a `~`/`$HOME` path that reaches the native host's folders or the
+ * push key's, or a Harness folder above them, is refused too, and so is looking for the key's file.
+ * Best effort: a recursive read of the home folder that names no key still passes.
  */
 export function unsandboxedSecretRefusal(command: string, home: string): string | undefined {
   const refused = secretCommandRefusal(command, home);
   if (refused !== undefined) return refused;
+  if (looksForKey(command, home)) return OWNER_SECRET;
   const targets = unsandboxedTargets(home);
-  for (const path of commandPaths(command, home)) {
-    if (!path.includes("/")) continue;
+  const keys = pushKeyFolder(home).toLowerCase();
+  for (const named of reachedPaths(command, home)) {
+    const path = NodePath.normalize(named);
     // `**/` ends in the slash that makes it reach into folders
     const glob = path.length > 1 ? path.replace(/(?<!\*\*)\/$/u, "") : path;
     if (targets.some((target) => globNames(glob, target))) return OWNER_SECRET;
+    // The key's file can have any name, so whatever is named in its folder counts.
+    if (globNames(glob.slice(0, glob.lastIndexOf("/")), keys)) return OWNER_SECRET;
   }
   return undefined;
 }

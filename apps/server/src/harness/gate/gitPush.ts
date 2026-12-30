@@ -4,13 +4,25 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { place, read, split, type Script, type Simple, type WorkRoots } from "./shellText.ts";
+import type { GateHit } from "./matcher.ts";
+import { readPlain } from "./projectSettings.ts";
+import {
+  place,
+  read,
+  split,
+  within,
+  type Script,
+  type Simple,
+  type WorkRoots,
+} from "./shellText.ts";
 
 export interface Repository {
   /** Its git folder, which all its worktrees share. */
   readonly folder: string;
   /** The address of every remote that a push reaches at that one address and nowhere else. */
   readonly remotes: ReadonlyMap<string, string>;
+  /** Nothing leads a push that names no remote elsewhere than to `origin`. */
+  readonly originByDefault: boolean;
   /** The copy a command names in a ticket's folder, as `realFolder` gives it. */
   readonly copy?: string;
 }
@@ -56,10 +68,10 @@ interface Setting {
 
 /** The settings of one file, none when there is no such file, or `undefined` when a line is not plain. */
 function settings(file: string): ReadonlyArray<Setting> | undefined {
-  if (!NodeFS.existsSync(file)) return [];
-  const text = NodeFS.readFileSync(file, "utf8");
-  // a value that runs on over the next line
-  if (/\\\r?$/m.test(text)) return undefined;
+  const text = readPlain(file);
+  if (text === undefined) return [];
+  // or a value that runs on over the next line
+  if (text === null || /\\\r?$/m.test(text)) return undefined;
   const found: Array<Setting> = [];
   let section = "";
   for (const raw of text.split("\n")) {
@@ -94,6 +106,12 @@ export function realFolder(folder: string): string | undefined {
   }
 }
 
+/** Whether an agent may have made this repository itself: it lies where the agent's commands write. */
+export const isAgents = (where: WorkRoots, repository: string): boolean =>
+  [...where.roots, where.tempDir, "/tmp"].some((root) =>
+    within(repository, realFolder(root) ?? root),
+  );
+
 /** A copy lies as deep in the ticket's folder as its repository does in the project's. */
 const COPY_DEPTH = 3;
 
@@ -112,22 +130,48 @@ export function copiesIn(folder: string, depth = COPY_DEPTH): ReadonlyArray<stri
   }
 }
 
+/** The git folder of the worktree that holds `folder`, and the one all its worktrees share. Throws when unclear. */
+function gitFolders(folder: string): { readonly own: string; readonly common: string } | undefined {
+  const at = topOf(folder);
+  if (at === undefined || at === null) return undefined;
+  const dot = NodePath.join(at, ".git");
+  // a worktree's or a submodule's `.git` is a file that names the folder
+  const own = NodeFS.statSync(dot).isDirectory()
+    ? dot
+    : NodePath.resolve(at, /^gitdir: (.+)$/m.exec(readPlain(dot)!)![1]!.trim());
+  const shared = NodePath.join(own, "commondir");
+  const common = NodeFS.realpathSync(
+    NodeFS.existsSync(shared) ? NodePath.resolve(own, readPlain(shared)!.trim()) : own,
+  );
+  return { own, common };
+}
+
+/** What is checked out in `folder`, and which branch its remote calls the main one. */
+export function headAt(folder: string) {
+  const branch = (file: string, below: string) => {
+    const ref = /^ref: (.+)$/m.exec(readPlain(file) ?? "")?.[1]?.trim();
+    return ref?.startsWith(below) ? ref.slice(below.length) : undefined;
+  };
+  try {
+    const git = gitFolders(folder);
+    if (git === undefined) return undefined;
+    const main = NodePath.join(git.common, "refs/remotes/origin/HEAD");
+    return {
+      repository: git.common,
+      branch: branch(NodePath.join(git.own, "HEAD"), "refs/heads/"),
+      main: branch(main, "refs/remotes/origin/"),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The repository git works on when it stands in `folder`, or `undefined` when that is not plain. */
 export function repositoryAt(folder: string, home: string): Repository | undefined {
   try {
-    const at = topOf(folder);
-    if (at === undefined || at === null) return undefined;
-    const dot = NodePath.join(at, ".git");
-    // a worktree's or a submodule's `.git` is a file that names the folder
-    const own = NodeFS.statSync(dot).isDirectory()
-      ? dot
-      : NodePath.resolve(at, /^gitdir: (.+)$/m.exec(NodeFS.readFileSync(dot, "utf8"))![1]!.trim());
-    const shared = NodePath.join(own, "commondir");
-    const common = NodeFS.realpathSync(
-      NodeFS.existsSync(shared)
-        ? NodePath.resolve(own, NodeFS.readFileSync(shared, "utf8").trim())
-        : own,
-    );
+    const git = gitFolders(folder);
+    if (git === undefined) return undefined;
+    const { own, common } = git;
     const all: Array<Setting> = [];
     for (const file of [
       NodePath.join(common, "config"),
@@ -153,14 +197,41 @@ export function repositoryAt(folder: string, home: string): Repository | undefin
         )
           remotes.set(section.slice("remote.".length), address.value);
       }
-    return { folder: common, remotes };
+    const originByDefault = all.every(
+      ({ section, name, value }) =>
+        value === "origin" ||
+        !(section.startsWith("branch.") ? /^(?:push)?remote$/ : /^pushdefault$/).test(name),
+    );
+    return { folder: common, remotes, originByDefault };
   } catch {
     return undefined;
   }
 }
 
-/** The server an address names. */
-export const serverOf = (address: string) => ADDRESS.exec(address)?.[1]?.toLowerCase();
+const NAMED =
+  /^(?:(?:https?|ssh):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*([\w.~+@%/-]+?)(?:\.git)?\/*(?:[?#].*)?$/s;
+/** An address as the owner reads it: `github.com/team/shop`, without its sign-in, port and ending. */
+function repositoryName(address: string): string | undefined {
+  const [, byUrl, byShell, path] = NAMED.exec(address) ?? [];
+  return path === undefined ? undefined : `${(byUrl ?? byShell)!.toLowerCase()}/${path}`;
+}
+
+/** Text that may lead a remote's name elsewhere than git's files say before the command runs. */
+const LEADS_AWAY =
+  /\b(?:remote|url|branch|include(?:if)?)\.|pushdefault|\bgit\b[^;&|\n]*\s(?:remote|config)\s/i;
+/**
+ * The server and the repository a `git` hit goes to, for the owner; no server when that is not
+ * certain, as a remote's short name says nothing.
+ */
+export function ledTo(hit: GateHit, command: string, repository: Repository | undefined): GateHit {
+  if (hit.tool !== "git" || hit.host === null) return hit;
+  if (hit.address !== undefined) return { ...hit, host: repositoryName(hit.address) ?? hit.host };
+  const address = repository?.remotes.get(hit.host);
+  const name = address === undefined ? undefined : repositoryName(address);
+  const certain =
+    !LEADS_AWAY.test(command) && (hit.byDefault !== true || repository?.originByDefault === true);
+  return { ...hit, host: certain && name !== undefined ? `${name} (${hit.host})` : null };
+}
 
 /** The folder `git -C <folder> push` names: `null` when it names none, `undefined` when that is unclear. */
 const pushFolder = ({ words }: Simple) =>

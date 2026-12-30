@@ -538,22 +538,10 @@
         text-wrap: pretty;
       }
 
-      #boot-error code,
       #boot-error pre {
         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
         font-size: 12px;
         overflow-wrap: anywhere;
-      }
-
-      #boot-error a {
-        color: inherit;
-        text-decoration-line: underline;
-        text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-        text-underline-offset: 3px;
-      }
-
-      #boot-error a:hover {
-        text-decoration-color: currentColor;
       }
 
       #boot-error button {
@@ -573,7 +561,7 @@
         cursor: default;
       }
 
-      #boot-error :is(button, a, summary, pre):focus-visible {
+      #boot-error :is(button, summary, pre):focus-visible {
         outline: 2px solid var(--boot-error-fg);
         outline-offset: 2px;
       }
@@ -644,49 +632,10 @@
         margin-top: 20px;
       }
 
-      #boot-error details > a {
-        display: block;
-        width: fit-content;
-      }
-
       #boot-error details p {
         margin: 0;
         font-size: 12px;
         line-height: 18px;
-      }
-
-      #boot-error-command {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 4px 4px 4px 10px;
-        border: 1px solid var(--boot-error-line);
-        border-radius: 6px;
-      }
-
-      #boot-error-command code {
-        flex: 1;
-        min-width: 0;
-        opacity: 0.8;
-      }
-
-      #boot-error .boot-error-icon {
-        display: grid;
-        flex: none;
-        place-items: center;
-        min-width: 24px;
-        height: 24px;
-        padding: 0 4px;
-        border: 0;
-        border-radius: 4px;
-        font-size: 12px;
-        font-weight: 400;
-        opacity: 0.7;
-      }
-
-      #boot-error .boot-error-icon:hover {
-        opacity: 1;
-        background: color-mix(in srgb, currentColor 8%, transparent);
       }
 
       #boot-error-details {
@@ -772,8 +721,19 @@
           return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
         };
         const render = (progress) => {
-          migrationPanel.hidden = !progress;
-          if (!progress) return;
+          if (!migrationPanel.isConnected) return;
+          const connecting = migrationPanel.dataset.connecting;
+          const waiting = performance.now();
+          migrationPanel.hidden = !progress && (!connecting || waiting < 5000);
+          if (migrationPanel.hidden) return;
+          byId("title").hidden = !progress;
+          byId("track").hidden = !progress;
+          if (!progress) {
+            if (count.textContent !== connecting) count.textContent = connecting;
+            elapsedLabel.textContent = ` · ${formatElapsed(waiting)}`;
+            hint.hidden = true;
+            return;
+          }
           const key = `${progress.current}/${progress.total}`;
           if (key !== stepKey) {
             stepKey = key;

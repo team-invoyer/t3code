@@ -1,22 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
-import type { PullRequestAction, PullRequestSummary } from "@t3tools/contracts";
+import type { PullRequestAction, PullRequestSummary } from "@t3tools/contracts/pullRequest";
 import { msg, useGT, useMessages, select } from "gt-react";
 import { createContext, use, type ReactNode } from "react";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { pullRequestEnvironment } from "~/state/pullRequests";
-import { useUiStateStore } from "~/uiStateStore";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { resolvePullRequestMergeMethod } from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { pullRequestQuickActions } from "./pullRequestList.logic";
-import {
-  usePullRequestActionRunner,
-  usePullRequestDefaultMergeMethodResolver,
-} from "./usePullRequestActions";
+import { usePullRequestActionRunner } from "./usePullRequestActions";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -24,7 +19,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 type PullRequestSpeedActionEntry = Pick<
   EnvironmentPullRequestEntry,
   "environmentId" | "projectId" | "host" | "repository" | "number" | "state" | "isDraft"
-> & { readonly stack?: object | undefined };
+>;
 
 export interface PullRequestSpeedActionResult<Entry = EnvironmentPullRequestEntry> {
   readonly entry: Entry;
@@ -54,10 +49,6 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
   const canWrite = useAtomValue(
     pullRequestEnvironment.runAction.permissionAtom(entry.environmentId),
   );
-  const resolveProjectDefault = usePullRequestDefaultMergeMethodResolver(
-    entry.environmentId,
-    entry.projectId,
-  );
   const reference = {
     projectId: entry.projectId,
     host: entry.host,
@@ -69,19 +60,6 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
     reference,
     terminology,
     onSuccess: (action, reply) => onActed?.({ entry, action, reply }),
-    resolveMergeMethod: (detail) => {
-      const allowed = detail.capabilities.mergeMethods.filter(
-        (method) => detail.mergeCapabilities[method],
-      );
-      if (allowed.length === 0)
-        throw new Error(resolve(msg("No merge method is available for this repository.")));
-      return resolvePullRequestMergeMethod(
-        allowed,
-        null,
-        resolveProjectDefault(),
-        useUiStateStore.getState().pullRequestMergeMethod,
-      );
-    },
   });
   const actions = pullRequestQuickActions(entry, hostActions);
   const busy = actionPending || closing || sweeping;
@@ -102,17 +80,6 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
       {actions.map((action) => {
         const label = resolve(ACTIONS[action].label);
         const Icon = ACTIONS[action].Icon;
-        const stackTooltip =
-          action === "merge" && entry.stack !== undefined
-            ? gt`Open this ${select(
-                { term: changeRequestTermKind(terminology) },
-                {
-                  mr: "merge request",
-                  cr: "change request",
-                  other: "pull request",
-                },
-              )} to merge its stack`
-            : undefined;
         return (
           <SharedTooltipTrigger
             key={action}
@@ -121,10 +88,8 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
                 variant={action === "close" ? "destructive-outline" : "outline"}
                 size="xs"
                 disabled={!canWrite || busy}
-                aria-disabled={stackTooltip !== undefined || undefined}
-                aria-description={stackTooltip}
                 aria-label={resolve(ACTIONS[action].numbered({ number: entry.number }))}
-                onClick={stackTooltip === undefined ? () => void perform(action) : undefined}
+                onClick={() => void perform(action)}
                 onPointerDown={(event) => {
                   if (action !== "close" || !event.isPrimary || event.button !== 0) return;
                   event.stopPropagation();
@@ -133,10 +98,9 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
               />
             }
             label={
-              stackTooltip ??
-              (action === "close" && onCloseSweepStart
+              action === "close" && onCloseSweepStart
                 ? gt`Close immediately, or drag across rows to close several`
-                : resolve(ACTIONS[action].immediate))
+                : resolve(ACTIONS[action].immediate)
             }
           >
             {busy ? <Spinner size="xs" /> : <Icon aria-hidden className="size-3" />}
@@ -154,11 +118,17 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
  */
 export const PullRequestSpeedModeContext = createContext(false);
 
+function isShiftOnly(event: Pick<MouseEvent, "shiftKey" | "metaKey" | "ctrlKey" | "altKey">) {
+  return event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+}
+
+export function usePullRequestSpeedMode() {
+  return isShiftOnly(useShortcutModifierState(true));
+}
+
 /** Tracks Shift for the quick actions below it. */
 export function PullRequestSpeedModeProvider({ children }: { children: ReactNode }) {
-  const modifiers = useShortcutModifierState(true);
-  const speedMode =
-    modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey && !modifiers.altKey;
+  const speedMode = usePullRequestSpeedMode();
   return <PullRequestSpeedModeContext value={speedMode}>{children}</PullRequestSpeedModeContext>;
 }
 
@@ -180,6 +150,13 @@ function SpeedModeGroup({
       style={{ display: speedMode || busy ? "flex" : "none" }}
       role="group"
       aria-label={label}
+      onPointerDownCapture={(event) => {
+        if (!isShiftOnly(event)) event.stopPropagation();
+      }}
+      onClickCapture={(event) => {
+        // Keyboard and assistive clicks have no pointer click count.
+        if (event.detail > 0 && !isShiftOnly(event)) event.stopPropagation();
+      }}
       data-pull-request-action-pending={pending}
     >
       {children}
@@ -193,12 +170,6 @@ const ACTIONS = {
     numbered: ({ number }: { number: number }) => msg`Close #${{ number }}`,
     immediate: msg("Close immediately"),
     Icon: PullRequestGlyph.closed,
-  },
-  merge: {
-    label: msg({ context: "verb, merge a pull request" })`Merge`,
-    numbered: ({ number }: { number: number }) => msg`Merge #${{ number }}`,
-    immediate: msg("Merge immediately"),
-    Icon: PullRequestGlyph.merged,
   },
   ready: {
     label: msg("Ready for review"),

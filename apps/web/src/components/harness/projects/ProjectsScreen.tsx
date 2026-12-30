@@ -1,6 +1,6 @@
 import type { HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -22,7 +22,6 @@ import {
   HEAD_ROW,
   ListBox,
   Muted,
-  PageHeading,
   PillButton,
   ROW,
   SectionHeading,
@@ -52,7 +51,7 @@ export function ProjectsScreen() {
     today.status === "ready"
       ? today.data.filter((ticket) => ticket.project?.id === row.invoyerProjectId)
       : [];
-  const linkedCount = projects.filter((row) => row.linked).length;
+  const notLinked = projects.filter((row) => !row.linked).length;
 
   // Each Link click opens a fresh dialog (`opened` keys it), so no pick or error carries over.
   const [linkRequest, setLinkRequest] = useState<{ id: number; opened: number } | null>(null);
@@ -68,26 +67,25 @@ export function ProjectsScreen() {
     <HarnessPage
       bare
       title={gt`Projects`}
-      subtitle={
-        list.status === "ready"
-          ? gt`Invoyer projects, each in its own folder under ${{ root: list.data.root }}`
-          : undefined
-      }
       action={
         <TopBarAction
           onClick={() => void navigate({ to: "/projects/new" })}
         >{gt`New project`}</TopBarAction>
       }
     >
-      <div className="flex min-w-0 grow flex-col gap-4 px-6 py-5">
-        <PageHeading
-          title={gt`Projects`}
-          description={
-            list.status === "ready"
-              ? gt`${{ linked: linkedCount }} linked · ${{ notLinked: projects.length - linkedCount }} not linked · each Invoyer project gets one folder`
-              : undefined
-          }
-        />
+      <div className="flex min-w-0 grow flex-col gap-4 px-6 py-5 max-xl:grow-0">
+        <div className="flex items-center gap-2 text-xs">
+          <p className="grow text-label-secondary">
+            {notLinked === 0 ? null : gt`${{ count: notLinked }} not linked`}
+          </p>
+          <button
+            type="button"
+            className="cursor-pointer font-medium text-accent-text"
+            onClick={reload}
+          >
+            {gt`Refresh`}
+          </button>
+        </div>
         {list.status === "failed" ? <ErrorLine>{list.error.message}</ErrorLine> : null}
         {list.status === "loading" ? <Muted>{gt`Reading projects…`}</Muted> : null}
         {today.status === "failed" ? <ErrorLine>{today.error.message}</ErrorLine> : null}
@@ -107,6 +105,7 @@ export function ProjectsScreen() {
                   key={row.invoyerProjectId}
                   className={cn(
                     ROW,
+                    "h-auto min-h-9 py-2",
                     isSelected && "-mx-2 rounded-md border-b-0 bg-accent-subtle px-2",
                   )}
                 >
@@ -125,9 +124,11 @@ export function ProjectsScreen() {
                     {row.name}
                   </button>
                   {row.linked ? (
-                    <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
+                    <span className="min-w-0 grow font-mono text-xs wrap-anywhere text-label-primary">
+                      {row.folder}
+                    </span>
                   ) : (
-                    <span className="grow text-xs text-label-tertiary">
+                    <span className="min-w-0 grow text-xs wrap-anywhere text-label-tertiary">
                       <span className="font-mono">{row.folder}</span>
                       {row.choices.length > 0 ? (
                         <>
@@ -142,15 +143,11 @@ export function ProjectsScreen() {
                     </span>
                   )}
                   <span className="w-27.5 shrink-0 text-xs text-label-secondary">
-                    {today.status !== "ready"
-                      ? null
-                      : count === 0
-                        ? gt`none planned`
-                        : gt`${{ count }} planned`}
+                    {count === 0 ? null : count}
                   </span>
                   {row.linked ? (
                     <span className="w-18 shrink-0 text-right font-mono text-2xs text-label-secondary">
-                      {row.runningSessions}
+                      {row.runningSessions === 0 ? null : row.runningSessions}
                     </span>
                   ) : (
                     <button
@@ -172,74 +169,61 @@ export function ProjectsScreen() {
             })}
           </ListBox>
         ) : null}
-        {selected ? (
+        {selected && planned(selected).length > 0 ? (
           <div className="flex flex-col gap-2">
-            <SectionHeading
-              title={gt`${{ name: selected.name }} · planned today`}
-              end={
-                <button
-                  type="button"
-                  className="cursor-pointer text-xs font-medium text-accent-text"
-                  onClick={reload}
-                >
-                  {gt`Refresh`}
-                </button>
-              }
-            />
-            {today.status !== "ready" ? null : planned(selected).length === 0 ? (
-              <Muted>{gt`No tasks planned today.`}</Muted>
-            ) : (
-              <ListBox>
-                {planned(selected).map((ticket) => (
-                  <div key={ticket.code} className={ROW}>
-                    <Dot tone={ticket.finished ? "success" : "muted"} />
-                    <span
-                      className={cn(
-                        "w-22 shrink-0 font-mono text-xs font-medium",
-                        ticket.finished ? "text-label-tertiary" : "text-accent-text",
-                      )}
-                    >
-                      {ticket.code}
-                    </span>
-                    <span
-                      className={cn(
-                        "grow truncate text-harness-nav",
-                        ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
-                      )}
-                    >
-                      {ticket.title}
-                    </span>
-                    <span className="w-14 shrink-0 text-2xs text-label-secondary">
-                      {ticket.severityLabel}
-                    </span>
-                    <span
-                      className={cn(
-                        "w-32.5 shrink-0 text-xs",
-                        ticket.stage === 13 ? "text-destructive" : "text-label-secondary",
-                      )}
-                    >
-                      {ticket.stage} {ticket.stageLabel}
-                    </span>
-                    <span className="w-16 shrink-0 text-2xs text-label-tertiary">
-                      {ticket.dailyStatusLabel}
-                    </span>
-                    <span className="w-14 shrink-0">
-                      {ticket.finished ? null : (
-                        <PillButton
-                          tone="outline"
-                          className="w-14"
-                          onClick={() =>
-                            void navigate({ to: "/new-session", search: { code: ticket.code } })
-                          }
-                        >
-                          {gt({ context: "verb, opens a task" })`Open`}
-                        </PillButton>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </ListBox>
-            )}
+            <SectionHeading title={gt`${{ name: selected.name }} · planned today`} />
+            <ListBox>
+              {planned(selected).map((ticket) => (
+                <div key={ticket.code} className={ROW}>
+                  <Dot tone={ticket.finished ? "success" : "muted"} />
+                  <span
+                    className={cn(
+                      "w-22 shrink-0 font-mono text-xs font-medium",
+                      ticket.finished ? "text-label-tertiary" : "text-accent-text",
+                    )}
+                  >
+                    {ticket.code}
+                  </span>
+                  <span
+                    className={cn(
+                      "grow truncate text-harness-nav",
+                      ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
+                    )}
+                  >
+                    {ticket.title}
+                  </span>
+                  <span className="w-14 shrink-0 text-2xs text-label-secondary">
+                    {ticket.severityLabel}
+                  </span>
+                  <span
+                    className={cn(
+                      "w-32.5 shrink-0 text-xs",
+                      ticket.stage === 13 ? "text-destructive" : "text-label-secondary",
+                    )}
+                  >
+                    {ticket.stage} {ticket.stageLabel}
+                  </span>
+                  <span className="w-16 shrink-0 text-2xs text-label-tertiary">
+                    {ticket.dailyStatusLabel?.trim().toLowerCase() === "planned"
+                      ? null
+                      : ticket.dailyStatusLabel}
+                  </span>
+                  <span className="w-14 shrink-0">
+                    {ticket.finished ? null : (
+                      <PillButton
+                        tone="outline"
+                        className="w-14"
+                        onClick={() =>
+                          void navigate({ to: "/new-session", search: { code: ticket.code } })
+                        }
+                      >
+                        {gt({ context: "verb, opens a task" })`Open`}
+                      </PillButton>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </ListBox>
           </div>
         ) : null}
       </div>
@@ -271,22 +255,11 @@ function ProjectRail(props: {
   );
   return (
     <aside
-      className="flex w-75 shrink-0 flex-col gap-3 border-l border-border p-4"
+      className="flex shrink-0 flex-col gap-3 border-border px-6 py-4 max-xl:border-t xl:w-75 xl:border-l xl:px-4"
       aria-label={gt`Project`}
     >
-      <p className="text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Project`}</p>
-      <div className="flex flex-col gap-1 border-b border-border pb-3 text-xs">
+      <div className="flex flex-col gap-1 text-xs">
         <p className="pb-1 text-harness-nav font-semibold text-label-primary">{project.name}</p>
-        <div className="flex">
-          <span className="grow text-label-secondary">{gt`Invoyer project`}</span>
-          <span className="font-mono text-2xs leading-4 text-label-primary">
-            #{project.invoyerProjectId}
-          </span>
-        </div>
-        <div className="flex">
-          <span className="grow text-label-secondary">{gt`Folder`}</span>
-          <span className="font-mono text-2xs leading-4 text-label-primary">{project.folder}</span>
-        </div>
         <div className="flex pt-1">
           <UnlinkProject
             project={project}
@@ -295,24 +268,17 @@ function ProjectRail(props: {
           />
         </div>
       </div>
-      <div className="flex flex-col gap-1 text-xs">
-        <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
-        {sessions.status === "ready" && sessions.data.length === 0 ? (
-          <p className="text-label-secondary">{gt`No session runs here.`}</p>
-        ) : null}
-        {sessions.status === "ready"
-          ? sessions.data.map((session) => (
-              <div key={session.threadId} className="flex items-center gap-1.5">
-                <Dot tone="primary" />
-                <span className="grow text-label-primary">{session.title}</span>
-                <span className="font-mono text-2xs text-label-secondary">{gt({
-                  context: "session state",
-                })`working`}</span>
-              </div>
-            ))
-          : null}
-        <p className="text-label-secondary">{gt`Units in their own worktree run in parallel.`}</p>
-      </div>
+      {sessions.status === "ready" && sessions.data.length > 0 ? (
+        <div className="flex flex-col gap-1 text-xs">
+          <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
+          {sessions.data.map((session) => (
+            <div key={session.threadId} className="flex items-center gap-1.5">
+              <Dot tone="primary" />
+              <span className="min-w-0 grow wrap-anywhere text-label-primary">{session.title}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </aside>
   );
 }
@@ -358,17 +324,19 @@ function UnlinkProject(props: {
             <AlertDialogTitle>{gt`Unlink ${{ name: project.name }}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {count === 0
-                ? gt`No session runs in ${{ folder: project.folder }}.`
-                : gt`${{ count }} sessions running in ${{ folder: project.folder }} will be stopped. Their branches and commits stay.`}
+                ? gt`The folder stays on disk.`
+                : gt`${plural({ count }, { one: part`${{ count }} session running in ${{ folder: project.folder }} will be stopped. Its branch and commits stay.`, other: part`${{ count }} sessions running in ${{ folder: project.folder }} will be stopped. Their branches and commits stay.` })}`}
             </AlertDialogDescription>
             {count > 0 ? (
               <ul className="flex flex-col rounded-md bg-muted px-2 text-xs">
                 {sessions.map((session) => (
-                  <li key={session.threadId} className="flex h-7 items-center gap-2">
+                  <li key={session.threadId} className="flex min-h-7 items-center gap-2 py-1">
                     <Dot tone="primary" />
-                    <span className="grow text-label-primary">{session.title}</span>
+                    <span className="min-w-0 grow basis-1/2 wrap-anywhere text-label-primary">
+                      {session.title}
+                    </span>
                     {session.branch ? (
-                      <span className="font-mono text-2xs text-label-secondary">
+                      <span className="min-w-0 font-mono text-2xs wrap-anywhere text-label-secondary">
                         {session.branch}
                       </span>
                     ) : null}
@@ -376,9 +344,9 @@ function UnlinkProject(props: {
                 ))}
               </ul>
             ) : null}
-            <p className="text-xs text-label-secondary">
-              {gt`The folder stays on disk. Link ${{ name: project.name }} again to pick it back up.`}
-            </p>
+            {count === 0 ? null : (
+              <p className="text-xs text-label-secondary">{gt`The folder stays on disk.`}</p>
+            )}
             {error ? <ErrorLine>{error}</ErrorLine> : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -464,7 +432,9 @@ function LinkProject(props: {
                     onClick={() => setPicked(choice.folder)}
                     disabled={busy}
                   >
-                    <span className="grow font-mono text-label-primary">{choice.folder}</span>
+                    <span className="min-w-0 grow font-mono wrap-anywhere text-label-primary">
+                      {choice.folder}
+                    </span>
                     <span className="text-2xs text-label-secondary">
                       {choice.existing
                         ? gt({ context: "folder already on disk" })`existing`

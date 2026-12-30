@@ -1,3 +1,4 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import type {
   HarnessAskedQuestions,
   HarnessQuestionsList,
@@ -28,7 +29,7 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
   if (list.rows.length === 0) {
     return (
       <p className="m-auto text-xs text-label-secondary">
-        <T>This session hasn't asked you anything yet.</T>
+        <T>No questions yet</T>
       </p>
     );
   }
@@ -54,7 +55,7 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
                     className="min-w-0 grow break-words whitespace-pre-wrap text-label-primary"
                     data-question-text=""
                   >
-                    {question.question}
+                    {ownerText(question.question)}
                   </p>
                   {at(row.askedAt)}
                 </div>
@@ -69,7 +70,10 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
                     data-answer={state}
                   >
                     {state === "given"
-                      ? row.answers?.[question.id]
+                      ? // One the agent offered, or the owner's own words.
+                        question.options.includes(row.answers![question.id]!)
+                        ? ownerText(row.answers![question.id]!)
+                        : row.answers![question.id]
                       : state === "open"
                         ? gt`Waiting for your answer`
                         : state === "empty"

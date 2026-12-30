@@ -22,7 +22,7 @@ const ownerHome = Effect.fn(function* () {
   return home;
 });
 
-const brokenEntry = (home: string, slug = "brc") =>
+const brokenEntry = (home: string, slug = "def") =>
   ensureLinkedHome({ home, slug }).pipe(
     Effect.flip,
     Effect.map((error) => (error._tag === "LinkedHomeBroken" ? error.entry : error._tag)),
@@ -33,10 +33,10 @@ describe("ensureLinkedHome", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
-      const dir = yield* ensureLinkedHome({ home, slug: "brc" });
-      assert.strictEqual(dir, `${home}/.claude-logins/brc/.claude`);
-      assert.strictEqual(dir, linkedHomeDir(home, "brc"));
-      for (const folder of [`${home}/.claude-logins`, `${home}/.claude-logins/brc`, dir]) {
+      const dir = yield* ensureLinkedHome({ home, slug: "def" });
+      assert.strictEqual(dir, `${home}/.claude-logins/def/.claude`);
+      assert.strictEqual(dir, linkedHomeDir(home, "def"));
+      for (const folder of [`${home}/.claude-logins`, `${home}/.claude-logins/def`, dir]) {
         assert.strictEqual((yield* fs.stat(folder)).mode & 0o777, 0o700);
       }
       for (const entry of ["settings.json", ...SHARED_FOLDERS]) {
@@ -52,12 +52,12 @@ describe("ensureLinkedHome", () => {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
       assert.isFalse(yield* fs.exists(`${home}/.claude/workflows`));
-      const dir = yield* ensureLinkedHome({ home, slug: "brc" });
+      const dir = yield* ensureLinkedHome({ home, slug: "def" });
       assert.deepStrictEqual(yield* fs.readDirectory(`${home}/.claude/workflows`), []);
       yield* fs.writeFileString(`${dir}/workflows/night.md`, "x");
       assert.isTrue(yield* fs.exists(`${home}/.claude/workflows/night.md`));
       yield* fs.remove(`${home}/.claude/workflows`, { recursive: true });
-      yield* ensureLinkedHome({ home, slug: "brc" });
+      yield* ensureLinkedHome({ home, slug: "def" });
       assert.deepStrictEqual(yield* fs.readDirectory(`${dir}/workflows`), []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -66,12 +66,12 @@ describe("ensureLinkedHome", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
-      const dir = yield* ensureLinkedHome({ home, slug: "brc" });
+      const dir = yield* ensureLinkedHome({ home, slug: "def" });
       const before = (yield* fs.readDirectory(dir)).toSorted();
-      yield* ensureLinkedHome({ home, slug: "brc" });
+      yield* ensureLinkedHome({ home, slug: "def" });
       assert.deepStrictEqual((yield* fs.readDirectory(dir)).toSorted(), before);
       yield* fs.remove(`${dir}/hooks`);
-      yield* ensureLinkedHome({ home, slug: "brc" });
+      yield* ensureLinkedHome({ home, slug: "def" });
       assert.strictEqual(yield* fs.readLink(`${dir}/hooks`), `${home}/.claude/hooks`);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -81,7 +81,7 @@ describe("ensureLinkedHome", () => {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
       const dirs = yield* Effect.all(
-        Array.from({ length: 8 }, () => ensureLinkedHome({ home, slug: "brc" })),
+        Array.from({ length: 8 }, () => ensureLinkedHome({ home, slug: "def" })),
         { concurrency: "unbounded" },
       );
       assert.strictEqual(new Set(dirs).size, 1);
@@ -96,7 +96,7 @@ describe("ensureLinkedHome", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
-      const dir = yield* ensureLinkedHome({ home, slug: "brc" });
+      const dir = yield* ensureLinkedHome({ home, slug: "def" });
       yield* fs.remove(`${dir}/hooks`);
       yield* fs.writeFileString(`${dir}/hooks`, "mine");
       assert.strictEqual(yield* brokenEntry(home), "hooks");
@@ -114,12 +114,12 @@ describe("ensureLinkedHome", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* ownerHome();
-      const dir = yield* ensureLinkedHome({ home, slug: "brc" });
+      const dir = yield* ensureLinkedHome({ home, slug: "def" });
       yield* fs.remove(`${dir}/settings.json`);
       yield* fs.symlink(`${home}/elsewhere.json`, `${dir}/settings.json`);
       assert.strictEqual(yield* brokenEntry(home), "settings.json");
       yield* fs.remove(`${dir}/settings.json`);
-      yield* ensureLinkedHome({ home, slug: "brc" });
+      yield* ensureLinkedHome({ home, slug: "def" });
       yield* fs.writeFileString(`${dir}/CLAUDE.md`, "other rules");
       assert.strictEqual(yield* brokenEntry(home), "CLAUDE.md");
       yield* fs.remove(`${dir}/CLAUDE.md`);
@@ -134,8 +134,8 @@ describe("ensureLinkedHome", () => {
       const home = yield* ownerHome();
       yield* fs.makeDirectory(`${home}/.claude-logins`);
       yield* fs.makeDirectory(`${home}/other`);
-      yield* fs.symlink(`${home}/other`, `${home}/.claude-logins/brc`);
-      assert.strictEqual(yield* brokenEntry(home), "brc");
+      yield* fs.symlink(`${home}/other`, `${home}/.claude-logins/def`);
+      assert.strictEqual(yield* brokenEntry(home), "def");
       assert.deepStrictEqual(yield* fs.readDirectory(`${home}/other`), []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -154,8 +154,8 @@ describe("ensureLinkedHome", () => {
 
 it("a name becomes a plain folder name or nothing", () => {
   assert.deepStrictEqual(
-    ["BRC", " BRC 2 ", "../x", "a/b", "", "  ", "-x", "check", "a".repeat(33)].map(loginSlug),
-    ["brc", "brc-2", null, null, null, null, null, null, null],
+    ["DEF", " DEF 2 ", "../x", "a/b", "", "  ", "-x", "check", "a".repeat(33)].map(loginSlug),
+    ["def", "def-2", null, null, null, null, null, null, null],
   );
 });
 
@@ -170,10 +170,10 @@ it.effect("reads who a login is, and null for a missing or broken file", () =>
     assert.isNull(yield* readLoginIdentity(file));
     yield* fs.writeFileString(
       file,
-      `{"oauthAccount":{"emailAddress":" brc@example.com ","organizationUuid":""},"mcpServers":[]}`,
+      `{"oauthAccount":{"emailAddress":" def@example.com ","organizationUuid":""},"mcpServers":[]}`,
     );
     assert.deepStrictEqual(yield* readLoginIdentity(file), {
-      email: "brc@example.com",
+      email: "def@example.com",
       organizationId: null,
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 import type * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
@@ -25,13 +26,17 @@ import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as HarnessCards from "../mcp/HarnessCards.ts";
+import { WORKSPACE_GIT_HARDENED_CONFIG_ARGS } from "../../vcs/VcsProcess.ts";
 import { ProjectRepositories, ProjectRepositoriesError } from "../projects/ProjectRepositories.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
+import { TicketService } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
-import { recordingEngine } from "../units/testEngine.testkit.ts";
+import { baseLayer, recordingEngine } from "../units/testEngine.testkit.ts";
 import { UnitBoard } from "../units/UnitBoard.ts";
 import * as CcdHandlers from "./handlers.ts";
+import * as StartSession from "./startSession.ts";
 import { CcdSessionMgmtToolkit, CcdSessionToolkit, CcdTurnToolkit } from "./tools.ts";
 
 const COORD = ThreadId.make("thread-coordinator");
@@ -78,16 +83,16 @@ const shell = (
 });
 
 const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
-  [COORD]: shell(COORD, { branch: "feature/INVR-595-2", code: "INVR-595" }),
+  [COORD]: shell(COORD, { branch: "feature/JKLM-595-2", code: "JKLM-595" }),
   [CHILD_A]: shell(CHILD_A, {
     parent: COORD,
     working: false,
-    branch: "feature/INVR-595-2-u2",
+    branch: "feature/JKLM-595-2-u2",
     worktreePath: "/wt/a",
   }),
-  [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/INVR-595-2-u1" }),
+  [CHILD_B]: shell(CHILD_B, { parent: COORD, branch: "feature/JKLM-595-2-u1" }),
   [STRANGER]: shell(STRANGER),
-  [NO_BRANCH]: shell(NO_BRANCH, { code: "INVR-595" }),
+  [NO_BRANCH]: shell(NO_BRANCH, { code: "JKLM-595" }),
   [CHILD_NO_BRANCH]: shell(CHILD_NO_BRANCH, {
     parent: NO_BRANCH,
     working: false,
@@ -128,9 +133,12 @@ interface Seen {
           readonly repository?:
             | { readonly name: string; readonly path: string; readonly copy: string }
             | undefined;
+          readonly byOwner?: boolean | undefined;
         }
       | undefined;
   }>;
+  /** The engine's name for each start. */
+  readonly commands: Array<string>;
   readonly sent: Array<{ readonly threadId: string; readonly message: string }>;
   /** Chats whose folder archive_session said it tidies itself, and before which command. */
   readonly claimed: Array<string>;
@@ -149,10 +157,13 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   readonly several?: ReadonlyArray<string> | null;
   /** Why a session's ticket folder stays; it goes when not given. */
   readonly kept?: ReadonlyArray<string>;
+  /** Request keys whose start the engine answered already, and how. */
+  readonly answered?: Readonly<Record<string, "accepted" | "rejected">>;
 }) {
   const repository = (name: string) => ({ name, folder: `/repo/${name}` });
   const seen: Seen = {
     delegated: [],
+    commands: [],
     sent: [],
     dispatched: [],
     git: [],
@@ -160,12 +171,16 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
     board: [],
     claimed: [],
   };
+  /** A command's id ends with its request key. */
+  const answerOf = (id: string) => git.answered?.[decodeURIComponent(id.split(":").at(-1)!)];
   const threads = Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
         getThreadShell: (threadId) => Effect.succeed(SHELLS[threadId] ?? null),
+        hasReceipt: (id) => Effect.succeed(answerOf(id) !== undefined),
+        hasAcceptedReceipt: (id) => Effect.succeed(answerOf(id) === "accepted"),
         listAppOwnedChildThreadIds: (threadId) => Effect.succeed(CHILDREN[threadId] ?? []),
         dispatch: (command) =>
           Effect.sync(() => {
@@ -178,8 +193,18 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
   const orchestrator = Layer.succeed(
     OrchestratorMcpService.OrchestratorMcpService,
     OrchestratorMcpService.OrchestratorMcpService.of({
-      delegateTask: (_scope: unknown, input: OrchestratorMcpDelegateTaskInput) =>
+      delegateTask: (
+        scope: McpInvocationContext.McpInvocationScope,
+        input: OrchestratorMcpDelegateTaskInput,
+      ) =>
         Effect.gen(function* () {
+          seen.commands.push(
+            OrchestratorMcpService.stableCommandId({
+              scope,
+              requestKey: input.clientRequestId ?? "",
+              operation: "delegate-task",
+            }),
+          );
           seen.delegated.push({ input, worktree: yield* OrchestratorMcpService.DelegatedWorktree });
           return {
             taskId: NodeId.make("node-task"),
@@ -207,7 +232,9 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
               title: null,
               text: "Done.",
             },
-            { position: 6, createdBy: "agent", type: "user_message", title: null, text: "Brief" },
+            // An agent's page leaves unset fields out.
+            { position: 6, createdBy: "agent", type: "user_message", text: "Brief" },
+            { position: 5, type: "error", title: "Cut", text: "Limit" },
           ],
           earlierPosition: 5,
         } as never),
@@ -218,25 +245,32 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
     GitVcsDriver.GitVcsDriver.of({
       execute: (input: GitVcsDriver.ExecuteGitInput) =>
         Effect.sync(() => {
-          seen.git.push(`${input.cwd} ${input.args.join(" ")}`);
-          const [verb] = input.args;
+          const hardened = WORKSPACE_GIT_HARDENED_CONFIG_ARGS.length;
+          assert.deepStrictEqual(
+            input.args.slice(0, hardened),
+            [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS],
+            "git in an agent's folder",
+          );
+          const args = input.args.slice(hardened);
+          seen.git.push(`${input.cwd} ${args.join(" ")}`);
+          const [verb] = args;
           const exitCode =
             verb === "merge-base"
               ? git.merged
                 ? 0
                 : 1
-              : input.args.includes("--verify")
-                ? input.args.at(-1) === "refs/heads/feature/INVR-595-2"
+              : args.includes("--verify")
+                ? args.at(-1) === "refs/heads/feature/JKLM-595-2"
                   ? 0
                   : 1
-                : verb === "check-ref-format" && input.args.at(-1)!.includes("..")
+                : verb === "check-ref-format" && args.at(-1)!.includes("..")
                   ? 1
                   : 0;
           const stdout =
             verb === "status"
               ? git.status
-              : input.args.includes("--abbrev-ref")
-                ? `${git.head ?? "feature/INVR-595-2-renamed"}\n`
+              : args.includes("--abbrev-ref")
+                ? `${git.head ?? "feature/JKLM-595-2-renamed"}\n`
                 : verb === "rev-parse"
                   ? "/repo/.git\n"
                   : "";
@@ -247,8 +281,16 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
     } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
   );
   const engine = recordingEngine();
+  const base = Layer.merge(baseLayer("t3-harness-ccd-"), NodeCrypto.layer);
   const context = yield* Layer.build(
     Layer.mergeAll(
+      HarnessCards.layer.pipe(Layer.provide(base)),
+      Layer.succeed(TicketService, {
+        get: (code: string) => Effect.succeed({ code, project: { id: 15, name: "Shop" } }),
+      } as never),
+      Layer.succeed(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("harness-environment")),
+      } as never),
       threads,
       orchestrator,
       gitLayer,
@@ -270,6 +312,7 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
             seen.claimed.push(`${threadId} before ${seen.dispatched.length + 1}`);
             return archive;
           }),
+        ownWorktree: () => Effect.succeed(true),
         list: () =>
           Effect.succeed(
             git.several?.map((name) => ({ repository: repository(name), path: `/t/${name}` })) ??
@@ -335,7 +378,16 @@ const makeCcd = Effect.fn("makeCcd")(function* (git: {
         Effect.provideService(McpInvocationContext.McpInvocationContext, scopeFor(threadId)),
         Effect.provideContext(context),
       );
-  return { call, seen, engine };
+  const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
+  const startForOwner = (
+    input: Parameters<StartSession.SubSessions["Service"]["startForOwner"]>[0],
+  ) =>
+    StartSession.SubSessions.pipe(
+      Effect.flatMap((subSessions) => subSessions.startForOwner(input)),
+      Effect.provide(StartSession.layer),
+      Effect.provideContext(context),
+    );
+  return { call, seen, engine, cards, startForOwner };
 });
 
 const refusal = (result: Record<string, unknown>) =>
@@ -349,20 +401,20 @@ describe("ccd_session", () => {
         initiation: "user_asked",
         title: "U2 ccd tools",
         prompt: "Build U2.",
-        background: "Ticket INVR-595-2 makes Resolver run Parts like desktop.",
-        branch_name: "feature/INVR-595-2-u2",
-        source_branch: "feature/INVR-595-2",
+        background: "Ticket JKLM-595-2 makes Resolver run Parts like desktop.",
+        branch_name: "feature/JKLM-595-2-u2",
+        source_branch: "feature/JKLM-595-2",
       });
       assert.strictEqual(result.session_id, "thread-new-child");
       assert.deepStrictEqual(seen.delegated, [
         {
           input: {
-            task: "Ticket INVR-595-2 makes Resolver run Parts like desktop.\n\nBuild U2.",
+            task: "Ticket JKLM-595-2 makes Resolver run Parts like desktop.\n\nBuild U2.",
             title: "U2 ccd tools",
             isolation: "worktree",
             mode: "async",
           },
-          worktree: { branch: "feature/INVR-595-2-u2", baseRef: "feature/INVR-595-2" },
+          worktree: { branch: "feature/JKLM-595-2-u2", baseRef: "feature/JKLM-595-2" },
         },
       ]);
       // Without a worktree it still tells delegateTask that start_session called.
@@ -387,7 +439,7 @@ describe("ccd_session", () => {
         { branch_name: "feature/a..b" },
         { branch_name: "feature/x@{1}" },
         { source_branch: "main@{yesterday}" },
-        { branch_name: "feature/INVR-595-2" },
+        { branch_name: "feature/JKLM-595-2" },
       ]) {
         const result = yield* call("session", "start_session", { prompt: "x", ...params });
         assert.isNotNull(refusal(result), JSON.stringify(params));
@@ -396,21 +448,21 @@ describe("ccd_session", () => {
       // The source branch itself may be named as the branch to work on.
       yield* call("session", "start_session", {
         prompt: "x",
-        branch_name: "feature/INVR-595-2",
-        source_branch: "feature/INVR-595-2",
+        branch_name: "feature/JKLM-595-2",
+        source_branch: "feature/JKLM-595-2",
       });
       assert.lengthOf(seen.delegated, 1);
     }),
   );
 
-  it.effect("start_session refuses nesting, cards, forks and other places", () =>
+  it.effect("start_session refuses nesting, offers, forks and other places", () =>
     Effect.gen(function* () {
       const { call, seen } = yield* makeCcd({ status: "", merged: true });
       const brief = { prompt: "x" };
       for (const [params, caller] of [
         [brief, CHILD_A],
         [{ ...brief, initiation: "offer" }, COORD],
-        [{ ...brief, initiation: "own_initiative" }, COORD],
+        [{ ...brief, proposal_id: "card" }, COORD],
         [{ ...brief, context: "fork" }, COORD],
         [{ ...brief, target: "cloud" }, COORD],
         [{ ...brief, host: "devbox" }, COORD],
@@ -448,15 +500,15 @@ describe("ccd_session", () => {
         ],
         [
           inFolder,
-          { cwd: "api", branch_name: "feature/INVR-595-2" },
-          "Branch feature/INVR-595-2 already exists. Name a new branch, or leave branch_name out.",
+          { cwd: "api", branch_name: "feature/JKLM-595-2" },
+          "Branch feature/JKLM-595-2 already exists. Name a new branch, or leave branch_name out.",
         ],
         ...[{}, { cwd: "api" }].map(
           (params) =>
             [
               { ...inFolder, several: null },
               params,
-              "This chat works in the project's main folder, so it can't have copies. Archive it and start INVR-595 again.",
+              "This chat works in the project's main folder, so it can't have copies. Archive it and start JKLM-595 again.",
             ] as const,
         ),
       ] as const) {
@@ -479,7 +531,7 @@ describe("ccd_session", () => {
         seen.delegated.map(({ worktree }) => worktree),
         Array.from({ length: 2 }, () => ({
           branch: "unit/one",
-          baseRef: "feature/INVR-595-2",
+          baseRef: "feature/JKLM-595-2",
           repository,
         })),
       );
@@ -499,7 +551,7 @@ describe("ccd_session", () => {
         refusal(yield* start({})),
         "Your chat has no branch to cut from. Name one with source_branch.",
       );
-      yield* start({ source_branch: "feature/INVR-595-2" });
+      yield* start({ source_branch: "feature/JKLM-595-2" });
       assert.lengthOf(seen.delegated, 1);
     }),
   );
@@ -555,12 +607,184 @@ describe("ccd_session", () => {
       const { call, engine } = yield* makeCcd({ status: "", merged: true });
       const result = yield* call("session", "PushNotification", { message: "ready for Part 3" });
       assert.deepStrictEqual(result.event, { type: "owner.notify", message: "ready for Part 3" });
-      assert.strictEqual(engine.notified[0]?.title, "INVR-595: ready for Part 3");
+      assert.strictEqual(engine.notified[0]?.title, "JKLM-595: ready for Part 3");
       assert.strictEqual(engine.notified[0]?.threadId, COORD);
       const chapter = yield* call("session", "mark_chapter", { title: "Coding" });
       assert.deepStrictEqual(chapter.event, { type: "turn.chapter", title: "Coding" });
-      const dismissed = yield* call("session", "dismiss_task", { task_id: "t" });
-      assert.isTrue(dismissed.dismissed);
+    }),
+  );
+
+  const idea = {
+    initiation: "own_initiative",
+    title: "Speed up the seller list",
+    prompt: "Load the list page by page.",
+    background: "It loads in 6 seconds with 400 sellers. Seen while testing the import.",
+  };
+
+  it.effect("start_session suggests a session as a card and starts nothing", () =>
+    Effect.gen(function* () {
+      const { call, seen, cards } = yield* makeCcd({ status: "", merged: true });
+      const part = yield* call("session", "start_session", idea);
+      const own = yield* call("session", "start_session", {
+        ...idea,
+        title: "Warn before a smoke test of smoked fish is deleted",
+        why: "Nobody can bring it back.",
+        place: "newTicket",
+      });
+      const [first, second] = yield* cards.list;
+      assert.strictEqual(part.task_id, first?.id);
+      assert.strictEqual(own.task_id, second?.id);
+      assert.isUndefined(part.session_id);
+      assert.include(String(part.note), "Nothing runs until they start it");
+      assert.deepInclude(first, { threadId: COORD, ticketCode: "JKLM-595" });
+      assert.strictEqual(first?.runId, SHELLS[COORD]!.activeRunId ?? "");
+      assert.deepStrictEqual(first?.proposal, {
+        kind: "session",
+        title: "Speed up the seller list",
+        why: "It loads in 6 seconds with 400 sellers.",
+        prompt: `${idea.background}\n\n${idea.prompt}`,
+        place: "ticket",
+        project: { id: 15, name: "Shop" },
+        repository: null,
+      });
+      assert.deepInclude(second?.proposal, {
+        title: "Warn before a test of smoked fish is deleted",
+        why: "Nobody can bring it back.",
+        place: "newTicket",
+      });
+      assert.deepStrictEqual(seen.delegated, []);
+    }),
+  );
+
+  it.effect("start_session refuses a suggestion it can't keep, and says why", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeCcd({ status: "", merged: true });
+      const { title: _title, ...untitled } = idea;
+      const { background: _background, ...unreasoned } = idea;
+      for (const [params, caller, says] of [
+        [idea, CHILD_B, "sub-session"],
+        [idea, STRANGER, "task code"],
+        [untitled, COORD, "title"],
+        [{ ...idea, title: "x".repeat(81) }, COORD, "80"],
+        [unreasoned, COORD, "why"],
+        [{ ...idea, model: "opus" }, COORD, "model"],
+        [{ ...idea, branch_name: "feature/x" }, COORD, "branch_name"],
+        [{ ...idea, use_worktree: false }, COORD, "use_worktree"],
+        [{ ...idea, place: "newTicket", cwd: "repo" }, COORD, "cwd"],
+        [{ ...idea, prompt: "x".repeat(20_001) }, COORD, "20000"],
+        [{ ...idea, target: "cloud" }, COORD, "target"],
+      ] as const) {
+        const said = refusal(yield* call("session", "start_session", params, caller));
+        assert.include(said ?? "", says, JSON.stringify(params).slice(0, 200));
+      }
+      assert.deepStrictEqual(yield* cards.list, []);
+    }),
+  );
+
+  it.effect("start_session keeps three open suggestions and forgets no answer of the owner", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeCcd({ status: "", merged: true });
+      const suggest = (title: string) => call("session", "start_session", { ...idea, title });
+      yield* suggest("One");
+      yield* suggest("Two");
+      yield* suggest("Three");
+      assert.include(refusal(yield* suggest("Four")) ?? "", "3 suggestions");
+      const [one] = yield* cards.list;
+      yield* cards.changeSuggestion(one!.id, { seen: HarnessCards.cardDigest(one!) }, (card) => ({
+        ...card,
+        status: "dismissed",
+      }));
+      assert.include(refusal(yield* suggest("One")) ?? "", "The owner dismissed this");
+      assert.include(refusal(yield* suggest("Two")) ?? "", "already");
+    }),
+  );
+
+  it.effect("a suggested part is checked like a start: its repository has to be there", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeCcd({ status: "", merged: true, several: ["api"] });
+      assert.include(refusal(yield* call("session", "start_session", idea)) ?? "", "cwd");
+      const missing = yield* call("session", "start_session", { ...idea, cwd: "web" });
+      assert.include(refusal(missing) ?? "", "add_repository");
+      yield* call("session", "start_session", { ...idea, cwd: "/repo/api" });
+      const [card] = yield* cards.list;
+      assert.strictEqual(card?.proposal.kind === "session" && card.proposal.repository, "api");
+      // A ticket of its own takes in its repositories itself.
+      yield* call("session", "start_session", { ...idea, title: "Own", place: "newTicket" });
+      assert.lengthOf(yield* cards.list, 2);
+    }),
+  );
+
+  it.effect("dismiss_task takes back an open card of the same chat, and no other", () =>
+    Effect.gen(function* () {
+      const { call, cards } = yield* makeCcd({ status: "", merged: true });
+      const { task_id } = yield* call("session", "start_session", idea);
+      const others = yield* call("session", "dismiss_task", { task_id }, NO_BRANCH);
+      assert.include(refusal(others) ?? "", "no open suggestion");
+      assert.lengthOf(yield* cards.list, 1);
+      const own = yield* call("session", "dismiss_task", { task_id, reason: "Done here." });
+      assert.isTrue(own.dismissed);
+      assert.deepStrictEqual(yield* cards.list, []);
+      assert.isNotNull(refusal(yield* call("session", "dismiss_task", { task_id })));
+      // Taken back is not dismissed by the owner: it may be suggested again, better.
+      assert.isNull(refusal(yield* call("session", "start_session", idea)));
+    }),
+  );
+
+  it.effect("a start the engine refused can be tried again, and an accepted one never twice", () =>
+    Effect.gen(function* () {
+      const idea = { title: "List", prompt: "Do it.", repository: null, key: "card-1" };
+      const keyAfter = Effect.fnUntraced(function* (
+        answered: Readonly<Record<string, "accepted" | "rejected">>,
+      ) {
+        const { seen, startForOwner } = yield* makeCcd({ status: "", merged: true, answered });
+        yield* startForOwner({ parent: SHELLS[COORD]!, ...idea });
+        return seen.delegated.map(({ input }) => input.clientRequestId);
+      });
+      assert.deepStrictEqual(yield* keyAfter({ "card-1": "accepted" }), ["card-1"]);
+      // The engine would answer the same key with the same refusal for ever.
+      assert.deepStrictEqual(yield* keyAfter({ "card-1": "rejected" }), ["card-1 again 1"]);
+      assert.deepStrictEqual(
+        yield* keyAfter({ "card-1": "rejected", "card-1 again 1": "accepted" }),
+        ["card-1 again 1"],
+      );
+    }),
+  );
+
+  it.effect("a card's start keeps its name when its ticket's chat changed since", () =>
+    Effect.gen(function* () {
+      const { seen, startForOwner } = yield* makeCcd({ status: "", merged: true });
+      const idea = { title: "List", prompt: "Do it.", repository: null, key: "card-1" };
+      yield* startForOwner({ parent: SHELLS[COORD]!, ...idea });
+      yield* startForOwner({ parent: SHELLS[NO_BRANCH]!, ...idea });
+      // The engine takes one command of a name, whichever chat it is for: no second sub-session.
+      const [first, second] = seen.commands;
+      assert.strictEqual(first, second);
+    }),
+  );
+
+  it.effect("the owner's Start delegates outside a turn, once per card", () =>
+    Effect.gen(function* () {
+      const { seen, startForOwner } = yield* makeCcd({ status: "", merged: true });
+      const child = yield* startForOwner({
+        parent: SHELLS[COORD]!,
+        title: "Speed up the seller list",
+        prompt: "Load the list page by page.",
+        repository: null,
+        key: "card-1",
+      });
+      assert.strictEqual(child, "thread-new-child");
+      assert.deepStrictEqual(seen.delegated, [
+        {
+          input: {
+            task: "Load the list page by page.",
+            title: "Speed up the seller list",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "card-1",
+          },
+          worktree: { branch: undefined, baseRef: undefined, byOwner: true },
+        },
+      ]);
     }),
   );
 });
@@ -610,9 +834,9 @@ describe("ccd_session_mgmt", () => {
         ],
       );
       const own = yield* call("mgmt", "get_session", { session_id: "self" }, CHILD_B);
-      assert.strictEqual(own.branch, "feature/INVR-595-2-u1");
+      assert.strictEqual(own.branch, "feature/JKLM-595-2-u1");
       const events = yield* call("mgmt", "list_events", { session_id: CHILD_A });
-      assert.strictEqual(events.transcript, "[agent] Brief\n\n[agent] Done.");
+      assert.strictEqual(events.transcript, "[error] Cut: Limit\n\n[agent] Brief\n\n[agent] Done.");
       assert.strictEqual(events.before_uuid, "5");
     }),
   );
@@ -638,7 +862,7 @@ describe("ccd_session_mgmt", () => {
       );
       assert.include(
         seen.git,
-        "/wt/a merge-base --is-ancestor HEAD refs/heads/feature/INVR-595-2-renamed",
+        "/wt/a merge-base --is-ancestor HEAD refs/heads/feature/JKLM-595-2-renamed",
       );
       assert.deepStrictEqual(seen.board, [`archived ${CHILD_A}`]);
       assert.isFalse(seen.git.some((line) => line.includes("branch -d") || line.includes("-D")));
@@ -669,7 +893,7 @@ describe("ccd_session_mgmt", () => {
     Effect.gen(function* () {
       const several = { status: " M ignored here\n", merged: false, several: ["api"] };
       for (const [git, worktree, note] of [
-        [several, "removed", "Its worktree was removed; its branch feature/INVR-595-2-u2 is kept."],
+        [several, "removed", "Its worktree was removed; its branch feature/JKLM-595-2-u2 is kept."],
         [
           { ...several, kept: ["api has changes that are not committed", "it has files"] },
           "kept",
@@ -820,11 +1044,13 @@ describe("disposeWorktree", () => {
           catch: (cause) =>
             new GitCommandError({ operation: "t", command: "git", cwd, detail: String(cause) }),
         });
+      let own = true;
       const dispose = () =>
         CcdHandlers.disposeWorktree({
           run,
           remove,
           worktreePath: worktree,
+          own: () => Effect.succeed(own),
           branch: "unit",
           parentBranch: "main",
         });
@@ -836,6 +1062,12 @@ describe("disposeWorktree", () => {
       // Committed but not merged into main.
       assert.strictEqual((yield* dispose()).worktree, "kept");
       git(repo, "merge", "-q", "--ff-only", "unit");
+      own = false;
+      assert.deepStrictEqual(yield* dispose(), {
+        worktree: "kept",
+        note: `What is at ${worktree} is not the worktree that was made there, so it was kept.`,
+      });
+      own = true;
       assert.strictEqual((yield* dispose()).worktree, "removed");
       assert.isFalse(NodeFS.existsSync(worktree));
       assert.include(git(repo, "branch", "--list", "unit"), "unit");
@@ -866,6 +1098,7 @@ describe("disposeWorktree", () => {
           }),
         remove: (_cwd, path) => Effect.sync(() => void removed.push(path)),
         worktreePath: worktree,
+        own: () => Effect.succeed(true),
         branch: "unit",
         parentBranch: "main",
       });
@@ -980,6 +1213,7 @@ describe("disposeWorktree", () => {
             run,
             remove: (cwd, path) => Effect.sync(() => void git(cwd, "worktree", "remove", path)),
             worktreePath: worktree,
+            own: () => Effect.succeed(true),
             branch: "unit",
             parentBranch,
           });

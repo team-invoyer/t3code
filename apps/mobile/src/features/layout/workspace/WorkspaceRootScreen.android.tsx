@@ -69,9 +69,9 @@ function WorkspaceRoot() {
   // Tabs are panes of Home, not routes, so Back has nothing to pop and would leave the app.
   // An open search keeps Back for itself.
   useHardwareBack(
-    tab !== "threads" && enabled.includes("threads") && searchResting === true,
+    tab !== "waiting" && enabled.includes("waiting") && searchResting === true,
     () => {
-      selectTab("threads");
+      selectTab("waiting");
       return true;
     },
   );
@@ -79,7 +79,7 @@ function WorkspaceRoot() {
   const renderPane = (tab: WorkspaceTab) =>
     tab === "threads" ? (
       <HomeRouteScreen />
-    ) : tab === "usage" || tab === "workflows" ? (
+    ) : tab !== "pullRequests" && tab !== "issues" ? (
       <WorkspacePageFrame width={workspacePageWidth ?? null}>
         <WorkspaceExtraTab tab={tab} />
       </WorkspacePageFrame>

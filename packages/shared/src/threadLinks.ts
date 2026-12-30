@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Nodes } from "mdast";
@@ -368,17 +369,6 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
   return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
 }
 
-/** What a person copies out of Harness: a Markdown link that opens the thread anywhere. */
-export function formatHostedThreadLink(
-  ref: ScopedThreadRef,
-  label: string,
-  origin?: string,
-): string {
-  const href = hostedThreadLink(ref, origin);
-  const cleaned = linkLabel(label);
-  return cleaned ? `[${cleaned}](${href})` : href;
-}
-
 export function hasThreadLinks(markdown: string): boolean {
   return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(HOSTED_PREFIX);
 }
@@ -509,6 +499,13 @@ function maskHtmlTags(markdown: string) {
   return masked + markdown.slice(cursor);
 }
 
+function listMayAffectCode(markdown: string) {
+  // Column-one fences cannot belong to list items. Keep the parser for nested fences,
+  // code spans that may cross a list boundary, and HTML blocks that may absorb a fence.
+  const rest = markdown.replace(/(^|[\r\n])(?:`{3,}|~{3,})/g, "$1");
+  return /`|~~~|<(?!t3-thread:\/\/|https?:\/\/)/.test(rest);
+}
+
 function parsedLinkSource(markdown: string) {
   const text = maskHtmlTags(markdown);
   // Parse only when an indented line could be code, when a list could end an unclosed fence,
@@ -516,8 +513,8 @@ function parsedLinkSource(markdown: string) {
   const scanCode =
     markdown.includes("]:") ||
     INDENTED_CODE_LINE.test(markdown) ||
-    (text !== markdown && FENCE_LIKE_LINE.test(markdown)) ||
-    (LIST_ITEM_LINE.test(markdown) && FENCE_LIKE_LINE.test(markdown));
+    (FENCE_LIKE_LINE.test(markdown) &&
+      (text !== markdown || (LIST_ITEM_LINE.test(markdown) && listMayAffectCode(markdown))));
   const scanLabels = mayHaveComplexLabel(markdown);
   const source = threadLinkSource(text);
   const links = new Map<number, { end: number; href: string | undefined; label: string }>();

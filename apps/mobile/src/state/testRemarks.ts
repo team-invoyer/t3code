@@ -1,0 +1,34 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+
+import type { TestRemark } from "../persistence/mobile-preferences";
+import { appAtomRegistry } from "./atom-registry";
+import { createKeptDrafts } from "./keptDrafts";
+import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
+
+const remarksAtom = createKeptDrafts(
+  "testRemarks",
+  { preferencesAtom: mobilePreferencesAtom, savePreferences: saveMobilePreferences },
+  appAtomRegistry,
+);
+const NONE: TestRemark = { text: "", asked: "" };
+const keyOf = (environmentId: EnvironmentId, ticket: string) => `${environmentId} ${ticket}`;
+const remarkByKey = Atom.family((key: string) =>
+  Atom.make((get) => get(remarksAtom)[key] ?? NONE).pipe(
+    Atom.withLabel(`mobile:test-remark:${key}`),
+  ),
+);
+
+/** What the owner wrote under "Not right" and did not send. By ticket: it outlives its question. */
+export const testRemarkAtom = (environmentId: EnvironmentId, ticket: string) =>
+  remarkByKey(keyOf(environmentId, ticket));
+
+export function writeTestRemark(
+  environmentId: EnvironmentId,
+  ticket: string,
+  remark: TestRemark,
+): void {
+  const key = keyOf(environmentId, ticket);
+  const { [key]: _before, ...others } = appAtomRegistry.get(remarksAtom);
+  appAtomRegistry.set(remarksAtom, remark.text === "" ? others : { ...others, [key]: remark });
+}

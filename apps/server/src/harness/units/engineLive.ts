@@ -18,7 +18,7 @@ import {
   ProviderDriverKind,
 } from "@t3tools/contracts/providerInstance";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
-import { CLAUDE_UNREACHABLE_TOPIC } from "@t3tools/contracts/harnessWaiting";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -44,15 +44,13 @@ import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts
 import { findWorktreeThreadIds, TaskFolders } from "../../workspace/TaskFolders.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import { CONTINUE_AFTER_LIMIT } from "../accounts/rollover.ts";
+import { checkOwnerRules } from "../accounts/sharedHome.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
-import { HarnessPush } from "../push/HarnessPush.ts";
-import { pushAlert } from "../push/senders.ts";
 import { copyGitData } from "../repositories/gitData.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
-import { HarnessEngine, HarnessEngineError } from "./HarnessEngine.ts";
-import { PARKED_TOPIC } from "./UnitBoard.ts";
+import { HarnessEngine, HarnessEngineError, noteText } from "./HarnessEngine.ts";
 
 // HarnessEngine over T3's orchestration: the supervisor's messages, rollovers, stops and queued
 // units become ordinary thread commands, sent as the server (never as the owner). What is meant
@@ -90,13 +88,24 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const notices = yield* OwnerNotices;
   const router = yield* Effect.serviceOption(AccountRouter);
-  const push = yield* Effect.serviceOption(HarnessPush);
+  const home = yield* HostProcess.HomeDirectory;
+
+  // Read each time: the rules may be copied while the server runs.
+  const whyNoStart = () => Effect.sync(() => checkOwnerRules(home)?.message ?? null);
+  /**
+   * First in every start of a chat. Its first turn would be refused, and a ticket whose chat is
+   * there counts as open.
+   */
+  const mayStart = Effect.fn("HarnessEngine.mayStart")(function* (operation: string) {
+    const detail = yield* whyNoStart();
+    if (detail !== null) return yield* new HarnessEngineError({ operation, detail });
+  });
 
   const thread = (threadId: string, operation: string) =>
     threads.getThreadProjection(ThreadId.make(threadId)).pipe(Effect.mapError(failWith(operation)));
 
-  const send = (threadId: string, text: string, label: string) => {
-    const id = NodeCrypto.randomUUID();
+  const send = (threadId: string, text: string, label: string, once?: string) => {
+    const id = once ?? NodeCrypto.randomUUID();
     return orchestrator
       .dispatch({
         type: "message.dispatch",
@@ -109,7 +118,10 @@ export const make = Effect.gen(function* () {
         createdBy: "agent",
         creationSource: "server",
       })
-      .pipe(Effect.asVoid, Effect.mapError(failWith(`send ${label}`)));
+      .pipe(
+        Effect.map(({ replayed }) => replayed !== true),
+        Effect.mapError(failWith(`send ${label}`)),
+      );
   };
 
   /**
@@ -161,9 +173,11 @@ export const make = Effect.gen(function* () {
       if ((yield* findWorktreeThreadIds(working, folder.root)).length > 0) continue;
       // Tidied away or not, the folder is there before the launch: a project's setup script runs in
       // it ahead of the first turn. What can't come back is reported by that turn, which tries again.
-      yield* worktreeRestore
-        .restore({ id, projectId, worktreePath, branch })
-        .pipe(Effect.ignore({ log: "Warn" }));
+      yield* worktreeRestore.restore({ id, projectId, worktreePath, branch }).pipe(
+        // The launch runs the setup script itself; left pending, the turn would run it once more.
+        Effect.andThen(worktreeRestore.setupDone(worktreePath)),
+        Effect.ignore({ log: "Warn" }),
+      );
       return { type: "existing_worktree", worktreePath, branch };
     }
     return { type: "worktree", baseRef: "HEAD", branch: `feature/${code}`, repositories: [] };
@@ -174,7 +188,9 @@ export const make = Effect.gen(function* () {
     readonly title: string;
     readonly folder: string;
     readonly unattended: boolean;
+    readonly firstMessage?: string;
   }) {
+    yield* mayStart("startTicketSession");
     const project = yield* projects
       .getByWorkspaceRoot(input.folder)
       .pipe(Effect.mapError(failWith("startTicketSession")));
@@ -210,7 +226,7 @@ export const make = Effect.gen(function* () {
         interactionMode: "default",
         workspaceStrategy,
         ticketCode: input.code,
-        initialMessage: { text: input.code, attachments: [] },
+        initialMessage: { text: input.firstMessage ?? input.code, attachments: [] },
         // The owner's Start click is their own first turn; the night queue's is the server's.
         ...(input.unattended
           ? { createdBy: "agent" as const, creationSource: "server" as const }
@@ -268,7 +284,39 @@ export const make = Effect.gen(function* () {
   return HarnessEngine.of({
     sendMessage: Effect.fn("HarnessEngine.sendMessage")(function* (input) {
       // An agent's message can't carry this label (`withMessageSenderNote`).
-      yield* send(input.threadId, `[Resolver: app note] ${input.text}`, input.kind);
+      return yield* send(input.threadId, noteText(input.text), input.kind, input.once);
+    }),
+
+    replaceNote: Effect.fn("HarnessEngine.replaceNote")(function* ({ threadId, begins, text }) {
+      const failed = failWith("replaceNote");
+      const id = ThreadId.make(threadId);
+      const { runs } = yield* threads.getThreadRecords(id, ["runs"]).pipe(Effect.mapError(failed));
+      const queued = runs.filter((run) => run.status === "queued");
+      if (queued.length === 0) return false;
+      const { messages } = yield* threads
+        .getThreadRecords(id, ["messages"], {
+          messageIds: queued.map((run) => run.userMessageId),
+        })
+        .pipe(Effect.mapError(failed));
+      const note = messages.findLast((message) => message.text.startsWith(noteText(begins)));
+      const unread = queued.find((run) => run.userMessageId === note?.id);
+      if (unread === undefined) return false;
+      return yield* orchestrator
+        .dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make(`harness:replaceNote:${NodeCrypto.randomUUID()}`),
+          threadId: id,
+          runId: unread.id,
+          text: noteText(text),
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            Effect.logInfo("A note was read before it could be replaced", { error }).pipe(
+              Effect.as(false),
+            ),
+          ),
+        );
     }),
 
     reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {
@@ -313,6 +361,7 @@ export const make = Effect.gen(function* () {
     }),
 
     startRolledThread: Effect.fn("HarnessEngine.startRolledThread")(function* (input) {
+      yield* mayStart("startRolledThread");
       const from = (yield* thread(input.fromThreadId, "startRolledThread")).thread;
       const code = ticketCodeOf(from);
       const threadId = ThreadId.make(`thread:harness-rollover:${NodeCrypto.randomUUID()}`);
@@ -371,7 +420,55 @@ export const make = Effect.gen(function* () {
       );
     }),
 
+    whyNoStart,
+
     startTicketSession,
+
+    startLiveStep: Effect.fn("HarnessEngine.startLiveStep")(function* (input) {
+      yield* mayStart("startLiveStep");
+      const failed = failWith("startLiveStep");
+      const project = yield* projects
+        .getByWorkspaceRoot(input.folder)
+        .pipe(Effect.mapError(failed));
+      if (Option.isNone(project)) {
+        return yield* new HarnessEngineError({
+          operation: "startLiveStep",
+          detail: `no project at ${input.folder}`,
+        });
+      }
+      const { id: projectId } = project.value;
+      if (
+        input.commit !== null &&
+        (yield* repositories.several(projectId).pipe(Effect.mapError(failed)))
+      ) {
+        return yield* new HarnessEngineError({
+          operation: "startLiveStep",
+          detail: "a project with several repositories runs its commands from its own computer",
+        });
+      }
+      const current = yield* settings.getSettings.pipe(Effect.mapError(failed));
+      const id = NodeCrypto.randomUUID();
+      yield* launches
+        .launch({
+          commandId: CommandId.make(`harness:live:${id}`),
+          threadId: ThreadId.make(input.threadId),
+          projectId,
+          title: input.title,
+          titleRenamed: true,
+          ticketCode: input.ticket,
+          modelSelection: current.defaultModelSelection ?? CLAUDE_DEFAULT_MODEL_SELECTION,
+          runtimeMode: current.defaultRuntimeMode,
+          interactionMode: "default",
+          workspaceStrategy:
+            input.commit === null
+              ? { type: "root" }
+              : { type: "worktree", baseRef: input.commit, branch: `live/${id}` },
+          initialMessage: { text: input.prompt, attachments: [] },
+          createdBy: "agent",
+          creationSource: "server",
+        })
+        .pipe(Effect.mapError(failed));
+    }),
 
     ticketCoordinators: coordinators,
 
@@ -408,18 +505,6 @@ export const make = Effect.gen(function* () {
           : null;
       const item = chat === null ? input : { ...input, title: `${input.title}: ${chat.title}` };
       yield* notices.put(item).pipe(Effect.mapError(failWith("notifyOwner")));
-      // Sessions an outage cut off go on by themselves, and offline no alert leaves this Mac.
-      if (Option.isSome(push) && item.topic !== CLAUDE_UNREACHABLE_TOPIC) {
-        yield* push.value.alert(
-          pushAlert("waiting", {
-            title: item.title,
-            ticket: item.topic.startsWith(PARKED_TOPIC)
-              ? item.topic.slice(PARKED_TOPIC.length)
-              : null,
-            threadId: item.threadId,
-          }),
-        );
-      }
     }),
 
     withdrawOwnerNotice: Effect.fn("HarnessEngine.withdrawOwnerNotice")(function* (topic) {

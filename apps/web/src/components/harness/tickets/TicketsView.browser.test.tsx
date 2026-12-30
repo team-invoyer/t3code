@@ -24,12 +24,12 @@ function ticket(code: string, overrides: Partial<TicketSummary> = {}): TicketSum
 }
 
 const TICKETS: ReadonlyArray<TicketSummary> = [
-  ticket("AKM-001", { severityLabel: "Sev 3" }),
-  ticket("GRD-008", { severityLabel: "Sev E" }),
-  ticket("KAS-042", { severityLabel: "Sev 1", stage: 13, stageLabel: "Blocked" }),
-  ticket("BRC-2497", { finished: true, dailyStatusLabel: "Done", stage: 12 }),
-  ticket("ISM-071", { severityLabel: "Sev E", dailyStatusLabel: "Failed" }),
-  ticket("NORD-121"),
+  ticket("ABC-001", { severityLabel: "Sev 3" }),
+  ticket("GHI-008", { severityLabel: "Sev E" }),
+  ticket("OPQ-042", { severityLabel: "Sev 1", stage: 13, stageLabel: "Blocked" }),
+  ticket("DEF-2497", { finished: true, dailyStatusLabel: "Done", stage: 12 }),
+  ticket("EFG-071", { severityLabel: "Sev E", dailyStatusLabel: "Failed" }),
+  ticket("WXYZ-121"),
   ticket("OLD-001", { severityLabel: null }),
 ];
 
@@ -54,7 +54,7 @@ const rowCodes = (container: HTMLElement, selector: string) =>
 describe("Tickets", () => {
   it("groups today's tickets by severity in Invoyer's order", async () => {
     await using screen = await render(<TicketsView {...props()} />);
-    await expect.element(page.getByText("KAS-042")).toBeVisible();
+    await expect.element(page.getByText("OPQ-042")).toBeVisible();
     expect(rowCodes(screen.container, "[data-harness-severity]")).toEqual([
       "Sev 1",
       "Sev 2",
@@ -64,27 +64,28 @@ describe("Tickets", () => {
     ]);
     const sev2 = screen.container.querySelector('[data-harness-severity="Sev 2"]')!;
     expect(rowCodes(sev2 as HTMLElement, "[data-harness-ticket]")).toEqual([
-      "BRC-2497",
-      "NORD-121",
+      "DEF-2497",
+      "WXYZ-121",
     ]);
     expect(screen.container.querySelector("[data-harness-totals]")?.textContent).toBe(
-      "7 scheduled5 open1 done1 failed",
+      "5 open1 done1 failed",
     );
   });
 
-  it("dims Done with a check and Failed with a cross", async () => {
+  it("dims what is done or failed, and says of the rest only what is more than planned", async () => {
     await using screen = await render(<TicketsView {...props()} />);
-    const done = screen.container.querySelector('[data-harness-ticket="BRC-2497"]')!;
-    const failed = screen.container.querySelector('[data-harness-ticket="ISM-071"]')!;
-    const open = screen.container.querySelector('[data-harness-ticket="NORD-121"]')!;
+    const done = screen.container.querySelector('[data-harness-ticket="DEF-2497"]')!;
+    const failed = screen.container.querySelector('[data-harness-ticket="EFG-071"]')!;
+    const open = screen.container.querySelector('[data-harness-ticket="WXYZ-121"]')!;
     expect(done.getAttribute("data-state")).toBe("done");
     expect(failed.getAttribute("data-state")).toBe("failed");
     expect(getComputedStyle(done).opacity).toBe("0.5");
     expect(getComputedStyle(failed).opacity).toBe("0.5");
     expect(getComputedStyle(open).opacity).toBe("1");
-    expect(open.querySelector("a")?.getAttribute("href")).toBe("/tickets/NORD-121");
-    await expect.element(page.getByRole("img", { name: "Done" })).toBeVisible();
-    await expect.element(page.getByRole("img", { name: "Failed" })).toBeVisible();
+    expect(open.querySelector("a")?.getAttribute("href")).toBe("/tickets/WXYZ-121");
+    expect(done.textContent).toContain("Done");
+    expect(failed.textContent).toContain("Failed");
+    expect(screen.container.textContent).not.toContain("Planned");
   });
 
   it("locks the date switcher behind the offline banner and keeps the last list", async () => {
@@ -119,20 +120,12 @@ describe("Tickets", () => {
     expectTimeFormatFollowed(async () => {
       const failure = { unreachable: true, message: "timed out" };
       await using screen = await render(<TicketsView {...props({ failure })} />);
-      return /showing list from .*?M?(?=[^\d:\sAPM]|$)/.exec(
-        screen.container.textContent ?? "",
-      )?.[0];
+      return /The list is from .*?M?(?=\.)/.exec(screen.container.textContent ?? "")?.[0];
     }));
 
   it("shows the empty day without totals or table", async () => {
     await using screen = await render(<TicketsView {...props({ tickets: [] })} />);
-    await expect.element(page.getByText("Nothing planned for today")).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Night queue →" }))
-      .toHaveAttribute("href", "/night-queue");
-    await expect
-      .element(page.getByRole("link", { name: "Projects →" }))
-      .toHaveAttribute("href", "/projects");
+    await expect.element(page.getByText("Nothing planned")).toBeVisible();
     expect(screen.container.querySelector("[data-harness-totals]")).toBeNull();
     expect(screen.container.querySelector("[data-harness-ticket-table]")).toBeNull();
   });

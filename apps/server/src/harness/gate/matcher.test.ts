@@ -1328,7 +1328,7 @@ describe("gate trust", () => {
   it("a command that makes a second working folder is recognized", () => {
     each(
       [
-        "git worktree add -b fix/WORH-2191 ../wwe-worh-2191 origin/master 2>&1 | tail -2 && cd ../wwe-worh-2191",
+        "git worktree add -b fix/ABC-191 ../shop-abc-191 origin/master 2>&1 | tail -2 && cd ../shop-abc-191",
         "cd repo && git -C . worktree add --detach /tmp/deploy 6d01a734d",
         "rm -rf ../x; git worktree add .claude/worktrees/x fix/x",
       ],

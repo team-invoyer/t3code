@@ -6,7 +6,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import {
@@ -190,9 +192,9 @@ describe("run commands", () => {
 
   it("lists only projects inside the projects root", () => {
     const root = "/Users/me/Code";
-    assert.isTrue(underRoot(NodePath.posix, root, "/Users/me/Code/kas"));
+    assert.isTrue(underRoot(NodePath.posix, root, "/Users/me/Code/abc"));
     assert.isFalse(underRoot(NodePath.posix, root, root));
-    assert.isFalse(underRoot(NodePath.posix, root, "/Users/me/Code-old/kas"));
+    assert.isFalse(underRoot(NodePath.posix, root, "/Users/me/Code-old/abc"));
     assert.isFalse(underRoot(NodePath.posix, root, "/Users/me/work/t3code"));
   });
 });

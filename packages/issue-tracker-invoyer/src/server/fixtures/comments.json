@@ -12,7 +12,7 @@
     {
       "id": 9102,
       "body": "<p>Deployed to production, verified live.</p>",
-      "author": { "id": 1, "name": "Karolis" },
+      "author": { "id": 1, "name": "Alex" },
       "created_at": "2026-12-04T11:40:00.000000Z",
       "is_internal": false,
       "author_type": "user"

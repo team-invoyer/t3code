@@ -1,0 +1,80 @@
+// Two made-up computers as the app's catalog knows them, for a test registry's `initialValues`.
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+
+import { environmentCatalog } from "~/connection/catalog";
+
+export const MAC_A = EnvironmentId.make("mac-a");
+export const MAC_B = EnvironmentId.make("mac-b");
+
+const macA = new PrimaryConnectionTarget({
+  environmentId: MAC_A,
+  label: "Mac A",
+  httpBaseUrl: "https://mac.example.test",
+  wsBaseUrl: "wss://mac.example.test",
+});
+const another = (environmentId: EnvironmentId, label: string) =>
+  new BearerConnectionTarget({ environmentId, connectionId: environmentId, label });
+const macB = another(MAC_B, "Mac B");
+const macC = another(EnvironmentId.make("mac-c"), "Mac C");
+
+type Phase = SupervisorConnectionState["phase"];
+
+/** Mac A is this computer, the others are not; one that is left out is not known at all. */
+export function computerValues(
+  known: { readonly a?: Phase; readonly b?: Phase; readonly c?: Phase },
+  { enabledB = true } = {},
+): Seeds {
+  const computers = [
+    ...(known.b === undefined ? [] : [{ target: macB, phase: known.b, enabled: enabledB }]),
+    ...(known.c === undefined ? [] : [{ target: macC, phase: known.c, enabled: true }]),
+    ...(known.a === undefined ? [] : [{ target: macA, phase: known.a, enabled: true }]),
+  ];
+  return [
+    [
+      environmentCatalog.catalogAtom,
+      AsyncResult.success({
+        isReady: true,
+        entries: new Map(
+          computers.map(({ target, enabled }) => [
+            target.environmentId,
+            { target, profile: Option.none(), enabled },
+          ]),
+        ),
+      }),
+    ],
+    ...computers.map(
+      ({ target, phase }) =>
+        [
+          environmentCatalog.stateAtom(target.environmentId),
+          AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase }),
+        ] as const,
+    ),
+  ];
+}
+
+type Seeds = ReadonlyArray<readonly [Atom.Atom<unknown>, unknown]>;
+
+/** A registry for a screen that knows these computers and these answers. They stay as they are. */
+export function knownComputers(
+  known: Parameters<typeof computerValues>[0],
+  answers: Seeds = [],
+): AtomRegistry.AtomRegistry {
+  const values = [...computerValues(known), ...answers];
+  const registry = AtomRegistry.make({
+    // Without this the app's own connections would replace them once the screen is mounted.
+    initialValues: values.map(([atom, value]) => [atom, value, { skipInitialRun: true }] as const),
+  });
+  // Nothing holds them until then, and what nobody holds is dropped.
+  for (const [atom] of values) registry.mount(atom);
+  return registry;
+}

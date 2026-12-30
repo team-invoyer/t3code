@@ -1,5 +1,6 @@
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -9,6 +10,8 @@ import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { readPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { ToastProvider } from "../ui/toast";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { PullRequestSpeedActions, PullRequestSpeedModeProvider } from "./PullRequestSpeedActions";
 import { usePullRequestActionRunner, usePullRequestHandoffs } from "./usePullRequestActions";
 
 const state = vi.hoisted(() => ({
@@ -65,6 +68,34 @@ function setup() {
   state.newThread.mockReset();
   state.prepareThread.mockReset();
 }
+
+it.each([
+  ["open", false],
+  ["open", true],
+  ["closed", false],
+] as const)("offers no quick action on a row that is %s, draft %s", async (state, isDraft) => {
+  setup();
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <PullRequestSpeedModeProvider>
+        <PullRequestSpeedActions
+          entry={{
+            environmentId: EnvironmentId.make("environment"),
+            projectId: ProjectId.make("project"),
+            host: "github.com",
+            repository: "owner/repo",
+            number: 1,
+            state,
+            isDraft,
+          }}
+          hostActions={new Set(["close", "ready", "reopen", "merge"])}
+          terminology={sourceControlClients.get(undefined).changeRequest}
+        />
+      </PullRequestSpeedModeProvider>
+    </SharedTooltipProvider>,
+  );
+  expect(screen.container.querySelectorAll("button")).toHaveLength(0);
+});
 
 it("keeps pending merges with their pull request when navigating between threads", async () => {
   setup();

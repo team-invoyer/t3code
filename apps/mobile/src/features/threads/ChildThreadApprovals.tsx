@@ -1,56 +1,63 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
-import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { Button } from "../../components/ui/Button";
+import { childThreadApprovalsAtom } from "../../state/harness";
+import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useSingleTap } from "../harness/useSingleTap";
 import { PendingApprovalCard } from "./PendingApprovalCard";
+import { useOpenThread } from "./thread-inspector-navigation";
 
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const gt = useGT();
+  const openThread = useOpenThread();
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
-  const [responding, setResponding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The card stays until the thread says that it is answered.
+  const { busy, run, error } = useSingleTap({ once: true });
   return (
     <View className="mx-3.5 my-2 gap-2">
       <AppText className="font-t3-bold text-sm text-foreground">
         <T>
-          Approval from <Var>{entry.title}</Var>
+          Approval from <Var>{ownerText(entry.title)}</Var>
         </T>
       </AppText>
       <PendingApprovalCard
         environmentId={entry.thread.environmentId}
         canOperateThread={canRespond}
         approval={entry.approval}
-        respondingApprovalId={responding ? entry.approval.requestId : null}
+        respondingApprovalId={busy ? entry.approval.requestId : null}
         onRespond={async (requestId, decision) => {
-          if (!canRespond || responding) return;
-          setResponding(true);
-          setError(null);
-          const result = await respond({
-            environmentId: entry.thread.environmentId,
-            input: { threadId: entry.thread.threadId, requestId, decision },
-          });
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            const failure = squashAtomCommandFailure(result);
-            setError(
-              failure instanceof Error ? failure.message : gt`Failed to submit approval decision.`,
-            );
-          }
-          setResponding(false);
-          return result;
+          if (!canRespond) return;
+          run(() =>
+            respond({
+              environmentId: entry.thread.environmentId,
+              input: { threadId: entry.thread.threadId, requestId, decision },
+            }),
+          );
         }}
       />
+      {entry.approval.responseCapability === "live" ? null : (
+        // Its run can only be stopped or started again there.
+        <Button
+          fullWidth
+          label={gt`Open the sub-session`}
+          onPress={() =>
+            openThread({
+              environmentId: String(entry.thread.environmentId),
+              threadId: String(entry.thread.threadId),
+            })
+          }
+        />
+      )}
       {error !== null ? (
         <AppText
           accessibilityRole="alert"
@@ -71,11 +78,17 @@ export function ChildThreadApprovals({
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
 }) {
+  const gt = useGT();
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: (maxHeight.value * 2) / 3 }));
   if (approvals.length === 0) return null;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
+      {approvals.length === 1 ? null : (
+        <AppText className="mx-3.5 mt-2 text-sm text-foreground-secondary">
+          {gt`${{ count: approvals.length }} approvals`}
+        </AppText>
+      )}
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
         {approvals.map((entry) => (
           <ChildApproval

@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 
 import {
   contextFill,
+  ownersStep,
   resumePrompt,
   smokeRunBlocks,
   smokeStep,
@@ -46,12 +47,12 @@ it("the resume prompt carries the handoff, the ticket and the old session", () =
     oldSession: "4",
     claudeSessionId: "uuid-1",
     transcript: "/t.jsonl",
-    ticket: "BRC-042",
+    ticket: "DEF-042",
     handoff: "Next: write the migration.",
   });
   for (const part of [
     "session 4",
-    "Ticket: BRC-042",
+    "Ticket: DEF-042",
     "Old session id: uuid-1",
     "/t.jsonl",
     "Next: write the migration.",
@@ -79,6 +80,17 @@ it("a smoke question names its run and position", () => {
   assert.isNull(smokeStep("Which database? smoke-step is mentioned here"));
   assert.isNull(smokeStep("smoke-step abcd 2/7"), "a run id is 8 hex characters");
   assert.isNull(smokeStep("no step here"));
+});
+
+it("the owner's answer about a test stays in the transcript that asked", () => {
+  const asked = ownersStep("ABC-160 is tested. test-ok 0123456789ab");
+  assert.isNotNull(asked);
+  assert.isTrue(smokeRunBlocks({ step: asked, open: true, thisTurn: false }));
+  assert.isTrue(smokeRunBlocks({ step: asked, open: false, thisTurn: true }));
+  assert.isFalse(smokeRunBlocks({ step: asked, open: false, thisTurn: false }));
+  assert.isNotNull(ownersStep("go-live origin/main 0123456789ab"));
+  assert.strictEqual(ownersStep("smoke-step abcd1234 2/7")?.total, 7);
+  assert.isNull(ownersStep("When do we go-live?"));
 });
 
 it("a run blocks a rollover until its last step is done", () => {

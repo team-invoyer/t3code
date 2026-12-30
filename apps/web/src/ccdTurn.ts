@@ -1,11 +1,5 @@
-import { MessageId } from "@t3tools/contracts/baseSchemas";
-import { CCD_WRAP_UP_MESSAGE_ID_PREFIX, type CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
+import type { CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
-
-/** A wrap-up click's message id: the prefix tells the server it was a click, not typed text. */
-export function wrapUpReplyMessageId(unique: string): MessageId {
-  return MessageId.make(`${CCD_WRAP_UP_MESSAGE_ID_PREFIX}${unique}`);
-}
 
 type Plan = Extract<CcdTurnEvent, { readonly type: "turn.plan" }>;
 type WrapUp = Extract<CcdTurnEvent, { readonly type: "turn.wrapUp" }>;

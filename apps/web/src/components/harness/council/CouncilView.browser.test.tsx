@@ -24,7 +24,7 @@ const finding = (overrides: Partial<HarnessCouncilFinding>): HarnessCouncilFindi
 });
 
 const review = (overrides: Partial<HarnessCouncilReview>): HarnessCouncilReview => ({
-  ticketCode: "KAS-051",
+  ticketCode: "ABC-051",
   target: "diff",
   round: 1,
   recordedAt: "2026-12-22T10:00:00.000Z",
@@ -61,7 +61,7 @@ const REVIEWS: ReadonlyArray<HarnessCouncilReview> = [
     scores: [{ lens: "Security and data", score: 5 }],
     findings: [finding({})],
   }),
-  review({ ticketCode: "INVR-595", target: "plan" }),
+  review({ ticketCode: "JKLM-595", target: "plan" }),
 ];
 
 const cells = (row: Element) => [...row.children].map((cell) => cell.textContent);
@@ -92,16 +92,16 @@ describe("Council", () => {
     await expect.element(screen.getByText("Fixed · 4be19c2")).toBeVisible();
     await expect.element(screen.getByText("Split payout loses a cent")).not.toBeInTheDocument();
     // Round 1 came without the diff's size or the reviewers' tokens.
-    expect(
-      screen.container.querySelector("section[aria-label='This round']")!.textContent,
-    ).toContain("Reviewer tokensnot recorded");
+    expect(screen.container.querySelector("section[aria-label='This round']")!.textContent).toMatch(
+      /^This roundRecorded(?!.*(?:Files|Reviewer tokens))/u,
+    );
     // Answering happens in the session; the page offers no way to do it.
     expect(
       [...screen.container.querySelectorAll("header ~ div button")].map((el) => el.textContent),
-    ).toEqual(["KAS-051", "Round 11 finding", "Round 21 finding"]);
+    ).toEqual(["ABC-051", "Round 11 finding", "Round 21 finding"]);
   });
 
-  it("says what a partly filled review left out", async () => {
+  it("says only of a rejected finding what the review left out", async () => {
     await using _window = await wideWindow();
     await using screen = await render(
       <CouncilView
@@ -117,14 +117,11 @@ describe("Council", () => {
       />,
       { router: "/council" },
     );
-    await expect.element(screen.getByText(/place not recorded/)).toBeVisible();
-    await expect.element(screen.getByText("Fixed · commit not recorded")).toBeVisible();
+    await expect.element(screen.getByText("Fixed", { exact: true }).first()).toBeVisible();
     expect([...screen.container.querySelectorAll("dl")].map((el) => el.textContent)).toEqual([
       "Reviewer's claimnot recordedWhy it was rejectednot recorded",
     ]);
-    expect(screen.container.querySelector("section[aria-label='Scores']")!.textContent).toContain(
-      "not recorded",
-    );
+    expect(screen.container.querySelector("section[aria-label='Scores']")).toBeNull();
   });
 
   it("shows only the verdict of a plan's fixed finding, which has no commit", async () => {
@@ -156,8 +153,8 @@ describe("Council", () => {
       router: "/council",
     });
     await userEvent.click(screen.getByRole("combobox", { name: "Ticket" }));
-    await userEvent.click(screen.getByRole("option", { name: "INVR-595" }));
-    await expect.element(screen.getByText("This round recorded no findings.")).toBeVisible();
+    await userEvent.click(screen.getByRole("option", { name: "JKLM-595" }));
+    await expect.element(screen.getByText("No findings")).toBeVisible();
     await expect.element(screen.getByText("Split payout loses a cent")).not.toBeInTheDocument();
   });
 
@@ -166,7 +163,7 @@ describe("Council", () => {
     await using screen = await render(<CouncilView reviews={[]} error={null} />, {
       router: "/council",
     });
-    await expect.element(screen.getByText(/No council review is recorded yet/)).toBeVisible();
+    await expect.element(screen.getByText("No council review yet")).toBeVisible();
     await screen.rerender(<CouncilView reviews={null} error="The server is not connected." />);
     await expect.element(screen.getByText("The server is not connected.")).toBeVisible();
     await expect.element(screen.getByText(/No council review/)).not.toBeInTheDocument();

@@ -315,7 +315,8 @@ export function V5StackHeader(props: {
     titleFontSize: titleStyle?.fontSize,
     titleFontFamily: titleStyle?.fontFamily,
     titleFontWeight: titleStyle?.fontWeight,
-    titleFontColor: titleStyle?.color,
+    // Without one UIKit keeps the colour of the light or dark mode the bar was made in.
+    titleFontColor: titleStyle?.color ?? theme.colors.text,
     subtitleFontSize: options.headerSubtitleStyle?.fontSize,
     subtitleFontColor: options.headerSubtitleStyle?.color,
   };

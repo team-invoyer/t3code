@@ -1,3 +1,4 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { useGT } from "gt-react";
 import { CheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
 
@@ -20,7 +21,7 @@ export function CcdPlanCard({
       data-ccd-plan=""
     >
       <p className="mb-1 flex items-center gap-2 font-medium text-muted-foreground">
-        <span className="grow">{plan.intro ?? gt`Tasks`}</span>
+        <span className="grow">{plan.intro === undefined ? gt`Tasks` : ownerText(plan.intro)}</span>
         <span className="tabular-nums">{`${done}/${plan.items.length}`}</span>
       </p>
       <ol className="flex flex-col gap-0.5">
@@ -44,7 +45,7 @@ export function CcdPlanCard({
                 <CircleIcon aria-hidden className="size-3.5 text-muted-foreground" />
               )}
             </span>
-            <span className="min-w-0">{item.content}</span>
+            <span className="min-w-0">{ownerText(item.content)}</span>
           </li>
         ))}
       </ol>

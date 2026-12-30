@@ -22,9 +22,12 @@ import { HARNESS_TOOLS_WS_METHODS } from "./harnessTools.ts";
 import { HARNESS_CHROME_WS_METHODS } from "./harnessChrome.ts";
 import { HARNESS_PUSH_WS_METHODS } from "./harnessPush.ts";
 import { HARNESS_ARCHIVE_WS_METHODS } from "./harnessArchive.ts";
+import { HARNESS_LIVE_RPC_SCOPES } from "./harnessLive.ts";
+import { HARNESS_TESTS_WS_METHODS } from "./harnessTests.ts";
 import { HARNESS_UNIT_WS_METHODS } from "./harnessUnits.ts";
 import { HARNESS_WAITING_WS_METHODS } from "./harnessWaiting.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { isMergeAction, PullRequestActionInput } from "./pullRequest.ts";
 import { TICKET_WS_METHODS } from "./tickets.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -45,6 +48,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
@@ -135,12 +139,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [TICKET_WS_METHODS.ticketsSetStage]: AuthAccessWriteScope,
   // Merging may deploy production; only the owner's click sends it.
   [TICKET_WS_METHODS.ticketsMergePullRequest]: AuthAccessWriteScope,
+  [HARNESS_TESTS_WS_METHODS.answer]: AuthAccessWriteScope,
+  [HARNESS_TESTS_WS_METHODS.takeBack]: AuthAccessWriteScope,
+  ...HARNESS_LIVE_RPC_SCOPES,
   [CREDENTIALS_WS_METHODS.credentialsLock]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.setRoot]: AuthAccessWriteScope,
-  // An answer is a message to the coordinator thread, as sending one there is.
-  [HARNESS_UNIT_WS_METHODS.answerParked]: AuthOrchestrationOperateScope,
+  // The answers reach the coordinator thread as the owner's own words.
+  [HARNESS_UNIT_WS_METHODS.answerParked]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.actOnCard]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.approveSettings]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.dismissNotice]: AuthAccessWriteScope,
@@ -155,6 +162,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_ACCOUNT_WS_METHODS.cancelLogin]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.watchLogin]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.confirmLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.distrust]: AuthAccessWriteScope,
   [HARNESS_GATE_WS_METHODS.revokeSession]: AuthAccessWriteScope,
   [HARNESS_TOOLS_WS_METHODS.queueStart]: AuthAccessWriteScope,
@@ -174,6 +185,7 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
+const decodePullRequestAction = Schema.decodeUnknownSync(PullRequestActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
 export function clientRpcRequiredScopes(
@@ -185,8 +197,19 @@ export function clientRpcRequiredScopes(
     if (payload.mode === "worktree" && payload.threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
+  // No Claude hook guards a linked computer or another client, so these ask for the owner's own
+  // right: a merge, and a push that can go to the default branch. One for a pull request cannot.
+  if (method === WS_METHODS.pullRequestsRunAction && input !== undefined) {
+    if (isMergeAction(decodePullRequestAction(input).action))
+      return [AuthSourceControlWriteScope, AuthAccessWriteScope];
+  }
   if (method === WS_METHODS.gitRunStackedAction && input !== undefined) {
     const payload = decodeStackedAction(input);
+    if (
+      payload.featureBranch !== true &&
+      (payload.action === "push" || payload.action === "commit_push")
+    )
+      return [AuthSourceControlWriteScope, AuthAccessWriteScope];
     if (
       payload.threadId !== undefined &&
       (payload.action === "create_pr" || payload.action === "commit_push_pr")

@@ -1,3 +1,6 @@
+import { RegistryContext } from "@effect/atom-react";
+import type { StartChoice, TicketHome } from "@t3tools/client-runtime/harness/computers";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessArchivePage } from "@t3tools/contracts/harnessArchive";
 import type { HarnessProjectList, HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
 import type {
@@ -20,17 +23,22 @@ import type {
   TicketSummary,
   TicketWriteResult,
 } from "@t3tools/contracts/tickets";
+import type * as Atom from "effect/reactivity/Atom";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
+import type { Connections } from "../computers";
 import { mockHarnessSource } from "./mockHarnessSource";
+
+/** `no-answer`: nobody knows whether the server did it, as its answer was lost. */
+type SourceErrorReason = HarnessToolsErrorReason | "not-linked" | "no-answer";
 
 /** A refusal the screen shows as a state; `reason` picks the copy. */
 // oxlint-disable-next-line effecttsgo/extends-native-error -- Screens read the source through promises, not Effect.
 export class HarnessSourceError extends Error {
-  readonly reason: HarnessToolsErrorReason | "not-linked";
-  constructor(reason: HarnessToolsErrorReason | "not-linked", message: string) {
+  readonly reason: SourceErrorReason;
+  constructor(reason: SourceErrorReason, message: string) {
     super(message);
     this.reason = reason;
   }
@@ -68,8 +76,11 @@ export interface HarnessArchivedThread {
 /**
  * Everything the Harness tool screens read and write. Writes are called only from click
  * handlers. `HarnessDataProviders` supplies the RPC-backed source; the mock is the default for tests.
+ * It is one computer's, except where `on` names another one.
  */
 export interface HarnessSource {
+  readonly connectionsAtom: Atom.Atom<Connections>;
+
   readonly today: (date: string) => Promise<ReadonlyArray<TicketSummary>>;
   readonly ticket: (code: string) => Promise<TicketDetail>;
   readonly invoyerProjects: () => Promise<ReadonlyArray<TicketProject>>;
@@ -82,10 +93,17 @@ export interface HarnessSource {
   /** Start/Continue: reopens the ticket's open coordinator, or starts one (one per ticket). */
   readonly continueSession: (
     code: string,
+    on?: EnvironmentId,
   ) => Promise<{ readonly threadId: string; readonly reopened: boolean }>;
-  /** Each ticket's open coordinator; read on demand, never polled. */
+  /** Each ticket's open coordinator on every connected computer; read on demand, never polled. */
   readonly coordinators: () => Promise<ReadonlyArray<HarnessTicketCoordinator>>;
-  readonly openSession: (threadId: string) => void;
+  readonly openSession: (threadId: string, on?: EnvironmentId) => void;
+  /** With several computers: where the ticket's open chat is; null until each connected one said. */
+  readonly ticketHomeAtom: (code: string) => Atom.Atom<TicketHome | null>;
+  /** The same for all these codes, joined by spaces. */
+  readonly ticketHomesAtom: (codes: string) => Atom.Atom<ReadonlyMap<string, TicketHome | null>>;
+  /** With several computers: where it can start; null while they are asked. */
+  readonly startChoicesAtom: (code: string) => Atom.Atom<ReadonlyArray<StartChoice> | null>;
 
   readonly projects: () => Promise<HarnessProjectList>;
   /** `folder` is one of the row's `choices`; without it the server takes the default. */
@@ -150,12 +168,16 @@ export type Loaded<T> =
   | { readonly status: "ready"; readonly data: T }
   | { readonly status: "failed"; readonly error: Error };
 
-/** Reads once per `key` and again on `reload`; a stale answer never replaces a newer one. */
+/**
+ * Reads once per `key` and again on `reload`; a stale answer never replaces a newer one. A page can
+ * open before its computer is connected, so a read that failed is made again with the connections.
+ */
 export function useHarnessRead<T>(
   key: string,
   read: (source: HarnessSource) => Promise<T>,
 ): readonly [Loaded<T>, () => void] {
   const source = useHarnessSource();
+  const registry = use(RegistryContext);
   const readSource = useStableCallback(read);
   const [state, setState] = useState<{ key: string; round: number; loaded: Loaded<T> }>({
     key,
@@ -166,23 +188,33 @@ export function useHarnessRead<T>(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the Harness source, an external system, whenever the key or a reload asks for it.
   useEffect(() => {
     let current = true;
-    readSource(source).then(
-      (data) => current && setState({ key, round, loaded: { status: "ready", data } }),
-      (error: unknown) =>
-        current &&
-        setState({
-          key,
-          round,
-          loaded: {
-            status: "failed",
-            error: error instanceof Error ? error : new Error(String(error)),
-          },
-        }),
-    );
+    let failed = false;
+    let connections = registry.get(source.connectionsAtom);
+    const load = () => {
+      const asked = connections;
+      failed = false;
+      readSource(source).then(
+        (data) => current && setState({ key, round, loaded: { status: "ready", data } }),
+        (cause: unknown) => {
+          if (!current) return;
+          if (asked !== connections) return load();
+          failed = true;
+          if (connections.connecting) return;
+          const error = cause instanceof Error ? cause : new Error(String(cause));
+          setState({ key, round, loaded: { status: "failed", error } });
+        },
+      );
+    };
+    const unsubscribe = registry.subscribe(source.connectionsAtom, (next) => {
+      connections = next;
+      if (failed) load();
+    });
+    load();
     return () => {
       current = false;
+      unsubscribe();
     };
-  }, [readSource, source, key, round]);
+  }, [registry, readSource, source, key, round]);
   const reload = () => setRound((value) => value + 1);
   const loaded =
     state.key === key && state.round === round ? state.loaded : { status: "loading" as const };

@@ -7,8 +7,8 @@ import {
   FILE_PATH_LINK_PARAM,
   findLinkedRoute,
   findStackRoute,
-  restoreDraftLinkState,
   shouldHandleAppLink,
+  takeCachedAndroidNotificationPath,
   updateLinkedRoute,
 } from "./appLinking";
 
@@ -124,6 +124,39 @@ describe("consumeInitialAppURL", () => {
   });
 });
 
+describe("takeCachedAndroidNotificationPath", () => {
+  function cachedLinking(url: string | null) {
+    const linking = {
+      url,
+      getLinkingURL: () => linking.url,
+      clearInitialURL: vi.fn(() => {
+        linking.url = null;
+      }),
+    };
+    return linking;
+  }
+
+  it("opens a notification tap that arrived before navigation was ready, once", () => {
+    const linking = cachedLinking("t3code-preview://threads/env-1/thread-1");
+
+    expect(takeCachedAndroidNotificationPath(linking)).toBe("/threads/env-1/thread-1");
+    expect(takeCachedAndroidNotificationPath(linking)).toBeUndefined();
+    expect(linking.clearInitialURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves other cached links and a newer cached tap alone", () => {
+    const other = cachedLinking("t3code://pair?pairingUrl=x");
+    expect(takeCachedAndroidNotificationPath(other)).toBeUndefined();
+
+    const newer = cachedLinking("t3code://threads/env-1/thread-2");
+    expect(
+      takeCachedAndroidNotificationPath(newer, "t3code://threads/env-1/thread-1"),
+    ).toBeUndefined();
+    expect(other.clearInitialURL).not.toHaveBeenCalled();
+    expect(newer.clearInitialURL).not.toHaveBeenCalled();
+  });
+});
+
 describe("file deep links", () => {
   const { getStateFromPath } = NodeModule.createRequire(
     NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
@@ -158,52 +191,6 @@ describe("cloud-only deep links", () => {
 
   it.each(["harness://settings"])("still handles %s without cloud config", (url) => {
     expect(shouldHandleAppLink(url, false)).toBe(true);
-  });
-});
-
-describe("draft deep links", () => {
-  it("opens the old draft URL on the thread screen with its draft identity", () => {
-    const draft = { projectId: "project-1", environmentId: "env-1", draftId: "draft-1" };
-    expect(
-      restoreDraftLinkState(
-        { routes: [{ name: "Home" }, { name: "Thread", params: draft }] },
-        "/new/draft?draftId=draft-1",
-      ),
-    ).toEqual({
-      index: 1,
-      routes: [{ name: "Home" }, { name: "Thread", params: { draft } }],
-    });
-  });
-
-  it.each([["environment", "NewTaskEnvironment"]])(
-    "restores a draft beneath its %s screen",
-    (path, name) => {
-      const params = { environmentId: "env-1", projectId: "project-1" };
-      const target = { name, params };
-      expect(
-        restoreDraftLinkState({ routes: [{ name: "Home" }, target] }, `/new/draft/${path}`),
-      ).toEqual({
-        index: 2,
-        routes: [{ name: "Home" }, { name: "Thread", params: { draft: params } }, target],
-      });
-    },
-  );
-
-  it.each(["/new/draft"])("drops the checkout a %s link names", (path) => {
-    const project = { environmentId: "env-1", projectId: "project-1" };
-    const linked = { ...project, branch: "other", worktreePath: "/elsewhere" };
-    const name = path === "/new/draft" ? "Thread" : "NewTaskBranch";
-    expect(restoreDraftLinkState({ routes: [{ name, params: linked }] }, path)?.routes[0]).toEqual({
-      name: "Thread",
-      params: { draft: project },
-    });
-  });
-
-  it("leaves live-thread and project-selection links unchanged", () => {
-    const state = { routes: [{ name: "Thread", params: { threadId: "thread-1" } }] };
-    expect(restoreDraftLinkState(state, "/threads/env-1/thread-1")).toBe(state);
-    expect(restoreDraftLinkState(state, "/new")).toBe(state);
-    expect(restoreDraftLinkState(undefined, "/new/draft")).toBeUndefined();
   });
 });
 

@@ -1,14 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import { IssueTrackerKind } from "@t3tools/contracts/issue";
-import type { PullRequestActionInput } from "@t3tools/contracts/pullRequest";
+import {
+  PullRequestOperationError,
+  PullRequestUnavailableError,
+} from "@t3tools/contracts/pullRequest";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
-import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { driver as gitHubDriver } from "@t3tools/source-control-github/server/driver";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
@@ -17,139 +18,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import * as RpcTest from "effect/rpc/RpcTest";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makePullRequestServiceHarness } from "../../../testkit/PullRequestServiceHarness.ts";
-import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
-import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
-import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
-import { recordingEngine } from "../units/testEngine.testkit.ts";
-import { ticketRpcHandlers } from "./rpcHandlers.ts";
-import { TicketService } from "./TicketService.ts";
-
-const shell = (pullRequests: ReadonlyArray<unknown>) => ({
-  id: "thread-coord",
-  projectId: "project-1",
-  archivedAt: null,
-  issues: [
-    {
-      tracker: IssueTrackerKind.make("invoyer"),
-      host: "invoyer.cloud",
-      scope: "today",
-      key: "INVR-595",
-    },
-  ],
-  pullRequests,
-});
-const link = {
-  host: "github.com",
-  repository: "team/app",
-  number: 42,
-  source: "agent",
-  snapshot: null as object | null,
-};
-
-const setup = (input: {
-  readonly stage: number;
-  readonly state?: "open" | "merged" | "closed";
-  readonly links?: ReadonlyArray<unknown>;
-  readonly owner?: boolean;
-  /** What GitHub does with a merge, after `merged` when it goes through. */
-  readonly github?: (merged: Effect.Effect<void>, number: number) => Effect.Effect<void, Error>;
-  /** The chat refuses this many notes. */
-  readonly deaf?: number;
-  /** In place of the stand-in below. */
-  readonly pullRequests?: PullRequestService["Service"];
-}) => {
-  const recorded = recordingEngine();
-  const actions: Array<PullRequestActionInput> = [];
-  const synced: Array<unknown> = [];
-  const live = {
-    state: input.state ?? "open",
-    headSha: "abc123",
-    links: input.links ?? [link],
-    /** What the other chats have. */
-    elsewhere: [] as ReadonlyArray<unknown>,
-    baseBranch: "main",
-    stack: null as object | null,
-    chat: {} as object | null,
-    reads: Effect.void as Effect.Effect<void>,
-  };
-  let deaf = input.deaf ?? 0;
-  const handlers = ticketRpcHandlers({
-    sessionId: "client",
-    scopes: input.owner === false ? [AuthOrchestrationReadScope] : [AuthAccessWriteScope],
-  }).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(HarnessEngine, {
-          ...recorded.engine,
-          sendMessage: (message) =>
-            Effect.suspend(() =>
-              deaf-- > 0
-                ? Effect.fail(new HarnessEngineError({ operation: "send", detail: "busy" }))
-                : recorded.engine.sendMessage(message),
-            ),
-          ticketCoordinators: () =>
-            Effect.succeed([{ code: "INVR-595", threadId: "thread-newer", state: "idle" }]),
-        }),
-        Layer.succeed(TicketService, {
-          get: (code: string) => Effect.succeed({ code, stage: input.stage }),
-        } as never),
-        Layer.succeed(PullRequestSyncReactor, {
-          requestSync: (key: unknown) => Effect.sync(() => void synced.push(key)),
-        } as never),
-        Layer.succeed(ThreadManagementService, {
-          getThreadShell: () =>
-            Effect.sync(() => live.chat && { ...shell(live.links), ...live.chat }),
-          getShellSnapshot: () =>
-            Effect.sync(() => ({ threads: [shell(live.links), shell(live.elsewhere)] })),
-        } as never),
-        Layer.succeed(
-          PullRequestService,
-          input.pullRequests ??
-            ({
-              invalidate: () => Effect.void,
-              stack: () => Effect.sync(() => live.stack),
-              mergeLandsStack: () => Effect.succeed(false),
-              detail: () =>
-                Effect.suspend(() => live.reads).pipe(
-                  Effect.map(() => ({
-                    state: live.state,
-                    headSha: live.headSha,
-                    baseBranch: live.baseBranch,
-                    mergeCommitSha: "def456",
-                  })),
-                  Effect.tap(Effect.yieldNow),
-                ),
-              runAction: (action: PullRequestActionInput) =>
-                Effect.suspend(() => {
-                  actions.push(action);
-                  const merged = Effect.sync(() => void (live.state = "merged"));
-                  return input.github?.(merged, action.number) ?? merged;
-                }),
-            } as never),
-        ),
-      ),
-    ),
-  );
-  const chat = { code: "INVR-595", threadId: "thread-coord" };
-  const client = RpcTest.makeClient(TicketRpcs);
-  const mergeShown = (number: number, headSha = "abc123") =>
-    client.pipe(
-      Effect.flatMap((rpc) => rpc[M.ticketsMergePullRequest]({ ...chat, number, headSha })),
-      Effect.provide(handlers),
-    );
-  const head = client.pipe(
-    Effect.flatMap((rpc) => rpc[M.ticketsPullRequestHead]({ ...chat, number: 42 })),
-    Effect.provide(handlers),
-  );
-  const mergeAt = (headSha: string) => mergeShown(42, headSha);
-  return { recorded, actions, synced, live, merge: mergeShown(42), mergeShown, mergeAt, head };
-};
+import { link, MERGED, mergeSetup as setup, TREE } from "./mergePullRequest.testkit.ts";
 
 /** Resolver's own GitHub code over a GitHub that, like the real one, sends only what a query names. */
 const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<string, unknown>>) {
@@ -205,6 +79,7 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
     stack: null,
     stackEntry: null,
     baseRef: null,
+    mergeQueueRemovals: { nodes: [] },
     headRefOid: "",
     ...live.pullRequest,
   });
@@ -217,6 +92,7 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
     autoMergeAllowed: false,
     viewerPermission: "WRITE",
     ref: null,
+    defaultBranchRef: null,
     pullRequest: named(query),
   });
   const merge = () => {
@@ -224,7 +100,7 @@ const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<strin
       ...live.pullRequest,
       state: "MERGED",
       mergedAt: at,
-      mergeCommit: { oid: "def456" },
+      mergeCommit: { oid: MERGED },
     };
   };
   const answer = (
@@ -344,7 +220,7 @@ describe("tickets.mergePullRequest", () => {
       live.refuses = false;
       assert.deepStrictEqual(yield* mergeAt("0ff1ce0000"), {
         number: 42,
-        sha: "def456",
+        sha: MERGED,
         told: true,
       });
       const pinned = {
@@ -383,7 +259,7 @@ describe("tickets.mergePullRequest", () => {
       assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
       assert.deepStrictEqual(yield* mergeAt("227be71cc6"), {
         number: 42,
-        sha: "def456",
+        sha: MERGED,
         told: true,
       });
       // GitHub's plain merge refuses a stacked pull request.
@@ -400,7 +276,7 @@ describe("tickets.mergePullRequest", () => {
       const [first, second] = yield* Effect.all([Effect.exit(merge), Effect.exit(merge)], {
         concurrency: 2,
       });
-      assert.deepStrictEqual(first, Exit.succeed({ number: 42, sha: "def456", told: true }));
+      assert.deepStrictEqual(first, Exit.succeed({ number: 42, sha: MERGED, told: true }));
       assert.isTrue(Exit.isFailure(second));
       assert.deepStrictEqual(actions, [
         {
@@ -416,7 +292,7 @@ describe("tickets.mergePullRequest", () => {
       assert.deepStrictEqual(recorded.sent, [
         {
           threadId: "thread-coord",
-          text: "The owner merged PR #42 (def456) with the Merge button. That is the owner's approval of this pull request, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping.",
+          text: "The owner merged PR #42 (def4560) with the Merge button. That is the owner's approval of this pull request, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping. The merge can put it live: register it as deployed now, with the note “PR #42”, then check the live version.",
           kind: "ownerMerged",
         },
       ]);
@@ -446,6 +322,38 @@ describe("tickets.mergePullRequest", () => {
     }).pipe(Effect.scoped);
   });
 
+  it.effect("the button merges nothing of a ticket whose test can't be read", () => {
+    const { actions, live, merge } = setup({ stage: 9 });
+    return Effect.gen(function* () {
+      live.tests = [{ ticket: "JKLM-595", record: null }];
+      const refused = yield* Effect.flip(merge);
+      assert.deepInclude(refused, {
+        reason: "rejected",
+        detail: "JKLM-595 has a test: it is merged with your answer to its question.",
+      });
+      assert.deepStrictEqual(actions, []);
+      // A ticket that was tested step by step has no such question, and no such review.
+      live.review = null;
+      live.tests = [{ ticket: "JKLM-1", record: null }];
+      yield* merge;
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("has the chat take main in when main changed the same files", () => {
+    const { live, merge, recorded } = setup({ stage: 9 });
+    return Effect.gen(function* () {
+      live.onBoth = ["menu.ts"];
+      yield* Effect.flip(merge);
+      assert.deepStrictEqual(
+        recorded.sent.map(({ text }) => text),
+        [
+          "main changed the same files since the test, so nothing was merged. Take main in, test it again and ask again.",
+        ],
+      );
+    }).pipe(Effect.scoped);
+  });
+
   it.effect("merges only the pull request and the commit that the owner was shown", () => {
     const { actions, live, merge, head } = setup({ stage: 9 });
     const changed = "Pull request 42 changed since you opened this. Look at it again.";
@@ -460,6 +368,107 @@ describe("tickets.mergePullRequest", () => {
       assert.strictEqual((yield* Effect.flip(merge)).detail, changed);
       assert.strictEqual((yield* Effect.flip(head)).detail, changed);
       assert.deepStrictEqual(actions, []);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("refuses when main changed the same files, as the host has it at that moment", () => {
+    const { actions, compared, live, merge } = setup({ stage: 9 });
+    return Effect.gen(function* () {
+      live.onBoth = ["menu.ts"];
+      const refused = yield* Effect.flip(merge);
+      assert.strictEqual(refused.reason, "base-changed");
+      assert.strictEqual(refused.detail, "main changed the same files. It is tested again first.");
+      live.onBoth = null;
+      const unread = yield* Effect.flip(merge);
+      assert.strictEqual(unread.reason, "unreachable");
+      assert.strictEqual(
+        unread.detail,
+        "What changed on main could not be read. Nothing was merged.",
+      );
+      live.onBoth = [];
+      live.comparesForever = true;
+      const late = yield* Effect.forkChild(Effect.flip(merge), { startImmediately: true });
+      yield* TestClock.adjust("2 minutes");
+      assert.deepInclude(yield* Fiber.join(late), {
+        reason: "unreachable",
+        detail: "github.com did not say in time what changed on main. Nothing was merged.",
+      });
+      live.comparesForever = false;
+      assert.deepStrictEqual(actions, []);
+      assert.include(yield* merge, { number: 42 });
+      assert.lengthOf(compared, 4, "read again for each merge");
+      // In the project's folder, never in the chat's own.
+      assert.deepInclude(compared[0] as object, {
+        workspaceRoot: "/repo",
+        baseBranch: "main",
+        headSha: "abc123",
+      });
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("refuses while a check of the pull request is red", () => {
+    const { actions, live, head, merge } = setup({ stage: 9 });
+    return Effect.gen(function* () {
+      live.checks = [{ status: "success" }, { status: "failure" }];
+      assert.strictEqual((yield* Effect.flip(merge)).detail, "Its checks failed.");
+      assert.strictEqual((yield* Effect.flip(head)).detail, "Its checks failed.");
+      assert.deepStrictEqual(actions, []);
+      live.checks = [{ status: "success" }, { status: "skipped" }];
+      assert.include(yield* merge, { number: 42 });
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("refuses while a check runs or waits, and says that this is all", () => {
+    const { actions, live, head, merge, mergeTested } = setup({ stage: 9 });
+    return Effect.gen(function* () {
+      const detail = "Its checks still run. Merge it once they are green.";
+      for (const status of ["pending", "action-required"]) {
+        live.checks = [{ status: "success" }, { status }];
+        for (const act of [merge, mergeTested()]) {
+          assert.deepInclude(yield* Effect.flip(act), { detail, checksRun: true });
+        }
+        assert.strictEqual((yield* Effect.flip(head)).detail, detail);
+      }
+      live.checks = [{ status: "pending" }, { status: "failure" }];
+      const red = yield* Effect.flip(merge);
+      assert.strictEqual(red.detail, "Its checks failed.");
+      assert.isUndefined(red.checksRun);
+      assert.deepStrictEqual(actions, []);
+      live.checks = [{ status: "success" }];
+      assert.include(yield* merge, { number: 42 });
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("merges a tested content only at that content, commit and branch", () => {
+    const { actions, live, mergeTested } = setup({ stage: 8 });
+    return Effect.gen(function* () {
+      const changed = "Pull request 42 changed since you opened this. Look at it again.";
+      assert.strictEqual(
+        (yield* Effect.flip(mergeTested({ tree: TREE.replace("a", "b") }))).detail,
+        changed,
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(mergeTested({ baseBranch: "production" }))).detail,
+        "Pull request 42 goes into main now, not into production.",
+      );
+      live.headSha = "0ff1ce";
+      assert.strictEqual((yield* Effect.flip(mergeTested())).detail, changed);
+      assert.deepStrictEqual(actions, []);
+      live.headSha = "abc123";
+      assert.include(yield* mergeTested(), { number: 42, sha: MERGED });
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("takes a pull request merged at the tested commit for done, at another not", () => {
+    // The first merge went through and its answer got lost; meanwhile the ticket moved on.
+    const { actions, live, recorded, mergeTested } = setup({ stage: 11, state: "merged" });
+    return Effect.gen(function* () {
+      assert.deepInclude(yield* mergeTested(), { number: 42, sha: MERGED });
+      live.headSha = "0ff1ce";
+      assert.strictEqual((yield* Effect.flip(mergeTested())).reason, "rejected");
+      assert.deepStrictEqual(actions, []);
+      assert.deepStrictEqual(recorded.sent, []);
     }).pipe(Effect.scoped);
   });
 
@@ -505,6 +514,36 @@ describe("tickets.mergePullRequest", () => {
     }).pipe(Effect.scoped);
   });
 
+  it.effect("tells a host that can't be asked from one that said no", () => {
+    const { actions, live, merge } = setup({ stage: 9 });
+    const says = (over: Partial<ConstructorParameters<typeof PullRequestOperationError>[0]>) => {
+      const error = new PullRequestOperationError({ operation: "detail", detail: "No.", ...over });
+      live.reads = Effect.fail(error);
+      return Effect.map(Effect.flip(merge), ({ reason, detail }) => [reason, detail]);
+    };
+    const because = (reason: PullRequestProviderError["reason"]) =>
+      new PullRequestProviderError({
+        provider: SourceControlProviderKind.make("github"),
+        operation: "detail",
+        reason,
+        detail: "No.",
+      });
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(yield* says({ detail: "error connecting to github.com" }), [
+        "unreachable",
+        "error connecting to github.com.",
+      ]);
+      for (const reason of ["failed", "rate-limited"] as const) {
+        assert.strictEqual((yield* says({ cause: because(reason) }))[0], "unreachable", reason);
+      }
+      assert.strictEqual((yield* says({ reason: "not-found" }))[0], "rejected");
+      assert.strictEqual((yield* says({ cause: because("forbidden") }))[0], "rejected");
+      live.reads = Effect.fail(new PullRequestUnavailableError({ reason: "cli-unauthenticated" }));
+      assert.strictEqual((yield* Effect.flip(merge)).reason, "rejected");
+      assert.deepStrictEqual(actions, []);
+    }).pipe(Effect.scoped);
+  });
+
   it.effect("a merge GitHub never answers ends, says what happened and holds up no other", () => {
     let goesThrough = false;
     const { actions, live, recorded, merge } = setup({
@@ -516,15 +555,15 @@ describe("tickets.mergePullRequest", () => {
       const hung = yield* Effect.forkChild(Effect.flip(merge), { startImmediately: true });
       assert.include(yield* other.mergeShown(43), { number: 43 });
       yield* TestClock.adjust("2 minutes");
-      assert.strictEqual(
-        (yield* Fiber.join(hung)).detail,
-        "github.com did not answer in time. Pull request 42 is still open.",
-      );
+      assert.deepInclude(yield* Fiber.join(hung), {
+        reason: "unreachable",
+        detail: "github.com did not answer in time. Pull request 42 is still open.",
+      });
       // GitHub merged it and only its answer got lost.
       goesThrough = true;
       const lost = yield* Effect.forkChild(merge, { startImmediately: true });
       yield* TestClock.adjust("2 minutes");
-      assert.deepStrictEqual(yield* Fiber.join(lost), { number: 42, sha: "def456", told: true });
+      assert.deepStrictEqual(yield* Fiber.join(lost), { number: 42, sha: MERGED, told: true });
       assert.lengthOf(recorded.sent, 1);
       // Not even the pull request can be read afterwards.
       live.state = "open";
@@ -564,7 +603,7 @@ describe("tickets.mergePullRequest", () => {
   ])("tells the chat again when $deaf notes fail, and the owner when it can't", (input) => {
     const { recorded, merge } = setup({ stage: 9, deaf: input.deaf });
     return Effect.gen(function* () {
-      assert.deepStrictEqual(yield* merge, { number: 42, sha: "def456", told: input.told });
+      assert.deepStrictEqual(yield* merge, { number: 42, sha: MERGED, told: input.told });
       assert.lengthOf(recorded.sent, input.sent);
     }).pipe(Effect.scoped);
   });

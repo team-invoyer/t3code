@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
-import { HarnessPush } from "../push/HarnessPush.ts";
 import { parkedItems } from "../waiting/items.ts";
 import { column, parkedQuestions } from "./board.ts";
 import { reconcileWorking, unitIdFor } from "./delegation.ts";
@@ -15,9 +15,9 @@ import { HarnessEngine } from "./HarnessEngine.ts";
 import { layer as unitBoardLayer, UnitBoard, type UnitRequest } from "./UnitBoard.ts";
 import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
 
-const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
+const unit = (id: string, folder = "/work/jklm"): UnitRequest => ({
   id,
-  ticket: "invr-595",
+  ticket: "jklm-595",
   folder,
   title: `Unit ${id}`,
   coordinatorThreadId: "coordinator",
@@ -25,16 +25,7 @@ const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
   branch: `feature/${id}`,
 });
 
-/** Phone alerts the board raised, by kind and title. */
-const pushed: Array<string> = [];
-const recordingPush = HarnessPush.of({
-  register: () => Effect.succeed(false),
-  unregister: () => Effect.void,
-  alert: (alert) => Effect.sync(() => void pushed.push(`${alert.kind} ${alert.title}`)),
-  drain: Effect.void,
-});
-
-/** What two units of INVR-598 reported on 2026-12-22, listed as questions then. */
+/** What two units once reported, listed as questions then. */
 const NONE_TEXTS = [
   "none. Decisions: none beyond the plan and the owner's rulings. Deviations: none.",
   "none. Deviations: none.",
@@ -43,7 +34,6 @@ const NONE_TEXTS = [
 const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
   unitBoardLayer.pipe(
     Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
-    Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
     Layer.provideMerge(baseLayer("harness-units-test-")),
   );
 
@@ -110,7 +100,7 @@ describe("parkedQuestions", () => {
 
   it("parks nothing once the entry says it was answered", () => {
     for (const text of [
-      "ANSWERED 2026-12-22 by Karolis: users who may tick are managers and sales",
+      "ANSWERED 2026-12-22 by Alex: users who may tick are managers and sales",
       "Answered: CSV",
       "All answered 2026-12-22: CSV; keep the order.",
       "none open. ANSWERED 2026-12-22: who may tick? Managers and sales.",
@@ -229,7 +219,6 @@ describe("parkedQuestions", () => {
 describe("UnitBoard", () => {
   it.effect("queues a second unit of the same ticket folder while one works", () => {
     const recorded = recordingEngine();
-    pushed.length = 0;
     return Effect.gen(function* () {
       const board = yield* UnitBoard;
       assert.strictEqual(yield* board.request(unit("u1")), "started");
@@ -252,12 +241,10 @@ describe("UnitBoard", () => {
       // Ending u1 again (a late duplicate event) must not start anything else.
       yield* board.ended({ id: "u1", end: "completed", report: "again" });
       assert.strictEqual(recorded.launched.length, 1);
-      // The owner's phone hears of u1's end once.
-      assert.deepStrictEqual(pushed.splice(0), ["unitFinished Unit u1"]);
       assert.strictEqual(yield* board.request(unit("u3")), "queued");
 
       const [ticket] = yield* board.board();
-      assert.strictEqual(ticket?.ticket, "INVR-595");
+      assert.strictEqual(ticket?.ticket, "JKLM-595");
       assert.deepStrictEqual(
         ticket?.units.map((entry) => [entry.id, entry.column]),
         [
@@ -297,6 +284,45 @@ describe("UnitBoard", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("the board tells whose chat a unit is, how it ended and what it reported", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const row = (id: string) =>
+        board.board().pipe(
+          Effect.map(([ticket]) => ticket!.units.find((entry) => entry.id === id)!),
+          Effect.map(({ threadId, end, report, past, column: at }) => ({
+            threadId,
+            end,
+            report,
+            past,
+            at,
+          })),
+        );
+      yield* board.request({ ...unit("a"), worktree: true });
+      yield* board.request({ ...unit("b"), worktree: true });
+      const working = { threadId: null, end: null, report: null, past: false, at: "working" };
+      assert.deepStrictEqual(yield* row("a"), working as never);
+      yield* TestClock.adjust("1 minute");
+      yield* board.ended({ id: "a", end: "failed", report: "\nNo room.\nMore", threadId: "t-a" });
+      // A column alone would say that it is done.
+      const failed = { threadId: "t-a", end: "failed", report: "No room.", at: "done" };
+      assert.deepStrictEqual(yield* row("a"), { ...failed, past: false } as never);
+      // It was started before the other one ended, so they belong together.
+      yield* TestClock.adjust("1 minute");
+      yield* board.ended({ id: "b", end: "completed", report: "Done.", threadId: "t-b" });
+      assert.isFalse((yield* row("a")).past);
+      yield* TestClock.adjust("1 minute");
+      yield* board.request({ ...unit("c"), worktree: true });
+      assert.isTrue((yield* row("a")).past);
+      assert.isTrue((yield* row("b")).past);
+      assert.isFalse((yield* row("c")).past);
+      // Another ticket's units make nothing past, and one that works again is not.
+      yield* board.threadResumed("t-a");
+      assert.isFalse((yield* row("a")).past);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a sent message works an ended unit again; archiving ends it, questions kept", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
@@ -308,7 +334,7 @@ describe("UnitBoard", () => {
         report: "Parked questions:\n1. CSV?",
         threadId: "thread-w1",
       });
-      yield* board.answerParked("INVR-595");
+      yield* board.answerParked("JKLM-595");
       const notified = recorded.notified.length;
       yield* board.threadResumed("thread-w1");
       assert.strictEqual((yield* board.records())[0]?.state, "working");
@@ -337,7 +363,7 @@ describe("UnitBoard", () => {
         threadId: "thread-w1",
       });
       assert.lengthOf(recorded.notified, 1);
-      yield* board.answerParked("INVR-595");
+      yield* board.answerParked("JKLM-595");
       yield* board.threadResumed("thread-w1");
       // The follow-up task has its own brief, so it ends under another id, on the same thread.
       const followUp = {
@@ -356,12 +382,9 @@ describe("UnitBoard", () => {
 
       // After a restart the answered questions are still known.
       const restarted = yield* Layer.build(
-        unitBoardLayer.pipe(
-          Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
-          Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
-        ),
+        unitBoardLayer.pipe(Layer.provide(Layer.succeed(HarnessEngine, recorded.engine))),
       ).pipe(Effect.map((context) => Context.get(context, UnitBoard)));
-      yield* restarted.answerParked("INVR-595");
+      yield* restarted.answerParked("JKLM-595");
       yield* restarted.threadResumed("thread-w1");
       yield* restarted.ended(followUp);
       assert.deepStrictEqual((yield* restarted.records())[0]?.parked, []);
@@ -392,9 +415,9 @@ describe("UnitBoard", () => {
         path.join(stateDir, "harness-units.json"),
         JSON.stringify({
           units: [
-            stored("a", "INVR-598", [NONE_TEXTS[0]!]),
-            stored("b", "INVR-598", [NONE_TEXTS[1]!]),
-            stored("c", "INVR-599", ["None of the options fits: use A or B?"]),
+            stored("a", "JKLM-598", [NONE_TEXTS[0]!]),
+            stored("b", "JKLM-598", [NONE_TEXTS[1]!]),
+            stored("c", "JKLM-599", ["None of the options fits: use A or B?"]),
           ],
         }),
       );
@@ -407,7 +430,7 @@ describe("UnitBoard", () => {
       // Waiting on you, then the units board and the ticket page.
       assert.deepStrictEqual(
         parkedItems(records).map((item) => item.kind === "parked" && item.ticket),
-        ["INVR-599"],
+        ["JKLM-599"],
       );
       const [none, real] = yield* board.board();
       assert.deepStrictEqual(
@@ -420,11 +443,11 @@ describe("UnitBoard", () => {
       assert.deepStrictEqual(real?.units[0]?.column, "parked");
 
       // The next real question of the ticket is the only one in its batch.
-      yield* board.request({ ...unit("d"), ticket: "INVR-598" });
+      yield* board.request({ ...unit("d"), ticket: "JKLM-598" });
       yield* board.ended({ id: "d", end: "completed", report: "Parked questions: CSV or XLSX?" });
       assert.deepStrictEqual(
         recorded.notified.map((item) => item.title),
-        ["INVR-598: 1 parked question"],
+        ["JKLM-598: 1 parked question"],
       );
     }).pipe(Effect.provide(testLayer(recorded)));
   });
@@ -466,7 +489,7 @@ describe("UnitBoard", () => {
       assert.deepStrictEqual(recorded.notified, []);
       yield* board.request(unit("u2"));
       yield* board.ended({ id: "u2", end: "completed", report: "Done. No parked questions." });
-      assert.strictEqual(recorded.notified[0]?.title, "INVR-595: 1 parked question");
+      assert.strictEqual(recorded.notified[0]?.title, "JKLM-595: 1 parked question");
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -490,8 +513,8 @@ describe("UnitBoard", () => {
       });
       assert.strictEqual(recorded.notified.length, 1);
       const [item] = recorded.notified;
-      assert.strictEqual(item?.topic, "parked:INVR-595");
-      assert.strictEqual(item?.title, "INVR-595: 3 parked questions");
+      assert.strictEqual(item?.topic, "parked:JKLM-595");
+      assert.strictEqual(item?.title, "JKLM-595: 3 parked questions");
       assert.strictEqual(item?.body.split("\n").length, 3);
       assert.include(item?.body ?? "", "Unit u2: Round up or down?");
 
@@ -499,11 +522,11 @@ describe("UnitBoard", () => {
       yield* board.request(unit("u4"));
       yield* board.ended({ id: "u4", end: "completed", report: "Done. No parked questions." });
       assert.strictEqual(recorded.notified.length, 1);
-      yield* board.answerParked("INVR-595");
+      yield* board.answerParked("JKLM-595");
       yield* board.request(unit("u5"));
       yield* board.ended({ id: "u5", end: "completed", report: "Done.\nParked: Ship Friday?" });
       assert.strictEqual(recorded.notified.length, 2);
-      assert.strictEqual(recorded.notified[1]?.title, "INVR-595: 1 parked question");
+      assert.strictEqual(recorded.notified[1]?.title, "JKLM-595: 1 parked question");
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 });

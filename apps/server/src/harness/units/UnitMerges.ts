@@ -3,16 +3,22 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ProcessRunner from "../../processRunner.ts";
+import { WORKSPACE_GIT_HARDENED_CONFIG_ARGS } from "../../vcs/VcsProcess.ts";
 
 // Read-only git questions about a unit's branch in its ticket folder. Nothing here changes a
 // branch: deleting one is asked in the ticket's chat.
 
 const SAFE_BRANCH = /^(?!-)[\w./-]+$/u;
+/** Entries of a branch's reflog that put it on a commit somebody else made. */
+const MOVED_ONLY = /^(?:branch|reset): |: Fast-forward$/u;
 
 export class UnitMerges extends Context.Service<
   UnitMerges,
   {
-    /** True when `branch` exists, is not the folder's checked-out branch, and HEAD contains it. */
+    /**
+     * True when `branch` had commits of its own, is not the folder's checked-out branch, and HEAD
+     * contains it.
+     */
     readonly merged: (folder: string, branch: string) => Effect.Effect<boolean>;
   }
 >()("t3/harness/units/UnitMerges") {}
@@ -23,7 +29,7 @@ const make = Effect.gen(function* () {
     runner
       .run({
         command: "git",
-        args: ["-C", folder, ...args],
+        args: [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "-C", folder, ...args],
         timeout: "5 seconds",
         maxOutputBytes: 64 * 1024,
       })
@@ -40,7 +46,22 @@ const make = Effect.gen(function* () {
         `refs/heads/${branch}`,
         "HEAD",
       ]);
-      return ancestor._tag === "Some" && ancestor.value.code === 0 && !ancestor.value.timedOut;
+      if (ancestor._tag === "None" || ancestor.value.code !== 0 || ancestor.value.timedOut) {
+        return false;
+      }
+      // One that never had a commit of its own is in HEAD from the start.
+      const history = yield* git(folder, [
+        "reflog",
+        "show",
+        "--format=%gs",
+        `refs/heads/${branch}`,
+        "--",
+      ]);
+      return (
+        history._tag === "Some" &&
+        history.value.code === 0 &&
+        history.value.stdout.split("\n").some((entry) => entry !== "" && !MOVED_ONLY.test(entry))
+      );
     }),
   });
 });

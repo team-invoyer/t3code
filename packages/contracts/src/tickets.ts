@@ -146,6 +146,10 @@ export const TicketErrorReason = Schema.Literals([
   "unreachable",
   "unexpected",
   "owner-confirmation-required",
+  /** The branch a pull request goes into changed the same files since it left it. */
+  "base-changed",
+  /** The owner's answer about a test was the first one, and the changed files are risky. */
+  "needs-go-live",
 ]);
 export type TicketErrorReason = typeof TicketErrorReason.Type;
 
@@ -154,6 +158,10 @@ export class TicketError extends Schema.TaggedError<TicketError>()("TicketError"
   operation: Schema.String,
   reason: TicketErrorReason,
   detail: Schema.String,
+  /** Nothing is wrong with the pull request: its checks are not through yet. */
+  checksRun: Schema.optionalKey(Schema.Literal(true)),
+  /** The same click changes nothing here: its chat has to do something first. */
+  ends: Schema.optionalKey(Schema.Literals(["checks", "commit", "security", "other"])),
 }) {
   override get message(): string {
     return this.detail;
@@ -207,14 +215,16 @@ export const TicketsPullRequestInput = Schema.Struct({
 });
 /**
  * A session's own pull request: the newest one it made or the owner linked, else the newest its
- * agent linked or watches. One it has only because the host stacks the two is another session's.
+ * agent linked or watches. One it has only because the host stacks the two, or only to review it,
+ * is another session's.
  * Of its own that build on each other the lowest open one comes first.
  */
 export function ownPullRequest(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): ThreadPullRequestLink | undefined {
   const made = links.filter(({ source }) => source === "created" || source === "manual");
-  const own = made.length > 0 ? made : links.filter(({ source }) => source === "agent");
+  const own =
+    made.length > 0 ? made : links.filter((link) => link.source === "agent" && !link.reviewTarget);
   let first = own.at(-1);
   // As many steps down as there are links, so that two that name each other end.
   for (const _ of own) {

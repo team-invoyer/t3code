@@ -1,12 +1,12 @@
+import { percent, windowShare } from "@t3tools/client-runtime/harness/accounts";
 import type { HarnessAccountView } from "@t3tools/contracts/harnessAccounts";
-import { T, useGT, useLocale } from "gt-react";
+import { part, plural, T, useGT, useLocale } from "gt-react";
 import { createContext, useContext, useState } from "react";
 
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
 import { AccountsBody, useNowSeconds } from "../accounts/AccountsPage";
-import { percent, windowShare } from "../accounts/accountsView";
 import { useHarnessAccountsClient, type HarnessDataState } from "../accounts/harnessAccountsClient";
 import {
   HarnessBorderedList,
@@ -98,12 +98,12 @@ function AccountMeters({
   );
 }
 
-function Count({ label, value, note }: { label: string; value: string; note: string }) {
+function Count({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="flex grow basis-0 flex-col px-3">
       <p className="text-2xs/3.5 font-medium text-label-secondary">{label}</p>
       <p className="text-xl/6.5 font-semibold text-label-primary">{value}</p>
-      <p className="text-label-tertiary">{note}</p>
+      {note === undefined ? null : <p className="text-label-tertiary">{note}</p>}
     </div>
   );
 }
@@ -117,20 +117,16 @@ function Report({ report }: { report: HarnessUsageReport }) {
   return (
     <>
       <div className="flex gap-2">
-        <Count
-          label={gt`Fresh sessions (context rollover)`}
-          value={String(report.rollovers)}
-          note={gt`a session handed its work over`}
-        />
-        <Count
-          label={gt`Account moves`}
-          value={String(report.moves)}
-          note={gt`the first turn after each re-reads the conversation`}
-        />
+        {report.rollovers === 0 ? null : (
+          <Count label={gt`Fresh sessions`} value={String(report.rollovers)} />
+        )}
+        {report.moves === 0 ? null : (
+          <Count label={gt`Account moves`} value={String(report.moves)} />
+        )}
         <Count
           label={gt`Tokens, all accounts`}
           value={compact(report.tokens)}
-          note={gt`across ${{ sessions: report.sessions }} sessions, ${{ turns: report.turns }} turns`}
+          note={`${gt`${plural({ count: report.sessions }, { one: part`${{ count: report.sessions }} session`, other: part`${{ count: report.sessions }} sessions` })}`} · ${gt`${plural({ count: report.turns }, { one: part`${{ count: report.turns }} turn`, other: part`${{ count: report.turns }} turns` })}`}`}
         />
       </div>
       <div className="flex gap-4">
@@ -222,40 +218,29 @@ export function HarnessUsagePage() {
   const nowSeconds = useNowSeconds();
   const [days, setDays] = useState<HarnessUsageWindowDays>(7);
   const report = reports[days];
-  const count = accounts.kind === "ready" ? accounts.value.accounts.length : null;
   return (
-    <HarnessPage
-      title={gt`Usage`}
-      subtitle={
-        count === null
-          ? gt`Last ${{ days }} days`
-          : gt`Last ${{ days }} days · ${{ count }} Claude accounts`
-      }
-    >
+    <HarnessPage title={gt`Usage`}>
       <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <T>
-            <p className="grow text-label-secondary">
-              Where the Claude accounts&apos; usage went, and how often sessions moved or started
-              fresh.
-            </p>
-          </T>
-          <ToggleGroup
-            aria-label={gt`Usage window`}
-            value={[String(days)]}
-            onValueChange={(next) => {
-              const value = next[0];
-              if (value === "7" || value === "30") setDays(Number(value) as HarnessUsageWindowDays);
-            }}
-          >
-            <Toggle value="7">
-              <T>7 days</T>
-            </Toggle>
-            <Toggle value="30">
-              <T>30 days</T>
-            </Toggle>
-          </ToggleGroup>
-        </div>
+        {report.kind === "unwired" ? null : (
+          <div className="flex justify-end">
+            <ToggleGroup
+              aria-label={gt`Usage window`}
+              value={[String(days)]}
+              onValueChange={(next) => {
+                const value = next[0];
+                if (value === "7" || value === "30")
+                  setDays(Number(value) as HarnessUsageWindowDays);
+              }}
+            >
+              <Toggle value="7">
+                <T>7 days</T>
+              </Toggle>
+              <Toggle value="30">
+                <T>30 days</T>
+              </Toggle>
+            </ToggleGroup>
+          </div>
+        )}
         <AccountsBody state={accounts}>
           {(list) => (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
@@ -273,11 +258,7 @@ export function HarnessUsagePage() {
           <HarnessNotice>
             <T>Reading usage…</T>
           </HarnessNotice>
-        ) : (
-          <HarnessNotice>
-            <T>This server does not report usage by ticket and session yet.</T>
-          </HarnessNotice>
-        )}
+        ) : null}
       </div>
     </HarnessPage>
   );

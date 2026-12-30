@@ -5,7 +5,10 @@ import type {
   HarnessAccountList,
   HarnessAccountView,
   HarnessLoginAddInput,
+  HarnessOpenAiAccount,
 } from "@t3tools/contracts/harnessAccounts";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import { createContext, useContext } from "react";
 
 export type HarnessDataState<A> =
@@ -34,6 +37,26 @@ export interface HarnessLoginsClient {
   readonly fetchList: () => Promise<ReadonlyArray<HarnessAccountView>>;
 }
 
+/** Codex's sign-in with ChatGPT on the shown computer, for this device's owner. */
+export interface HarnessOpenAiSignIn {
+  readonly start: () => Promise<void>;
+  readonly cancel: (flowId: string) => Promise<void>;
+  /** As `HarnessLoginsClient.watch`. */
+  readonly watch: (
+    onState: (state: ProviderAuthState) => void,
+    onFailed: (detail: string) => void,
+  ) => () => void;
+  readonly signOut: () => Promise<void>;
+}
+
+/** The OpenAI account of the security reviews. */
+export interface HarnessOpenAiClient {
+  /** Asked for only while a card shows it: each question starts Codex on that computer. */
+  readonly account: Atom.Atom<AsyncResult.AsyncResult<HarnessOpenAiAccount, unknown>>;
+  /** Null when this device may not. */
+  readonly signIn: HarnessOpenAiSignIn | null;
+}
+
 /**
  * Every write goes to the server; the token passes through `add` once and is never read back.
  * Writes are null when this device may not (owner only).
@@ -49,6 +72,7 @@ export interface HarnessAccountsClient {
   readonly markSignedIn: ((accountId: string) => Promise<void>) | null;
   /** Also null when the server is too old to know logins. */
   readonly logins: HarnessLoginsClient | null;
+  readonly openAi: HarnessOpenAiClient | null;
 }
 
 const notWired = () => Promise.reject(new Error("Accounts are not served by this server yet."));
@@ -60,6 +84,7 @@ const UNWIRED_ACCOUNTS_CLIENT: HarnessAccountsClient = {
   setIdentity: notWired,
   markSignedIn: null,
   logins: null,
+  openAi: null,
 };
 
 export const HarnessAccountsClientContext =

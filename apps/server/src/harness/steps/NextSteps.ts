@@ -11,6 +11,7 @@ import {
   HarnessChatStep,
   type HarnessNextSteps,
   type HarnessSignoff,
+  type HarnessSubSessionApproval,
   isSubSession,
 } from "@t3tools/contracts/harnessSessions";
 import { ownPullRequest, type TicketErrorReason } from "@t3tools/contracts/tickets";
@@ -34,8 +35,21 @@ import { isSnoozed } from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { baseHold, knownPullRequests } from "../tickets/pullRequestBase.ts";
-import { ticketCodeOf } from "../tickets/sessionRule.ts";
+import { sessionCodeOf, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
+import { HeldAnswers } from "../tests/HeldAnswers.ts";
+import {
+  commandsWait,
+  isLiveChecked,
+  liveCheckOf,
+  liveStepShown,
+  LiveSteps,
+} from "../tests/LiveSteps.ts";
+import { isLiveThread } from "../tests/liveThread.ts";
+import { whyNotLive } from "../tests/notLive.ts";
+import { answeredTestQuestions, endedNotLive, ownersWord } from "../tests/testQuestions.ts";
+import { TestStore } from "../tests/TestStore.ts";
+import { firstLine } from "../units/board.ts";
 import { CutRuns } from "../units/CutRuns.ts";
 import { pushNoticeTopic } from "../units/HarnessEngine.ts";
 import {
@@ -44,8 +58,8 @@ import {
   type OwnerNotice,
   OwnerNotices,
 } from "../waiting/OwnerNotices.ts";
-import { type ChatFacts, nextStepOf, type TicketStanding } from "./nextStep.ts";
-import { signoffIn } from "./signoff.ts";
+import { type ChatFacts, closesPlan, nextStepOf, type TicketStanding } from "./nextStep.ts";
+import { signoffIn, testTokenIn } from "./signoff.ts";
 
 // Every open chat's next step, kept in memory and worked out again only when a chat, its ticket,
 // its pull request or its sub-sessions change. Nothing is polled; the only timers are the end of
@@ -56,8 +70,20 @@ type Turn = Pick<ChatFacts, "plan" | "wrapUp">;
 interface Asked {
   readonly questions: number;
   readonly signoff: HarnessSignoff | null;
+  readonly minutes?: number;
+  /** Its first line. A sign-off has none: its words are for the script that reads them. */
+  readonly text?: string;
 }
 const NOTHING_ASKED: Asked = { questions: 1, signoff: null };
+/** One of the two questions about a test of the new kind. */
+const isAboutTest = ({ signoff }: Asked) => signoff === "test-ok" || signoff === "go-live";
+const toldBy = (
+  signoff: HarnessSignoff | null,
+  words: string | undefined,
+): Pick<Asked, "signoff" | "text"> => {
+  const text = signoff === null ? firstLine(words) : null;
+  return { signoff, ...(text === null ? {} : { text }) };
+};
 
 /** What the steps are worked out from. */
 export interface Known {
@@ -72,10 +98,27 @@ export interface Known {
   readonly settings: ReadonlySet<string>;
   /** What the owner was told and has not dismissed. */
   readonly notices: ReadonlyArray<OwnerNotice>;
+  /** By ticket: the other computer that does its live step, while that waits or runs. */
+  readonly live: ReadonlyMap<string, NonNullable<ChatFacts["live"]>>;
+  /** By ticket: how its newest test stands. */
+  readonly tested: ReadonlyMap<string, NonNullable<ChatFacts["test"]>>;
+  /** By request: the pull request whose checks the owner's answer to it waits for. */
+  readonly held: ReadonlyMap<string, number>;
   readonly holds: (shell: Shell) => boolean;
 }
 
 const ms = (at: DateTime.Utc | null | undefined) => (at == null ? 0 : DateTime.toEpochMillis(at));
+const isoOf = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
+
+/** Something a sub-session needs from the owner, asked in its ticket's chat. */
+interface Need {
+  readonly at: number;
+  readonly step: NonNullable<ChatFacts["carried"]>;
+  readonly text: string | null;
+  /** Null for what has no card in that chat. */
+  readonly approval: HarnessSubSessionApproval | null;
+}
+
 /** Whether a thread has a next step of its own. */
 export const isChat = (shell: Pick<Shell, "lineage" | "creationSource">) =>
   isListedThreadLineage(shell.lineage) || isSubSession(shell);
@@ -144,6 +187,14 @@ const pullRequestKey = (shell: Shell) => {
     : `${code} ${link.host}/${link.repository}#${link.number}`.toLowerCase();
 };
 
+/** How far the chat's task list is. One that a wrap-up closed says nothing about a later turn. */
+function tasksOf({ plan, wrapUp }: Turn, isRunning: boolean) {
+  if (plan === null || plan.items.length === 0) return null;
+  const of = plan.items.length;
+  if (closesPlan(plan, wrapUp)) return isRunning ? null : { done: of, of };
+  return { done: plan.items.filter(({ status }) => status === "completed").length, of };
+}
+
 export function chatSteps(known: Known, now: number): ReadonlyMap<string, HarnessChatStep> {
   const { shells } = known;
   const chats = [...shells.values()].filter(isChat);
@@ -155,12 +206,15 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
   const running = (shell: Shell) =>
     shell.activeRunId !== null || (shell.activityRunStatus ?? null) !== null;
 
-  /** The thread that asks for a chat: itself, else one of Claude's own subagents under it. */
-  const asking = new Map<string, Shell>();
+  /** The threads that ask in a chat: itself first, then Claude's own subagents under it. */
+  const asking = new Map<string, ReadonlyArray<Shell>>();
   for (const shell of shells.values()) {
-    if (pendingOf(shell) === null) continue;
+    const pending = pendingOf(shell);
+    if (pending === null || known.held.has(pending.id)) continue;
     const chat = nearest(shell, shells, isChat);
-    if (chat !== undefined && (chat === shell || !asking.has(chat.id))) asking.set(chat.id, shell);
+    if (chat === undefined) continue;
+    const others = asking.get(chat.id) ?? [];
+    asking.set(chat.id, chat === shell ? [shell, ...others] : [...others, shell]);
   }
 
   const units = new Map<string, Array<string>>();
@@ -174,18 +228,26 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     }
   }
 
+  /** Where the owner answers for a sub-session: the chat its ticket has now, else the one above it. */
+  const ticketChatOf = (session: Shell) => {
+    const root = rootOf(session, shells);
+    const code = ticketCodeOf(root ?? session);
+    return (code === null ? undefined : carriers.get(code)) ?? root;
+  };
+
+  const askedBy = (pending: NonNullable<ReturnType<typeof pendingOf>>) => {
+    const { text = null, ...asked } = known.asked.get(pending.id) ?? NOTHING_ASKED;
+    const request =
+      pending.kind !== "user_input"
+        ? ("command" as const)
+        : pending.userOnly === true
+          ? ("secret" as const)
+          : ("questions" as const);
+    return { text, request: { request, ...asked } };
+  };
   const requestOf = (shell: Shell): ChatFacts["request"] => {
-    const pending = pendingOf(asking.get(shell.id));
-    if (pending !== null) {
-      const { questions, signoff } = known.asked.get(pending.id) ?? NOTHING_ASKED;
-      const request =
-        pending.kind !== "user_input"
-          ? "command"
-          : pending.userOnly === true
-            ? "secret"
-            : "questions";
-      return { request, questions, signoff };
-    }
+    const pending = pendingOf(asking.get(shell.id)?.[0]);
+    if (pending !== null) return askedBy(pending).request;
     const request = known.settings.has(shell.id)
       ? "settings"
       : (shell.pendingBackgroundTasks ?? []).some((task) => task.needsUserAction === true)
@@ -209,6 +271,59 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       : `${notice.title} · ${notice.body}`;
   };
 
+  /** What each ticket's chat asks the owner for its sub-sessions, the longest wait first. */
+  const carried = new Map<string, ReadonlyArray<Need>>();
+  /** What each sub-session itself has waited for longest. */
+  const asks = new Map<string, Need>();
+  const byWait = (left: Need, right: Need) => left.at - right.at;
+  for (const shell of chats) {
+    const chat = isSubSession(shell) ? ticketChatOf(shell) : undefined;
+    if (chat === undefined) continue;
+    const session = { threadId: shell.id, title: shell.title };
+    const needs = (asking.get(shell.id) ?? []).map((asker): Need => {
+      const pending = pendingOf(asker)!;
+      const at = ms(pending.createdAt);
+      const { text, request } = askedBy(pending);
+      return {
+        at,
+        step: { kind: "request", ...request, from: session },
+        text,
+        approval:
+          request.request === "command"
+            ? { threadId: asker.id, requestId: pending.id, session, since: isoOf(at) }
+            : null,
+      };
+    });
+    const request = needs.length === 0 ? requestOf(shell) : null;
+    if (request !== null) {
+      const askedAt = (shell.pendingBackgroundTasks ?? []).flatMap((task) =>
+        task.needsUserAction === true && task.needsUserActionAt !== undefined
+          ? [Date.parse(task.needsUserActionAt)]
+          : [],
+      );
+      const at = Math.max(...askedAt, 0) || ms(shell.latestRunCompletedAt) || ms(shell.createdAt);
+      needs.push({
+        at,
+        step: { kind: "request", ...request, from: session },
+        text: null,
+        approval: null,
+      });
+    }
+    const stuck = noticeFor(shell, `${CUT_STUCK_TOPIC}${shell.id}`);
+    if (stuck !== undefined) {
+      const at = Date.parse(stuck.since);
+      needs.push({
+        at,
+        step: { kind: "stuck", reason: stuck.body, from: session },
+        text: null,
+        approval: null,
+      });
+    }
+    const [longest] = needs.toSorted(byWait);
+    if (longest !== undefined) asks.set(shell.id, longest);
+    carried.set(chat.id, [...(carried.get(chat.id) ?? []), ...needs].toSorted(byWait));
+  }
+
   return new Map(
     chats.map((shell) => {
       const turn = known.turns.get(shell.id) ?? { plan: null, wrapUp: null };
@@ -224,12 +339,26 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         mergedAt == null ? 0 : Date.parse(mergedAt),
       );
       const isRunning = running(shell);
-      const request = requestOf(shell);
-      const stuck = noticeFor(shell, `${CUT_STUCK_TOPIC}${shell.id}`);
+      const needs = carried.get(shell.id) ?? [];
+      const approvals = needs.flatMap(({ approval }) => approval ?? []);
+      const [longest] = needs;
+      const alsoAsking = new Set(needs.map(({ step }) => step.from?.threadId)).size - 1;
+      const asksIn = unit ? ticketChatOf(shell) : undefined;
+      const request = asksIn === undefined ? requestOf(shell) : null;
+      const stuck =
+        asksIn === undefined ? noticeFor(shell, `${CUT_STUCK_TOPIC}${shell.id}`) : undefined;
       const step = nextStepOf({
         ...turn,
         request,
         stuck: stuck?.body ?? null,
+        carried:
+          longest?.step.kind === "request"
+            ? {
+                ...longest.step,
+                ...(longest.approval === null ? {} : { questions: approvals.length }),
+                ...(alsoAsking > 0 ? { others: alsoAsking } : {}),
+              }
+            : (longest?.step ?? null),
         held: !known.holds(shell)
           ? null
           : shell.lastErrorClass === "usage_limit"
@@ -259,43 +388,60 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
                   [...(link.stack?.layers ?? []), ...others(link)],
                 ),
               },
+        live: (code === null ? undefined : known.live.get(code)) ?? null,
+        test: (code === null ? undefined : known.tested.get(code)) ?? null,
+        heldChecks: known.held.get(pendingOf(shell)?.id ?? "") ?? null,
         failed: shell.status === "failed",
         note: noteOf(shell),
         unit: unit
           ? { reportsTo: root === undefined ? null : (ticketCodeOf(root) ?? root.title) }
-          : null,
+          : isLiveThread(shell)
+            ? { reportsTo: sessionCodeOf(shell) }
+            : null,
       });
       const endedAt = ms(shell.latestRunCompletedAt) || ms(shell.createdAt);
       const since =
-        step.kind === "request"
-          ? ms(pendingOf(asking.get(shell.id))?.createdAt) || endedAt
-          : step.kind === "stuck"
-            ? Date.parse(stuck!.since)
-            : step.kind === "ask"
-              ? turn.wrapUp!.at
-              : isRunning
-                ? ms(shell.activityRunStartedAt ?? shell.latestRunRequestedAt) || endedAt
-                : endedAt;
+        (step.kind === "request" || step.kind === "stuck") && step.from !== undefined
+          ? longest!.at
+          : step.kind === "request"
+            ? ms(pendingOf(asking.get(shell.id)?.[0])?.createdAt) || endedAt
+            : step.kind === "stuck"
+              ? Date.parse(stuck!.since)
+              : step.kind === "ask"
+                ? turn.wrapUp!.at
+                : isRunning
+                  ? ms(shell.activityRunStartedAt ?? shell.latestRunRequestedAt) || endedAt
+                  : endedAt;
       // T3 keeps a snooze through finished turns; here anything new in the chat ends it, also a
       // question from one of Claude's own subagents or one that waits outside the app.
       const newest = Math.max(
         ms(shell.latestRunCompletedAt),
         wroteAt,
         turn.wrapUp?.at ?? 0,
-        ms(pendingOf(asking.get(shell.id))?.createdAt),
+        ms(pendingOf(asking.get(shell.id)?.[0])?.createdAt),
         stuck === undefined ? 0 : Date.parse(stuck.since),
+        ...needs.map(({ at }) => at),
         ...(shell.pendingBackgroundTasks ?? []).flatMap(({ needsUserActionAt }) =>
           needsUserActionAt === undefined ? [] : [Date.parse(needsUserActionAt)],
         ),
       );
       const aside = isSnoozed(shell, now) && newest <= ms(shell.snoozedAt);
+      const own = asks.get(shell.id);
+      const tasks = tasksOf(turn, isRunning);
+      const stage =
+        code !== null && carriers.get(code) === shell ? known.tickets.get(code)?.stage : undefined;
       return [
         shell.id as string,
         {
           threadId: shell.id,
-          since: DateTime.formatIso(DateTime.makeUnsafe(since)),
+          since: isoOf(since),
           asideUntil: aside ? DateTime.formatIso(shell.snoozedUntil!) : null,
           step,
+          ...(approvals.length === 0 ? {} : { approvals }),
+          ...(asksIn === undefined ? {} : { asksIn: asksIn.id }),
+          ...(own === undefined ? {} : { asks: { step: own.step, text: own.text } }),
+          ...(tasks === null ? {} : { tasks }),
+          ...(stage === undefined ? {} : { stage }),
         },
       ] as const;
     }),
@@ -431,6 +577,10 @@ export class NextSteps extends Context.Service<
     readonly changes: Stream.Stream<HarnessNextSteps>;
     /** Something the steps read changed outside the chats, such as an approved folder. */
     readonly refresh: Effect.Effect<void>;
+    /** The chat the owner acts in for this one: a sub-session's is its ticket's. */
+    readonly asksIn: (threadId: string) => Effect.Effect<string>;
+    /** The one chat a ticket has now, by the same rule; null without an open one. */
+    readonly ticketChat: (code: string) => Effect.Effect<string | null>;
   }
 >()("t3/harness/steps/NextSteps") {}
 
@@ -440,6 +590,9 @@ const make = Effect.gen(function* () {
   const notices = yield* OwnerNotices;
   const gate = yield* HarnessGate;
   const cutRuns = yield* CutRuns;
+  const tests = yield* TestStore;
+  const liveSteps = yield* LiveSteps;
+  const heldAnswers = yield* HeldAnswers;
   const sql = yield* SqlClient.SqlClient;
 
   const queue = yield* Queue.unbounded<Change>();
@@ -453,6 +606,9 @@ const make = Effect.gen(function* () {
     unreadable: new Set<string>(),
     settings: new Set<string>(),
     notices: [] as ReadonlyArray<OwnerNotice>,
+    live: new Map<string, NonNullable<ChatFacts["live"]>>(),
+    tested: new Map<string, NonNullable<ChatFacts["test"]>>(),
+    held: new Map<string, number>(),
     holds: (shell: Shell) =>
       shell.status === "failed" &&
       shell.latestRunId !== null &&
@@ -461,6 +617,13 @@ const make = Effect.gen(function* () {
   /** Tickets to read: never read yet, or a turn that may have moved them ended. */
   const stale = new Set<string>();
   let noticesRead = false;
+  /** What the owner said about the tests; an answer is a change of its chat. */
+  let testsRead = false;
+  /**
+   * An agent wrote into a test, or is about to be asked about it. File events can be late or never
+   * come, so its files are read again at these moments whatever the folder's watch says.
+   */
+  let recordsStale = false;
   /** Chats whose plan and wrap-up were read; the events tell the rest. */
   const turnsRead = new Set<string>();
   /** Changes in chats that could not be read then. */
@@ -548,11 +711,21 @@ const make = Effect.gen(function* () {
     const item = turnItems.at(-1);
     if (item?.type === "user_input_request") {
       const text = item.questions.flatMap(({ header, question }) => [header, question]).join("\n");
-      return { questions: item.questions.length, signoff: signoffIn(text) };
+      const asked = {
+        questions: item.questions.length,
+        ...toldBy(signoffIn(text), item.questions[0]?.question),
+      };
+      if (!isAboutTest(asked)) return asked;
+      const records = yield* tests.refresh;
+      const token = testTokenIn(text);
+      if (token?.kind !== "test-ok") return asked;
+      const minutes = records.find(({ record }) => record?.tree?.startsWith(token.tree))?.record
+        ?.minutes;
+      return minutes == null ? asked : { ...asked, minutes };
     }
     if (item?.type === "approval_request") {
       const text = [item.prompt, item.reason].filter(Boolean).join("\n");
-      return { questions: 1, signoff: signoffIn(text) };
+      return { questions: 1, ...toldBy(signoffIn(text), item.reason || item.prompt) };
     }
     return NOTHING_ASKED;
   });
@@ -567,6 +740,12 @@ const make = Effect.gen(function* () {
       turnsRead.clear();
       for (const code of ticketChats(known.shells).keys()) stale.add(code);
       noticesRead = false;
+      testsRead = false;
+      // Nobody told of what happened while the watch was down.
+      recordsStale = true;
+    }
+    if (changes.some(({ item, threadId }) => threadId !== undefined && item === undefined)) {
+      testsRead = false;
     }
     const threadIds = [...new Set(changes.flatMap(({ threadId }) => threadId ?? []))];
     if (threadIds.length > 0) {
@@ -587,7 +766,10 @@ const make = Effect.gen(function* () {
         known.shells.set(id, shell);
         if (before !== undefined && before.activeRunId !== null && shell.activeRunId === null) {
           const code = ticketCodeOf(shell);
-          if (code !== null) stale.add(code);
+          if (code !== null) {
+            stale.add(code);
+            recordsStale = true;
+          }
         }
       }
     }
@@ -605,6 +787,59 @@ const make = Effect.gen(function* () {
         known.turns.set(threadId, withTool(turn, item, ms(item.updatedAt)));
       }
     }
+  });
+
+  /** What another computer does, or will do by itself, for each ticket. */
+  const readLive = Effect.gen(function* () {
+    const steps = yield* liveSteps.all;
+    known.live.clear();
+    if (steps.length === 0) return;
+    const newest = yield* tests.newest;
+    const computer = yield* liveSteps.computer;
+    const alive = yield* liveSteps.alive;
+    for (const step of steps) {
+      const test = newest.find(({ ticket }) => ticket === step.ticket);
+      // Tested anew, the ticket is its chat's again.
+      if (test !== undefined && test.run !== step.run) continue;
+      const shown = liveStepShown(step, test?.record ?? null, alive);
+      if (shown?.state !== "waiting" && shown?.state !== "running") continue;
+      const running = shown.state === "running";
+      // Another computer does live work now: nobody comes for this step any more.
+      if (!running && computer?.environmentId !== step.computer.environmentId) continue;
+      known.live.set(step.ticket, { computer: shown.computer, running, on: alive(step) });
+    }
+  });
+
+  const readTests = Effect.gen(function* () {
+    known.held = new Map(
+      [...(yield* heldAnswers.all)].flatMap(([id, { number, refused }]) =>
+        refused === null ? [[id as string, number] as const] : [],
+      ),
+    );
+    if (testsRead) return;
+    const open = ticketChats(known.shells);
+    const newest = (yield* tests.newest).filter(({ ticket }) => open.has(ticket));
+    const answered = newest.length === 0 ? [] : yield* answeredTestQuestions;
+    const steps = yield* liveSteps.all;
+    known.tested = new Map(
+      newest.map((test) => {
+        const { ticket, run, record } = test;
+        const step = steps.find((entry) => entry.ticket === ticket && entry.run === run);
+        const word = record === null ? null : ownersWord(answered, ticket, record, step ?? null);
+        const live = liveCheckOf(step, record?.live ?? null);
+        const ended = endedNotLive(answered, test);
+        return [
+          ticket,
+          {
+            word: word === "parked" && isLiveChecked(live) ? null : word,
+            liveBad: live?.state === "bad" ? { note: live.note } : null,
+            notLive: ended === null ? null : whyNotLive(ended),
+            commandsWait: commandsWait(step, live),
+          },
+        ] as const;
+      }),
+    );
+    testsRead = true;
   });
 
   const complete = Effect.fnUntraced(function* () {
@@ -631,7 +866,15 @@ const make = Effect.gen(function* () {
       const asked = yield* source(`question ${pending.id}`, readAsked(shell, pending.id));
       if (Option.isSome(asked)) known.asked.set(pending.id, asked.value);
     }
-    for (const id of known.asked.keys()) if (!open.has(id)) known.asked.delete(id);
+    for (const [id, asked] of known.asked) {
+      if (open.has(id)) continue;
+      known.asked.delete(id);
+      if (isAboutTest(asked)) recordsStale = true;
+    }
+    if (recordsStale) {
+      recordsStale = false;
+      yield* tests.refresh;
+    }
     if (!noticesRead) {
       const list = yield* source("notices", notices.list());
       noticesRead = Option.isSome(list);
@@ -640,6 +883,8 @@ const make = Effect.gen(function* () {
     const unsettled = shells.some(
       (shell) => shell.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE,
     );
+    yield* source("live steps", readLive);
+    yield* source("tests", readTests.pipe(Effect.provideService(SqlClient.SqlClient, sql)));
     const cards = unsettled ? yield* source("settings", gate.settingsCards()) : Option.some([]);
     if (Option.isSome(cards)) {
       known.settings = new Set(cards.value.flatMap((card) => card.threadIds));
@@ -700,6 +945,17 @@ const make = Effect.gen(function* () {
     yield* Effect.forkScoped(
       Stream.runForEach(tickets.readings, (ticket) => Queue.offer(queue, { reading: ticket })),
     );
+    yield* Effect.forkScoped(Stream.runForEach(heldAnswers.changes, () => Queue.offer(queue, {})));
+    yield* Effect.forkScoped(
+      Stream.runForEach(
+        Stream.merge(liveSteps.changes, tests.changes.pipe(Stream.as(undefined))),
+        () =>
+          Effect.suspend(() => {
+            testsRead = false;
+            return Queue.offer(queue, {});
+          }),
+      ),
+    );
     // A run on hold also ends its wait without a thread event; taking its notice back says so.
     yield* Effect.forkScoped(
       Stream.runForEach(notices.topics, () =>
@@ -737,6 +993,12 @@ const make = Effect.gen(function* () {
       ),
     ),
     refresh: Queue.offer(queue, {}).pipe(Effect.asVoid),
+    asksIn: Effect.fn("NextSteps.asksIn")(function* (threadId) {
+      return (yield* SubscriptionRef.get(steps))?.get(threadId)?.asksIn ?? threadId;
+    }),
+    ticketChat: Effect.fn("NextSteps.ticketChat")(function* (code) {
+      return yield* Effect.sync(() => ticketChats(known.shells).get(code)?.id ?? null);
+    }),
   });
 });
 

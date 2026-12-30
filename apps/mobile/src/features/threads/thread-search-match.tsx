@@ -1,3 +1,4 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
@@ -16,10 +17,10 @@ export function ThreadSearchMatchExcerpt(props: {
 }) {
   const gt = useGT();
   const isUser = props.match.source === "user";
-  const parts = splitSearchText(
-    props.match.snippet,
-    findSearchTokenRanges(props.match.snippet, props.query),
-  );
+  // The owner's words stay as they typed them.
+  const shown = (text: string) => (isUser ? text : ownerText(text));
+  const snippet = shown(props.match.snippet);
+  const parts = splitSearchText(snippet, findSearchTokenRanges(snippet, shown(props.query)));
   return (
     <Text
       className={cn(

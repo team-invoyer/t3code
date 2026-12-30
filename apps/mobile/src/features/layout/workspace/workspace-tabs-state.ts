@@ -1,4 +1,4 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
@@ -19,7 +19,7 @@ export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
 /** Settings, Chats, pull requests and issues pair a list with a detail column; the others are one page. */
 export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
-  return settingsOpen || (tab !== "usage" && tab !== "workflows");
+  return settingsOpen || tab === "threads" || tab === "pullRequests" || tab === "issues";
 }
 
 export interface WorkspaceTabState {
@@ -47,19 +47,21 @@ function emptyTab(): WorkspaceTabState {
   return { query: "", searchMode: "resting", scrollOffset: 0, searchEntryOffset: 0 };
 }
 
-/** The list a workspace page belongs to. */
+/** The tab a workspace page belongs to. Pull requests and issues open from a chat. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
-  if (routeName === "Issue") return "issues";
-  return routeName === "PullRequest" ? "pullRequests" : "threads";
+  if (routeName === undefined) return "waiting";
+  return routeName === "HarnessTicket" ? "tickets" : "threads";
 }
 
 export function initialWorkspaceTabsState(
-  selectedTab: WorkspaceTab = "threads",
+  selectedTab: WorkspaceTab = "waiting",
 ): WorkspaceTabsState {
   return {
     selectedTab,
     selectionRevision: 0,
     tabs: {
+      waiting: emptyTab(),
+      tickets: emptyTab(),
       threads: emptyTab(),
       pullRequests: emptyTab(),
       issues: emptyTab(),
@@ -91,7 +93,7 @@ export function workspaceTabsReducer(
           selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab === "usage" || tab === "workflows") return state;
+  if (tab !== "settings" && !workspaceUsesColumns(tab)) return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {

@@ -1,4 +1,5 @@
 import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HARNESS_TOOLS_WS_METHODS as M,
   HarnessToolsError,
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/contracts/harnessTools";
 import * as Effect from "effect/Effect";
 
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import { HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
@@ -57,6 +59,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
       const sealed = yield* SealedTasks;
       const scheduled = yield* ScheduledTaskService;
       const cards = yield* HarnessCards;
+      const threads = yield* ThreadManagementService;
       const runs = yield* HarnessRuns;
       // Running a command on the host is the owner's click, as the other writes here are.
       const ownerOnly = (operation: string) =>
@@ -74,7 +77,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
         const code = harnessTaskCode(raw);
         return code === null
           ? Effect.fail(
-              invalid(operation, `"${raw}" is not an Invoyer task code, such as KAS-042.`),
+              invalid(operation, `"${raw}" is not an Invoyer task code, such as ABC-042.`),
             )
           : Effect.succeed(code);
       };
@@ -88,6 +91,9 @@ export const harnessToolsRpcHandlers = (currentSession: {
             : yield* folders
                 .folderFor(ticket.project.id)
                 .pipe(Effect.mapError(toToolsError("preview")));
+        const cannotStart = yield* engine
+          .whyNoStart()
+          .pipe(Effect.mapError(toToolsError("preview")));
         return {
           code: ticket.code,
           title: ticket.title,
@@ -96,6 +102,7 @@ export const harnessToolsRpcHandlers = (currentSession: {
           blockedReason: ticket.blockedReason,
           project: ticket.project,
           folder,
+          ...(cannotStart === null ? {} : { cannotStart }),
         };
       });
 
@@ -118,12 +125,14 @@ export const harnessToolsRpcHandlers = (currentSession: {
 
       const linkedTicket = (operation: string, raw: string) =>
         preview(raw).pipe(
-          Effect.flatMap(({ code, title, folder }) =>
-            folder === null
-              ? Effect.fail(
-                  invalid(operation, "This task's project has no folder. Link it in Projects."),
-                )
-              : Effect.succeed({ code, title: `${code} ${title}`, folder }),
+          Effect.flatMap(({ code, title, folder, cannotStart }) =>
+            cannotStart !== undefined
+              ? Effect.fail(invalid(operation, cannotStart))
+              : folder === null
+                ? Effect.fail(
+                    invalid(operation, "This task's project has no folder. Link it in Projects."),
+                  )
+                : Effect.succeed({ code, title: `${code} ${title}`, folder }),
           ),
         );
 
@@ -170,24 +179,32 @@ export const harnessToolsRpcHandlers = (currentSession: {
 
         [M.draftsList]: () =>
           cards.list.pipe(
-            Effect.map((all) =>
-              all.flatMap((card) =>
-                card.proposal.kind === "clientDraft"
-                  ? [
-                      {
-                        id: card.id,
-                        ticketCode: card.ticketCode,
-                        threadId: card.threadId,
-                        label: card.proposal.label,
-                        text: card.proposal.text,
-                        createdAt: card.createdAt,
-                        unconfirmedAt: card.unconfirmedAt ?? null,
-                        seen: cardDigest(card),
-                      },
-                    ]
-                  : [],
+            Effect.map((all) => all.filter(({ proposal }) => proposal.kind === "clientDraft")),
+            Effect.flatMap(
+              Effect.forEach((card) =>
+                threads.getThreadShell(ThreadId.make(card.threadId)).pipe(
+                  Effect.orElseSucceed(() => null),
+                  Effect.map((shell) =>
+                    card.proposal.kind === "clientDraft"
+                      ? [
+                          {
+                            id: card.id,
+                            ticketCode: card.ticketCode,
+                            threadId: card.threadId,
+                            ...(shell === null ? {} : { chat: shell.title }),
+                            label: card.proposal.label,
+                            text: card.proposal.text,
+                            createdAt: card.createdAt,
+                            unconfirmedAt: card.unconfirmedAt ?? null,
+                            seen: cardDigest(card),
+                          },
+                        ]
+                      : [],
+                  ),
+                ),
               ),
             ),
+            Effect.map((drafts) => drafts.flat()),
             Effect.mapError(toToolsError("drafts")),
           ),
         [M.draftsApprove]: (input) =>

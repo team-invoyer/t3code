@@ -1,3 +1,4 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { useGT, useMessages, select } from "gt-react-native";
@@ -124,7 +125,7 @@ export const PullRequestListRow = memo(
                   other: "Pull request",
                 },
               )} ${{ number: item.number }}`,
-              item.title,
+              ownerText(item.title),
               status.label,
               item.visibility === "private" ? gt`Private` : null,
               conflict ? conflict.label.toLowerCase() : null,
@@ -215,7 +216,7 @@ export const PullRequestListRow = memo(
                 numberOfLines={2}
                 ellipsizeMode="tail"
               >
-                {item.title}
+                {ownerText(item.title)}
               </Text>
               <View className="min-h-[20px] flex-row items-center gap-1.5">
                 <View className="min-w-0 flex-1 flex-row items-center gap-1">

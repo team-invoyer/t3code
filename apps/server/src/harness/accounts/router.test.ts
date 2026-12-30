@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ALWAYS_RESERVED_TICKET_PREFIXES } from "@t3tools/contracts/harnessAccounts";
 
 import {
   applyRateLimit,
@@ -61,7 +62,7 @@ const account = (
   meter: m,
 });
 
-const NO_NEEDS = { ticketCode: "INVR-1", chrome: false };
+const NO_NEEDS = { ticketCode: "JKLM-1", chrome: false };
 const NONE = new Map<string, number>();
 
 describe("ported from router.rs", () => {
@@ -332,7 +333,7 @@ describe("meter updates", () => {
 describe("account choice", () => {
   const main = account("main", meter(0.1, null, "usable"), { kind: "signedIn" });
   const second = account("second", meter(0.05, null, "usable"));
-  const brc = account("brc", meter(0, null, "usable"), { reservedFor: "BRC" });
+  const def = account("def", meter(0, null, "usable"), { reservedFor: "DEF" });
 
   it("picks the account with most headroom", () => {
     assert.deepStrictEqual(choose([main, second], NO_NEEDS, NONE, NOW), {
@@ -354,25 +355,30 @@ describe("account choice", () => {
     );
   });
 
-  it("BRC tickets run only on the BRC account and nothing else runs there", () => {
+  it("DEF tickets run only on the DEF account and nothing else runs there", () => {
     assert.deepStrictEqual(
-      choose([main, second, brc], { ticketCode: " brc-42 ", chrome: false }, NONE, NOW),
-      { _tag: "Account", id: "brc" },
+      choose([main, second, def], { ticketCode: " def-42 ", chrome: false }, NONE, NOW),
+      { _tag: "Account", id: "def" },
     );
-    assert.deepStrictEqual(choose([main, brc], NO_NEEDS, NONE, NOW), {
+    assert.deepStrictEqual(choose([main, def], NO_NEEDS, NONE, NOW), {
       _tag: "Account",
       id: "main",
     });
-    const dryBrc = { ...brc, meter: meter(1, null, "dry") };
+    const dryBrc = { ...def, meter: meter(1, null, "dry") };
     assert.deepStrictEqual(
-      choose([main, second, dryBrc], { ticketCode: "BRC-42", chrome: false }, NONE, NOW),
+      choose([main, second, dryBrc], { ticketCode: "DEF-42", chrome: false }, NONE, NOW),
       { _tag: "Wait", until: LATER },
     );
   });
 
-  it("a BRC ticket with no BRC account is refused, not run elsewhere", () => {
+  it("a ticket of a prefix kept apart is refused without an account for it, not run elsewhere", () => {
     assert.strictEqual(
-      choose([main, second], { ticketCode: "BRC-42", chrome: false }, NONE, NOW)._tag,
+      choose(
+        [main, second],
+        { ticketCode: `${ALWAYS_RESERVED_TICKET_PREFIXES[0]}-42`, chrome: false },
+        NONE,
+        NOW,
+      )._tag,
       "NoEligibleAccount",
     );
   });
@@ -452,7 +458,7 @@ describe("turn end", () => {
     });
   });
 
-  it("a move never breaks the Chrome or BRC rules", () => {
+  it("a move never breaks the Chrome or DEF rules", () => {
     const main = account("main", meter(0.985, null, "low"), { kind: "signedIn" });
     assert.isNull(
       planTurnEnd({
@@ -462,45 +468,45 @@ describe("turn end", () => {
         needs: { ...NO_NEEDS, chrome: true },
       }).relocation,
     );
-    const brc = account("brc", meter(0.985, null, "low"), { reservedFor: "BRC" });
+    const def = account("def", meter(0.985, null, "low"), { reservedFor: "DEF" });
     assert.isNull(
       planTurnEnd({
         ...base,
-        accounts: [brc, roomy],
-        current: "brc",
-        needs: { ticketCode: "BRC-1", chrome: false },
+        accounts: [def, roomy],
+        current: "def",
+        needs: { ticketCode: "DEF-1", chrome: false },
       }).relocation,
     );
     assert.isNull(
       planTurnEnd({
         ...base,
-        accounts: [strained, account("brc", meter(0, null, "usable"), { reservedFor: "BRC" })],
+        accounts: [strained, account("def", meter(0, null, "usable"), { reservedFor: "DEF" })],
       }).relocation,
-      "a non-BRC ticket never moves onto the BRC account",
+      "a non-DEF ticket never moves onto the DEF account",
     );
   });
 });
 
-describe("Chrome signed into the BRC account", () => {
-  const brcIdentity = { email: "dev@brc.example", organizationId: "org-brc" };
-  const brcToken = account("brc", meter(0, null, "usable"), {
-    reservedFor: "BRC",
+describe("Chrome signed into the DEF account", () => {
+  const brcIdentity = { email: "dev@def.example", organizationId: "org-def" };
+  const brcToken = account("def", meter(0, null, "usable"), {
+    reservedFor: "DEF",
     identity: brcIdentity,
   });
   const spare = account("spare", meter(0, null, "usable"));
   const signedIn = (identity: { email: string | null; organizationId: string | null } | null) =>
     account("main", meter(0.5, null, "usable"), { kind: "signedIn", identity });
 
-  it("a BRC main session runs on the signed-in login when it is the BRC account", () => {
-    const main = signedIn({ email: "DEV@brc.example", organizationId: null });
+  it("a DEF main session runs on the signed-in login when it is the DEF account", () => {
+    const main = signedIn({ email: "DEV@def.example", organizationId: null });
     assert.deepStrictEqual(
-      choose([main, spare, brcToken], { ticketCode: "BRC-9", chrome: true }, NONE, NOW),
+      choose([main, spare, brcToken], { ticketCode: "DEF-9", chrome: true }, NONE, NOW),
       { _tag: "Account", id: "main" },
     );
     assert.deepStrictEqual(
       choose(
-        [signedIn({ email: null, organizationId: "org-brc" }), brcToken],
-        { ticketCode: "BRC-9", chrome: true },
+        [signedIn({ email: null, organizationId: "org-def" }), brcToken],
+        { ticketCode: "DEF-9", chrome: true },
         NONE,
         NOW,
       ),
@@ -515,23 +521,23 @@ describe("Chrome signed into the BRC account", () => {
       signedIn(null),
     ]) {
       assert.deepStrictEqual(
-        choose([main, spare, brcToken], { ticketCode: "BRC-9", chrome: true }, NONE, NOW),
+        choose([main, spare, brcToken], { ticketCode: "DEF-9", chrome: true }, NONE, NOW),
         {
           _tag: "NoEligibleAccount",
-          reason: "BRC tickets are tested on a BRC login with Chrome. Add it in Accounts & usage",
+          reason: "DEF tickets are tested on a DEF login with Chrome. Add it in Accounts & usage",
         },
       );
     }
   });
 
-  it("while Chrome is signed into BRC, other tickets never run on it", () => {
+  it("while Chrome is signed into DEF, other tickets never run on it", () => {
     const main = signedIn(brcIdentity);
     assert.strictEqual(
-      choose([main, spare, brcToken], { ticketCode: "INVR-1", chrome: true }, NONE, NOW)._tag,
+      choose([main, spare, brcToken], { ticketCode: "JKLM-1", chrome: true }, NONE, NOW)._tag,
       "NoEligibleAccount",
     );
     assert.deepStrictEqual(
-      choose([main, spare, brcToken], { ticketCode: "INVR-1", chrome: false }, NONE, NOW),
+      choose([main, spare, brcToken], { ticketCode: "JKLM-1", chrome: false }, NONE, NOW),
       { _tag: "Account", id: "spare" },
     );
   });
@@ -543,8 +549,8 @@ describe("logins with their own Chrome", () => {
   const main = account("main", usable(0.1), { kind: "signedIn", identity: who("me@main") });
   const login = (id: string, reservedFor: string | null, m = usable(0.5)) =>
     account(id, m, { kind: "signedIn", reservedFor, identity: who(id) });
-  const brc = login("login-brc", "BRC");
-  const brcToken = account("brc-token", usable(0), { reservedFor: "BRC" });
+  const def = login("login-def", "DEF");
+  const brcToken = account("def-token", usable(0), { reservedFor: "DEF" });
   const spare = account("spare", usable(0));
   const chrome = (ticketCode: string) => ({ ticketCode, chrome: true });
   const plain = (ticketCode: string) => ({ ticketCode, chrome: false });
@@ -558,48 +564,48 @@ describe("logins with their own Chrome", () => {
     meter: meter(null, null, "needsSignIn"),
   });
 
-  it("BRC main chats run on the BRC login and other main chats on Main", () => {
-    const all = [main, brc, brcToken, spare];
-    assert.strictEqual(chosen(all, chrome("BRC-1")), "login-brc");
-    assert.strictEqual(chosen(all, chrome("NORD-1")), "main");
-    // A BRC sub-session may use either BRC account, never Main or a spare one.
-    assert.strictEqual(chosen(all, plain("BRC-1")), "brc-token");
-    assert.strictEqual(chosen([main, brc, dry(brcToken), spare], plain("BRC-1")), "login-brc");
-    // Also when every other account is out, other tickets stay off the BRC login.
-    assert.strictEqual(chosen([dry(main), brc, dry(spare)], plain("NORD-1")), "Wait");
-    assert.strictEqual(chosen([dry(main), brc], chrome("NORD-1")), "Wait");
-    // And a BRC chat waits for its login instead of going on without Chrome.
-    assert.strictEqual(chosen([main, dry(brc), brcToken], chrome("BRC-1")), "Wait");
+  it("DEF main chats run on the DEF login and other main chats on Main", () => {
+    const all = [main, def, brcToken, spare];
+    assert.strictEqual(chosen(all, chrome("DEF-1")), "login-def");
+    assert.strictEqual(chosen(all, chrome("WXYZ-1")), "main");
+    // A DEF sub-session may use either DEF account, never Main or a spare one.
+    assert.strictEqual(chosen(all, plain("DEF-1")), "def-token");
+    assert.strictEqual(chosen([main, def, dry(brcToken), spare], plain("DEF-1")), "login-def");
+    // Also when every other account is out, other tickets stay off the DEF login.
+    assert.strictEqual(chosen([dry(main), def, dry(spare)], plain("WXYZ-1")), "Wait");
+    assert.strictEqual(chosen([dry(main), def], chrome("WXYZ-1")), "Wait");
+    // And a DEF chat waits for its login instead of going on without Chrome.
+    assert.strictEqual(chosen([main, dry(def), brcToken], chrome("DEF-1")), "Wait");
   });
 
   it("two logins for one prefix share its tickets", () => {
-    const roomier = login("login-brc-2", "BRC", usable(0.2));
-    assert.strictEqual(chosen([main, brc, roomier], chrome("BRC-1")), "login-brc-2");
-    assert.strictEqual(chosen([main, brc, dry(roomier)], chrome("BRC-1")), "login-brc");
+    const roomier = login("login-def-2", "DEF", usable(0.2));
+    assert.strictEqual(chosen([main, def, roomier], chrome("DEF-1")), "login-def-2");
+    assert.strictEqual(chosen([main, def, dry(roomier)], chrome("DEF-1")), "login-def");
   });
 
   it("a new Chrome chat takes the open login with most room", () => {
     const work = login("login-work", null, usable(0.05));
     const other = login("login-other", null, usable(0.3));
-    assert.strictEqual(chosen([main, work, other], chrome("NORD-1")), "login-work");
-    assert.strictEqual(chosen([main, dry(work), other], chrome("NORD-1")), "main");
+    assert.strictEqual(chosen([main, work, other], chrome("WXYZ-1")), "login-work");
+    assert.strictEqual(chosen([main, dry(work), other], chrome("WXYZ-1")), "main");
   });
 
   it("a signed-out or unconfirmed login runs nothing, also after the retry time", () => {
-    const unconfirmed: Account = { ...brc, identity: null };
-    for (const lost of [signedOut(brc), unconfirmed]) {
+    const unconfirmed: Account = { ...def, identity: null };
+    for (const lost of [signedOut(def), unconfirmed]) {
       for (const now of [NOW, NOW + SIGN_IN_RETRY_SECONDS * 2]) {
-        assert.deepStrictEqual(choose([main, lost, spare], chrome("BRC-1"), NONE, now), {
+        assert.deepStrictEqual(choose([main, lost, spare], chrome("DEF-1"), NONE, now), {
           _tag: "NoEligibleAccount",
-          reason: "The login-brc login is signed out. Sign it in under Accounts & usage",
+          reason: "The login-def login is signed out. Sign it in under Accounts & usage",
         });
       }
     }
     const work = signedOut(login("login-work", null, usable(0)));
-    assert.strictEqual(chosen([main, work], plain("NORD-1")), "main");
+    assert.strictEqual(chosen([main, work], plain("WXYZ-1")), "main");
     // Main keeps its own rule: tried once more after the pause.
     assert.strictEqual(
-      choose([signedOut(main)], chrome("NORD-1"), NONE, NOW + SIGN_IN_RETRY_SECONDS)._tag,
+      choose([signedOut(main)], chrome("WXYZ-1"), NONE, NOW + SIGN_IN_RETRY_SECONDS)._tag,
       "Account",
     );
   });
@@ -610,7 +616,7 @@ describe("logins with their own Chrome", () => {
       planTurnEnd({
         accounts,
         current: "a",
-        needs: plain("NORD-1"),
+        needs: plain("WXYZ-1"),
         pinned: false,
         limitHit: true,
         fill: null,
@@ -635,7 +641,7 @@ describe("logins with their own Chrome", () => {
       const end = planTurnEnd({
         accounts,
         current: current.id,
-        needs: chrome("NORD-1"),
+        needs: chrome("WXYZ-1"),
         pinned: false,
         limitHit: true,
         fill: null,
@@ -643,11 +649,11 @@ describe("logins with their own Chrome", () => {
         now: NOW,
       });
       assert.deepStrictEqual(end.relocation, { _tag: "Wait", until: resets });
-      assert.deepStrictEqual(stay(accounts, chrome("NORD-1"), current.id, NOW), {
+      assert.deepStrictEqual(stay(accounts, chrome("WXYZ-1"), current.id, NOW), {
         _tag: "Wait",
         until: resets,
       });
-      assert.deepStrictEqual(stay([current, work], chrome("NORD-1"), current.id, NOW), {
+      assert.deepStrictEqual(stay([current, work], chrome("WXYZ-1"), current.id, NOW), {
         _tag: "Account",
         id: current.id,
       });
@@ -656,34 +662,34 @@ describe("logins with their own Chrome", () => {
 
   it("only a Chrome chat on an account it may use stays put", () => {
     const work = login("login-work", null);
-    assert.isNull(stay([main, work], plain("NORD-1"), "main", NOW));
-    assert.isNull(stay([main, work], chrome("NORD-1"), undefined, NOW));
-    assert.isNull(stay([main, work], chrome("NORD-1"), "login-gone", NOW));
-    assert.isNull(stay([main, spare], chrome("NORD-1"), "spare", NOW));
-    assert.isNull(stay([main, brc], chrome("NORD-1"), "login-brc", NOW));
+    assert.isNull(stay([main, work], plain("WXYZ-1"), "main", NOW));
+    assert.isNull(stay([main, work], chrome("WXYZ-1"), undefined, NOW));
+    assert.isNull(stay([main, work], chrome("WXYZ-1"), "login-gone", NOW));
+    assert.isNull(stay([main, spare], chrome("WXYZ-1"), "spare", NOW));
+    assert.isNull(stay([main, def], chrome("WXYZ-1"), "login-def", NOW));
     assert.strictEqual(
-      stay([main, signedOut(work)], chrome("NORD-1"), "login-work", NOW)?._tag,
+      stay([main, signedOut(work)], chrome("WXYZ-1"), "login-work", NOW)?._tag,
       "NoEligibleAccount",
     );
   });
 
-  it("when Main is signed in as the BRC account, other tickets are refused", () => {
-    const asBrc: Account = { ...main, identity: who("login-brc") };
-    assert.strictEqual(chosen([asBrc, brc], chrome("NORD-1")), "NoEligibleAccount");
-    assert.strictEqual(chosen([asBrc, brc, spare], plain("NORD-1")), "spare");
+  it("when Main is signed in as the DEF account, other tickets are refused", () => {
+    const asBrc: Account = { ...main, identity: who("login-def") };
+    assert.strictEqual(chosen([asBrc, def], chrome("WXYZ-1")), "NoEligibleAccount");
+    assert.strictEqual(chosen([asBrc, def, spare], plain("WXYZ-1")), "spare");
     // A colleague in the same organization is another account.
-    const colleague: Account = { ...main, identity: who("me@main", "org-login-brc") };
-    assert.strictEqual(chosen([colleague, brc], chrome("NORD-1")), "main");
+    const colleague: Account = { ...main, identity: who("me@main", "org-login-def") };
+    assert.strictEqual(chosen([colleague, def], chrome("WXYZ-1")), "main");
   });
 
   it("isConfirmed needs both fields, and both equal", () => {
-    const confirmed = { email: "brc@example.com", organizationId: "org" };
-    assert.isTrue(isConfirmed(confirmed, { email: " BRC@example.com ", organizationId: "org" }));
+    const confirmed = { email: "def@example.com", organizationId: "org" };
+    assert.isTrue(isConfirmed(confirmed, { email: " DEF@example.com ", organizationId: "org" }));
     for (const live of [
       null,
-      { email: "brc@example.com", organizationId: null },
+      { email: "def@example.com", organizationId: null },
       { email: null, organizationId: "org" },
-      { email: "brc@example.com", organizationId: "other" },
+      { email: "def@example.com", organizationId: "other" },
       { email: "other@example.com", organizationId: "org" },
     ]) {
       assert.isFalse(isConfirmed(confirmed, live), JSON.stringify(live));

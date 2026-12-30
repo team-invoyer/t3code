@@ -18,8 +18,8 @@ const ask = (
   const questions = typeof question === "string" ? [question] : question;
   return {
     threadId: ThreadId.make(thread),
-    threadTitle: `INVR-595 ${thread}`,
-    ticketCode: "INVR-595",
+    threadTitle: `JKLM-595 ${thread}`,
+    ticketCode: "JKLM-595",
     requestId: RuntimeRequestId.make(`${thread}:${minute}`),
     status: answer === undefined ? "pending" : answer === null ? "closed" : "answered",
     askedAt: iso(minute),
@@ -72,7 +72,7 @@ describe("testingRuns", () => {
       ["a", "bbbbbbbb", at(3)],
       ["a", "aaaaaaaa", at(1)],
     ]);
-    expect(runs[0]).toMatchObject({ threadTitle: "INVR-595 b", ticketCode: "INVR-595" });
+    expect(runs[0]).toMatchObject({ threadTitle: "JKLM-595 b", ticketCode: "JKLM-595" });
     expect(states(runs[1]!)).toEqual(["pass", "pending"]);
   });
 

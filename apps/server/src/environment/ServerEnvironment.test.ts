@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -18,6 +18,7 @@ import {
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
@@ -123,6 +124,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           worktreesDirectory: true,
           threadAutoSettlementScope: true,
         });
+        // T3's support agent works in T3's public repository; no client offers it here.
+        expect(descriptor.capabilities.triage).toBeUndefined();
       }
     }),
   );
@@ -263,6 +266,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
+  it.effect("says what differs in Resolver: scheduled tasks need a thread, no agent feedback", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* makeServerConfig(yield* fs.makeTempDirectoryScoped());
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      const differs = Effect.gen(function* () {
+        const environment = yield* ServerEnvironment.ServerEnvironment;
+        const { capabilities } = yield* environment.getDescriptor;
+        return [capabilities.scheduledTaskNeedsThread, capabilities.agentFeedback];
+      });
+      const layer = ServerEnvironment.layer.pipe(
+        Layer.provide(layerEmptySecretStore),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(ServerConfig.layer(config)),
+      );
+      expect(yield* differs.pipe(Effect.provide(layer))).toEqual([undefined, true]);
+      expect(
+        yield* differs.pipe(Effect.provide(layer.pipe(Layer.provide(HarnessSessionRule.layer)))),
+      ).toEqual([HarnessSessionRule.SCHEDULED_NEEDS_CHAT, false]);
+    }),
+  );
   it.effect("persists the environment id across service restarts", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

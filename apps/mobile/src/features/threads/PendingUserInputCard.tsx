@@ -1,8 +1,11 @@
+import { ownerText } from "@t3tools/shared/ownerText";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import {
+  markdownFieldsDirection,
   markdownProseDirection,
   textDirection,
   type TextDirection,
@@ -40,6 +43,7 @@ import { serverEnvironment } from "../../state/server";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
+  questionsLeftEmpty,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
@@ -110,7 +114,7 @@ function QuestionText(props: {
       environmentId: String(props.environmentId),
       threadId: String(props.threadId),
       path: fileRoutePathSegments(
-        resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path,
+        projectPanelPath(resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path),
       ),
       ...(link.line ? { line: String(link.line) } : {}),
     });
@@ -137,14 +141,15 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
-  const setDirection = markdownProseDirection(
-    props.pendingUserInput.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
+  const empty = questionsLeftEmpty(props.pendingUserInput.questions, props.drafts);
+  // Said once the owner began: before that every question is open, and the button is off.
+  const begun = empty.length < count || props.answers !== null;
+  const setDirection = markdownFieldsDirection(
+    props.pendingUserInput.questions.flatMap((question) => [
+      question.header,
+      question.question,
+      ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    ]),
   );
 
   const { cardCoverage, cardProgress, maxHeight } = props;
@@ -273,7 +278,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   className="font-t3-medium text-foreground-secondary"
                   style={proseDirectionStyle(question.header, setDirection)}
                 >
-                  {question.header}
+                  {ownerText(question.header)}
                 </Text>
               ) : null}
               {question.multiSelect ? (
@@ -313,7 +318,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                             textRole="body"
                             style={proseDirectionStyle(option.label, setDirection)}
                           >
-                            {option.label}
+                            {ownerText(option.label)}
                           </Text>
                           {description ? (
                             <Text
@@ -321,7 +326,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                               className="text-foreground-secondary"
                               style={proseDirectionStyle(description, setDirection)}
                             >
-                              {description}
+                              {ownerText(description)}
                             </Text>
                           ) : null}
                         </View>
@@ -375,6 +380,15 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           );
         })}
       </ScrollView>
+      {count > 1 && empty.length > 0 && begun ? (
+        <Text numberOfLines={2} className="text-sm text-warning-foreground">
+          {gt`No answer yet: ${{
+            questions: empty
+              .map(({ header, question }) => ownerText(header.trim() || question))
+              .join(", "),
+          }}`}
+        </Text>
+      ) : null}
       <View className="flex-row items-center gap-3">
         <ControlPill
           accessibilityLabel={gt`Collapse user input`}
@@ -383,7 +397,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         />
         <View className="min-w-0 flex-1">
           <Button
-            label={gt`Submit answers`}
+            label={count === 1 ? gt`Submit answer` : gt`Submit answers`}
             fullWidth
             tone={props.answers ? "primary" : "secondary"}
             disabled={!props.canOperateThread || responseDisabled || props.answers === null}

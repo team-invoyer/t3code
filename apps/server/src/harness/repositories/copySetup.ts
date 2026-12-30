@@ -8,6 +8,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../../processRunner.ts";
+import { WORKSPACE_GIT_HARDENED_CONFIG_ARGS } from "../../vcs/VcsProcess.ts";
+import { isOwnCopy } from "./gitData.ts";
+import { plainText } from "./plainFile.ts";
 
 // What a fresh worktree lacks to run: git leaves out the ignored `.env`, `vendor` and
 // `node_modules`. `.env` stays one file for all copies and is only linked, never read; the two
@@ -16,6 +19,8 @@ import * as ProcessRunner from "../../processRunner.ts";
 const GIT_TIMEOUT = "10 seconds";
 /** For `vendor` and `node_modules` together: they are cloned side by side. */
 const CLONE_TIMEOUT = "60 seconds";
+/** Many times what a large project's needs. */
+const LOCK_BYTES = 20 * 1024 * 1024;
 const CLONED_FOLDERS = [
   { name: "vendor", install: "composer install" },
   { name: "node_modules", install: "npm install" },
@@ -53,7 +58,15 @@ export const prepareCopy = Effect.fn("HarnessRepositories.prepareCopy")(function
       !(yield* isLink(path.resolve(target))) &&
       (yield* succeeds(
         "git",
-        ["-C", input.copy, "check-ignore", "--quiet", "--", name],
+        [
+          ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+          "-C",
+          input.copy,
+          "check-ignore",
+          "--quiet",
+          "--",
+          name,
+        ],
         GIT_TIMEOUT,
       ))
     );
@@ -69,27 +82,31 @@ export const prepareCopy = Effect.fn("HarnessRepositories.prepareCopy")(function
       );
   });
 
-  const lockOf = (folder: string) =>
-    fileSystem
-      .readFileString(path.join(folder, "composer.lock"))
-      .pipe(Effect.orElseSucceed(() => null));
+  const lockOf = Effect.fnUntraced(function* (folder: string) {
+    const file = path.join(folder, "composer.lock");
+    return (yield* isLink(file)) ? null : yield* plainText(file, LOCK_BYTES);
+  });
 
   const clone = Effect.fnUntraced(function* ({ name, install }: (typeof CLONED_FOLDERS)[number]) {
     if (!(yield* wanted(input.from, `${name}/`))) return [];
     const source = path.join(input.from, name);
     const target = path.join(input.copy, name);
+    const ofMain = input.from === input.mainFolder;
+    // The ticket's copy is written by agents, who can't read all that this server can.
+    if (!ofMain && (yield* isLink(source))) {
+      return [`${name} is only a link in the ticket's copy. Run ${install} in the copy.`];
+    }
     const discard = fileSystem
       .remove(target, { recursive: true, force: true })
       .pipe(Effect.ignore({ log: true }));
     // `-c` clones on macOS without using space; where `cp` has no such option it copies. `-H`: a
-    // folder that is itself a link gives its content, or the copy would share it after all.
-    const cloned = yield* succeeds("cp", ["-c", "-R", "-H", source, target], CLONE_TIMEOUT).pipe(
+    // main folder's that is itself a link gives its content, or the copy would share it after all.
+    const args = ["-R", ...(ofMain ? ["-H"] : []), source, target];
+    const cloned = yield* succeeds("cp", ["-c", ...args], CLONE_TIMEOUT).pipe(
       Effect.flatMap((done) =>
         done
           ? Effect.succeed(true)
-          : discard.pipe(
-              Effect.andThen(succeeds("cp", ["-R", "-H", source, target], CLONE_TIMEOUT)),
-            ),
+          : discard.pipe(Effect.andThen(succeeds("cp", args, CLONE_TIMEOUT))),
       ),
       Effect.timeoutOption(CLONE_TIMEOUT),
       Effect.onInterrupt(() => discard),
@@ -100,7 +117,7 @@ export const prepareCopy = Effect.fn("HarnessRepositories.prepareCopy")(function
       return [`${name} ${why}. Run ${install} in the copy.`];
     }
     if (name !== "vendor" || (yield* lockOf(input.from)) === (yield* lockOf(input.copy))) return [];
-    const came = input.from === input.mainFolder ? "comes from the main folder" : "was copied";
+    const came = ofMain ? "comes from the main folder" : "was copied";
     return [`vendor ${came}, but composer.lock differs. Run composer install in the copy.`];
   });
 
@@ -136,11 +153,14 @@ export const layer = Layer.effect(
             (copy) => copy.repositoryPath === repositoryPath,
           );
           if (from === undefined) return Effect.void;
-          return prepareCopy({
-            mainFolder: repositoryPath,
-            from: from.worktreePath,
-            copy: worktreePath,
-          }).pipe(
+          return isOwnCopy(from).pipe(
+            Effect.flatMap((own) =>
+              prepareCopy({
+                mainFolder: repositoryPath,
+                from: own ? from.worktreePath : repositoryPath,
+                copy: worktreePath,
+              }),
+            ),
             Effect.flatMap((notes) =>
               notes.length === 0
                 ? Effect.void

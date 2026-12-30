@@ -8,7 +8,7 @@ export type HarnessRoutePath =
   | "/tickets"
   | "/waiting"
   | "/sessions"
-  | "/smoke-runs"
+  | "/testing-runs"
   | "/council"
   | "/accounts"
   | "/rules"
@@ -91,7 +91,12 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Testing runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
+  {
+    id: "testing-runs",
+    label: msg("Testing runs"),
+    target: route("/testing-runs"),
+    icon: "testingRuns",
+  },
   {
     id: "council",
     label: msg("Council"),

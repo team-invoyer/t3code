@@ -1,3 +1,5 @@
+import { parkedQueue } from "@t3tools/client-runtime/harness/ticket-detail";
+import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import type { HarnessParkedAnswer, HarnessTicketUnits } from "@t3tools/contracts/harnessUnits";
 import { useGT } from "gt-react";
 
@@ -7,11 +9,12 @@ import { TicketParkedCard, type AnswerOutcome } from "./TicketParkedCard";
 import { TicketRail, type TicketRailProps } from "./TicketRail";
 import { TicketStageBar } from "./TicketStageBar";
 import { TicketUnitsList } from "./TicketUnitsList";
-import { parkedQueue } from "./ticketDetail.logic";
 
 export interface TicketDetailViewProps extends Omit<TicketRailProps, "waiting"> {
   /** Null until the units board answers (or while it is not wired). */
   readonly units: HarnessTicketUnits | null;
+  /** What a unit's own chat asks the owner, by unit id. */
+  readonly asking: ReadonlyMap<string, HarnessNextStep>;
   readonly onAnswerParked:
     | ((answers: ReadonlyArray<HarnessParkedAnswer>) => Promise<AnswerOutcome>)
     | null;
@@ -37,7 +40,6 @@ export function TicketDetailView(props: TicketDetailViewProps) {
       <div className="flex min-w-0 grow flex-col overflow-y-auto px-6 py-5 text-xs">
         <header className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <p className="font-mono font-medium text-accent-text">{ticket.code}</p>
             {meta === "" ? null : <p className="text-label-tertiary">{meta}</p>}
             <span
               className={cn(
@@ -63,20 +65,16 @@ export function TicketDetailView(props: TicketDetailViewProps) {
             </p>
           )}
         </header>
-        <TicketStageBar
-          stage={ticket.stage}
-          stageBeforeBlock={null}
-          stageLabel={ticket.stageLabel}
-          blockedReason={ticket.blockedReason}
-        />
+        <TicketStageBar stage={ticket.stage} stageBeforeBlock={null} />
         {questions.length === 0 ? null : (
           <TicketParkedCard
             key={[ticket.code, ...questions.map((entry) => entry.question)].join("\n")}
             questions={questions}
             onSubmit={props.units?.coordinatorThreadId == null ? null : props.onAnswerParked}
+            writesOff={props.writesOff}
           />
         )}
-        <TicketUnitsList units={props.units?.units ?? []} />
+        <TicketUnitsList units={props.units?.units ?? []} asking={props.asking} />
       </div>
       <TicketRail {...props} waiting={questions.length > 0} />
     </div>

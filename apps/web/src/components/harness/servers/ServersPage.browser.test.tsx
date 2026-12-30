@@ -20,23 +20,23 @@ describe("Servers", () => {
           log: [
             {
               threadId: "t1",
-              command: "ssh forge@kasdar.lt 'df -h'",
-              hosts: ["forge@kasdar.lt"],
+              command: "ssh forge@linden.example 'df -h'",
+              hosts: ["forge@linden.example"],
               status: "allowed_for_session",
               reason: null,
               at: 1_766_100_000_000,
             },
           ],
           trusted: [
-            { tool: "ssh", host: "forge@kasdar.lt" },
+            { tool: "ssh", host: "forge@linden.example" },
             { tool: "ssh", host: "tutoring-prod" },
           ],
-          allows: [{ threadId: "t1", tool: "ssh", host: "forge@kasdar.lt" }],
+          allows: [{ threadId: "t1", tool: "ssh", host: "forge@linden.example" }],
         },
       },
       distrust,
       revokeSession,
-      sessionTitle: (threadId) => (threadId === "t1" ? "KAS-042 production smoke" : null),
+      sessionTitle: (threadId) => (threadId === "t1" ? "ABC-042 production smoke" : null),
     };
     await using _screen = await render(
       <HarnessGateClientContext.Provider value={client}>
@@ -50,7 +50,7 @@ describe("Servers", () => {
     await userEvent.click(page.getByRole("button", { name: "Revoke" }));
     expect(revokeSession).toHaveBeenCalledExactlyOnceWith("t1");
     await expect.element(page.getByText("allowed for session")).toBeVisible();
-    expect(page.getByText("KAS-042 production smoke").all()).toHaveLength(2);
+    expect(page.getByText("ABC-042 production smoke").all()).toHaveLength(2);
   });
 
   it("shows when a command ran in the chosen time format, inside its column", () =>
@@ -59,8 +59,8 @@ describe("Servers", () => {
       vi.setSystemTime(new Date("2026-12-22T14:00:00"));
       const row = {
         threadId: "t1",
-        command: "ssh forge@kasdar.lt uptime",
-        hosts: ["forge@kasdar.lt"],
+        command: "ssh forge@linden.example uptime",
+        hosts: ["forge@linden.example"],
         status: "denied",
         reason: null,
         at: Date.parse("2026-12-22T12:48:00"),

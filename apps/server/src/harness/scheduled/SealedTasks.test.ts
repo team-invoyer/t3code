@@ -15,10 +15,10 @@ import { makeWith, SealedTasks, type TaskStore } from "./SealedTasks.ts";
 const task = (id: string, patch: Partial<ScheduledTask> = {}): ScheduledTask => ({
   id: ScheduledTaskId.make(id),
   title: "Morning check",
-  prompt: "Check INVR-595 and report",
+  prompt: "Check JKLM-595 and report",
   enabled: false,
   schedule: { type: "interval", everyMs: 3_600_000 },
-  projectId: ProjectId.make("project:invr"),
+  projectId: ProjectId.make("project:jklm"),
   threadId: null,
   sendMode: "queue",
   workspaceStrategy: { type: "root" },
@@ -74,8 +74,8 @@ describe("SealedTasks", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
       const sealed = yield* SealedTasks;
-      const seen = yield* sealed.view({ taskId: "task:1", code: " invr-595 " });
-      yield* sealed.approve({ taskId: "task:1", code: "INVR-595", seen });
+      const seen = yield* sealed.view({ taskId: "task:1", code: " jklm-595 " });
+      yield* sealed.approve({ taskId: "task:1", code: "JKLM-595", seen });
       assert.isTrue(fake.tasks.get("task:1")?.enabled);
       assert.deepStrictEqual(yield* sealed.settle(), []);
       assert.isTrue(yield* sealed.mayRun(fake.tasks.get("task:1")!));
@@ -106,13 +106,13 @@ describe("SealedTasks", () => {
       assert.strictEqual((yield* sealed.status("task:2"))?.note, NOT_APPROVED);
       assert.deepStrictEqual(recorded.notified, []);
 
-      const noCode = yield* sealed.view({ taskId: "task:2", code: "INVR/1" }).pipe(Effect.flip);
+      const noCode = yield* sealed.view({ taskId: "task:2", code: "JKLM/1" }).pipe(Effect.flip);
       assert.strictEqual(noCode.reason, "badCode");
-      const seen = yield* sealed.view({ taskId: "task:2", code: "INVR-595" });
+      const seen = yield* sealed.view({ taskId: "task:2", code: "JKLM-595" });
       // Approving a different text than the one shown is refused.
       fake.tasks.set("task:2", { ...fake.tasks.get("task:2")!, title: "Changed" });
       const stale = yield* sealed
-        .approve({ taskId: "task:2", code: "INVR-595", seen })
+        .approve({ taskId: "task:2", code: "JKLM-595", seen })
         .pipe(Effect.flip);
       assert.strictEqual(stale.reason, "stale");
       assert.isFalse(fake.tasks.get("task:2")?.enabled);

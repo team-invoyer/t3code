@@ -1,103 +1,101 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  resolveThreadListStatus,
-  type ThreadListStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import type { StatusRow, TicketStatus } from "@t3tools/client-runtime/harness/status-list";
+import { MAIN_ACCOUNT_ID } from "@t3tools/client-runtime/harness/accounts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   HarnessReadyToArchive,
-  HarnessSessionAccount,
-  HarnessSessionPlacement,
+  HarnessSessionAccounts,
 } from "@t3tools/contracts/harnessSessions";
 
-import { ticketCodeOf } from "../shell/sidebarSessions";
+/** What a computer tells beside its chats' steps. */
+export interface ComputerSessions {
+  readonly accounts: HarnessSessionAccounts | null;
+  readonly ready: ReadonlyArray<HarnessReadyToArchive>;
+}
+export type SessionsOf = (environmentId: EnvironmentId) => ComputerSessions | undefined;
 
-/** The account of the shared ~/.claude; threads with no placement run on it. */
-export const MAIN_ACCOUNT_ID = "main";
-
-export interface SessionRow {
-  readonly key: string;
-  readonly thread: ScopedThreadRef;
-  readonly ticket: string | null;
-  readonly title: string;
-  /** A unit session works for a coordinator; coordinators and plain chats have no parent. */
-  readonly unit: boolean;
-  readonly status: ThreadListStatus;
-  readonly since: string;
+export interface TicketSessions {
+  readonly list: TicketStatus;
+  /** The accounts its chat and its sub-sessions run on. */
+  readonly accounts: ReadonlyArray<string>;
+  /** Its merged, idle sub-sessions: archived only when the owner clicks. */
+  readonly ready: HarnessReadyToArchive | null;
 }
 
-export interface SessionGroup {
-  readonly account: HarnessSessionAccount;
-  readonly rows: ReadonlyArray<SessionRow>;
+export interface SessionsOverview {
+  readonly tickets: ReadonlyArray<TicketSessions>;
+  /** Chats without a ticket or without sub-sessions. */
+  readonly others: ReadonlyArray<TicketSessions>;
+  /** Merged sub-sessions of tickets whose chat is not in the list. */
+  readonly left: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly ready: HarnessReadyToArchive;
+  }>;
+  /** Every session the sentence on top counts. */
+  readonly counted: ReadonlyArray<StatusRow>;
 }
 
-/** Live = anything but a settled, idle chat: working, waiting on the owner, failing. */
-export function buildSessionGroups(
-  shells: ReadonlyArray<EnvironmentThreadShell>,
-  accounts: ReadonlyArray<HarnessSessionAccount>,
-  placements: ReadonlyArray<HarnessSessionPlacement>,
-): ReadonlyArray<SessionGroup> {
-  const placed = new Map(placements.map((entry) => [entry.threadId, entry.accountId]));
-  const known = new Set(accounts.map((account) => account.id));
-  const rows = new Map<string, Array<SessionRow>>();
-  for (const shell of shells) {
-    if (shell.archivedAt !== null) continue;
-    const status = resolveThreadListStatus(shell);
-    if (status === "ready") continue;
-    const placement = placed.get(shell.id);
-    const accountId = placement !== undefined && known.has(placement) ? placement : MAIN_ACCOUNT_ID;
-    const row: SessionRow = {
-      key: `${shell.environmentId}:${shell.id}`,
-      thread: scopeThreadRef(shell.environmentId, shell.id),
-      ticket: ticketCodeOf(shell),
-      title: shell.title,
-      unit: shell.lineage.parentThreadId !== null,
-      status,
-      since: shell.updatedAt,
-    };
-    rows.set(accountId, [...(rows.get(accountId) ?? []), row]);
-  }
-  return accounts.flatMap((account) => {
-    const list = rows.get(account.id);
-    return list === undefined ? [] : [{ account, rows: list }];
+function accountsOf(list: TicketStatus, told: ComputerSessions | undefined): ReadonlyArray<string> {
+  const { accounts = [], placements = [] } = told?.accounts ?? {};
+  // With one account there is nothing to tell apart.
+  if (accounts.length < 2) return [];
+  const labels = new Map(accounts.map(({ id, label }) => [id, label]));
+  const placed = new Map(placements.map(({ threadId, accountId }) => [threadId, accountId]));
+  const used = [list.chat, ...list.rows.map(({ threadRef }) => threadRef)].flatMap(
+    ({ threadId }) => labels.get(placed.get(threadId) ?? MAIN_ACCOUNT_ID) ?? [],
+  );
+  return [...new Set(used)];
+}
+
+/** Whether something of the ticket is still to be seen: all merged and nothing to do is not. */
+const isOver = ({ list, ready }: TicketSessions) =>
+  ready === null && list.own === null && list.rows.every(({ state }) => state === "merged");
+
+export function sessionsOverview(
+  lists: ReadonlyArray<TicketStatus>,
+  sessionsOf: SessionsOf,
+  computers: ReadonlyArray<EnvironmentId>,
+): SessionsOverview {
+  const all = lists.map((list): TicketSessions => {
+    const told = sessionsOf(list.chat.environmentId);
+    const own =
+      list.rows.length > 0 ? told?.ready.find(({ ticket }) => ticket === list.code) : null;
+    return { list, accounts: accountsOf(list, told), ready: own ?? null };
   });
-}
-
-/** One ticket's merged, idle unit threads: archived only when the owner clicks. */
-export interface ReadyToArchive {
-  readonly label: string;
-  readonly threads: ReadonlyArray<ScopedThreadRef>;
+  const shown = all.filter((entry) => !isOver(entry));
+  const isTicket = ({ list }: TicketSessions) => list.code !== null && list.rows.length > 0;
+  const tickets = shown.filter(isTicket);
+  const others = shown.filter((entry) => !isTicket(entry));
+  const taken = new Set(tickets.flatMap(({ ready }) => ready ?? []));
+  return {
+    tickets,
+    others,
+    left: computers.flatMap((environmentId) =>
+      (sessionsOf(environmentId)?.ready ?? []).flatMap((ready) =>
+        taken.has(ready) ? [] : [{ environmentId, ready }],
+      ),
+    ),
+    counted: [
+      // A chat that waits for its sub-sessions is not one more that works.
+      ...tickets.flatMap(({ list }) => [
+        ...(list.own?.state === "needsYou" ? [list.own] : []),
+        ...list.rows,
+      ]),
+      ...others.flatMap(({ list }) => [...(list.own === null ? [] : [list.own]), ...list.rows]),
+    ],
+  };
 }
 
 /** Why some of them stayed, the sessions with the same reason together. */
 export function keptReasons(
-  rows: ReadonlyArray<HarnessReadyToArchive>,
+  { ticket, units, threadIds }: HarnessReadyToArchive,
   kept: ReadonlyMap<string, string>,
 ): string {
-  const names = rows.flatMap((row) =>
-    row.threadIds.map((threadId, index) => ({
-      reason: kept.get(threadId),
-      name: `${row.ticket} ${row.units[index]}`,
-    })),
-  );
   return [...new Set(kept.values())]
     .map((reason) => {
-      const same = names.filter((entry) => entry.reason === reason).map(({ name }) => name);
+      const same = threadIds.flatMap((threadId, index) =>
+        kept.get(threadId) === reason ? [`${ticket} ${units[index]}`] : [],
+      );
       return `${same.join(", ")}: ${reason}`;
     })
     .join(" · ");
-}
-
-export function readyToArchiveRows(
-  rows: ReadonlyArray<HarnessReadyToArchive>,
-  environmentId: EnvironmentId,
-): ReadonlyArray<ReadyToArchive> {
-  return rows.map((row) => ({
-    label: `${row.ticket} ${row.units.join(", ")}`,
-    threads: row.threadIds.map((threadId) =>
-      scopeThreadRef(environmentId, threadId as ScopedThreadRef["threadId"]),
-    ),
-  }));
 }

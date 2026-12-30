@@ -1,5 +1,5 @@
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
@@ -18,6 +18,16 @@ const clipboard = (data: Record<string, string>) =>
 const chip = (title: string) =>
   `[${title}](t3-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
 
+/** A thread as T3 Code or an older Resolver copied it: a link on T3's website beside the record. */
+const copiedThread = (title: string) => ({
+  value: "https://app.t3.codes/threads/env-1/thread-1",
+  fragment: {
+    version: 1,
+    source: { environmentId: thread.environmentId },
+    records: [threadContextRecord(thread, title)],
+  } satisfies ComposerContextClipboardFragment,
+});
+
 /** Imports every record it is offered, as the composer does for a thread its agent can read. */
 const importAll =
   (imported: Array<ComposerContextClipboardFragment>) =>
@@ -28,17 +38,29 @@ const importAll =
 
 describe("importPastedComposerText", () => {
   it("pastes a copied thread link back as the chip it was copied from", () => {
-    const target = threadChipCopyTarget(thread, "Fix the login flow");
+    const target = copiedThread("Fix the login flow");
     const imported: Array<ComposerContextClipboardFragment> = [];
-    const text = importPastedComposerText(
-      clipboard({
-        "text/plain": `See ${target.value}`,
-        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
-      }),
-      importAll(imported),
-    );
+    const paste = clipboard({
+      "text/plain": `See ${target.value}`,
+      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment)!,
+    });
+    expect(paste.hasCopiedContext).toBe(true);
+    const text = importPastedComposerText(paste, importAll(imported));
     expect(text).toBe(`See ${chip("Fix the login flow")}`);
-    expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
+    expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment.records]);
+  });
+
+  it("only keeps the paste inline when it references the copied thread on its machine", () => {
+    const target = copiedThread("Fix the login flow");
+    const other = "https://app.t3.codes/threads/env-2/thread-1";
+    const paste = (text: string) =>
+      clipboard({
+        "text/plain": text,
+        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment)!,
+      });
+    expect(paste(other).hasCopiedContext).toBe(false);
+    expect(paste(`${target.value} ${other}`).hasCopiedContext).toBe(true);
+    expect(paste(`${other} ${target.value}`).hasCopiedContext).toBe(true);
   });
 
   it("makes a chip of a v2 link pasted without T3's clipboard format", () => {

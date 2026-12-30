@@ -8,7 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const DEPTH = 4;
-const MARKDOWN_BYTES = 1 << 20;
+const FILE_BYTES = 1 << 20;
 
 // Keys whose presence can change what runs. `permissions` counts only with `allow` rules or a default mode.
 const RUNNING_KEYS = [
@@ -81,15 +81,25 @@ function frontmatterHooks(text: string): string | undefined {
   return has ? block.trim() : undefined;
 }
 
-function read(path: string): string | undefined {
+/** What counts as the text of a file that is not read: no settings are not the same as unknown ones. */
+const UNREAD =
+  "This is no plain file, or it is larger than 1 MB, so the app did not read it. It may set disableAllHooks or anything else.";
+
+/** `undefined` when there is no such file, `null` when it can't be read or is no plain one: a pipe would stop the app. */
+export function readPlain(path: string): string | null | undefined {
   try {
-    return NodeFS.statSync(path).size <= MARKDOWN_BYTES
-      ? NodeFS.readFileSync(path, "utf8")
-      : undefined;
-  } catch {
-    return undefined;
+    const found = NodeFS.statSync(path, { throwIfNoEntry: false });
+    if (found === undefined || found.isDirectory()) return undefined;
+    return found.isFile() && found.size <= FILE_BYTES ? NodeFS.readFileSync(path, "utf8") : null;
+  } catch (error) {
+    // something on the way there is no folder
+    return (error as NodeJS.ErrnoException).code === "ENOTDIR" ? undefined : null;
   }
 }
+const read = (path: string): string | undefined => {
+  const text = readPlain(path);
+  return text === null ? UNREAD : text;
+};
 
 const real = (path: string) => {
   try {
@@ -167,7 +177,7 @@ export function scan(cwd: string, home: string = NodeOS.homedir()): Array<Settin
   }
   for (const path of [...new Set(files)].toSorted()) {
     const text = read(path);
-    const hooks = text === undefined ? undefined : frontmatterHooks(text);
+    const hooks = text === undefined || text === UNREAD ? text : frontmatterHooks(text);
     const key = real(path) ?? path;
     if (hooks !== undefined && !seen.has(key)) {
       seen.add(key);

@@ -1,13 +1,15 @@
 import { useAtom } from "@effect/atom-react";
+import { handoffField } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
 
-import { commentText, handoffField, htmlToBlocks } from "./ticketDetail.logic";
+import { StatusDot, ticketAlert } from "./StatusDot";
+import { commentText, htmlToBlocks } from "./ticketDetail.logic";
 
 // shortcut: Invoyer's task page URL is not in TicketDetail; links to the app root until it is.
 const INVOYER_URL = "https://invoyer.cloud/";
@@ -24,6 +26,8 @@ export interface TicketRailProps {
   readonly commentsError: string | null;
   /** Posts client-visible; called only from the Post button. */
   readonly onPost: (text: string) => Promise<PostOutcome>;
+  /** Why nothing can be posted now, e.g. the ticket's computer is not connected. */
+  readonly writesOff?: string | null;
   /** Parked questions wait for the owner: the Status tab shows an amber dot. */
   readonly waiting: boolean;
   /** Shown in Status only when known. */
@@ -38,8 +42,7 @@ export function TicketRail(props: TicketRailProps) {
 function Rail(props: TicketRailProps) {
   const gt = useGT();
   const [tab, setTab] = useState<"ticket" | "status">("ticket");
-  const blocked = props.ticket.stage === 13;
-  const waiting = props.waiting;
+  const alert = ticketAlert(props.ticket, props.waiting);
   const tabClass = (active: boolean) =>
     cn(
       "flex h-6 grow cursor-pointer items-center justify-center gap-1.5 rounded-md text-xs",
@@ -72,15 +75,7 @@ function Rail(props: TicketRailProps) {
           onClick={() => setTab("status")}
         >
           {gt({ context: "rail tab" })`Status`}
-          {blocked || waiting ? (
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                blocked ? "bg-destructive" : "bg-warning",
-              )}
-              data-status-dot={blocked ? "blocked" : "waiting"}
-            />
-          ) : null}
+          {alert === null ? null : <StatusDot alert={alert} />}
         </button>
       </div>
       {tab === "ticket" ? (
@@ -103,11 +98,9 @@ function Description(props: { readonly ticket: TicketDetail }) {
   return (
     <section className="flex flex-col gap-1.5 border-b border-border pb-3">
       <div className="flex items-baseline">
-        <T>
-          <h3 className="grow text-2xs leading-3.5 font-semibold text-label-secondary">
-            Description
-          </h3>
-        </T>
+        <h3 className="grow text-2xs leading-3.5 font-semibold text-label-secondary">
+          {blocks.length === 0 ? gt`No description` : gt`Description`}
+        </h3>
         <a
           href={INVOYER_URL}
           target="_blank"
@@ -117,11 +110,7 @@ function Description(props: { readonly ticket: TicketDetail }) {
           {gt`Open in Invoyer ↗`}
         </a>
       </div>
-      {blocks.length === 0 ? (
-        <T>
-          <p className="text-xs text-label-tertiary">No description.</p>
-        </T>
-      ) : (
+      {blocks.length === 0 ? null : (
         <div
           className={cn(
             "relative flex shrink-0 flex-col gap-1.5",
@@ -187,6 +176,7 @@ function Comments(props: TicketRailProps) {
   // `setDraft` keeps writing to this ticket's draft, also after the owner opened another one.
   const [{ text: draft, post }, setDraft] = useAtom(commentDraftAtom(props.ticket.code));
   const posting = post.kind === "posting";
+  const off = props.writesOff ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- "just now · Posted" is only true while the owner stays; the draft outlives this view
   useEffect(
     () => () =>
@@ -197,7 +187,7 @@ function Comments(props: TicketRailProps) {
   );
   const send = () => {
     const text = draft.trim();
-    if (text === "" || posting) return;
+    if (text === "" || posting || off !== null) return;
     setDraft({ text: draft, post: { kind: "posting" } });
     void props.onPost(text).then((outcome) => {
       if (outcome.kind === "failed") {
@@ -217,14 +207,11 @@ function Comments(props: TicketRailProps) {
   const comments = props.comments ?? [];
   return (
     <section className="flex flex-col gap-2.5">
-      <div className="flex items-baseline">
-        <h3 className="grow text-2xs leading-3.5 font-semibold text-label-secondary">
-          {gt`Comments · ${{ count: comments.length }}`}
+      {comments.length === 0 ? null : (
+        <h3 className="text-2xs leading-3.5 font-semibold text-label-secondary">
+          <T>Comments</T>
         </h3>
-        <T>
-          <p className="text-2xs leading-3.5 text-label-tertiary">oldest first</p>
-        </T>
-      </div>
+      )}
       {props.commentsError !== null ? (
         <p className="text-destructive" role="alert">
           {props.commentsError}
@@ -234,7 +221,7 @@ function Comments(props: TicketRailProps) {
           <p className="text-label-tertiary">Loading comments…</p>
         </T>
       ) : null}
-      <ol className="flex flex-col gap-2.5">
+      <ol className="flex flex-col gap-2.5 empty:hidden">
         {comments.map((comment) =>
           comment.unreadable === true ? (
             <li key={comment.id} className="text-label-tertiary" data-comment-id={comment.id}>
@@ -304,19 +291,14 @@ function Comments(props: TicketRailProps) {
           <button
             type="button"
             className="h-6 cursor-pointer rounded-xl bg-primary px-2.5 font-medium text-card disabled:cursor-default disabled:opacity-55"
-            disabled={posting || draft.trim() === ""}
+            disabled={posting || off !== null || draft.trim() === ""}
             onClick={send}
           >
             {posting ? gt`Posting…` : gt({ context: "verb, posts a comment" })`Post`}
           </button>
         </div>
         <PostStatus post={post} />
-        <T>
-          <p className="text-2xs leading-3.75 text-label-tertiary">
-            Posts to Invoyer only on your click. Agents never post here: their drafts wait in Client
-            drafts.
-          </p>
-        </T>
+        {off ? <p className="text-2xs text-warning">{off}</p> : null}
       </div>
     </section>
   );
@@ -328,7 +310,7 @@ function PostStatus(props: { readonly post: PostState }) {
     case "posted":
       return (
         <p className="font-mono text-2xs text-success" role="status">
-          {gt`just now · Posted · Read back ✓`}
+          {gt`Posted ✓`}
         </p>
       );
     case "not-confirmed":
@@ -356,7 +338,6 @@ function Status(props: {
   const { ticket } = props;
   const confirmation = handoffField(ticket.handoff, "Authorization");
   const git = handoffField(ticket.handoff, "Git");
-  const synced = ticket.handoff.blocks.length > 0;
   const quoted = ticket.estimatedHours;
   const logged = ticket.loggedHours ?? 0;
   const section = "flex flex-col gap-1.5 border-b border-border pb-3";
@@ -367,39 +348,16 @@ function Status(props: {
         <T>
           <h3 className={heading}>Coding-start confirmation</h3>
         </T>
-        <p className="leading-4.25 text-label-primary">
-          {confirmation ?? gt`Not recorded in the handoff.`}
-        </p>
+        <p className="leading-4.25 text-label-primary">{confirmation ?? gt`Not recorded`}</p>
       </section>
-      <section className={section}>
-        <T>
-          <h3 className={heading}>Git</h3>
-        </T>
-        <p className="leading-4.25 break-words text-label-primary">
-          {git ?? gt`Not recorded in the handoff.`}
-        </p>
-      </section>
-      <section className={section}>
-        <T>
-          <h3 className={heading}>Invoyer</h3>
-        </T>
-        <div className="flex items-center gap-1.5">
-          <span
-            className={cn("size-1.5 shrink-0 rounded-full", synced ? "bg-success" : "bg-warning")}
-          />
-          <p className="grow text-label-primary">
-            {ticket.stageLabel === null
-              ? gt`Stage ${{ stage: ticket.stage }}`
-              : gt`Stage ${{ stage: ticket.stage }} · ${{ label: ticket.stageLabel }}`}
-          </p>
-        </div>
-        <p className="leading-4.25 text-label-secondary">
-          {synced ? gt`Handoff read from Invoyer.` : gt`No handoff in Invoyer yet.`}
-        </p>
-        {ticket.blockedReason === null ? null : (
-          <p className="leading-4.25 text-destructive">{ticket.blockedReason}</p>
-        )}
-      </section>
+      {git === null ? null : (
+        <section className={section}>
+          <T>
+            <h3 className={heading}>Git</h3>
+          </T>
+          <p className="leading-4.25 break-words text-label-primary">{git}</p>
+        </section>
+      )}
       {props.accounts === undefined ? null : (
         <section className={section}>
           <T>

@@ -1,12 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  type ScheduledTask,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import * as Atom from "effect/reactivity/Atom";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -16,7 +12,10 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     upsert: vi.fn(),
     alert: vi.fn(),
+    confirm: vi.fn(),
+    preventRemove: null as ((event: { data: { action: unknown } }) => void) | null,
     tasks: [] as ScheduledTask[],
+    config: null as unknown,
     timePicker: null as {
       value: Date;
       onValueChange: (event: unknown, selected: Date) => void;
@@ -33,7 +32,9 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ isFocused: () => false }),
-  usePreventRemove: () => {},
+  usePreventRemove: (_prevent: boolean, callback: NonNullable<typeof mocks.preventRemove>) => {
+    mocks.preventRemove = callback;
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@expo/ui/community/datetime-picker", () => ({
@@ -42,7 +43,7 @@ vi.mock("@expo/ui/community/datetime-picker", () => ({
     return null;
   },
 }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert, confirm: mocks.confirm }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({
@@ -65,7 +66,14 @@ vi.mock("../../components/ui/Menu", () => ({
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("./components/SettingsScreen", () => ({ SettingsScreen: Children }));
-vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
+vi.mock("./components/SettingsSection", () => ({
+  SettingsSection: ({ children, footer }: { children?: ReactNode; footer?: ReactNode }) => (
+    <>
+      {children}
+      {footer}
+    </>
+  ),
+}));
 vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
   useSettingsEnvironmentMenu: () => null,
 }));
@@ -112,7 +120,7 @@ vi.mock("../../state/entities", () => ({
     { environmentId: "target", id: "target-project", title: "Target project" },
   ],
   useServerConfigs: () => new Map(),
-  useEnvironmentServerConfig: () => null,
+  useEnvironmentServerConfig: () => mocks.config,
   useQuietThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
@@ -164,8 +172,10 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   mocks.alert.mockReset();
+  mocks.confirm.mockReset();
   mocks.upsert.mockReset();
   mocks.timePicker = null;
+  mocks.config = null;
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
@@ -200,6 +210,9 @@ beforeEach(() => {
     environmentLabel: "Environment",
     draft: { ...draft, schedule: { ...draft.schedule, intervalMinutes: "60" } },
   });
+  draw();
+});
+const draw = () =>
   act(() =>
     root.render(
       <RegistryContext.Provider value={appAtomRegistry}>
@@ -207,7 +220,6 @@ beforeEach(() => {
       </RegistryContext.Provider>,
     ),
   );
-});
 afterEach(() => {
   act(() => root.unmount());
   appAtomRegistry.set(scheduledTaskEditorSessionAtom, null);
@@ -219,6 +231,48 @@ function button(label: string) {
   if (!element) throw new Error(`Missing button: ${label}`);
   return element;
 }
+it("lets Android Back close the discard question", () => {
+  act(() => mocks.preventRemove?.({ data: { action: { type: "GO_BACK" } } }));
+
+  // Android closes a confirm on Back, but an alert only when it is cancelable.
+  const alertOptions = mocks.alert.mock.lastCall?.[3];
+  expect(mocks.confirm.mock.calls.length + mocks.alert.mock.calls.length).toBe(1);
+  expect(mocks.confirm.mock.calls.length === 1 || alertOptions?.cancelable === true).toBe(true);
+});
+it("offers no thread of its own where the server starts none", async () => {
+  const why = "A scheduled task can't start a chat of its own.";
+  const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
+  if (!editor) throw new Error("Missing editor");
+  mocks.config = {
+    providers: [],
+    environment: {
+      platform: { machine: "desktop" },
+      capabilities: { scheduledTaskThreadModes: true, scheduledTaskNeedsThread: why },
+    },
+  };
+  const offered = () =>
+    Array.from(container.querySelectorAll("button"), ({ textContent }) => textContent).filter(
+      (text) => text?.startsWith("Select") && /thread/iu.test(text),
+    );
+  const others = ["Select One thread, same conversation", "Select One thread, fresh session"];
+  // An older one is still what it is, and says why it can't run.
+  act(() => root.unmount());
+  root = createRoot(container);
+  draw();
+  expect(offered()).toEqual(others);
+  expect(container.textContent).toContain(why);
+  expect(container.textContent).not.toContain("Select a thread");
+
+  // A new one takes another mode, and asks for the thread.
+  act(() => startScheduledTaskEditor({ ...editor, draft: { ...editor.draft, task: null } }));
+  expect(offered()).toEqual(others);
+  expect(container.textContent).toContain(why);
+  expect(container.textContent).toContain("Select a thread");
+  // The chat has its folder and its model.
+  expect(container.textContent).not.toMatch(/worktree|Workspace|Base branch|Model/u);
+  await act(async () => button("Create task").click());
+  expect(mocks.upsert.mock.lastCall?.[0].input).toMatchObject({ threadMode: "continue" });
+});
 describe("scheduled task batched edits", () => {
   it("submits the selected interval when saved before React commits", async () => {
     await act(async () => {

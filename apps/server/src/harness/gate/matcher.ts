@@ -27,6 +27,10 @@ export interface GateHit {
   readonly reads?: true;
   /** Inline code sends something there, which the words of the command do not show. */
   readonly sends?: true;
+  /** The address `git` is given; without one `host` is the short name of a remote. */
+  readonly address?: string;
+  /** `git` takes the remote its settings say, `origin` where they say none. */
+  readonly byDefault?: true;
 }
 
 // `undefined`: local, no hit. `null`: a server that cannot be named. A string: that server.
@@ -514,6 +518,7 @@ function run(
   const proxyCommands: Array<string> = [];
   const again = (text: string) => scan(text, depth + 1, reading, place.ran);
   let reads = false;
+  let remote: Pick<GateHit, "address" | "byDefault"> | undefined;
 
   // `command -v ssh` only looks it up
   if (tool === "command" && /^-[vV]$/.test(args[0] ?? "")) return;
@@ -625,7 +630,9 @@ function run(
   } else if (["forge", "envoy", "dep", "vapor"].includes(tool)) {
     hosts.push(null);
   } else if (tool === "git" && place.strict) {
-    reads = gitReach(args, hosts);
+    const git = gitReach(args, hosts);
+    reads = git.reads;
+    remote = git.remote;
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
@@ -657,7 +664,7 @@ function run(
     codeReach(tool, args, assigned, again, hits, inputs);
   }
 
-  for (const host of hosts) addHit(hits, reads ? { tool, host, reads } : { tool, host });
+  for (const host of hosts) addHit(hits, { tool, host, ...(reads ? { reads } : {}), ...remote });
   // a database variable set for anything but a client: what runs behind it is not read here
   for (const host of byVariable) addHit(hits, { tool: "env", host });
   for (const proxy of proxyCommands) again(proxy);
@@ -665,7 +672,13 @@ function run(
 
 function addHit(hits: Array<GateHit>, hit: GateHit) {
   if (hit.host !== null && isLocal(hit.host)) return;
-  const at = hits.findIndex((known) => known.tool === hit.tool && known.host === hit.host);
+  const at = hits.findIndex(
+    (known) =>
+      known.tool === hit.tool &&
+      known.host === hit.host &&
+      known.address === hit.address &&
+      known.byDefault === hit.byDefault,
+  );
   if (at < 0) hits.push(hit);
   else if (!hit.reads) hits[at] = hit;
 }
@@ -801,9 +814,12 @@ function runsScript(tool: string, program: string): boolean {
 
 /**
  * The servers `git` reaches by itself: push, fetch, pull, clone, ls-remote, and settings that change
- * how it connects. The result says whether it only reads from them.
+ * how it connects. The result says whether it only reads from them, and how the command names them.
  */
-function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boolean {
+function gitReach(
+  args: ReadonlyArray<string>,
+  hosts: Array<string | null>,
+): { readonly reads: boolean; readonly remote?: Pick<GateHit, "address" | "byDefault"> } {
   const connects = (setting: string) => {
     const lower = asciiLower(setting);
     return lower.includes("core.sshcommand") || lower.includes("core.gitproxy");
@@ -837,12 +853,13 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
       break;
     }
   }
-  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand)) return false;
+  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand))
+    return { reads: false };
   const reads = ["fetch", "pull", "ls-remote"].includes(subcommand);
   const rest = args.slice(at);
-  if (rest.some((arg) => ["--all", "--multiple", "--mirror"].includes(arg))) {
+  if (rest.some((arg) => /^--(?:all|multiple|mirror|repo(?:=.*)?)$/s.test(arg))) {
     hosts.push(null);
-    return reads;
+    return { reads };
   }
   let repository: string | undefined;
   for (let i = 0; i < rest.length; i++) {
@@ -853,10 +870,13 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
       break;
     }
   }
+  // an address can carry something along
+  const plain = { reads: reads && !carriesSecret(repository ?? "") };
   if (repository === undefined) {
-    // the default remote of the checkout
     if (subcommand !== "clone") hosts.push("origin");
-  } else if (repository.includes("://")) {
+    return { ...plain, remote: { byDefault: true } };
+  }
+  if (repository.includes("://")) {
     pushReach(hosts, reach(repository));
   } else if (/^[/.~]/.test(repository)) {
     // a local path
@@ -865,9 +885,9 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
     if (!(host !== null && isLocal(host))) hosts.push(host);
   } else {
     hosts.push(plainHost(repository));
+    return plain;
   }
-  // an address can carry something along
-  return reads && !carriesSecret(repository ?? "");
+  return { ...plain, remote: { address: repository } };
 }
 
 /** `docker -H ssh://…`, `--host`, `--context` and `docker context use` name another server. */

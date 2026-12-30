@@ -1,7 +1,8 @@
-// oxlint-disable effecttsgo/node-builtin-import -- path arithmetic on a command's text; only a `..` in it asks the disk where a link leads.
+// oxlint-disable effecttsgo/node-builtin-import -- path arithmetic on a command's text; it asks the disk only where links lead.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { branchChange } from "./branches.ts";
 import { CODE, strings, TAKEN } from "./inlineCode.ts";
 import { isLocal, options, SSH_VALUE_OPTIONS } from "./matcher.ts";
 import {
@@ -257,6 +258,61 @@ function physically(from: string, word: string): string {
   return at;
 }
 
+/** More links than any system follows. */
+const MAX_LINKS = 40;
+
+/** Where the system writes for `path`: every link on the way is followed, also one to what is not there yet. */
+function landing(path: string): string {
+  if (path.length > MAX_VALUE) return path;
+  let at = "/";
+  let follows = 0;
+  const parts = path.split("/").toReversed();
+  for (let part = parts.pop(); part !== undefined; part = parts.pop()) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      at = NodePath.dirname(at);
+      continue;
+    }
+    const next = NodePath.join(at, part);
+    let link: string | undefined;
+    try {
+      link = NodeFS.readlinkSync(next);
+    } catch {
+      // no link, or not there
+    }
+    if (link === undefined || ++follows > MAX_LINKS) {
+      at = next;
+      continue;
+    }
+    if (link.startsWith("/")) at = "/";
+    parts.push(...link.split("/").toReversed());
+  }
+  return at;
+}
+
+/** A repository between `path` and the folder `top`. */
+const inRepository = (path: string, top: string): boolean =>
+  within(path, top) &&
+  (NodeFS.existsSync(NodePath.join(path, ".git")) || inRepository(NodePath.dirname(path), top));
+
+/** What changes when links lead a path of the roots elsewhere. A deleted or moved link is not followed itself. */
+function landed(where: WorkRoots, path: string, itself = false): OutsideChange | undefined {
+  const to = itself
+    ? NodePath.join(landing(NodePath.dirname(path)), NodePath.basename(path))
+    : landing(path);
+  if (to === path) return undefined;
+  const real = { ...where, roots: [...where.roots, ...where.roots.map((root) => landing(root))] };
+  const rules = rulesGit(real, to, !itself);
+  if (rules !== undefined) return rules;
+  if (inside(real, to) || isDevice(to)) return undefined;
+  if (where.linked !== undefined && within(path, where.linked.from)) {
+    const project = landing(where.linked.to);
+    const meant = NodePath.join(project, NodePath.relative(where.linked.from, path));
+    if (to === meant && to !== project && !inRepository(to, project)) return undefined;
+  }
+  return { path: to, deletes: false };
+}
+
 /** The first thing the command plainly changes outside the roots. */
 export function changesOutside(command: string, where: WorkRoots): OutsideChange | undefined {
   const deletes: Deletes = { unknown: false, reads: 0, later: [] };
@@ -285,7 +341,7 @@ export function fileOutside(
     const target = resolved(where.cwd, named);
     const change =
       rulesGit(where, target) ??
-      (inside(where, target) ? undefined : { path: target, deletes: false });
+      (inside(where, target) ? landed(where, target) : { path: target, deletes: false });
     return change && { file: target, change };
   });
 }
@@ -384,7 +440,11 @@ function judge(
     });
   const leaves = (word: string): OutsideChange | undefined =>
     either(word, (path) =>
-      inside(state.where, path) || isDevice(path) ? undefined : { path, deletes: false },
+      isDevice(path)
+        ? undefined
+        : inside(state.where, path)
+          ? landed(state.where, path)
+          : { path, deletes: false },
     );
   const changed = (word: string): OutsideChange | undefined =>
     either(word, (path) => rulesGit(state.where, path)) ?? leaves(word);
@@ -394,7 +454,7 @@ function judge(
       (path) =>
         rulesGit(state.where, path, false) ??
         (deletable(state.where, path)
-          ? undefined
+          ? landed(state.where, path, true)
           : { path, deletes: false, root: inside(state.where, path) }),
     );
   /** `cp -r ../x/.git .` brings the repository's rules along. */
@@ -418,6 +478,13 @@ function judge(
     const found = change(word);
     return found && { ...found, deletes: true };
   };
+  const ofBranch = (command: string, rest: ReadonlyArray<string>, folder: string | undefined) =>
+    branchChange(
+      command,
+      rest.map((word) => plain(filledIn(word, state))),
+      folder,
+      state.where,
+    );
   const wiped = deleted(moved);
   /** What is in the folder goes, not the folder. */
   const emptied = deleted(changed);
@@ -527,7 +594,10 @@ function judge(
   }
   if (tool === "for") {
     const list = args.slice(2);
-    const left = list.find((word) => moved(word) !== undefined);
+    // one of them stands for all: the one that matters
+    const left =
+      list.find((word) => moved(word) !== undefined) ??
+      list.find((word) => ofBranch("update-ref", [word], state.cwd) !== undefined);
     const values = (left === undefined ? list : [left]).map(valued);
     state.vars.set(args[0] ?? "", values.includes(undefined) ? undefined : values[0]);
     return undefined;
@@ -667,17 +737,20 @@ function judge(
     const held = ["GIT_DIR", "GIT_WORK_TREE"].flatMap((name) => lookup(name, state) ?? []);
     /** Reads on its own, whatever folder git already stands in. */
     const apart = (word: string) => /^[/~$\u0000]/.test(filledIn(word, state));
-    return gitChanges(args, [...named, ...held], apart, leaves, deleted(leaves));
+    const { command, rest, places } = gitPlaces(args, [...named, ...held], apart);
+    return (
+      gitChanges(command, rest, places, leaves, deleted(leaves)) ??
+      ofBranch(command, rest, at(places[0]!))
+    );
   }
   return undefined;
 }
 
-function gitChanges(
+/** What git is told to do, and the folders it is told to do it in; the first is where it stands. */
+function gitPlaces(
   args: ReadonlyArray<string>,
   told: ReadonlyArray<string>,
   apart: (word: string) => boolean,
-  changed: (word: string) => OutsideChange | undefined,
-  emptied: (word: string) => OutsideChange | undefined,
 ) {
   let folder = ".";
   let last = ".";
@@ -696,9 +769,19 @@ function gitChanges(
   }
   const [command = "", ...rest] = args.slice(at);
   const named = rest.filter((arg) => !arg.startsWith("-"));
-  const places = [folder, last, ...others.map(from)];
-  if (command === "init") return changed(from(named[0] ?? "."));
-  if (command === "clone") return changed(from(named[1] ?? "."));
+  if (command === "init") return { command, rest, places: [from(named[0] ?? ".")] };
+  if (command === "clone") return { command, rest, places: [from(named[1] ?? ".")] };
+  return { command, rest, places: [folder, last, ...others.map(from)] };
+}
+
+function gitChanges(
+  command: string,
+  rest: ReadonlyArray<string>,
+  places: ReadonlyArray<string>,
+  changed: (word: string) => OutsideChange | undefined,
+  emptied: (word: string) => OutsideChange | undefined,
+) {
+  if (command === "init" || command === "clone") return first(places, changed);
   if (command === "clean" && !rest.some((arg) => /^(-[a-z]*n[a-z]*|--dry-run)$/.test(arg)))
     return first(places, emptied);
   const changes =
@@ -733,9 +816,11 @@ function codeChanges(
       const path = resolved(state.cwd ?? "/", named);
       const rules = rulesGit(state.where, path, !deletes);
       if (rules !== undefined) return rules;
-      return isDevice(path) || (deletes ? deletable : inside)(state.where, path)
-        ? undefined
-        : { path, deletes, root: inside(state.where, path) };
+      if (isDevice(path)) return undefined;
+      if (!(deletes ? deletable : inside)(state.where, path))
+        return { path, deletes, root: inside(state.where, path) };
+      const change = landed(state.where, path, deletes);
+      return change && { ...change, deletes };
     });
   };
   const { text, values } = strings(code);

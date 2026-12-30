@@ -1,3 +1,4 @@
+import { keepInSight } from "../keepInSight";
 import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
@@ -13,8 +14,6 @@ export function useStepStateLabel(state: TestingStepState): string {
     feedback: gt`Feedback`,
   }[state];
 }
-
-const keepInSight = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
 
 export function StepRow({
   step,

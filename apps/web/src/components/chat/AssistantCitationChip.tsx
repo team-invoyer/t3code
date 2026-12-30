@@ -1,5 +1,7 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AssistantCitation, ResponseContextRecord } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import type { ResponseContextRecord } from "@t3tools/contracts/composerContext";
 import {
   assistantCitationLabel,
   serializeAssistantCitation,
@@ -84,7 +86,7 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
   return new DOMRect(left, rect.top, right - left, rect.height);
 }
 
-const flat = (text: string) => text.replace(/\s+/g, " ");
+const flat = (text: string) => ownerText(text).replace(/\s+/g, " ");
 
 export const citationCardClassName =
   "block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50";
@@ -171,7 +173,7 @@ export function AssistantCitationEmbed({
       citation={citation}
       copyMarkdown={serializeAssistantCitation(citation)}
       cardCopyMarkdown={serializeAssistantCitation(quoted)}
-      label={gt`Go to quoted response: ${{ label: assistantCitationLabel(quoted) }}`}
+      label={gt`Go to quoted response: ${{ label: ownerText(assistantCitationLabel(quoted)) }}`}
       comment={comment}
       leading={leading}
       trailing={trailing}
@@ -209,7 +211,7 @@ export function ResponseReplyCard({
     <ResponseCard
       citation={record.citation}
       copyMarkdown={copyMarkdown}
-      label={gt`Go to the response this replies to: ${{ label: record.label }}`}
+      label={gt`Go to the response this replies to: ${{ label: ownerText(record.label) }}`}
       title={record.subagents?.map((subagent) => subagent.title).join(", ")}
       preview={flat(record.citation.text)}
       leading={leading}
@@ -306,11 +308,15 @@ export function AssistantCitationChip({
   }, [citation, commentOpen, sourceAnchor, unavailableSourceAnchor, view]);
   const popupAnchor = activeSourceAnchor
     ? {
-        contextElement: activeSourceAnchor.source,
+        // Cite can sit in the margin outside the clipped text column. Use the column itself
+        // so only its ancestors clip the click point and timeline scrolls still move the popup.
+        contextElement: activeSourceAnchor.clickedAt
+          ? (activeSourceAnchor.source.closest("[data-timeline-root]") ?? activeSourceAnchor.source)
+          : activeSourceAnchor.source,
         getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
-  const label = assistantCitationLabel(citation);
+  const label = ownerText(assistantCitationLabel(citation));
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}

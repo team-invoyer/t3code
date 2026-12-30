@@ -1,17 +1,17 @@
-import { groupBy } from "effect/Array";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import type {
-  ModelSelection,
-  NodeId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Subagent,
-  OrchestrationV2SubagentWorkflow,
-  OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@t3tools/contracts";
+import type { NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts/orchestrationV2";
 import { graphemeCutIndex } from "@t3tools/shared/String";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -225,7 +225,7 @@ function workflowMembersToRuntime(
       ...coordinator,
       id: `${coordinator.id}:agent:${agent.index}`,
       kind: "workflow_agent" as const,
-      title: agent.label,
+      title: ownerText(agent.label),
       model: agent.model ?? null,
       effort: agent.effort ?? null,
       ...(agent.speed === undefined ? {} : { speed: agent.speed }),
@@ -238,7 +238,7 @@ function workflowMembersToRuntime(
       parentAgentId: coordinator.id,
       agentIndex: agent.index,
       phaseIndex: agent.phaseIndex ?? null,
-      phaseTitle: agent.phaseTitle ?? null,
+      phaseTitle: agent.phaseTitle == null ? null : ownerText(agent.phaseTitle),
       attempt: agent.attempt ?? null,
       ...(agent.cached === true ? { cached: true } : {}),
       phases: [],
@@ -303,14 +303,14 @@ export function projectedSubagentsToRuntime(
     const coordinator = {
       id: subagent.id,
       kind: workflow === undefined ? "subagent" : "workflow",
-      title: subagent.title ?? promptTitle(subagent.prompt),
+      title: ownerText(subagent.title ?? promptTitle(subagent.prompt)),
       role: null,
       model: subagent.model,
       effort: null,
       status: subagent.status,
       activationCount: 1,
       usage: workflow === undefined ? null : workflowUsage(workflow),
-      progress: subagent.progress ?? null,
+      progress: subagent.progress === undefined ? null : ownerText(subagent.progress),
       lastToolName: null,
       result: subagent.result,
       error: subagent.status === "failed" ? (subagent.result ?? null) : null,
@@ -343,7 +343,7 @@ export function deriveWorkflowGroups(
   const workflows = agents
     .filter((agent) => agent.kind === "workflow")
     .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt) || a.id.localeCompare(b.id));
-  const members = groupBy(
+  const members = Arr.groupBy(
     agents.filter((agent) => agent.kind !== "workflow" && agent.parentAgentId !== null),
     (agent) => agent.parentAgentId!,
   );
@@ -363,7 +363,7 @@ export function deriveWorkflowGroups(
           resolve(msg`Phase ${{ number: member.phaseIndex + 1 }}`),
       );
     }
-    for (const phase of workflow.phases) phaseTitles.set(phase.index, phase.title);
+    for (const phase of workflow.phases) phaseTitles.set(phase.index, ownerText(phase.title));
     const knownPhases = Array.from(phaseTitles.entries())
       .map(([index, title]) => ({ index, title }))
       .sort((a, b) => a.index - b.index);

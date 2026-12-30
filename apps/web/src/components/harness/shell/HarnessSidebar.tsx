@@ -1,9 +1,16 @@
+import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
+import { testRow } from "@t3tools/client-runtime/harness/test-card";
+import type {
+  SidebarCoordinator,
+  SidebarSession,
+} from "@t3tools/client-runtime/harness/ticket-groups";
 import { Link, useLocation } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
+import { ScrollArea } from "~/components/ui/scroll-area";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -13,7 +20,9 @@ import {
   sessionStatusTone,
   useSessionStatusLabels,
 } from "../sessions/SessionsView";
-import { stepCopy } from "../steps/stepCopy";
+import { useTestOfTicket } from "../tests/testsData";
+import { keepInSight, stayInSight } from "../keepInSight";
+import { useMoreBelow } from "../useMoreBelow";
 import { harnessNavIcons } from "./HarnessNavIcons";
 import {
   HARNESS_FOOTER_NAV,
@@ -25,7 +34,6 @@ import {
   type HarnessDotKey,
   type HarnessNavItem,
 } from "./harnessNav";
-import type { SidebarCoordinator, SidebarSession } from "./sidebarSessions";
 
 export type HarnessTone = "success" | "warning" | "destructive";
 
@@ -49,7 +57,7 @@ export interface HarnessSidebarProps {
   readonly status?: HarnessSidebarStatus;
   /** Open coordinators with their sub-sessions; the section is left out when there are none. */
   readonly sessions?: ReadonlyArray<SidebarCoordinator>;
-  /** Second brand line, e.g. "karolis · MacBook Pro". */
+  /** Second brand line, e.g. "alex · Mac A". */
   readonly hostLabel?: string;
   readonly userName?: string;
   /** Room for the macOS window controls above the brand. */
@@ -128,6 +136,7 @@ function NavRow({
   const ariaCurrent = active ? ("page" as const) : undefined;
   return (
     <Link
+      ref={active ? stayInSight : undefined}
       to={item.target.to}
       activeOptions={{ exact: true }}
       aria-current={ariaCurrent}
@@ -183,20 +192,45 @@ function SessionRow({
   readonly hiddenWaiting?: number;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const state = useSessionStatusLabels()[session.state];
   const { chat, waiting } = session;
-  const copy = chat === null || chat.asideUntil !== null ? null : stepCopy(chat.step, gt);
-  const working = chat !== null && ["working", "held", "units"].includes(chat.step.kind);
+  const copy = chat === null || chat.asideUntil !== null ? null : stepCopy(chat.step, m);
+  const step = chat?.step;
+  const broken = step !== undefined && isLiveBroken(step);
+  /** What it rests for: another computer, checks that run, or the owner's own "not live yet". */
+  const isAway =
+    step?.kind === "none" &&
+    (step.waitsFor !== undefined ||
+      step.waitsForChecks !== undefined ||
+      step.parked === true ||
+      step.commandsWait === true);
+  const working =
+    step !== undefined && (["working", "held", "units"].includes(step.kind) || isAway);
+  const at = useTestOfTicket(session.threadRef.environmentId, working ? ticketCode : null);
+  const test = at === null ? null : testRow(at.test, m);
+  const { environmentId, threadId } = session.threadRef;
+  const isOpen = useLocation({
+    select: ({ pathname }) => pathname === `/${environmentId}/${threadId}`,
+  });
   // A sub-session's name is all that tells it apart, so only its own wait replaces it.
-  const text = copy !== null && (waiting || (working && !nested)) ? copy.short : session.title;
+  const text = broken
+    ? gt`Live check failed`
+    : copy !== null && (waiting || (working && !nested))
+      ? // "Fixing, try 1 of 3" says more than that the chat works.
+        test?.group === "tested" && !isAway
+        ? test.state.text
+        : copy.short
+      : session.title;
   const name = [
     [ticketCode, session.title].filter(Boolean).join(" "),
-    copy === null || chat?.step.kind === "none" ? state : copy.title,
+    copy === null || (step?.kind === "none" && !isAway && !broken) ? state : copy.title,
     ...(waiting ? [gt`waits on you`] : []),
     ...(hiddenWaiting > 0 ? [gt`${{ count: hiddenWaiting }} waiting on you in sub-sessions`] : []),
   ].join(" · ");
   return (
     <Link
+      ref={isOpen ? keepInSight : undefined}
       to="/$environmentId/$threadId"
       params={buildThreadRouteParams(session.threadRef)}
       aria-label={name}
@@ -210,12 +244,14 @@ function SessionRow({
         <span
           className={cn(
             "size-2 rounded-sm",
-            waiting
-              ? "bg-warning"
-              : // On hold it goes on by itself: nothing failed.
-                SESSION_TONE_DOT[
-                  chat?.step.kind === "held" ? "muted" : sessionStatusTone(session.state)
-                ],
+            broken
+              ? "bg-destructive"
+              : waiting
+                ? "bg-warning"
+                : // On hold it goes on by itself: nothing failed.
+                  SESSION_TONE_DOT[
+                    chat?.step.kind === "held" ? "muted" : sessionStatusTone(session.state)
+                  ],
           )}
         />
       </span>
@@ -227,7 +263,11 @@ function SessionRow({
       <span
         className={cn(
           "min-w-0 grow truncate text-xs",
-          waiting ? "font-medium text-label-primary" : "text-label-secondary",
+          broken
+            ? "font-medium text-destructive"
+            : waiting
+              ? "font-medium text-label-primary"
+              : "text-label-secondary",
         )}
       >
         {text}
@@ -237,18 +277,35 @@ function SessionRow({
   );
 }
 
+/** Whether a sub-session is over or at rest: nothing of it waits, works or went wrong. */
+const isAtRest = ({ state, waiting }: SidebarSession) => !waiting && state === "ready";
+
+/** All sub-sessions or none, as the owner chose; until then the open one and those not at rest. */
+const shownChildren = (
+  { children }: SidebarCoordinator,
+  choice: boolean | undefined,
+  openId: string | undefined,
+) =>
+  choice === undefined
+    ? children.filter((child) => !isAtRest(child) || child.threadRef.threadId === openId)
+    : choice
+      ? children
+      : [];
+
 function CoordinatorRows({
   coordinator,
-  open,
+  shown,
   onToggle,
 }: {
   readonly coordinator: SidebarCoordinator;
-  readonly open: boolean;
-  readonly onToggle: () => void;
+  readonly shown: ReadonlyArray<SidebarSession>;
+  /** Shows all sub-sessions, or none of them. */
+  readonly onToggle: (all: boolean) => void;
 }) {
   const gt = useGT();
   const { children, ticketCode } = coordinator;
-  const hiddenWaiting = open ? 0 : children.filter((child) => child.waiting).length;
+  const all = shown.length === children.length;
+  const hiddenWaiting = children.filter((child) => child.waiting && !shown.includes(child)).length;
   const name = ticketCode ?? coordinator.title;
   return (
     <li className="flex flex-col">
@@ -258,17 +315,17 @@ function CoordinatorRows({
           <Button
             size="icon-tiny"
             variant="ghost"
-            aria-expanded={open}
+            aria-expanded={all}
             aria-label={gt`Sub-sessions of ${{ name }}`}
-            onClick={onToggle}
+            onClick={() => onToggle(!all)}
           >
-            <ChevronRightIcon className={cn(open && "rotate-90")} />
+            <ChevronRightIcon className={cn(all && "rotate-90")} />
           </Button>
         ) : null}
       </div>
-      {open && children.length > 0 ? (
+      {shown.length > 0 ? (
         <ul className="flex flex-col">
-          {children.map((child) => (
+          {shown.map((child) => (
             <li key={child.threadRef.threadId} className="flex">
               <SessionRow session={child} nested />
             </li>
@@ -288,12 +345,19 @@ const keyOfCoordinator = ({ ticketCode, threadRef }: SidebarCoordinator) =>
 
 function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCoordinator> }) {
   const gt = useGT();
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const { more, watch, goOn } = useMoreBelow();
+  const openId = useLocation({ select: ({ pathname }) => pathname.split("/")[2] });
   if (sessions.length === 0) return null;
-  const rows = sessions.reduce(
-    (sum, coordinator) =>
-      sum + 1 + (folded.has(keyOfCoordinator(coordinator)) ? 0 : coordinator.children.length),
-    0,
+  const groups = sessions.map((coordinator) => {
+    const key = keyOfCoordinator(coordinator);
+    return { key, coordinator, shown: shownChildren(coordinator, choices.get(key), openId) };
+  });
+  const rows = groups.flatMap(({ coordinator, shown }) => [coordinator, ...shown]);
+  // Who waits stands first, so down to the last of them the list never scrolls.
+  const kept = Math.max(
+    Math.min(rows.length, SESSION_ROWS_KEPT),
+    rows.findLastIndex((session) => session.waiting) + 1,
   );
   const label = gt`Open sessions`;
   const waiting = sessions.reduce(
@@ -313,28 +377,30 @@ function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCo
         )}
       </p>
       <ul
+        ref={watch}
         className="flex flex-col overflow-y-auto"
-        style={{ minHeight: `${Math.min(rows, SESSION_ROWS_KEPT) * ROW_REM}rem` }}
+        style={{ minHeight: `${kept * ROW_REM}rem` }}
         data-harness-sidebar-sessions=""
       >
-        {sessions.map((coordinator) => {
-          const key = keyOfCoordinator(coordinator);
-          return (
-            <CoordinatorRows
-              key={key}
-              coordinator={coordinator}
-              open={!folded.has(key)}
-              onToggle={() =>
-                setFolded((current) => {
-                  const next = new Set(current);
-                  if (!next.delete(key)) next.add(key);
-                  return next;
-                })
-              }
-            />
-          );
-        })}
+        {groups.map(({ key, coordinator, shown }) => (
+          <CoordinatorRows
+            key={key}
+            coordinator={coordinator}
+            shown={shown}
+            onToggle={(all) => setChoices((current) => new Map(current).set(key, all))}
+          />
+        ))}
       </ul>
+      {more ? (
+        <button
+          type="button"
+          className="flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-harness-row ps-8 pe-2 text-2xs text-label-secondary outline-none hover:text-label-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={goOn}
+        >
+          <T>More below</T>
+          <ChevronDownIcon aria-hidden className="size-3" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -435,7 +501,7 @@ export function HarnessSidebar({
       <div className={cn("h-2.5 shrink-0", isElectron && "drag-region")} />
       <nav
         aria-label={gt`Resolver`}
-        className="ms-2.5 mb-2.5 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto rounded-harness-panel border border-card bg-muted px-2 pt-3 pb-2 text-xs text-label-primary antialiased"
+        className="ms-2.5 mb-2.5 flex min-h-0 flex-1 flex-col gap-1 rounded-harness-panel border border-card bg-muted px-2 pt-3 pb-2 text-xs text-label-primary antialiased"
         data-harness-sidebar=""
       >
         <div
@@ -449,23 +515,26 @@ export function HarnessSidebar({
           <p className="text-harness-nav font-semibold">Resolver</p>
           {hostLabel ? <p className="truncate text-2xs text-label-secondary">{hostLabel}</p> : null}
         </div>
-        <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
-        <SessionGroup sessions={sessions} />
-        <NavGroup
-          label={gt`Parts`}
-          items={HARNESS_PARTS_NAV}
-          activeId={activeId}
-          badges={badges}
-          dots={dots}
-        />
-        <NavGroup
-          label={gt`Tools`}
-          items={HARNESS_TOOLS_NAV}
-          activeId={activeId}
-          badges={badges}
-          dots={dots}
-        />
-        <div className="min-h-4 grow" />
+        <ScrollArea className="-mx-2 h-auto w-auto flex-1" scrollFade focusRing={false}>
+          <div className="flex h-full flex-col gap-1 px-2">
+            <NavGroup items={HARNESS_MAIN_NAV} activeId={activeId} badges={badges} dots={dots} />
+            <SessionGroup sessions={sessions} />
+            <NavGroup
+              label={gt`Parts`}
+              items={HARNESS_PARTS_NAV}
+              activeId={activeId}
+              badges={badges}
+              dots={dots}
+            />
+            <NavGroup
+              label={gt`Tools`}
+              items={HARNESS_TOOLS_NAV}
+              activeId={activeId}
+              badges={badges}
+              dots={dots}
+            />
+          </div>
+        </ScrollArea>
         {status ? <StatusCard status={status} /> : null}
         <NavGroup items={HARNESS_FOOTER_NAV} activeId={activeId} badges={badges} dots={dots} />
         {userName ? (

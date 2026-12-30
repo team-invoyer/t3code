@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/tickets";
 
 import type { BaseHold } from "../tickets/pullRequestBase.ts";
+import type { OwnersWord } from "../tests/testQuestions.ts";
 import type { CutReason } from "../units/CutRuns.ts";
 
 type StepOf<K extends HarnessNextStep["kind"]> = Extract<HarnessNextStep, { readonly kind: K }>;
@@ -24,6 +25,8 @@ export interface ChatFacts {
   readonly request: Omit<StepOf<"request">, "kind"> | null;
   /** Its cut-off turn does not go on by itself: what the owner can do about it. */
   readonly stuck: string | null;
+  /** What it asks for the sub-session that has waited longest. */
+  readonly carried: StepOf<"request"> | StepOf<"stuck"> | null;
   readonly held: CutReason | null;
   readonly running: boolean;
   readonly plan: { readonly items: ReadonlyArray<CcdPlanItem>; readonly at: number } | null;
@@ -63,6 +66,23 @@ export interface ChatFacts {
         | "deletions"
       >)
     | null;
+  /** The other computer that does the ticket's live step, while that waits or runs. */
+  readonly live: NonNullable<StepOf<"none">["waitsFor"]> | null;
+  /**
+   * The ticket's newest test. With one, the ticket is merged by its question alone.
+   */
+  readonly test: {
+    /** What the owner last said about it. */
+    readonly word: OwnersWord | null;
+    /** The check of the live version failed, and with what words. */
+    readonly liveBad: { readonly note: string | null } | null;
+    /** Why their OK put nothing live, and what the chat does about it. */
+    readonly notLive: string | null;
+    /** It is merged, and its commands on the live system were taken back. */
+    readonly commandsWait: boolean;
+  } | null;
+  /** The pull request whose checks the owner's answer waits for. */
+  readonly heldChecks: number | null;
   /** Its last turn ended with an error. */
   readonly failed: boolean;
   /** Why it failed for good, when Resolver told the owner. */
@@ -71,9 +91,13 @@ export interface ChatFacts {
   readonly unit: { readonly reportsTo: string | null } | null;
 }
 
+/** Whether the wrap-up checked off what the plan had left. */
+export const closesPlan = (plan: { readonly at: number }, wrapUp: ChatFacts["wrapUp"]): boolean =>
+  wrapUp !== null && wrapUp.finished && wrapUp.at > plan.at;
+
 /** The pinned plan's step, as the chat's task list shows it. */
 function planStep({ plan, wrapUp }: ChatFacts): StepOf<"working">["plan"] {
-  if (plan === null || (wrapUp !== null && wrapUp.finished && wrapUp.at > plan.at)) return null;
+  if (plan === null || closesPlan(plan, wrapUp)) return null;
   const active = plan.items.findIndex((item) => item.status === "in_progress");
   const at = active >= 0 ? active : plan.items.findIndex((item) => item.status === "pending");
   return at < 0 ? null : { step: at + 1, of: plan.items.length, name: plan.items[at]!.content };
@@ -84,6 +108,7 @@ const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/su.exec(text)?.[0] ??
 /** The pull request's own step: merging it, or why it can't be merged yet. */
 function mergeStep({
   pullRequest,
+  test,
   ticket,
 }: ChatFacts): StepOf<"merge"> | StepOf<"mergeBlocked"> | null {
   if (pullRequest === null || ticket?.stage === undefined || !mergeStage(ticket.stage)) return null;
@@ -99,6 +124,7 @@ function mergeStep({
   if (reason !== null) {
     return { kind: "mergeBlocked", pullRequest: pullRequest.number, reason, on: null };
   }
+  if (test !== null || pullRequest.checksState === "pending") return null;
   const { additions, deletions } = pullRequest;
   return {
     kind: "merge",
@@ -109,19 +135,67 @@ function mergeStep({
   };
 }
 
-/** The one rule for what comes next in a chat; the first situation that applies wins. */
+/** Whether its open pull request could be merged but for checks that still run. */
+const runsChecks = ({ pullRequest, ticket }: ChatFacts) =>
+  pullRequest?.state === "open" &&
+  !pullRequest.isDraft &&
+  pullRequest.checksState === "pending" &&
+  ticket?.stage !== undefined &&
+  mergeStage(ticket.stage);
+
+const NOT_SHIPPED = "It is merged.";
+
+/** What the test adds to a step that is taken from the ticket's stage. */
+function standingOf(
+  { failed, pullRequest, test, ticket }: ChatFacts,
+  notLive: string | null,
+): Pick<StepOf<"stage">, "merged" | "test" | "why"> {
+  if (test === null) return {};
+  if (test.liveBad !== null) {
+    const { note } = test.liveBad;
+    return { test: "liveBad", ...(note === null ? {} : { why: note }) };
+  }
+  if (test.word === "notRight") return { test: "notRight" };
+  const isAccepted = test.word === "goesLive" || test.word === "works";
+  if (isAccepted && pullRequest?.state === "merged" && mergeStage(ticket?.stage ?? 0)) {
+    // Why it failed says more.
+    return { merged: true, ...(failed ? {} : { why: NOT_SHIPPED }) };
+  }
+  return notLive === null ? {} : { why: notLive };
+}
+
+/** The live version of the ticket this chat carries is broken, until it is verified. */
+const brokenOf = ({ test, ticket, unit }: ChatFacts) =>
+  unit === null && ticket?.carried === true && ticket.stage !== TICKET_STAGE_VERIFIED_LIVE
+    ? (test?.liveBad ?? null)
+    : null;
+
 export function nextStepOf(facts: ChatFacts): HarnessNextStep {
+  const step = decide(facts);
+  const broken = brokenOf(facts);
+  return broken === null ? step : { ...step, liveBroken: { why: broken.note } };
+}
+
+/** The one rule for what comes next in a chat; the first situation that applies wins. */
+function decide(facts: ChatFacts): HarnessNextStep {
   const { request, held, units, wrapUp, ownerActedAt, ticket, unit } = facts;
   if (request !== null) return { kind: "request", ...request };
   if (facts.stuck !== null) return { kind: "stuck", reason: facts.stuck };
-  if (held !== null) return { kind: "held", reason: held };
-  if (facts.running) return { kind: "working", plan: planStep(facts) };
-  if (units.length > 0) return { kind: "units", titles: units };
+  if (facts.carried !== null) return facts.carried;
   const resting = {
     kind: "none",
     recap: wrapUp === null ? null : firstSentence(wrapUp.recap),
     reportsTo: unit?.reportsTo ?? null,
   } as const;
+  if (facts.heldChecks !== null) return { ...resting, waitsForChecks: facts.heldChecks };
+  if (held !== null) return { kind: "held", reason: held };
+  // Somebody merged it on its host after all.
+  const notLive = facts.pullRequest?.state === "merged" ? null : (facts.test?.notLive ?? null);
+  if (facts.running) {
+    const plan = planStep(facts);
+    return { kind: "working", plan, ...(notLive === null ? {} : { why: notLive }) };
+  }
+  if (units.length > 0) return { kind: "units", titles: units };
   // Its report goes to the coordinator, whose own chat asks the owner.
   if (unit !== null) return resting;
   const merge = mergeStep(facts);
@@ -136,7 +210,21 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
     };
   }
   if (ticket === null) return resting;
-  if (merge !== null) return merge;
+  const isStuck = facts.failed || ticket.stage === TICKET_STAGE_BLOCKED;
+  // They said so themselves, so it is not among what waits on them.
+  if (facts.test?.word === "parked" && !isStuck) {
+    if (!ticket.carried) return resting;
+    return { ...resting, ...(facts.test.commandsWait ? { commandsWait: true } : { parked: true }) };
+  }
+  // That computer merges it too, and its result comes into the ticket's chat.
+  if (facts.live !== null && !isStuck && merge?.kind !== "mergeBlocked") {
+    return ticket.carried ? { ...resting, waitsFor: facts.live } : resting;
+  }
+  // What its host says of the pull request is the chat's to repair then, and it knows.
+  if (merge !== null && notLive === null) return merge;
+  if (facts.test === null && runsChecks(facts)) {
+    return { ...resting, waitsForChecks: facts.pullRequest!.number };
+  }
   // Whether an open pull request can be merged depends on the stage too.
   if (ticket.stage === undefined && (ticket.carried || facts.pullRequest?.state === "open")) {
     return { kind: "unread", ticket: ticket.code, failed: ticket.failed };
@@ -152,5 +240,6 @@ export function nextStepOf(facts: ChatFacts): HarnessNextStep {
     stageLabel: ticket.stageLabel ?? null,
     failed: facts.failed,
     note: facts.note,
+    ...standingOf(facts, notLive),
   };
 }

@@ -1,0 +1,54 @@
+import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HarnessTestRecord, HarnessTestsError } from "@t3tools/contracts/harnessTests";
+import * as Effect from "effect/Effect";
+
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { BaseChanges } from "../tickets/BaseChanges.ts";
+import { saidNoHole } from "./testQuestions.ts";
+
+export const OPEN = "A serious finding is open.";
+const NOT_FINISHED = "The security review is not finished.";
+const OF_ANOTHER = "The security review looked at another commit than the tested one.";
+const ANOTHER_BASE =
+  "The security review compared it with something else than what it goes into now.";
+
+const unexpected = Effect.mapError(
+  (error: { readonly message: string }) =>
+    new HarnessTestsError({ reason: "unexpected", detail: error.message }),
+);
+
+/**
+ * Why the security review keeps this content from going live; null when nothing is open. The gate's
+ * own mark of exactly this content says it, and the owner themself that a finding which was put
+ * aside is none.
+ */
+export const contentHold = Effect.fn("HarnessTests.contentHold")(function* (
+  ticket: string,
+  content: { readonly projectId: ProjectId; readonly tree: string; readonly commit: string },
+  /** Whether what it goes into is still what `seen` was, once that was read for the merge. */
+  isSameSince?: (seen: string) => Effect.Effect<boolean>,
+) {
+  const mark = yield* (yield* BaseChanges).review(content);
+  if (mark === null || mark.state === "notRun") return NOT_FINISHED;
+  if (mark.state === "open") return OPEN;
+  if (isSameSince !== undefined && !(yield* isSameSince(mark.base))) return ANOTHER_BASE;
+  return (yield* saidNoHole(ticket, mark).pipe(unexpected)) ? null : OPEN;
+});
+
+/** The same for a test. An agent writes its record, so that alone never lets it through. */
+export const securityHold = Effect.fn("HarnessTests.securityHold")(function* (
+  ticket: string,
+  /** The chat that asked. */
+  threadId: string,
+  { security, tree, commit }: Pick<HarnessTestRecord, "security" | "tree" | "commit">,
+) {
+  if (security?.state === "open") return OPEN;
+  if (security?.state !== "clear" || tree === null || commit === null) return NOT_FINISHED;
+  if (security.commit !== undefined && security.commit !== commit) return OF_ANOTHER;
+  const shell = yield* (yield* ThreadManagementService)
+    .getThreadShell(ThreadId.make(threadId))
+    .pipe(unexpected);
+  return shell === null
+    ? NOT_FINISHED
+    : yield* contentHold(ticket, { projectId: shell.projectId, tree, commit });
+});

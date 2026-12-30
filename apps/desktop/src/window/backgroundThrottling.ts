@@ -8,12 +8,17 @@ const holds = new WeakMap<Electron.WebContents, Set<string>>();
  */
 export function holdBackgroundThrottlingOff(
   contents: Electron.WebContents,
-  reason: "frame-capture" | "thread-popouts",
+  reason: "frame-capture" | "thread-popouts" | "runs-when-closed",
   held: boolean,
 ): void {
   const reasons = holds.get(contents) ?? new Set<string>();
   holds.set(contents, reasons);
   if (held) reasons.add(reason);
   else reasons.delete(reason);
-  contents.setBackgroundThrottling(reasons.size === 0);
+  restoreBackgroundThrottling(contents);
+}
+
+/** Throttles a page again, unless something still needs it running. */
+export function restoreBackgroundThrottling(contents: Electron.WebContents): void {
+  contents.setBackgroundThrottling((holds.get(contents)?.size ?? 0) === 0);
 }

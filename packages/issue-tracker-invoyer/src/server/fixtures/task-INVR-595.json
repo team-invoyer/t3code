@@ -4,7 +4,7 @@
     "gameplan": null,
     "id": 7207,
     "uuid": "01a28a8d-b395-73e3-90e3-3c2555de9619",
-    "ticket_id": "INVR-595",
+    "ticket_id": "JKLM-595",
     "subtask_number": null,
     "parent": null,
     "title": "Resolver on T3 engine: full port",
@@ -32,7 +32,7 @@
     "project": {
       "id": 15,
       "name": " invoyer admin",
-      "prefix": "INVR",
+      "prefix": "JKLM",
       "repositories": [
         {
           "full_name": "team-invoyer/cloud",

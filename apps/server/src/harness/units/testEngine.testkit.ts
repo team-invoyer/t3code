@@ -25,6 +25,7 @@ import {
   HarnessEngine,
   HarnessEngineError,
   type InjectedKind,
+  type LiveStepChat,
   type QueuedUnit,
   type WaitingItem,
 } from "./HarnessEngine.ts";
@@ -128,12 +129,20 @@ const recordingCuts = () => {
   };
 };
 
+/** The owner reads the app's notes in the chat too: nothing in them is only for an agent. */
+const ownerMayRead = (text: string) => {
+  if (/smok|\.(?:py|sh)\b|\.claude\b/iu.test(text)) throw new Error(`Not for the owner: ${text}`);
+};
+
 /** A HarnessEngine that records what the supervisor asked of it. Test-only. */
 export const recordingEngine = (
   options: { readonly failLaunchOf?: string; readonly failNotifies?: number } = {},
 ) => {
   let notifyFailures = options.failNotifies ?? 0;
   const sent: Array<{ threadId: string; text: string; kind: InjectedKind }> = [];
+  const saidOnce = new Set<string>();
+  /** Whether the chats have yet to read what was sent. */
+  const unread = { notes: false };
   const launched: Array<QueuedUnit> = [];
   const notified: Array<WaitingItem> = [];
   const withdrawn: Array<string> = [];
@@ -149,12 +158,28 @@ export const recordingEngine = (
   /** What closing a session answers, one after the other; then it always ends. */
   const closing: Array<boolean> = [];
   const sessions: Array<{ code: string; title: string; folder: string; unattended: boolean }> = [];
+  const liveSteps: Array<LiveStepChat> = [];
   const cuts = recordingCuts();
   const engine = HarnessEngine.of({
     sendMessage: (input) =>
       Effect.sync(() => {
-        sent.push({ ...input });
+        ownerMayRead(input.text);
+        const { once, ...note } = input;
+        if (once !== undefined && saidOnce.has(once)) return false;
+        if (once !== undefined) saidOnce.add(once);
+        sent.push(note);
         log.push(`send ${input.kind}`);
+        return true;
+      }),
+    replaceNote: ({ threadId, begins, text }) =>
+      Effect.sync(() => {
+        ownerMayRead(text);
+        const note = sent.findLast(
+          (entry) => entry.threadId === threadId && entry.text.startsWith(begins),
+        );
+        if (!unread.notes || note === undefined) return false;
+        note.text = text;
+        return true;
       }),
     reopenSession: (threadId) =>
       Effect.sync(() => {
@@ -170,6 +195,7 @@ export const recordingEngine = (
         rolled.push(input);
         return `${input.fromThreadId}-next`;
       }),
+    whyNoStart: () => Effect.succeed(null),
     stopThread: (threadId) =>
       Effect.sync(() => {
         stopped.push(threadId);
@@ -185,6 +211,7 @@ export const recordingEngine = (
         sessions.push(input);
         return `session-${input.code}`;
       }),
+    startLiveStep: (input) => Effect.sync(() => void liveSteps.push(input)),
     ticketCoordinators: () => Effect.succeed([]),
     continueTicketSession: (input) =>
       Effect.sync(() => {
@@ -209,12 +236,13 @@ export const recordingEngine = (
     ticketFolder: () => Effect.succeed(null),
     projectFolder: (id) =>
       Effect.sync(() => {
-        return id === 10 ? "/work/brc" : null;
+        return id === 10 ? "/work/def" : null;
       }),
     ...cuts.engine,
   });
   return {
     sent,
+    unread,
     launched,
     notified,
     withdrawn,
@@ -225,6 +253,7 @@ export const recordingEngine = (
     reopened,
     closed,
     closing,
+    liveSteps,
     sessions,
     cuts,
     engine,

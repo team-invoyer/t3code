@@ -1,3 +1,4 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import type { NotificationMode } from "@t3tools/contracts/settings";
 
 import { hasDesktopNotifications } from "../threadNotifications";
@@ -44,7 +45,10 @@ export function showOwnerNotification(input: {
     return false;
   }
   try {
-    const notification = new Notification(input.title, { body: input.body, silent: true });
+    const notification = new Notification(ownerText(input.title), {
+      body: ownerText(input.body),
+      silent: true,
+    });
     notification.addEventListener("click", () => {
       notification.close();
       window.focus();

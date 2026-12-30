@@ -5,7 +5,9 @@ import {
   isRepositoryRootProject,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { fileBasename, foldLatinDiacritics } from "@t3tools/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
@@ -209,66 +211,4 @@ export function resolveDraftProjectSelection(
   }
   const onlyScope = projectScopes.length === 1 ? projectScopes[0] : null;
   return onlyScope ? { kind: "select", project: onlyScope.representative } : { kind: "pick" };
-}
-
-/** The live copy of the thread list's filtered project a new thread starts in: the remembered one if it is a copy. */
-export function newTaskFilteredProject(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-  lastProject: ProjectRef | undefined,
-): ProjectRef | undefined {
-  const project = selectOpenProjectScopeMember(
-    scope,
-    preferredEnvironmentId,
-    connectedEnvironmentIds,
-    lastProject,
-  );
-  return project && { environmentId: project.environmentId, projectId: project.id };
-}
-
-/** The thread list's environment filter as the list reads it: a removed or disabled host's reads as all. */
-export function newTaskListEnvironmentId(
-  environmentId: EnvironmentId | null | undefined,
-  environments: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly isEnabled: boolean;
-  }>,
-) {
-  return (
-    environments.find((env) => env.environmentId === environmentId && env.isEnabled)
-      ?.environmentId ?? null
-  );
-}
-
-export function newTaskDestination(options: {
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly requestId: string;
-  readonly useLastProject: boolean | undefined;
-  readonly currentProject: ProjectRef | undefined;
-  readonly filteredProject: ProjectRef | undefined;
-  readonly lastProject: ProjectRef | undefined;
-}) {
-  const find = (ref: ProjectRef | undefined) =>
-    ref &&
-    options.projects.find(
-      (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
-    );
-  // A remembered project that was archived since opens the picker; the current one still wins.
-  const last = find(options.lastProject);
-  const project =
-    options.useLastProject === false
-      ? undefined
-      : (find(options.currentProject) ??
-        find(options.filteredProject) ??
-        (last?.archivedAt == null ? last : undefined));
-  return project
-    ? {
-        draft: {
-          requestId: options.requestId,
-          environmentId: String(project.environmentId),
-          projectId: String(project.id),
-        },
-      }
-    : { draft: { requestId: options.requestId } };
 }

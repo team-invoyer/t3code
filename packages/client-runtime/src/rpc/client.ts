@@ -9,17 +9,21 @@ import {
 } from "../errors/translatable.ts";
 import {
   EnvironmentAuthorizationError,
-  clientRpcRequiredScopes,
   authScopeRequiredResponse,
   type AuthEnvironmentScope,
-  type EnvironmentId,
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  clientRpcRequiredScopes,
   type ClientGuardedRpcTag,
-  ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/clientRpcPermissions";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
 import type { HARNESS_CHROME_WS_METHODS } from "@t3tools/contracts/harnessChrome";
 import type { HARNESS_SESSIONS_WS_METHODS } from "@t3tools/contracts/harnessSessions";
+import type { HARNESS_LIVE_WS_METHODS } from "@t3tools/contracts/harnessLive";
+import type { HARNESS_TESTS_WS_METHODS } from "@t3tools/contracts/harnessTests";
 import type { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -29,9 +33,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { RpcClientError } from "effect/rpc";
+import * as RpcClientError from "effect/rpc/RpcClientError";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { ownerAnswer } from "../harness/ownerAnswer.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 
@@ -41,6 +46,7 @@ export class EnvironmentRpcUnavailableError extends Schema.TaggedError<Environme
     environmentId: Schema.String,
     message: Schema.String,
     i18nMessage: Schema.optionalKey(MarkedText),
+    outcomeUnknown: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 
@@ -65,8 +71,11 @@ type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
   | typeof HARNESS_ACCOUNT_WS_METHODS.watchLogin
+  | typeof HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn
   | typeof HARNESS_CHROME_WS_METHODS.mirror
   | typeof HARNESS_SESSIONS_WS_METHODS.nextSteps
+  | typeof HARNESS_TESTS_WS_METHODS.changes
+  | typeof HARNESS_LIVE_WS_METHODS.runs
   | typeof HARNESS_WAITING_WS_METHODS.itemsChanged
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
@@ -237,6 +246,14 @@ const authorizeRequest = Effect.fn("EnvironmentRpc.authorize")(function* (
   yield* guard.authorize(supervisor.target.environmentId, method, input);
 });
 
+// Indexing this with a generic tag gives one method. Casting `session.client[tag]` instead makes the
+// type-aware lint rules resolve the union of every unary method, which takes seconds.
+type UnaryRpcMethods = {
+  readonly [TTag in EnvironmentUnaryRpcTag]: (
+    input: EnvironmentRpcInput<TTag>,
+  ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+};
+
 export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes: routineSpan })(
   function* <TTag extends EnvironmentUnaryRpcTag>(
     session: RpcSession,
@@ -250,15 +267,17 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes
     });
     yield* authorizeRequest(tag, input);
     const observer = yield* EnvironmentRpcRequestObserver;
-    const method = session.client[tag] as (
-      input: EnvironmentRpcInput<TTag>,
-    ) => Effect.Effect<EnvironmentRpcSuccess<TTag>, EnvironmentRpcFailure<TTag>>;
+    const methods: UnaryRpcMethods = session.client;
+    const method = methods[tag];
     const completeObservation = yield* observer.observe({
       environmentId: supervisor.target.environmentId,
       environmentLabel: supervisor.target.label,
       method: tag,
     });
-    return yield* method(input).pipe(Effect.ensuring(completeObservation));
+    return yield* method(input).pipe(
+      Effect.ensuring(completeObservation),
+      Effect.map((answer) => ownerAnswer(tag, answer)),
+    );
   },
 );
 

@@ -56,7 +56,6 @@ export function ArchivedScreen() {
     archived.status === "ready"
       ? newestFirst(archived.data.filter((thread) => thread.ticketCode === null))
       : [];
-  const sessions = groups.reduce((sum, group) => sum + group.threads.length, unticketed.length);
 
   const unarchive = (threadIds: ReadonlyArray<string>) => {
     setError(null);
@@ -64,17 +63,11 @@ export function ArchivedScreen() {
   };
 
   return (
-    <HarnessPage
-      title={gt`Archived`}
-      subtitle={gt`${{ tasks: groups.length }} tasks · ${{ sessions }} sessions`}
-    >
-      <p className="text-xs text-label-secondary">
-        {gt`Tasks and sessions you filed away. Nothing is deleted; bring any of them back.`}
-      </p>
+    <HarnessPage title={gt`Archived`}>
       {archived.status === "failed" ? <ErrorLine>{archived.error.message}</ErrorLine> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
-      {archived.status === "ready" && sessions === 0 ? (
-        <Muted>{gt`Nothing is archived.`}</Muted>
+      {archived.status === "ready" && archived.data.length === 0 ? (
+        <Muted>{gt`Nothing archived`}</Muted>
       ) : null}
       {groups.map((group) => (
         <section
@@ -91,7 +84,7 @@ export function ArchivedScreen() {
                 {group.ticketTitle}
               </span>
             ) : null}
-            <span className="grow text-xs text-label-tertiary">{gt`${{ count: group.threads.length }} sessions`}</span>
+            <span className="grow" />
             <PillButton onClick={() => unarchive(group.threads.map((thread) => thread.threadId))}>
               {gt`Unarchive task`}
             </PillButton>
@@ -147,10 +140,7 @@ function UnticketedSection(props: {
   const [shown, setShown] = useState(UNTICKETED_PAGE);
   return (
     <section aria-label={gt`No ticket`} className="flex flex-col gap-2">
-      <div className="flex h-6 items-center gap-2">
-        <span className="text-xs font-medium text-label-secondary">{gt`No ticket`}</span>
-        <span className="grow text-xs text-label-tertiary">{gt`${{ count: props.threads.length }} sessions`}</span>
-      </div>
+      <p className="text-xs font-medium text-label-secondary">{gt`No ticket`}</p>
       <ArchivedRows threads={props.threads.slice(0, shown)} onUnarchive={props.onUnarchive} />
       {props.threads.length > shown ? (
         <div>
@@ -195,17 +185,12 @@ function OldHarnessSection() {
     );
   };
 
+  if (sessions.length === 0 && first.status !== "failed") return null;
   return (
     <section aria-label={gt`Old Harness`} className="mt-2 flex flex-col gap-2">
-      <SectionHeading
-        title={gt`Old Harness`}
-        note={page ? gt`${{ total: page.total }} sessions imported once · read-only` : null}
-      />
+      <SectionHeading title={gt`Old Harness`} />
       {first.status === "failed" ? <ErrorLine>{first.error.message}</ErrorLine> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
-      {page && sessions.length === 0 ? (
-        <Muted>{gt`Nothing was imported from old Harness.`}</Muted>
-      ) : null}
       {sessions.length > 0 ? (
         <ListBox>
           {sessions.map((session) => (

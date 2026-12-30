@@ -2,11 +2,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import {
-  AuthRelayConfigureScope,
-  AuthRelayWriteScope,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthRelayConfigureScope, AuthRelayWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readEnvironmentScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
@@ -18,12 +15,11 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -41,6 +37,10 @@ import {
   LiveActivityEnvironmentUpdateError,
   setLiveActivityUpdatesEnabled,
 } from "../agent-awareness/liveActivityPreferences";
+import {
+  allowHarnessPush,
+  harnessPushReachableAtom,
+} from "../agent-awareness/harnessPushRegistration";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import {
   agentAwarenessNotificationsReady,
@@ -191,23 +191,40 @@ function useNotificationsReady(): boolean {
 }
 
 export function SettingsNotificationsRouteScreen() {
-  const gt = useGT();
-  if (!hasCloudPublicConfig()) {
-    return (
-      <SettingsScreen title={gt`Notifications`}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="px-5 pt-4"
-        >
-          <Text className="text-base text-foreground-muted">
-            {gt`Notifications require ${{ product: "T3 Connect" }} in this app build.`}
-          </Text>
-        </ScrollView>
-      </SettingsScreen>
-    );
-  }
+  return hasCloudPublicConfig() ? (
+    <ConfiguredSettingsNotificationsRouteScreen />
+  ) : (
+    <HarnessAlertsScreen />
+  );
+}
 
-  return <ConfiguredSettingsNotificationsRouteScreen />;
+/** Without T3 Connect each Mac alerts this phone itself, so only the phone's own permission counts. */
+function HarnessAlertsScreen() {
+  const gt = useGT();
+  const status = useAtomValue(notificationStatusAtom);
+  const setStatus = useAtomSet(notificationStatusAtom);
+  const reachable = useAtomValue(harnessPushReachableAtom);
+  const allowed = reachable ? gt`On` : gt`Not available in this build`;
+  const changePermission = async () => {
+    const outcome = await allowHarnessPush();
+    if (outcome === "allowed") setStatus("enabled");
+    if (outcome === "inSettings") void Linking.openSettings();
+  };
+  return (
+    <SettingsScreen title={gt`Notifications`}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pt-4">
+        <SettingsSection>
+          <SettingsRow
+            icon="bell.badge"
+            label={gt`On this phone`}
+            value={status === "enabled" ? allowed : status === "disabled" ? gt`Off` : undefined}
+            disabled={status === "checking"}
+            onPress={() => void changePermission()}
+          />
+        </SettingsSection>
+      </ScrollView>
+    </SettingsScreen>
+  );
 }
 
 function ConfiguredSettingsNotificationsRouteScreen() {

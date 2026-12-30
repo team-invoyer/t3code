@@ -16,6 +16,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as AccountLogins from "./accounts/AccountLogins.ts";
 import { AccountRouter } from "./accounts/AccountRouter.ts";
+import * as OpenAiAccount from "./accounts/OpenAiAccount.ts";
 import * as Keychain from "./accounts/keychain.ts";
 import { KEYCHAIN_SIGNING } from "./accounts/keychainSigning.ts";
 import * as ChromeMirror from "./chrome/ChromeMirror.ts";
@@ -30,6 +31,7 @@ import * as TicketCopies from "./repositories/TicketCopies.ts";
 import { loadPushConfig } from "./push/config.ts";
 import * as PushEvents from "./push/events.ts";
 import * as HarnessPush from "./push/HarnessPush.ts";
+import { macIdleSeconds } from "./push/macIdle.ts";
 import * as PushTransport from "./push/transport.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
 import * as ProjectRepositories from "./projects/ProjectRepositories.ts";
@@ -39,23 +41,20 @@ import * as NightQueue from "./scheduled/NightQueue.ts";
 import { LEDGER_ITEM as SEAL_LEDGER_ITEM, SealCheck, SealLedger } from "./scheduled/sealLedger.ts";
 import * as SealedTasks from "./scheduled/SealedTasks.ts";
 import * as NextSteps from "./steps/NextSteps.ts";
+import * as BaseChanges from "./tickets/BaseChanges.ts";
 import * as ClaudeReach from "./units/ClaudeReach.ts";
 import { layerUnitEnds } from "./units/delegation.ts";
 import * as EngineLive from "./units/engineLive.ts";
 import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
+import { isInstalled, runFolder } from "./runFolder.ts";
+import * as HeldAnswers from "./tests/HeldAnswers.ts";
+import * as LiveRuns from "./tests/LiveRuns.ts";
+import * as LiveSteps from "./tests/LiveSteps.ts";
 import * as Supervisor from "./units/Supervisor.ts";
 import * as UnitBoard from "./units/UnitBoard.ts";
 import * as UnitMerges from "./units/UnitMerges.ts";
 
 // The Harness services server.ts provides, built from T3's config and settings.
-
-/** The installed server's own data (`~/.harness/userdata`), not a dev or test server's. */
-const isInstalled = Effect.gen(function* () {
-  const config = yield* ServerConfig;
-  const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  return config.stateDir === path.join(home, ".harness", "userdata");
-});
 
 const keychainHelperPath = Effect.gen(function* () {
   const config = yield* ServerConfig;
@@ -127,17 +126,10 @@ const layerKeychainRequests = Layer.unwrap(
   }),
 );
 
-/**
- * The installed server listens where the native host looks (`~/.harness/run`); a dev or test
- * server keeps its socket under its own state dir, so it never replaces the live one.
- */
+/** The installed server listens where the native host looks. */
 const credentialsSocketPath = Effect.gen(function* () {
-  const config = yield* ServerConfig;
   const path = yield* Path.Path;
-  const runDir = (yield* isInstalled)
-    ? path.join(config.baseDir, "run")
-    : path.join(config.stateDir, "run");
-  return path.join(runDir, "credentials.sock");
+  return path.join(yield* runFolder, "credentials.sock");
 });
 
 /**
@@ -186,11 +178,12 @@ export const layerPush = Layer.unwrap(
     const settings = yield* ServerSettingsService;
     const identity = yield* ServerEnvironmentIdentity;
     const env = yield* HostProcess.Environment;
+    const home = yield* HostProcess.HomeDirectory;
     const fileSystem = yield* FileSystem.FileSystem;
     const config = settings.getSettings.pipe(
       Effect.map((current) => current.harnessPush),
       Effect.orElseSucceed(() => NO_PUSH_SETTINGS),
-      Effect.flatMap((current) => loadPushConfig(current, env)),
+      Effect.flatMap((current) => loadPushConfig(current, env, home)),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
     );
     return HarnessPush.layer({ config, environmentId: identity.getEnvironmentId }).pipe(
@@ -230,6 +223,9 @@ const layerEnginePort = Layer.effectContext(
       sendMessage: Effect.fn("HarnessEngine.sendMessage")(function* (input) {
         return yield* (yield* engine).sendMessage(input);
       }),
+      replaceNote: Effect.fn("HarnessEngine.replaceNote")(function* (input) {
+        return yield* (yield* engine).replaceNote(input);
+      }),
       reopenSession: Effect.fn("HarnessEngine.reopenSession")(function* (threadId) {
         return yield* (yield* engine).reopenSession(threadId);
       }),
@@ -239,6 +235,9 @@ const layerEnginePort = Layer.effectContext(
       startRolledThread: Effect.fn("HarnessEngine.startRolledThread")(function* (input) {
         return yield* (yield* engine).startRolledThread(input);
       }),
+      whyNoStart: Effect.fn("HarnessEngine.whyNoStart")(function* () {
+        return yield* (yield* engine).whyNoStart();
+      }),
       stopThread: Effect.fn("HarnessEngine.stopThread")(function* (threadId) {
         return yield* (yield* engine).stopThread(threadId);
       }),
@@ -247,6 +246,9 @@ const layerEnginePort = Layer.effectContext(
       }),
       startTicketSession: Effect.fn("HarnessEngine.startTicketSession")(function* (input) {
         return yield* (yield* engine).startTicketSession(input);
+      }),
+      startLiveStep: Effect.fn("HarnessEngine.startLiveStep")(function* (input) {
+        return yield* (yield* engine).startLiveStep(input);
       }),
       ticketCoordinators: Effect.fn("HarnessEngine.ticketCoordinators")(function* () {
         return yield* (yield* engine).ticketCoordinators();
@@ -325,11 +327,17 @@ export const layerRuntime = Layer.mergeAll(
   layerUnitEnds,
   HarnessRuns.layer,
   UnitMerges.layer,
-  PushEvents.layer,
-  NextSteps.layer,
+  PushEvents.layer(macIdleSeconds).pipe(
+    Layer.provide(ProcessRunner.layer),
+    Layer.provideMerge(NextSteps.layer),
+  ),
   AccountLogins.layer,
+  OpenAiAccount.layer,
   TicketCopies.layerTidyArchived,
 ).pipe(
+  Layer.provideMerge(Layer.merge(LiveSteps.layer, HeldAnswers.layer)),
+  Layer.provideMerge(BaseChanges.layer),
+  Layer.provideMerge(LiveRuns.layer),
   Layer.provideMerge(
     TicketCopies.layer.pipe(Layer.provide(Layer.merge(ProcessRunner.layer, ProjectionStore.layer))),
   ),

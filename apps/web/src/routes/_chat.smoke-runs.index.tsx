@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { SmokeRunsPage } from "../components/harness/smoke-runs/SmokeRunsPage";
-
+/** The address Testing runs had before. */
 export const Route = createFileRoute("/_chat/smoke-runs/")({
-  component: SmokeRunsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/testing-runs", replace: true });
+  },
 });

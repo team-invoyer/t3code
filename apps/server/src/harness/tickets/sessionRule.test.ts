@@ -8,6 +8,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { OrchestrationV2CreationSource } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -67,19 +68,19 @@ describe("inheritTicketLink", () => {
   it("gives a delegated child its parent's code", () => {
     const child = SessionRule.inheritTicketLink(
       { issues: undefined },
-      { issues: [code("INVR-595")] },
+      { issues: [code("JKLM-595")] },
     );
-    assert.strictEqual(SessionRule.ticketCodeOf(child), "INVR-595");
+    assert.strictEqual(SessionRule.sessionCodeOf(child), "JKLM-595");
   });
 
   it("keeps a child's own code", () => {
     const child = SessionRule.inheritTicketLink(
-      { issues: [code("INVR-600")] },
-      { issues: [code("INVR-595")] },
+      { issues: [code("JKLM-600")] },
+      { issues: [code("JKLM-595")] },
     );
     assert.deepStrictEqual(
       child.issues?.map((link) => link.key),
-      ["INVR-600"],
+      ["JKLM-600"],
     );
   });
 });
@@ -96,15 +97,15 @@ describe("sessionTicketCode", () => {
 
   it("normalizes a typed code like normalizeTaskCode", () => {
     assert.strictEqual(
-      SessionRule.sessionTicketCode({ ticketCode: " invr-595 ", senderCode: null }),
-      "INVR-595",
+      SessionRule.sessionTicketCode({ ticketCode: " jklm-595 ", senderCode: null }),
+      "JKLM-595",
     );
   });
 
   it("refuses a code carrying a path", () => {
     const result = SessionRule.sessionTicketCode({
-      ticketCode: "INVR-1/../../projects",
-      senderCode: "INVR-595",
+      ticketCode: "JKLM-1/../../projects",
+      senderCode: "JKLM-595",
     });
     assert.strictEqual(
       (result as SessionRule.HarnessSessionRuleError).reason,
@@ -114,8 +115,8 @@ describe("sessionTicketCode", () => {
 
   it("inherits the sender's code", () => {
     assert.strictEqual(
-      SessionRule.sessionTicketCode({ ticketCode: undefined, senderCode: "INVR-595" }),
-      "INVR-595",
+      SessionRule.sessionTicketCode({ ticketCode: undefined, senderCode: "JKLM-595" }),
+      "JKLM-595",
     );
   });
 });
@@ -153,6 +154,7 @@ const create = (
     readonly instanceId?: ProviderInstanceId;
     readonly senderThreadId?: ThreadId;
     readonly worktreePath?: string;
+    readonly creationSource?: OrchestrationV2CreationSource;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -169,7 +171,7 @@ const create = (
       branch: null,
       worktreePath: extra.worktreePath ?? null,
       createdBy: extra.senderThreadId === undefined ? "user" : "agent",
-      creationSource: "web",
+      creationSource: extra.creationSource ?? "web",
       ...(extra.ticketCode === undefined ? {} : { ticketCode: extra.ticketCode }),
       ...(extra.senderThreadId === undefined
         ? {}
@@ -207,30 +209,30 @@ describe("thread.create under the Resolver session rule", () => {
 
   it.effect("accepts a valid code and links the thread to its Invoyer task", () =>
     Effect.gen(function* () {
-      yield* create("thread:coded", { ticketCode: " invr-595 " });
+      yield* create("thread:coded", { ticketCode: " jklm-595 " });
       const issues = yield* issuesOf("thread:coded");
       assert.deepStrictEqual(
         issues.map((link) => [link.tracker, link.host, link.key]),
-        [[IssueTrackerKind.make("invoyer"), "invoyer.cloud", "INVR-595"]],
+        [[IssueTrackerKind.make("invoyer"), "invoyer.cloud", "JKLM-595"]],
       );
-      assert.strictEqual(SessionRule.ticketCodeOf({ issues }), "INVR-595");
+      assert.strictEqual(SessionRule.sessionCodeOf({ issues }), "JKLM-595");
     }).pipe(Effect.provide(layerWith("session-rule-coded", true))),
   );
 
   it.effect("gives an agent's thread its sender's code", () =>
     Effect.gen(function* () {
-      yield* create("thread:sender", { ticketCode: "INVR-595" });
+      yield* create("thread:sender", { ticketCode: "JKLM-595" });
       yield* create("thread:worker", { senderThreadId: ThreadId.make("thread:sender") });
       assert.strictEqual(
-        SessionRule.ticketCodeOf({ issues: yield* issuesOf("thread:worker") }),
-        "INVR-595",
+        SessionRule.sessionCodeOf({ issues: yield* issuesOf("thread:worker") }),
+        "JKLM-595",
       );
     }).pipe(Effect.provide(layerWith("session-rule-sender", true))),
   );
 
   it.effect("refuses a malformed code", () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(create("thread:bad", { ticketCode: "INVR-1/../x" }));
+      const exit = yield* Effect.exit(create("thread:bad", { ticketCode: "JKLM-1/../x" }));
       assert.strictEqual(refusalReason(exit), "ticket_code_invalid");
     }).pipe(Effect.provide(layerWith("session-rule-bad", true))),
   );
@@ -238,16 +240,54 @@ describe("thread.create under the Resolver session rule", () => {
   it.effect("refuses another provider even with a code", () =>
     Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        create("thread:codex", { ticketCode: "INVR-595", instanceId: codex }),
+        create("thread:codex", { ticketCode: "JKLM-595", instanceId: codex }),
       );
       assert.strictEqual(refusalReason(exit), "provider_not_allowed");
     }).pipe(Effect.provide(layerWith("session-rule-codex", true))),
   );
 
+  // The owner's OpenAI account reviews pull requests for security, and nothing else may use it.
+  it.effect("runs no chat, sub-session or scheduled task on the OpenAI account", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      yield* create("thread:lead", { ticketCode: "JKLM-595" });
+      const lead = ThreadId.make("thread:lead");
+      for (const instanceId of [codex, ProviderInstanceId.make("openai-security")]) {
+        const change = (type: "thread.model-selection.set" | "provider.switch") =>
+          orchestrator.dispatch({
+            type,
+            commandId: CommandId.make(`${type}:${instanceId}`),
+            threadId: lead,
+            modelSelection: { instanceId, model: "gpt-6" },
+          });
+        const ways = {
+          chat: create(`thread:chat:${instanceId}`, { ticketCode: "JKLM-595", instanceId }),
+          subSession: create(`thread:sub:${instanceId}`, { senderThreadId: lead, instanceId }),
+          scheduledTask: create(`thread:scheduled:${instanceId}`, {
+            ticketCode: "JKLM-595",
+            instanceId,
+            creationSource: "server",
+          }),
+          pickedLater: change("thread.model-selection.set"),
+          switched: change("provider.switch"),
+        };
+        for (const [way, attempt] of Object.entries(ways)) {
+          assert.strictEqual(
+            refusalReason(yield* Effect.exit(attempt)),
+            "provider_not_allowed",
+            way,
+          );
+        }
+      }
+      assert.strictEqual((yield* store.getThread(lead)).modelSelection.instanceId, claude);
+    }).pipe(Effect.provide(layerWith("session-rule-openai", true))),
+  );
+
   it.effect("refuses unlinking a session's last task code", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* create("thread:unlink", { ticketCode: "INVR-595" });
+      yield* create("thread:unlink", { ticketCode: "JKLM-595" });
       const exit = yield* Effect.exit(
         orchestrator.dispatch({
           type: "thread.issue.unlink",
@@ -256,7 +296,7 @@ describe("thread.create under the Resolver session rule", () => {
           tracker: IssueTrackerKind.make("invoyer"),
           host: "invoyer.cloud",
           scope: "today",
-          key: "INVR-595",
+          key: "JKLM-595",
           createdBy: "user",
         }),
       );
@@ -268,7 +308,7 @@ describe("thread.create under the Resolver session rule", () => {
   it.effect("lets only the owner link or unlink an Invoyer task code", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* create("thread:repoint", { ticketCode: "INVR-595" });
+      yield* create("thread:repoint", { ticketCode: "JKLM-595" });
       const link = (key: string, createdBy: "user" | "agent", tracker = "invoyer") =>
         orchestrator.dispatch({
           type: "thread.issue.link",
@@ -298,23 +338,23 @@ describe("thread.create under the Resolver session rule", () => {
         });
 
       assert.strictEqual(
-        refusalReason(yield* Effect.exit(link("INVR-600", "agent"))),
+        refusalReason(yield* Effect.exit(link("JKLM-600", "agent"))),
         "owner_only",
       );
-      yield* link("INVR-600", "user");
+      yield* link("JKLM-600", "user");
       assert.strictEqual(
-        refusalReason(yield* Effect.exit(unlink("INVR-595", "agent"))),
+        refusalReason(yield* Effect.exit(unlink("JKLM-595", "agent"))),
         "owner_only",
       );
       yield* link("7", "agent", "github");
       assert.deepStrictEqual(
         (yield* issuesOf("thread:repoint")).map((issue) => issue.key),
-        ["INVR-595", "INVR-600", "7"],
+        ["JKLM-595", "JKLM-600", "7"],
       );
-      yield* unlink("INVR-595", "user");
+      yield* unlink("JKLM-595", "user");
       assert.strictEqual(
-        SessionRule.ticketCodeOf({ issues: yield* issuesOf("thread:repoint") }),
-        "INVR-600",
+        SessionRule.sessionCodeOf({ issues: yield* issuesOf("thread:repoint") }),
+        "JKLM-600",
       );
     }).pipe(Effect.provide(layerWith("session-rule-repoint", true))),
   );
@@ -322,7 +362,7 @@ describe("thread.create under the Resolver session rule", () => {
   it.effect("lets only the owner answer a pending question", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* create("thread:answer", { ticketCode: "INVR-595" });
+      yield* create("thread:answer", { ticketCode: "JKLM-595" });
       const respond = (createdBy: "user" | "agent" | undefined) =>
         Effect.exit(
           orchestrator.dispatch({
@@ -349,7 +389,7 @@ describe("thread.create under the Resolver session rule", () => {
   it.effect("gives a fork its source's task code", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* create("thread:fork-source", { ticketCode: "INVR-595", worktreePath: "/tmp/wt" });
+      yield* create("thread:fork-source", { ticketCode: "JKLM-595", worktreePath: "/tmp/wt" });
       yield* orchestrator.dispatch({
         type: "thread.fork",
         commandId: CommandId.make("fork:side"),
@@ -361,8 +401,8 @@ describe("thread.create under the Resolver session rule", () => {
         creationSource: "mcp",
       });
       assert.strictEqual(
-        SessionRule.ticketCodeOf({ issues: yield* issuesOf("thread:fork-target") }),
-        "INVR-595",
+        SessionRule.sessionCodeOf({ issues: yield* issuesOf("thread:fork-target") }),
+        "JKLM-595",
       );
     }).pipe(Effect.provide(layerWith("session-rule-fork", true))),
   );

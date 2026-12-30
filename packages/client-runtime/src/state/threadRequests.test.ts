@@ -5,16 +5,20 @@ import {
   EventId,
   MessageId,
   ThreadId,
-  type ScopedThreadRef,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
   TurnItemId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
+import { mSource } from "gt-i18n";
+import { togglePendingUserInputOptionSelection } from "./pendingUserInput.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
   getProjectionArrayReplacementIndex,
@@ -22,15 +26,18 @@ import {
 import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   createQuestionHistoryProjector,
+  childInputsWithoutCard,
   createChildThreadApprovalsAtom,
   type PendingThreadRequests,
   derivePendingThreadRequests,
+  approvalOptionLabel,
   approvalTextParts,
   declinePendingApprovals,
   sendApprovalFeedback,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
   appendUnsentAnswers,
+  displacedCustomAnswer,
   pruneResolvedUserInputDrafts,
   seedUserInputDraftAnswers,
   unsentCustomAnswers,
@@ -119,6 +126,19 @@ describe("declining approvals before sending", () => {
   });
 });
 
+it("names the same answer the same, whichever provider asks", () => {
+  const read = (label: string, scope?: "project") =>
+    approvalOptionLabel({ label, ...(scope && { scope }) }, mSource);
+  expect(["Approve", "Allow once"].map((label) => read(label))).toEqual([
+    "Allow once",
+    "Allow once",
+  ]);
+  expect(["Decline", "Deny"].map((label) => read(label))).toEqual(["Deny", "Deny"]);
+  expect(read("Always allow this session")).toBe("Allow for this session");
+  expect(read("Trust this server for reading")).toBe("Trust this server for reading");
+  expect(read("Always allow", "project")).toBe("Always allow in this project");
+});
+
 describe("pruning resolved user input drafts", () => {
   const answered = userInputDraftKey("env", "thread", "answered");
   const pending = userInputDraftKey("env", "thread", "pending");
@@ -161,6 +181,27 @@ describe("returning unsent answers", () => {
   });
 });
 
+describe("displacedCustomAnswer", () => {
+  const question = { id: "color", options: [{ label: "Red" }, { label: "Green" }] };
+
+  it("hands back typed text an option replaced", () => {
+    const draft = { customAnswer: "Neither. Use a deep teal gradient. " };
+    const next = togglePendingUserInputOptionSelection(question, draft, "Green");
+    expect(displacedCustomAnswer(draft, next)).toBe("Neither. Use a deep teal gradient.");
+  });
+
+  it("hands back nothing when the option was not taken or nothing was typed", () => {
+    const draft = { customAnswer: "teal" };
+    expect(
+      displacedCustomAnswer(draft, togglePendingUserInputOptionSelection(question, draft, "Blue")),
+    ).toBe("");
+    const blank = { customAnswer: "  " };
+    expect(
+      displacedCustomAnswer(blank, togglePendingUserInputOptionSelection(question, blank, "Red")),
+    ).toBe("");
+  });
+});
+
 describe("announcing resolved thread requests", () => {
   const environmentId = EnvironmentId.make("env");
   const threadId = v2Projection.thread.id;
@@ -184,7 +225,7 @@ describe("announcing resolved thread requests", () => {
     announce([{ id: first, status: "cancelled" }, pending(second)]);
     announce([
       { id: first, status: "cancelled" },
-      { id: second, status: "resolved" },
+      { id: second, status: "resolved", answers: { color: "Red" } },
     ]);
 
     expect(recorder.events).toEqual([
@@ -192,6 +233,25 @@ describe("announcing resolved thread requests", () => {
       { environmentId, threadId, pendingRequestIds: [second], unansweredRequestIds: [first] },
       { environmentId, threadId, pendingRequestIds: [], unansweredRequestIds: [first] },
     ]);
+  });
+
+  it("counts a question that settles without answers as unanswered", () => {
+    using recorder = record();
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    const answered = { id: second, status: "resolved" as const, answers: { color: "Red" } };
+
+    announce([
+      { id: first, status: "pending" },
+      { id: second, status: "pending" },
+    ]);
+    announce([{ id: first, status: "resolved" }, answered]);
+
+    expect(recorder.events.at(-1)).toEqual({
+      environmentId,
+      threadId,
+      pendingRequestIds: [],
+      unansweredRequestIds: [first],
+    });
   });
 });
 
@@ -499,6 +559,71 @@ it("loads only child approvals and retains their destination across environments
   expect(readDetails).not.toHaveBeenCalled();
   unmount();
   registry.dispose();
+});
+
+it("lists the approvals of every sub-session a ticket's chat carries, once and the oldest first", () => {
+  const environmentId = EnvironmentId.make("local");
+  const approval = (id: string, minute: number): ThreadPendingApproval => ({
+    requestId: RuntimeRequestId.make(id),
+    requestKind: "command",
+    createdAt: `2026-12-22T09:0${minute}:00.000Z`,
+    responseCapability: "live",
+  });
+  const held: Record<string, ReadonlyArray<ThreadPendingApproval>> = {
+    cart: [approval("cart-1", 1), approval("cart-2", 4)],
+    // Under the ticket's older chat, which this client does not see as a child.
+    menu: [approval("menu-1", 2)],
+    chat: [approval("side-1", 3)],
+  };
+  const child = (id: string, title: string) => ({
+    ...presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      title,
+    }),
+    hasPendingApprovals: true,
+  });
+  const approvalsAtom = createChildThreadApprovalsAtom({
+    childThreadInputsAtom: () => Atom.make([child("cart", "Cart"), child("chat", "Side chat")]),
+    pendingRequestsAtom: ({ threadId }) =>
+      Atom.make({ approvals: held[threadId]!, userInputs: [] }),
+    carriedAtom: () =>
+      Atom.make([
+        { threadId: ThreadId.make("menu"), title: "Menu" },
+        { threadId: ThreadId.make("cart"), title: "Cart" },
+      ]),
+  });
+  const registry = AtomRegistry.make();
+  const atom = approvalsAtom({ environmentId, threadId: ThreadId.make("ticket") });
+  const unmount = registry.mount(atom);
+  expect(
+    registry
+      .get(atom)
+      .map(({ title, thread, approval: { requestId: id } }) => [title, thread.threadId, id]),
+  ).toEqual([
+    ["Cart", "cart", "cart-1"],
+    ["Menu", "menu", "menu-1"],
+    ["Side chat", "chat", "side-1"],
+    ["Cart", "cart", "cart-2"],
+  ]);
+  unmount();
+  registry.dispose();
+});
+
+it("a thread whose approval has its card here asks for nothing more, unless it also has a question", () => {
+  const child = (id: string, hasPendingUserInput = false) => ({
+    id: ThreadId.make(id),
+    hasPendingApprovals: true,
+    hasPendingUserInput,
+  });
+  const card = (id: string) => ({
+    thread: { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make(id) },
+  });
+  const left = childInputsWithoutCard(
+    [child("cart"), child("menu"), child("mail", true)],
+    [card("cart"), card("mail")],
+  );
+  expect(left.map(({ id }) => id)).toEqual(["menu", "mail"]);
 });
 
 it("names the characters of an approval that a screen would not draw", () => {

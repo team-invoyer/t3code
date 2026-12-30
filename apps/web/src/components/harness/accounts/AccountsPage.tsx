@@ -1,4 +1,20 @@
 import {
+  accountInTrouble,
+  accountStanding,
+  type AccountStanding,
+  afterRemoval,
+  canConfirm,
+  isLogin,
+  labels,
+  loginTrouble,
+  percent,
+  replacedEmail,
+  reservedPrefixes,
+  resetLabel,
+  roomiest,
+  ticketPattern,
+} from "@t3tools/client-runtime/harness/accounts";
+import {
   ALWAYS_RESERVED_TICKET_PREFIXES,
   type HarnessAccountList,
   type HarnessAccountView,
@@ -18,41 +34,23 @@ import {
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
-import { cn } from "~/lib/utils";
-import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { formatDayAwareTimestamp, formatShortTimestamp } from "~/timestampFormat";
 
-import {
-  accountInTrouble,
-  accountStanding,
-  afterRemoval,
-  canConfirm,
-  initialOf,
-  isLogin,
-  labels,
-  loginTrouble,
-  percent,
-  replacedEmail,
-  reservedPrefixes,
-  resetLabel,
-  roomiest,
-  ticketPattern,
-  windowShare,
-  type AccountStanding,
-} from "./accountsView";
+import { useOtherComputer } from "../computers";
+import { AccountCardFrame, WindowMeter } from "./AccountCardFrame";
 import { AddAccountDialog } from "./AddAccountDialog";
 import {
   HarnessBorderedList,
   HarnessListRow,
-  HarnessMeterBar,
   HarnessNotice,
   HarnessPage,
   HarnessPill,
-  HarnessSectionHeader,
   type HarnessTone,
 } from "./HarnessParts";
 import { useHarnessAccountsClient, type HarnessDataState } from "./harnessAccountsClient";
 import { IdentityDialog } from "./IdentityDialog";
 import { LoginDialog } from "./LoginSteps";
+import { OpenAiCard } from "./OpenAiCard";
 
 export function useNowSeconds(): number {
   return Math.floor(Date.parse(useNowMinute()) / 1000);
@@ -82,58 +80,23 @@ function StandingPill({
   return pill ? <HarnessPill tone={pill[0]}>{pill[1]}</HarnessPill> : null;
 }
 
-function WindowMeter(props: {
-  readonly label: string;
-  readonly window: HarnessAccountView["meter"]["fiveHour"];
-  readonly nowSeconds: number;
-  readonly warnAt: number;
-}) {
-  const gt = useGT();
-  const locale = useLocale();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const share = windowShare(props.window, props.nowSeconds);
-  const tone = share >= 1 ? "destructive" : share >= props.warnAt ? "warning" : "success";
-  const resets =
-    props.window && props.window.resetsAt > props.nowSeconds
-      ? gt` · resets ${{ time: resetLabel(props.window.resetsAt, props.nowSeconds, timestampFormat, locale) }}`
-      : "";
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex">
-        <p className="grow text-label-primary">{props.label}</p>
-        <p
-          className={cn(
-            "font-mono text-2xs/4",
-            tone === "warning"
-              ? "text-warning"
-              : tone === "destructive"
-                ? "text-destructive"
-                : "text-label-secondary",
-          )}
-        >
-          {props.window === null ? gt`not measured yet` : `${percent(share)}%${resets}`}
-        </p>
-      </div>
-      <HarnessMeterBar share={share} tone={tone} label={props.label} />
-    </div>
-  );
-}
-
-/** Who the account signs in as and, for one with Chrome, what its Chrome did last. */
+/** Who the account signs in as, and that its Chrome did not answer. */
 function AccountLine({ account, nowSeconds }: { account: HarnessAccountView; nowSeconds: number }) {
   const gt = useGT();
   const m = useMessages();
+  const computer = useOtherComputer()?.name;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { chrome, signedInAs } = account;
   const confirmed = account.identity?.email ?? account.identity?.organizationId ?? null;
   if (account.kind === "token") {
     return confirmed ? gt`Token in Keychain · ${{ who: confirmed }}` : gt`Token in Keychain`;
   }
-  // An older server tells neither.
+  // An older server does not tell it.
   if (signedInAs === undefined) {
-    return confirmed
-      ? gt`Signed in as ${{ who: confirmed }} · Chrome`
-      : gt`Signed in on this Mac · Chrome`;
+    if (confirmed) return gt`Signed in as ${{ who: confirmed }} · Chrome`;
+    return computer === undefined
+      ? gt`Signed in on this Mac · Chrome`
+      : gt`Signed in on ${{ computer }} · Chrome`;
   }
   const before = replacedEmail(account);
   if (before !== null) {
@@ -144,66 +107,31 @@ function AccountLine({ account, nowSeconds }: { account: HarnessAccountView; now
   }
   if (isLogin(account) && signedInAs === null) return gt`Nobody signed in yet`;
   const who =
-    signedInAs === null ? gt`Signed in on this Mac` : gt`Signed in as ${{ who: signedInAs }}`;
-  if (isLogin(account) && account.identity === null) return who;
-  const time =
-    chrome?.at == null
-      ? null
-      : formatDayAwareTimestamp(
-          new Date(chrome.at * 1000).toISOString(),
-          timestampFormat,
-          nowSeconds * 1000,
-          undefined,
-          m,
-        );
-  const seen =
-    time === null || chrome?.state === "unused"
-      ? gt`Chrome not used yet`
-      : chrome?.state === "missing"
-        ? gt`Chrome did not answer ${{ time }}`
-        : gt`Chrome answered ${{ time }}`;
+    signedInAs !== null
+      ? gt`Signed in as ${{ who: signedInAs }}`
+      : computer === undefined
+        ? gt`Signed in on this Mac`
+        : gt`Signed in on ${{ computer }}`;
+  if (chrome?.state !== "missing" || chrome.at === null) return who;
+  const time = formatDayAwareTimestamp(
+    new Date(chrome.at * 1000).toISOString(),
+    timestampFormat,
+    nowSeconds * 1000,
+    undefined,
+    m,
+  );
   // Two blocks, so a narrow card breaks the line between them.
   return (
     <>
       <span className="inline-block whitespace-pre-wrap">{`${who} · `}</span>
-      <span className="inline-block">{seen}</span>
+      <span className="inline-block">{gt`Chrome did not answer ${{ time }}`}</span>
     </>
   );
-}
-
-/** What the owner does next about a login that runs nothing, or about a silent Chrome. */
-function NextStep({
-  account,
-  standing,
-  canSignIn,
-}: {
-  account: HarnessAccountView;
-  standing: AccountStanding;
-  canSignIn: boolean;
-}) {
-  const gt = useGT();
-  let next: string | null = null;
-  if (standing === "unconfirmed" || standing === "signedOut") {
-    if (canSignIn) {
-      const confirmable = canConfirm(account);
-      if (standing === "unconfirmed") {
-        next = confirmable ? gt`Confirm the account to use it.` : gt`Sign it in to use it.`;
-      } else {
-        next = confirmable
-          ? gt`Nothing runs on it. Confirm the account or sign in again.`
-          : gt`Nothing runs on it. Sign it in again.`;
-      }
-    }
-  } else if (account.chrome?.state === "missing") {
-    next = gt`Open its Chrome window and check that the Claude extension is signed in.`;
-  }
-  return next === null ? null : <p className="text-label-primary">{next}</p>;
 }
 
 function AccountCard(props: {
   readonly account: HarnessAccountView;
   readonly accounts: ReadonlyArray<HarnessAccountView>;
-  readonly switchAt: number;
   readonly nowSeconds: number;
   /** Null when this device may not. */
   readonly onRemove: (() => void) | null;
@@ -222,30 +150,37 @@ function AccountCard(props: {
         : "bg-secondary text-label-primary";
   const login = isLogin(account);
   return (
-    <div
-      className="flex min-w-0 flex-col gap-2 rounded-harness-card border border-border p-3"
-      data-harness-account={account.id}
+    <AccountCardFrame
+      id={account.id}
+      name={account.label}
+      avatarClassName={avatarTone}
+      line={<AccountLine account={account} nowSeconds={props.nowSeconds} />}
+      pill={<StandingPill standing={standing} account={account} />}
+      actions={
+        <>
+          {!login && account.meter.status === "needsSignIn" && props.onSignedIn !== null ? (
+            <Button size="xs" variant="outline" data-signed-in-again onClick={props.onSignedIn}>
+              <T>Signed in again</T>
+            </Button>
+          ) : null}
+          {login && props.onSignIn !== null ? (
+            <Button size="xs" variant="outline" onClick={props.onSignIn}>
+              {canConfirm(account) ? <T>Confirm</T> : <T>Sign in</T>}
+            </Button>
+          ) : null}
+          {account.kind === "token" && props.onIdentity !== null ? (
+            <Button size="xs" variant="ghost" onClick={props.onIdentity}>
+              <T>Signs in as…</T>
+            </Button>
+          ) : null}
+          {(login || account.kind === "token") && props.onRemove !== null ? (
+            <Button size="xs" variant="ghost-destructive" onClick={props.onRemove}>
+              <T>Remove</T>
+            </Button>
+          ) : null}
+        </>
+      }
     >
-      <div className="flex items-center gap-2">
-        <div
-          className={cn(
-            "flex size-6 shrink-0 items-center justify-center rounded-xl text-2xs/3.5 font-semibold",
-            avatarTone,
-          )}
-          aria-hidden="true"
-        >
-          {initialOf(account.label)}
-        </div>
-        <div className="flex min-w-0 grow flex-col">
-          <p className="text-harness-nav font-semibold wrap-anywhere text-label-primary">
-            {account.label}
-          </p>
-          <p className="text-2xs/3.5 wrap-anywhere text-label-secondary">
-            <AccountLine account={account} nowSeconds={props.nowSeconds} />
-          </p>
-        </div>
-        <StandingPill standing={standing} account={account} />
-      </div>
       <WindowMeter
         label={gt`5 h window`}
         window={account.meter.fiveHour}
@@ -258,46 +193,25 @@ function AccountCard(props: {
         nowSeconds={props.nowSeconds}
         warnAt={0.9}
       />
-      <NextStep account={account} standing={standing} canSignIn={props.onSignIn !== null} />
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-2">
-        <p className="grow text-label-secondary">
-          {account.reservedFor !== null ? (
-            <span className="font-mono">{ticketPattern(account.reservedFor)}</span>
-          ) : (
-            gt`moves at ${{ share: percent(props.switchAt) }}%`
-          )}
+      {account.chrome?.state === "missing" && loginTrouble(account) === null ? (
+        <p className="text-label-primary">
+          <T>Open its Chrome window and check that the Claude extension is signed in.</T>
         </p>
-        {!login && account.meter.status === "needsSignIn" && props.onSignedIn !== null ? (
-          <Button size="xs" variant="outline" data-signed-in-again onClick={props.onSignedIn}>
-            <T>Signed in again</T>
-          </Button>
-        ) : null}
-        {login && props.onSignIn !== null ? (
-          <Button size="xs" variant="outline" onClick={props.onSignIn}>
-            {canConfirm(account) ? <T>Confirm</T> : <T>Sign in</T>}
-          </Button>
-        ) : null}
-        {account.kind === "token" && props.onIdentity !== null ? (
-          <Button size="xs" variant="ghost" onClick={props.onIdentity}>
-            <T>Signs in as…</T>
-          </Button>
-        ) : null}
-        {(login || account.kind === "token") && props.onRemove !== null ? (
-          <Button size="xs" variant="ghost-destructive" onClick={props.onRemove}>
-            <T>Remove</T>
-          </Button>
-        ) : null}
-      </div>
-    </div>
+      ) : null}
+    </AccountCardFrame>
   );
 }
+
+/** The accounts a chat can move between: usable, and not kept for the tickets of one prefix. */
+const openAccounts = (accounts: ReadonlyArray<HarnessAccountView>) =>
+  accounts.filter((account) => account.reservedFor === null && loginTrouble(account) === null);
 
 function RoutingRules({ list }: { list: HarnessAccountList }) {
   const gt = useGT();
   const main = list.accounts.find((account) => account.kind === "signedIn" && !isLogin(account));
   // An unconfirmed or signed-out login runs nothing, but its prefix is kept for it.
   const inUse = list.accounts.filter((account) => loginTrouble(account) === null);
-  const open = inUse.filter((account) => account.reservedFor === null);
+  const open = openAccounts(list.accounts);
   const openLogins = open.filter(isLogin);
   const prefixes = [
     ...new Set([...reservedPrefixes(list.accounts), ...ALWAYS_RESERVED_TICKET_PREFIXES]),
@@ -309,7 +223,7 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
       {ticketPattern(prefix)}
     </span>
   );
-  const rows: Array<{ id: string; when: ReactNode; runOn: string; why: string }> = [
+  const rows: Array<{ id: string; when: ReactNode; runOn: string }> = [
     // First, because a token account of the same prefix has no Chrome.
     ...prefixes
       .filter((prefix) => on(list.accounts, prefix).some(isLogin))
@@ -327,7 +241,6 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
             logins.length > 0
               ? gt`${{ account: labels(logins) }} (signed in)`
               : gt`Nothing until ${{ account: labels(on(list.accounts, prefix).filter(isLogin)) }} is signed in`,
-          why: gt`Never in another account's Chrome`,
         };
       }),
     ...prefixes.map((prefix) => ({
@@ -340,9 +253,8 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
       ),
       runOn:
         on(list.accounts, prefix).length > 0
-          ? gt`${{ account: labels(on(list.accounts, prefix)) }} only, never others`
+          ? gt`${{ account: labels(on(list.accounts, prefix)) }} only`
           : gt`Nothing until you add a ${{ prefix }} account`,
-      why: gt`Its tickets never run on another account`,
     })),
     {
       id: "chrome",
@@ -351,30 +263,33 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
         openLogins.length > 0
           ? gt`${{ accounts: [main?.label ?? "Main", ...openLogins.map((account) => account.label)].join(", ") }}, most room first`
           : gt`${{ account: main?.label ?? "Main" }} (signed in)`,
-      why:
-        openLogins.length > 0
-          ? gt`A chat stays on the one it started on`
-          : gt`Chrome works only on the signed-in account`,
     },
-    {
-      id: "pinned",
-      when: gt`Pinned by you`,
-      runOn: gt`The pinned account`,
-      why: gt`Moves only when it is out of usage`,
-    },
-    {
-      id: "else",
-      when: gt`Anything else`,
-      runOn: gt`Most headroom of ${{ accounts: labels(open) }}`,
-      why: gt`Moves at ${{ switchAt: percent(list.switchAt) }}% · new session at ${{ rollover: percent(list.rolloverAt) }}% context`,
-    },
+    ...(open.length > 1
+      ? [
+          {
+            id: "pinned",
+            when: gt`Pinned by you`,
+            runOn: gt`The pinned account`,
+          },
+          {
+            id: "else",
+            when: gt`Anything else`,
+            runOn: gt`Most headroom of ${{ accounts: labels(open) }}`,
+          },
+        ]
+      : [
+          {
+            id: "else",
+            when: gt`Anything else`,
+            runOn: labels(open),
+          },
+        ]),
   ];
   return (
     <section className="flex flex-col gap-2 pt-4">
-      <HarnessSectionHeader
-        title={gt`Which account runs what`}
-        note={gt`first matching rule wins`}
-      />
+      <h2 className="text-harness-nav font-semibold text-label-primary">
+        <T>Which account runs what</T>
+      </h2>
       <HarnessBorderedList className="@container">
         <div className="hidden h-7.5 shrink-0 items-center gap-2.5 border-b border-border text-2xs/3.5 font-medium text-label-secondary @3xl:flex">
           <span className="w-5 shrink-0">#</span>
@@ -383,9 +298,6 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
           </span>
           <span className="w-55 shrink-0">
             <T>Run on</T>
-          </span>
-          <span className="w-65 shrink-0">
-            <T>Why</T>
           </span>
         </div>
         {rows.map((row, index) => (
@@ -399,9 +311,6 @@ function RoutingRules({ list }: { list: HarnessAccountList }) {
             <span className="min-w-0 flex-1 text-label-primary">{row.when}</span>
             <span className="w-full shrink-0 ps-7.5 font-semibold wrap-anywhere text-label-primary @3xl:w-55 @3xl:ps-0">
               {row.runOn}
-            </span>
-            <span className="w-full shrink-0 ps-7.5 text-label-secondary @3xl:w-65 @3xl:ps-0">
-              {row.why}
             </span>
           </HarnessListRow>
         ))}
@@ -419,12 +328,15 @@ function Headline({ list, nowSeconds }: { list: HarnessAccountList; nowSeconds: 
     list.accounts.filter((account) => account.id !== trouble?.account.id),
     nowSeconds,
   );
+  // Tickets of a prefix stay on its account, and one account alone has nowhere to move to.
+  const canMove =
+    openAccounts(list.accounts).length > 1 && (trouble?.account.reservedFor ?? null) === null;
   // Its chats stop there until the owner acts; none of them moves.
   const signedOut = trouble?.standing === "signedOut";
   const reset = signedOut ? null : trouble?.account.meter.fiveHour;
   const title =
     trouble === null
-      ? gt`Every account has room`
+      ? gt`Every Claude account has room`
       : trouble.standing === "near"
         ? gt`${{ account: trouble.account.label }} is near its limit`
         : trouble.standing === "dry"
@@ -436,15 +348,11 @@ function Headline({ list, nowSeconds }: { list: HarnessAccountList; nowSeconds: 
             : gt`${{ account: trouble.account.label }} needs a new token`;
   const notes = [
     reset && reset.resetsAt > nowSeconds
-      ? gt`resets ${{ time: resetLabel(reset.resetsAt, nowSeconds, timestampFormat, locale) }}`
+      ? gt`resets ${{ time: resetLabel(reset.resetsAt, nowSeconds, (iso) => formatShortTimestamp(iso, timestampFormat), locale) }}`
       : null,
-    next && !signedOut
+    next && !signedOut && canMove
       ? gt`moves to ${{ account: next.label }} at ${{ share: percent(list.switchAt) }}%`
       : null,
-    ...reservedPrefixes(list.accounts).map(
-      (prefix) =>
-        gt`${{ prefix }} stays on ${{ account: labels(list.accounts.filter((account) => account.reservedFor === prefix)) }}`,
-    ),
   ].filter((note): note is string => note !== null);
   return (
     <div className="flex flex-wrap items-baseline gap-x-2.5 pb-3.5">
@@ -459,6 +367,7 @@ function RemovalNote(props: {
   readonly accounts: ReadonlyArray<HarnessAccountView>;
 }) {
   const gt = useGT();
+  const computer = useOtherComputer()?.name;
   const { account } = props;
   const prefix = account.reservedFor ?? "";
   const after = afterRemoval(account, props.accounts);
@@ -472,20 +381,17 @@ function RemovalNote(props: {
       </T>
     );
   }
-  switch (after) {
-    case "goOn":
-      return (
-        <T>
-          Its sign-in on this Mac is removed. Its chats go on with another account and its Chrome.
-        </T>
-      );
-    case "goToOpen":
-      return gt`Its sign-in on this Mac is removed. ${{ prefix }} tickets go on with Main and the other open accounts, and their Chrome.`;
-    case "chromeWaits":
-      return gt`Its sign-in on this Mac is removed. ${{ prefix }} chats that need Chrome do not run until another ${{ prefix }} login is signed in, the others go on.`;
-    case "wait":
-      return gt`Its sign-in on this Mac is removed. ${{ prefix }} tickets do not run until another ${{ prefix }} login is signed in.`;
-  }
+  const removed =
+    computer === undefined
+      ? gt`Its sign-in on this Mac is removed.`
+      : gt`Its sign-in on ${{ computer }} is removed.`;
+  const then = {
+    goOn: gt`Its chats go on with another account and its Chrome.`,
+    goToOpen: gt`${{ prefix }} tickets go on with Main and the other open accounts, and their Chrome.`,
+    chromeWaits: gt`${{ prefix }} chats that need Chrome do not run until another ${{ prefix }} login is signed in, the others go on.`,
+    wait: gt`${{ prefix }} tickets do not run until another ${{ prefix }} login is signed in.`,
+  }[after];
+  return `${removed} ${then}`;
 }
 
 export function AccountsBody(props: {
@@ -551,9 +457,6 @@ export function AccountsPage() {
   return (
     <HarnessPage
       title={gt`Accounts & usage`}
-      subtitle={
-        list ? gt`${{ count: list.accounts.length }} Claude subscriptions on this Mac` : undefined
-      }
       action={
         add === null ? undefined : (
           <Button size="xs-pill" disabled={list === null} onClick={() => setAdding(true)}>
@@ -577,7 +480,6 @@ export function AccountsPage() {
                   key={account.id}
                   account={account}
                   accounts={ready.accounts}
-                  switchAt={ready.switchAt}
                   nowSeconds={nowSeconds}
                   onRemove={
                     removeAccount === null
@@ -592,16 +494,15 @@ export function AccountsPage() {
                   onSignedIn={markSignedIn === null ? null : () => void signedIn(account)}
                 />
               ))}
+              {client.openAi === null ? null : (
+                <OpenAiCard openAi={client.openAi} nowSeconds={nowSeconds} />
+              )}
             </div>
             <RoutingRules list={ready} />
           </>
         )}
       </AccountsBody>
-      <AddAccountDialog
-        open={adding && add !== null}
-        onOpenChange={setAdding}
-        switchAt={list?.switchAt ?? 0.98}
-      />
+      <AddAccountDialog open={adding && add !== null} onOpenChange={setAdding} />
       <IdentityDialog
         account={setIdentity === null ? null : identityOf}
         onClose={() => setIdentityOf(null)}

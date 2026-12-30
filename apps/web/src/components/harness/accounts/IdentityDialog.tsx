@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -72,9 +71,6 @@ export function IdentityDialog(props: {
       <DialogPopup className="sm:max-w-110">
         <DialogHeader>
           <DialogTitle>{gt`${{ account: props.account?.label ?? "" }} signs in as`}</DialogTitle>
-          <DialogDescription>
-            <T>The claude.ai email or organization of this account.</T>
-          </DialogDescription>
         </DialogHeader>
         {props.account ? (
           <IdentityForm key={props.account.id} account={props.account} onClose={props.onClose} />

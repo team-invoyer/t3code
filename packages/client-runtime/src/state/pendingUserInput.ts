@@ -98,6 +98,19 @@ export function resolvePendingUserInputAnswer(
   return selectedOptionValues[0] ?? fallback;
 }
 
+/** What the owner may have overlooked: some of these can be sent without an answer. */
+export const questionsLeftEmpty = <Q extends PendingUserInputQuestion>(
+  questions: ReadonlyArray<Q>,
+  drafts: Readonly<Record<string, PendingUserInputDraftAnswer>>,
+): ReadonlyArray<Q> =>
+  questions.filter((question) => {
+    const draft = drafts[question.id];
+    return (
+      (draft?.attachmentCount ?? 0) === 0 &&
+      (resolvePendingUserInputAnswer(question, draft)?.length ?? 0) === 0
+    );
+  });
+
 export function setPendingUserInputCustomAnswer(
   question: PendingUserInputQuestion,
   draft: PendingUserInputDraftAnswer | undefined,

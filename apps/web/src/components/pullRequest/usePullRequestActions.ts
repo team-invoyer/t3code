@@ -5,17 +5,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
   PullRequestSummary,
-  ScopedProjectRef,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { useMessages, msg, select, plural, part } from "gt-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -239,7 +237,6 @@ export function usePullRequestActionRunner({
   terminology,
   onSuccess,
   onFailure,
-  resolveMergeMethod,
 }: {
   environmentId: EnvironmentId;
   reference: PullRequestRef | null;
@@ -248,8 +245,6 @@ export function usePullRequestActionRunner({
   onFailure?: (action: PullRequestAction) => void;
   terminology: ChangeRequestTerminology;
   onSuccess?: (action: PullRequestAction, reply: PullRequestSummary | undefined) => void;
-  /** Resolve repository settings on click to avoid per-row reads. */
-  resolveMergeMethod?: (detail: PullRequestDetail) => PullRequestMergeMethod;
 }) {
   const m = useMessages();
   const runAction = useAtomCommand(pullRequestEnvironment.runAction, {
@@ -282,7 +277,7 @@ export function usePullRequestActionRunner({
         ...reference,
         action,
         ...mergeHeadPin(action, headSha),
-        ...(method ? { mergeMethod: method } : resolveMergeMethod ? { resolveMergeMethod } : {}),
+        ...(method ? { mergeMethod: method } : {}),
       },
     });
     pendingRef.current.delete(actionKey);
@@ -479,57 +474,6 @@ export function usePullRequestHandoffs({
     sourceControlClients.get(undefined)
   ).changeRequest;
 
-  // Questions must not change checkouts or create worktrees.
-  const openThreadWithTask = async (
-    projectRef: ReturnType<typeof scopeProjectRef>,
-    task: PullRequestThreadTask | null,
-    opened?: { draftId: DraftId },
-  ): Promise<{ draftId: DraftId } | null> => {
-    const session =
-      opened ??
-      (await newThread(projectRef).then(
-        (result) => result,
-        () => null,
-      ));
-    if (session === null) return null;
-    if (task === null) return session;
-    writeHandoffToComposer(session.draftId, task);
-    return session;
-  };
-
-  const startAsk = async (kind: string, task: PullRequestThreadTask) => {
-    if (!detail || handoff !== null) return;
-    setHandoff(kind);
-    const projectRef = scopeProjectRef(environmentId, detail.projectId);
-    const opened = await openThreadWithTask(projectRef, task);
-    setHandoff(null);
-    if (opened === null) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not open a thread")),
-        description: m(msg("Try again from the project, or open a thread first.")),
-      });
-      return;
-    }
-    toastManager.add({
-      type: "success",
-      title: m(msg("Asked in a thread")),
-      description:
-        task.prompt.length > 0
-          ? m(msg("The question is in the composer. Read it over, then send."))
-          : m(
-              msg`The ${select(
-                { term: changeRequestTermKind(terminology) },
-                {
-                  mr: "merge request",
-                  cr: "change request",
-                  other: "pull request",
-                },
-              )} is in the composer. Type your question, then send.`,
-            ),
-    });
-  };
-
   const startHandoff = async (
     kind: string,
     task: PullRequestThreadTask | null,
@@ -651,7 +595,7 @@ export function usePullRequestHandoffs({
       );
       return;
     }
-    await openThreadWithTask(projectRef, task, opened);
+    writeHandoffToComposer(opened.draftId, task);
     toastManager.update(
       toastId,
       prepared.value.isOnPullRequestHead
@@ -664,5 +608,5 @@ export function usePullRequestHandoffs({
     );
   };
 
-  return { handoff, startAsk, startHandoff };
+  return { handoff, startHandoff };
 }

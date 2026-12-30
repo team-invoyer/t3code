@@ -3,19 +3,19 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { GitCommandError, type GitCommandFailureReason } from "@t3tools/contracts/git";
 import {
-  GitCommandError,
   SourceControlProviderError,
   SourceControlRepositoryError,
-  type GitCommandFailureReason,
+  SourceControlProviderKind,
   type SourceControlCloneRepositoryInput,
   type SourceControlCloneRepositoryResult,
   type SourceControlCloneProtocol,
-  SourceControlProviderKind,
   type SourceControlPublishHostInput,
   type SourceControlPublishHostResult,
   type SourceControlPublishRepositoryInput,
@@ -23,9 +23,11 @@ import {
   type SourceControlRepositoryCloneUrls,
   type SourceControlRepositoryInfo,
   type SourceControlRepositoryLookupInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
 
 import * as ServerConfig from "../config.ts";
+import { PUSHED_BY_ITS_CHAT } from "../harness/tickets/mergesTicket.ts";
+import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -267,6 +269,7 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -595,6 +598,13 @@ export const make = Effect.gen(function* () {
 
   const publishRepository = Effect.fn("SourceControlRepositoryService.publishRepository")(
     function* (input: SourceControlPublishRepositoryInput) {
+      if (harness) {
+        return yield* new SourceControlRepositoryError({
+          operation: "publishRepository",
+          provider: input.provider,
+          detail: PUSHED_BY_ITS_CHAT,
+        });
+      }
       const providerKind = yield* ensureConcreteProvider({
         operation: "publishRepository",
         provider: input.provider,

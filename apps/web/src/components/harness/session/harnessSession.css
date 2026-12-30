@@ -10,6 +10,13 @@
   background: var(--color-card);
 }
 
+/* The panel's controls stay in the panel's corner; T3 has the window's corner free for them. */
+[data-harness-session] [data-workspace-titlebar-controls] {
+  position: absolute;
+  top: 0;
+  right: 0.75rem;
+}
+
 /* Transcript: 13/18 messages, user bubble 6/10 padding, radius 10. */
 [data-harness-session] .chat-content-lane {
   font-size: 13px;
@@ -28,6 +35,49 @@
   border-radius: 10px;
 }
 
+/* A composer this narrow has no room for the model's context window beside its other controls. */
+@container composer-surface (max-width: 300px) {
+  [data-harness-session] [data-composer-secondary-trait] {
+    display: none;
+  }
+}
+
+/* What stands over the chat ends below its sub-sessions: every box around the task list and a test's
+   card may shrink. The task list gives way first, then the pictures in the card. */
+[data-chat-composer-overlay]:has([data-ccd-plan], [data-harness-chat-test]) {
+  max-height: 100%;
+
+  &,
+  & :has([data-ccd-plan], [data-harness-chat-test]) {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  &
+    :has([data-ccd-plan], [data-harness-chat-test])
+    > :not(
+      [data-ccd-plan],
+      [data-harness-chat-test],
+      :has([data-ccd-plan], [data-harness-chat-test])
+    ) {
+    flex-shrink: 0;
+  }
+
+  & [data-ccd-plan] {
+    min-height: 1.9375rem;
+  }
+
+  &:has([data-harness-chat-test]) [data-ccd-plan] {
+    flex-shrink: 9999;
+  }
+
+  & :has(> [data-ccd-plan]) > :has([data-harness-chat-test]) {
+    min-height: 16rem;
+  }
+}
+
 /* The agent's question (approval_request): outlined in primary like Paper's question card. */
 [data-harness-session] [data-pending-user-input-options],
 [data-harness-session] [data-pending-user-input-toggle] {
@@ -40,6 +90,7 @@
 }
 
 [data-harness-session-tab="interview"] [data-workspace-area="terminal"],
+[data-harness-session-tab="interview"] [data-workspace-titlebar-controls],
 [data-harness-session-tab="interview"] [data-chat-column] ~ *,
 [data-harness-session-tab="interview"]
   [data-chat-canvas]

@@ -1,3 +1,5 @@
+import * as NodeModule from "node:module";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -6,8 +8,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
+import { iosProjectName, MOBILE_APP_NAMES } from "./lib/mobile-app-names.ts";
 import { NativeClientError, nativeBuildMode, resolveArtifact } from "./mobile-native-client.ts";
 
 const fingerprint = "b".repeat(40);
@@ -83,6 +86,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.la
           Effect.provideService(HostProcess.Environment, env),
         );
         assert.strictEqual(artifact.source, "local");
+      }),
+    );
+
+    it.effect("looks for the app under the name Expo gives its project", () =>
+      Effect.gen(function* () {
+        const { env, fs, home, path } = yield* isolatedHome({ T3_NATIVE_CLIENT_BUILD: "remote" });
+        const mobile = NodeModule.createRequire(
+          new URL("../apps/mobile/package.json", import.meta.url),
+        );
+        const { IOSConfig } = mobile("expo/config-plugins");
+        const expoName = (name: string) => IOSConfig.XcodeUtils.sanitizedName(name);
+        for (const name of Object.values(MOBILE_APP_NAMES))
+          assert.strictEqual(iosProjectName(name), expoName(name));
+
+        const directory = path.join(
+          home,
+          ".cache/t3code/native-clients/artifacts/ios/development",
+          fingerprint,
+        );
+        const app = path.join(directory, `${expoName(MOBILE_APP_NAMES.development)}.app`);
+        yield* fs.makeDirectory(app, { recursive: true });
+        const artifact = yield* resolveArtifact(home, "ios", null, fingerprint).pipe(
+          Effect.provideService(HostProcess.Environment, env),
+        );
+        assert.strictEqual(artifact.file, app);
       }),
     );
   },

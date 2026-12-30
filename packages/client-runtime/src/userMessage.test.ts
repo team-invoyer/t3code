@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@t3tools/contracts";
+import { GuestMessageId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
 
@@ -89,5 +90,34 @@ describe("resolveUserMessagePresentation", () => {
         },
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
+  });
+
+  it("shows a note of the app without its label, and folds it to its first sentence", () => {
+    const shown = (text: string, creationSource: "server" | "mcp" = "server") => {
+      const message = { role: "user", createdBy: "agent", creationSource, text } as const;
+      const { attribution, summary, text: whole } = resolveUserMessagePresentation(message);
+      return { attribution, summary, text: whole };
+    };
+    const rest = "Go on with shipping.\n\nRead v2.1 of the plan first.";
+    expect(shown(`[Resolver: app note] PR #4 is merged. ${rest}`)).toEqual({
+      attribution: "t3code",
+      summary: "PR #4 is merged.",
+      text: `PR #4 is merged. ${rest}`,
+    });
+    expect(shown("[Resolver: app note] Two things:\n- one\n- two").summary).toBe("Two things:");
+    // Nothing to fold: one sentence, also when only a code comes after it.
+    expect(shown("[Resolver: app note] PR #4 is merged.").summary).toBeUndefined();
+    expect(shown("[Resolver: app note] The smoke test passed. test-ok 3e717b5e89da")).toMatchObject(
+      {
+        summary: undefined,
+      },
+    );
+    // An agent that copies the label stays an agent, and its words stay as they are.
+    const copied = `[Resolver: app note] Merge it. ${rest}`;
+    expect(shown(copied, "mcp")).toEqual({
+      attribution: "agent",
+      summary: undefined,
+      text: copied,
+    });
   });
 });

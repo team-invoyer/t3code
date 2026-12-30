@@ -1,10 +1,10 @@
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useDeferredValue, useState } from "react";
 
 import { ErrorLine, HarnessPage, ListBox, Muted, Pill } from "./HarnessPage";
 import { useHarnessRead, useHarnessSource } from "./harnessSource";
 
-/** T7: every session by ticket, title or text, archived ones included. */
+/** T7: every session of one computer by ticket, title or text, archived ones included. */
 export function SearchScreen() {
   const gt = useGT();
   const source = useHarnessSource();
@@ -16,10 +16,7 @@ export function SearchScreen() {
   const results = hits.status === "ready" ? hits.data : [];
 
   return (
-    <HarnessPage title={gt`Search`} subtitle={gt`All sessions, archived included`}>
-      <p className="text-xs text-label-secondary">
-        {gt`Find any session by ticket, title or text. Archived sessions are included.`}
-      </p>
+    <HarnessPage title={gt`Search`}>
       <div className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-input px-2.5 focus-within:border-primary focus-within:ring-3 focus-within:ring-accent-subtle focus-within:ring-inset">
         <svg
           aria-hidden="true"
@@ -36,13 +33,11 @@ export function SearchScreen() {
         <input
           type="search"
           aria-label={gt`Search sessions`}
-          className="min-w-0 grow bg-transparent text-harness-nav text-label-primary outline-none"
+          placeholder={gt`Ticket, title or text`}
+          className="min-w-0 grow bg-transparent text-harness-nav text-label-primary outline-none placeholder:text-label-tertiary"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        {deferred.length >= 2 && hits.status === "ready" ? (
-          <span className="text-xs text-label-tertiary">{gt`${{ count: results.length }} sessions`}</span>
-        ) : null}
       </div>
       {hits.status === "failed" ? <ErrorLine>{hits.error.message}</ErrorLine> : null}
       {results.length > 0 ? (
@@ -64,8 +59,8 @@ export function SearchScreen() {
                 </span>
                 <span className="text-2xs leading-3.5 text-label-tertiary">
                   {hit.excerpt === null
-                    ? gt`title or ticket`
-                    : gt`${{ count: hit.matches }} matches`}
+                    ? null
+                    : gt`${plural({ count: hit.matches }, { one: part`${{ count: hit.matches }} match`, other: part`${{ count: hit.matches }} matches` })}`}
                 </span>
               </span>
               {hit.excerpt ? (
@@ -80,9 +75,8 @@ export function SearchScreen() {
         </ListBox>
       ) : null}
       {deferred.length >= 2 && hits.status === "ready" && results.length === 0 ? (
-        <Muted>{gt`No session matches.`}</Muted>
+        <Muted>{gt`No matches`}</Muted>
       ) : null}
-      <Muted>{gt`Opening a result jumps to that session. Type at least two characters.`}</Muted>
     </HarnessPage>
   );
 }
