@@ -668,6 +668,15 @@ export class InlinedExternalPackageError extends Schema.TaggedError<InlinedExter
   }
 }
 
+export class PreloadNotSelfContainedError extends Schema.TaggedError<PreloadNotSelfContainedError>()(
+  "PreloadNotSelfContainedError",
+  { preload: Schema.String, modules: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `${this.preload} requires modules a sandboxed preload cannot load: ${this.modules.join(", ")}. The preload would stop there and leave the window without its desktop bridge. Bundle them with deps.alwaysBundle in apps/desktop/vite.config.ts.`;
+  }
+}
+
 export class MissingDesktopBuildInputError extends Schema.TaggedError<MissingDesktopBuildInputError>()(
   "MissingDesktopBuildInputError",
   {
@@ -2853,6 +2862,30 @@ const validateBundledClientAssets = Effect.fn("build-desktop-artifact.validateBu
   },
 );
 
+const SANDBOXED_PRELOADS = [
+  "preload.cjs",
+  "preview-pick-preload.cjs",
+  "preview-pip-preload.cjs",
+  "mac-permission-preload.cjs",
+];
+
+export const validateSandboxedPreloads = Effect.fn("validateSandboxedPreloads")(function* (
+  desktopDist: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const preload of SANDBOXED_PRELOADS) {
+    const source = yield* fs.readFileString(path.join(desktopDist, preload));
+    const required = [...source.matchAll(/\brequire\(\s*(["'`])(.+?)\1\s*\)/g)].map(
+      (match) => match[2]!,
+    );
+    const modules = [...new Set(required)].filter((name) => name !== "electron").sort();
+    if (modules.length > 0) {
+      return yield* new PreloadNotSelfContainedError({ preload, modules });
+    }
+  }
+});
+
 export function resolveDesktopRuntimeDependencies(
   dependencies: Record<string, string> | undefined,
   catalog: Record<string, string>,
@@ -4051,6 +4084,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       });
     }
   }
+
+  yield* validateSandboxedPreloads(distDirs.desktopDist);
 
   // Inlined native loaders resolve relative to the bundle and can silently fall back to slower JS; reject them.
   {

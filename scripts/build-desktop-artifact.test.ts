@@ -25,6 +25,7 @@ import {
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
+  PreloadNotSelfContainedError,
   pruneOnnxBindings,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
@@ -35,6 +36,7 @@ import {
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
+  validateSandboxedPreloads,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
   WindowsPackagedPayloadValidationError,
@@ -848,6 +850,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         if (Exit.isFailure(exit)) {
           assert.include(Cause.pretty(exit.cause), "node_modules/native/addon.node");
         }
+      }),
+    ),
+  );
+
+  it.effect("rejects a sandboxed preload that requires anything but electron", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dist = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-preloads-" });
+        for (const preload of [
+          "preload.cjs",
+          "preview-pick-preload.cjs",
+          "preview-pip-preload.cjs",
+          "mac-permission-preload.cjs",
+        ]) {
+          yield* fs.writeFileString(path.join(dist, preload), 'let e = require("electron");');
+        }
+        yield* validateSandboxedPreloads(dist);
+
+        yield* fs.writeFileString(
+          path.join(dist, "mac-permission-preload.cjs"),
+          'let e = require("electron"); let w = require("@t3tools/shared/windowCloses");',
+        );
+        const error = yield* validateSandboxedPreloads(dist).pipe(Effect.flip);
+        assert.instanceOf(error, PreloadNotSelfContainedError);
+        assert.equal(error.preload, "mac-permission-preload.cjs");
+        assert.deepEqual(error.modules, ["@t3tools/shared/windowCloses"]);
       }),
     ),
   );
