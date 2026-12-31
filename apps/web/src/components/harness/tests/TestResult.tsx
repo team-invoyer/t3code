@@ -30,6 +30,8 @@ export interface TestActions {
   readonly toChat: ((text: string) => void) | null;
   /** What the ticket's chat offers for a test that works and is not live yet. */
   readonly goOn: ReactNode;
+  /** The button that has the chat ask about the command its live step stopped at. */
+  readonly askAgain: ReactNode;
 }
 
 function OpenSimulator({
@@ -91,7 +93,8 @@ function Open({
             href={open.url}
             target="_blank"
             rel="noreferrer"
-            className="flex h-6.5 shrink-0 items-center rounded-full border border-input bg-card px-3 text-xs font-medium text-label-primary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            // The whole name of the host: its end says whose it is.
+            className="flex min-h-6.5 max-w-full items-center rounded-2xl border border-input bg-card px-3 py-1 text-xs font-medium wrap-anywhere text-label-primary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             {open.label}
           </a>
@@ -163,16 +166,19 @@ export function TestResult({
         <LiveStepNotice
           // What was refused was about this test alone.
           key={`${test.ticket} ${test.run}`}
+          environmentId={environmentId}
           test={test}
           step={card.liveStep}
+          // "Merged, the commands wait" does not say for which computer.
+          isInHeading={card.headline === card.state.text && test.liveStep?.commands !== true}
+          askAgain={actions.askAgain}
           takeBack={actions.takeBack}
           off={actions.off}
         />
-        {card.asks === null ? null : (
-          // The commands in it are shown as they run, to the last space. In one column they stand
-          // first: the button that allows them is always in reach there.
+        {card.asksBesides === null ? null : (
+          // In one column it stands first: the button that puts it live is always in reach there.
           <p className="text-harness-nav leading-4.5 wrap-anywhere whitespace-pre-wrap text-label-primary @max-[56rem]/test:order-first">
-            {card.asks}
+            {card.asksBesides}
           </p>
         )}
         {check === null ? null : (

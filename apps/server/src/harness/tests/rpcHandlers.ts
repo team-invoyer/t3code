@@ -21,26 +21,38 @@ import * as Stream from "effect/Stream";
 import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import type { PullRequestService } from "../../pullRequest/PullRequestService.ts";
-import type { HarnessGate } from "../gate/HarnessGate.ts";
+import { HarnessGate } from "../gate/HarnessGate.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
 import type { BaseChanges } from "../tickets/BaseChanges.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
-import type { TicketService } from "../tickets/TicketService.ts";
+import { type TicketReading, TicketService } from "../tickets/TicketService.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import type { HarnessEngine } from "../units/HarnessEngine.ts";
 import { answerTest } from "./answerTest.ts";
+import { goesInto } from "./goesInto.ts";
 import { type HeldAnswer, HeldAnswers, heldShown } from "./HeldAnswers.ts";
 import { takeBack } from "./liveStep.ts";
-import { commandsWait, type LiveStep, liveCheckOf, LiveSteps, liveStepShown } from "./LiveSteps.ts";
-import { awayFor, hasCommands, type LiveComputer, offered, runsOn } from "./liveWay.ts";
+import {
+  isLiveChecked,
+  type LiveStep,
+  liveCheckOf,
+  LiveSteps,
+  liveStepShown,
+  onlyMerged,
+} from "./LiveSteps.ts";
+import { awayFor, hasCommands, leadsLive, type LiveComputer, offered, runsOn } from "./liveWay.ts";
+import { commandsHere } from "./ownCommands.ts";
+import { holdInShort, securityHold } from "./securityHold.ts";
 import {
   acceptedWith,
   answeredTestQuestions,
   asksAbout,
   endedNotLive,
   isNotRight,
+  lastSaid,
   openTestQuestions,
+  ownersWord,
   type TestQuestion,
   waitsForOwner,
 } from "./testQuestions.ts";
@@ -49,28 +61,37 @@ import { type StoredTest, TestStore } from "./TestStore.ts";
 /** What the rows need beside the tests: the open questions, and the computer for live work. */
 interface Around {
   readonly open: ReadonlyArray<TestQuestion>;
-  /** Read only when a test waits for its next question. */
+  /** Read only when a test could need them. */
   readonly answered: ReadonlyArray<TestQuestion>;
   readonly computer: LiveComputer | null;
   /** The name of this one. */
   readonly own: string;
-  readonly alive: (step: LiveStep) => boolean;
+  readonly alive: (step: LiveStep) => boolean | undefined;
   readonly steps: ReadonlyArray<LiveStep>;
   /** What the owner answered to the first question, for each open second one. */
   readonly accepted: ReadonlyMap<string, string | null>;
   readonly held: ReadonlyMap<string, HeldAnswer>;
   /** The tickets whose tested pull request is merged. */
   readonly merged: ReadonlySet<string>;
+  /** The tickets whose own chat has commands left, and whether it still may run them. */
+  readonly commands: ReadonlyMap<string, "run" | "wait">;
+  /** By request: why no answer to it can put anything live, such as its security review. */
+  readonly holds: ReadonlyMap<string, string>;
+  /** The tickets whose chat stopped: it does nothing by itself about an OK that put nothing live. */
+  readonly stopped: ReadonlySet<string>;
 }
 
+const openAbout = ({ ticket, record }: StoredTest, open: ReadonlyArray<TestQuestion>) =>
+  record === null
+    ? undefined
+    : open.find(({ asked, token }) => asked.ticketCode === ticket && asksAbout(token, record));
+
 const questionFor = (
-  { ticket, record }: StoredTest,
-  { open, computer, own, accepted, held }: Around,
+  test: StoredTest,
+  { open, computer, own, accepted, held, holds }: Around,
 ): HarnessTestQuestion | null => {
-  const found =
-    record === null
-      ? undefined
-      : open.find(({ asked, token }) => asked.ticketCode === ticket && asksAbout(token, record));
+  const { ticket, record } = test;
+  const found = openAbout(test, open);
   if (found === undefined || record === null) return null;
   const { asked, question, token } = found;
   const about = {
@@ -80,13 +101,17 @@ const questionFor = (
     accepted: accepted.get(ticket) ?? null,
   };
   const away = awayFor(about, record, computer);
+  const noLive = holds.get(asked.requestId);
   return {
     kind: token.kind,
     threadId: asked.threadId,
     requestId: asked.requestId,
     askedAt: asked.askedAt,
     text: question.question,
-    options: offered(about, record, computer),
+    options: offered(about, record, computer).filter(
+      (label) => noLive === undefined || !leadsLive(about, label, record, computer),
+    ),
+    ...(noLive === undefined ? {} : { noLive }),
     ...(away === undefined ? {} : { away }),
     ...(token.kind === "go-live"
       ? about.commands.length > 0
@@ -101,6 +126,9 @@ const questionFor = (
   };
 };
 
+const shippedInShort = ({ stage, stageLabel }: TicketReading) =>
+  `The ticket is at ${stage}${stageLabel === null ? "" : ` ${stageLabel}`}`;
+
 const LIVE_STATES = { good: "live", owed: "liveOwed", bad: "liveBad" } as const;
 
 const shown = (test: StoredTest, around: Around): HarnessTest => {
@@ -111,7 +139,10 @@ const shown = (test: StoredTest, around: Around): HarnessTest => {
   const isAsked = around.open.some(({ asked }) => asked.ticketCode === ticket);
   const isMerged = around.merged.has(ticket);
   const notLive = isAsked || isMerged ? null : endedNotLive(around.answered, test);
-  if (commandsWait(step, record?.live ?? null)) {
+  const answered = isAsked ? null : lastSaid(around.answered, test, around.steps);
+  const said = answered === null ? {} : { answered };
+  const commands = around.commands.get(ticket);
+  if (commands !== undefined || onlyMerged(step, record?.live ?? null)) {
     return {
       ticket,
       run,
@@ -120,11 +151,20 @@ const shown = (test: StoredTest, around: Around): HarnessTest => {
       revision,
       question,
       merged: true,
-      commandsWait: true,
+      ...(commands === "run"
+        ? {}
+        : commands === "wait" || liveStep === undefined
+          ? { commandsWait: true }
+          : { liveStep }),
+      ...said,
       record: record === null ? null : { ...record, live: null },
     };
   }
   const live = liveCheckOf(step, record?.live ?? null);
+  const word =
+    isAsked || record === null || isLiveChecked(live)
+      ? null
+      : ownersWord(around.answered, ticket, record, around.steps);
   // The other computer's word counts at once: the chat writes it down only in its next turn.
   const isAhead = record !== null && live !== null && live !== record.live;
   const notRight = !isAsked && isNotRight(around.answered, test);
@@ -135,9 +175,13 @@ const shown = (test: StoredTest, around: Around): HarnessTest => {
     updatedAt,
     revision,
     question,
-    ...(isMerged ? { merged: true } : {}),
-    ...(notLive === null ? {} : { notLive }),
+    ...(isMerged && waitsForOwner(test) ? { merged: true } : {}),
+    ...(notLive === null
+      ? {}
+      : { notLive: around.stopped.has(ticket) ? { ...notLive, next: "" } : notLive }),
+    ...(word === "parked" ? { parked: true } : {}),
     ...(liveStep === undefined ? {} : { liveStep }),
+    ...said,
     record: isAhead ? { ...record, live } : record,
   };
 };
@@ -176,7 +220,10 @@ function rowChanges(
   return tests.length === 0 && gone.length === 0 ? null : { reset: false, tests, gone };
 }
 
-/** Says when a question about a test was asked, answered or taken back. */
+/**
+ * Says when a question about a test was asked, answered or taken back, and when a chat stops or goes
+ * on after an OK that put nothing live.
+ */
 const askedChanges = (changes: Stream.Stream<HarnessNextSteps>) =>
   changes.pipe(
     Stream.mapAccum(
@@ -187,6 +234,7 @@ const askedChanges = (changes: Stream.Stream<HarnessNextSteps>) =>
         for (const { threadId, since, step } of steps) {
           const signoff = step.kind === "request" ? step.signoff : null;
           if (signoff === "test-ok" || signoff === "go-live") next.set(threadId, since);
+          else if ("why" in step && step.why !== undefined) next.set(threadId, step.kind);
           else next.delete(threadId);
         }
         const same = next.size === open.size && [...next].every(([id, at]) => open.get(id) === at);
@@ -209,6 +257,8 @@ export const harnessTestsRpcHandlers = (currentSession: {
       const nextSteps = yield* NextSteps;
       const live = yield* LiveSteps;
       const heldAnswers = yield* HeldAnswers;
+      const gate = yield* HarnessGate;
+      const tickets = yield* TicketService;
       const threads = yield* ThreadManagementService;
       const sql = yield* SqlClient.SqlClient;
       const environment = yield* ServerEnvironment;
@@ -226,10 +276,17 @@ export const harnessTestsRpcHandlers = (currentSession: {
         | HarnessEngine
         | BaseChanges
       >();
-      /** Of the tests that are accepted and not live: only there it says more than the state. */
-      const mergedOf = Effect.fnUntraced(function* (tests: ReadonlyArray<StoredTest>) {
+      /** Of the tests that the owner is asked about, or that are not live: only there it counts. */
+      const mergedOf = Effect.fnUntraced(function* (
+        tests: ReadonlyArray<StoredTest>,
+        open: ReadonlyArray<TestQuestion>,
+      ) {
         const waiting = tests.filter(
-          (test) => waitsForOwner(test) && test.record?.pullRequest != null,
+          (test) =>
+            test.record?.pullRequest != null &&
+            (waitsForOwner(test) ||
+              test.state === "liveOwed" ||
+              openAbout(test, open) !== undefined),
         );
         if (waiting.length === 0) return new Set<string>();
         const shells = yield* threads.getShellSnapshot({ location: "active" });
@@ -247,13 +304,54 @@ export const harnessTestsRpcHandlers = (currentSession: {
         );
       });
       const around = Effect.fn("HarnessTestsRpcs.around")(
-        function* (tests: ReadonlyArray<StoredTest>) {
+        function* (tests: ReadonlyArray<StoredTest>, isPage = false) {
           const open = yield* openTestQuestions;
           const computer = yield* live.computer;
-          const couldEnd = tests.some(
-            (test) =>
-              waitsForOwner(test) && !open.some(({ asked }) => asked.ticketCode === test.ticket),
+          // Whatever it is live with, its commands can wait.
+          const isAnswered = tests.some(
+            (test) => isPage || waitsForOwner(test) || test.state === "liveOwed",
           );
+          const answered = isAnswered ? yield* answeredTestQuestions : [];
+          const steps = yield* live.all;
+          const merged = yield* mergedOf(tests, open);
+          const commands = new Map<string, "run" | "wait">();
+          for (const test of tests) {
+            const { ticket } = test;
+            const here = yield* commandsHere(test, answered, steps, merged.has(ticket)).pipe(
+              Effect.provide(answerContext),
+            );
+            if (here !== null) commands.set(ticket, here);
+          }
+          const holds = new Map<string, string>();
+          for (const test of tests) {
+            const found = openAbout(test, open);
+            if (found === undefined || test.record === null) continue;
+            const { requestId, threadId } = found.asked;
+            if (!heldAnswers.shown.has(requestId)) {
+              const into = yield* goesInto(test.ticket, threadId, test.record).pipe(
+                Effect.provide(answerContext),
+                Effect.option,
+              );
+              // Another window can have been first meanwhile.
+              if (Option.isSome(into) && !heldAnswers.shown.has(requestId)) {
+                heldAnswers.shown.set(requestId, into.value);
+              }
+            }
+            const hold = yield* securityHold(test.ticket, threadId, test.record).pipe(
+              Effect.provide(answerContext),
+            );
+            if (hold !== null) holds.set(requestId, holdInShort(hold, test.record));
+            // Nothing is merged then, whatever the owner answers. What is merged already can go on.
+            const shipped =
+              hold === null && test.record.pullRequest !== null && !merged.has(test.ticket)
+                ? yield* tickets.shipped(test.ticket)
+                : null;
+            if (shipped !== null) holds.set(requestId, shippedInShort(shipped));
+          }
+          const stopped = new Set<string>();
+          for (const test of tests.filter(waitsForOwner)) {
+            if (!(yield* nextSteps.goesOn(test.ticket))) stopped.add(test.ticket);
+          }
           const accepted = new Map<string, string | null>();
           // Only then do the buttons of a second question depend on the first answer.
           for (const { ticket, record } of computer?.on === false ? tests : []) {
@@ -266,14 +364,17 @@ export const harnessTestsRpcHandlers = (currentSession: {
           }
           return {
             open,
-            answered: couldEnd ? yield* answeredTestQuestions : [],
+            answered,
             computer,
             own: (yield* environment.getDescriptor).label,
             alive: yield* live.alive,
             accepted,
-            steps: yield* live.all,
+            steps,
             held: yield* heldAnswers.all,
-            merged: yield* mergedOf(tests),
+            merged,
+            commands,
+            holds,
+            stopped,
           } satisfies Around;
         },
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -293,7 +394,7 @@ export const harnessTestsRpcHandlers = (currentSession: {
               detail: "There is no such test any more.",
             });
           }
-          return shown(test, yield* around([test]).pipe(Effect.mapError(failed)));
+          return shown(test, yield* around([test], true).pipe(Effect.mapError(failed)));
         }),
         [M.changes]: () =>
           Stream.mergeAll(
@@ -302,6 +403,8 @@ export const harnessTestsRpcHandlers = (currentSession: {
               askedChanges(nextSteps.changes),
               live.changes,
               heldAnswers.changes,
+              gate.commandsChanges,
+              tickets.shippedChanges,
             ],
             { concurrency: "unbounded" },
           ).pipe(

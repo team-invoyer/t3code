@@ -9,6 +9,7 @@ import {
   type HarnessLiveRun,
 } from "@t3tools/contracts/harnessLive";
 import type { HarnessTestInput } from "@t3tools/contracts/harnessTests";
+import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -23,6 +24,7 @@ import { errorDisplayMessage } from "../errors/translatable.ts";
 import { subscribe } from "../rpc/client.ts";
 import { createEnvironmentRpcCommand } from "../state/runtime.ts";
 import type { Computer } from "./computers.ts";
+import { takesFrom } from "./liveComputer.ts";
 
 // The app on the computer for live work is the only one that reaches both servers: it takes live
 // steps from the tickets' computers to its own, and carries back how they went. What may go live
@@ -84,7 +86,7 @@ export const carryLiveSteps = Effect.fn("LiveCourier.carry")(function* ({
   calls,
 }: {
   readonly self: EnvironmentId;
-  /** The other computers that are connected now. */
+  /** The computers whose tickets it takes and that are connected now. */
   readonly others: Effect.Effect<ReadonlyArray<EnvironmentId>>;
   readonly calls: LiveCalls;
 }) {
@@ -200,8 +202,8 @@ const failed = Effect.mapError(callError);
 export function createLiveCourierAtom<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   from: {
-    /** The app's own server; null while it is not known. */
-    readonly selfAtom: Atom.Atom<EnvironmentId | null>;
+    /** What the app's own server has while it is itself the computer for live work, else null. */
+    readonly liveAtom: Atom.Atom<HarnessLiveComputer | null>;
     readonly computersAtom: Atom.Atom<ReadonlyArray<Computer>>;
   },
 ) {
@@ -211,22 +213,29 @@ export function createLiveCourierAtom<R, ER>(
   const report = createEnvironmentRpcCommand(runtime, { label: label(L.report), tag: L.report });
   const start = createEnvironmentRpcCommand(runtime, { label: label(L.start), tag: L.start });
   const told = createEnvironmentRpcCommand(runtime, { label: label(L.told), tag: L.told });
+  const selfAtom = Atom.make((get) => get(from.liveAtom)?.environmentId ?? null);
   return runtime
     .atom((get) => {
-      const self = get(from.selfAtom);
+      const self = get(selfAtom);
       if (self === null) return Effect.never;
       const { registry } = get;
       return Effect.gen(function* () {
         const environments = yield* EnvironmentRegistry.EnvironmentRegistry;
         return yield* carryLiveSteps({
           self,
-          others: Effect.sync(() =>
-            registry
+          others: Effect.sync(() => {
+            const live = registry.get(from.liveAtom);
+            return registry
               .get(from.computersAtom)
               .flatMap(({ connected, environmentId }) =>
-                connected && environmentId !== self ? [environmentId] : [],
-              ),
-          ),
+                connected &&
+                environmentId !== self &&
+                live !== null &&
+                takesFrom(live, environmentId)
+                  ? [environmentId]
+                  : [],
+              );
+          }),
           calls: {
             waiting: (environmentId, input) =>
               waiting.run(registry, { environmentId, input }).pipe(failed),

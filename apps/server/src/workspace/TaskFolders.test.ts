@@ -29,6 +29,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { EntersNestedRepositories } from "../vcs/nestedRepositories.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import {
@@ -1349,7 +1350,7 @@ it.live("leaves out a repository found in the project when its worktree fails", 
       assert.include(error.detail, "copy worktree");
       assert.lengthOf(yield* (yield* TaskFolderStore.TaskFolderStore).list, 1);
     }),
-  ),
+  ).pipe(Effect.provideService(EntersNestedRepositories, true)),
 );
 
 it.live("fails a plain folder whose every found repository fails", () =>
@@ -2127,5 +2128,5 @@ it.live.each([
       });
       assert.deepEqual((yield* taskFolders.find(taskFolder.root))?.repositories, []);
     }),
-  ),
+  ).pipe(Effect.provideService(EntersNestedRepositories, true)),
 );

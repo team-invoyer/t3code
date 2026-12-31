@@ -2,6 +2,7 @@ import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import {
   HARNESS_WAITING_WS_METHODS,
   type HarnessCardAction,
+  type HarnessOwnerCard,
   HarnessWaitingError,
   HarnessWaitingRpcs,
 } from "@t3tools/contracts/harnessWaiting";
@@ -10,13 +11,16 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import { ChromeMirror } from "../chrome/ChromeMirror.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { SubSessions } from "../ccd/startSession.ts";
-import { type Card, HarnessCards, cardDigest } from "../mcp/HarnessCards.ts";
+import { type Card, HarnessCards, cardDigest, isSession } from "../mcp/HarnessCards.ts";
+import type { ProjectService } from "../../project/ProjectService.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import type { TicketCopies } from "../repositories/TicketCopies.ts";
 import { mintOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
 import { TicketService, commentHtml } from "../tickets/TicketService.ts";
@@ -25,6 +29,7 @@ import type { HarnessStateError } from "../units/jsonState.ts";
 import { waitingItems } from "./items.ts";
 import { OwnerNotices } from "./OwnerNotices.ts";
 import { PROPOSED_TASK_TYPE, startSuggestion } from "./startSuggestion.ts";
+import { suggestionPlace } from "./suggestionPlace.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 
 const stateError = (operation: string) => (error: HarnessStateError) =>
@@ -78,6 +83,7 @@ type CardClick = {
   readonly action: HarnessCardAction;
   readonly seen: string;
   readonly until?: string | undefined;
+  readonly seenBrief?: boolean | undefined;
 };
 
 /**
@@ -103,6 +109,9 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       | NextSteps
       | ThreadManagementService
       | SubSessions
+      | TicketCopies
+      | ProjectService
+      | Path.Path
     >();
     const owner = Effect.fn("HarnessWaitingRpcs.owner")(function* (operation: string) {
       const confirmation = mintOwnerConfirmation(currentSession);
@@ -145,7 +154,7 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
     /** A suggestion stays in the store: its chat shows what became of it. */
     const decideSuggestion = Effect.fn("HarnessWaitingRpcs.decideSuggestion")(function* (
       confirmation: OwnerConfirmation,
-      { id, action, seen, until }: CardClick,
+      { id, action, seen, until, seenBrief }: CardClick,
     ) {
       const aside = DateTime.make(until ?? "");
       if (action === "later" && Option.isNone(aside)) {
@@ -154,7 +163,9 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
       const decided =
         action === "accept"
           ? yield* cards
-              .startSuggestion(id, seen, (card, keep) => startSuggestion(confirmation, card, keep))
+              .startSuggestion(id, seen, (card, keep) =>
+                startSuggestion(confirmation, card, keep, seenBrief === true),
+              )
               .pipe(
                 Effect.catchTags({
                   HarnessStateError: (error) => Effect.fail(stateError("actOnCard")(error)),
@@ -177,26 +188,30 @@ export const makeHarnessWaitingHandlers = Effect.fn("HarnessWaitingRpcs.make")(
     return HarnessWaitingRpcs.of({
       [HARNESS_WAITING_WS_METHODS.cards]: ({ withSuggestions }) =>
         cards.list.pipe(
-          Effect.map((list) =>
-            list.flatMap((card) =>
-              card.proposal.kind === "session" && withSuggestions !== true
-                ? []
-                : [
-                    {
-                      id: card.id,
-                      threadId: card.threadId,
-                      ticketCode: card.ticketCode,
-                      createdAt: card.createdAt,
-                      unconfirmedAt: card.unconfirmedAt ?? null,
-                      proposal: card.proposal,
-                      ...(card.runId === undefined ? {} : { runId: card.runId }),
-                      ...(card.asideUntil === undefined ? {} : { asideUntil: card.asideUntil }),
-                      ...(card.started === undefined ? {} : { started: card.started }),
-                      seen: cardDigest(card),
-                    },
-                  ],
+          Effect.map((list) => list.filter((card) => !isSession(card) || withSuggestions === true)),
+          Effect.flatMap(
+            Effect.forEach((card) =>
+              Effect.map(
+                isSession(card) && card.started === undefined
+                  ? suggestionPlace(card)
+                  : Effect.succeed({}),
+                (place): HarnessOwnerCard => ({
+                  id: card.id,
+                  threadId: card.threadId,
+                  ticketCode: card.ticketCode,
+                  createdAt: card.createdAt,
+                  unconfirmedAt: card.unconfirmedAt ?? null,
+                  proposal: card.proposal,
+                  ...(card.runId === undefined ? {} : { runId: card.runId }),
+                  ...(card.asideUntil === undefined ? {} : { asideUntil: card.asideUntil }),
+                  ...(card.started === undefined ? {} : { started: card.started }),
+                  ...place,
+                  seen: cardDigest(card),
+                }),
+              ),
             ),
           ),
+          Effect.provide(startContext),
           Effect.mapError(stateError("cards")),
         ),
       [HARNESS_WAITING_WS_METHODS.actOnCard]: Effect.fn("HarnessWaitingRpcs.actOnCard")(

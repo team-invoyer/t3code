@@ -11,6 +11,8 @@ const remarksAtom = createKeptDrafts(
   { preferencesAtom: mobilePreferencesAtom, savePreferences: saveMobilePreferences },
   appAtomRegistry,
 );
+/** Stands for the question where the owner writes about a test that asks nothing. */
+export const NO_QUESTION = "none";
 const NONE: TestRemark = { text: "", asked: "" };
 const keyOf = (environmentId: EnvironmentId, ticket: string) => `${environmentId} ${ticket}`;
 const remarkByKey = Atom.family((key: string) =>

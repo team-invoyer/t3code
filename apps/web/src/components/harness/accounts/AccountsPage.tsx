@@ -37,7 +37,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { formatDayAwareTimestamp, formatShortTimestamp } from "~/timestampFormat";
 
 import { useOtherComputer } from "../computers";
-import { AccountCardFrame, WindowMeter } from "./AccountCardFrame";
+import { AccountCardFrame, NotMeasured, WindowMeter } from "./AccountCardFrame";
 import { AddAccountDialog } from "./AddAccountDialog";
 import {
   HarnessBorderedList,
@@ -181,6 +181,7 @@ function AccountCard(props: {
         </>
       }
     >
+      <NotMeasured windows={[account.meter.fiveHour, account.meter.sevenDay]} />
       <WindowMeter
         label={gt`5 h window`}
         window={account.meter.fiveHour}

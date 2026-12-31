@@ -82,3 +82,22 @@ it("offers distinct source choices within a block and maps recursive folds witho
     }
   }
 });
+
+it("quotes what the reply shows, without its tokens", () => {
+  const reply =
+    "First the test.\n\nThen the **smoke** test of `smoke.sh`: PASS smoke-pass 111111111111";
+  const quote = (text: string) =>
+    collectMobileAssistantTextSelectors(reply, "0:0", text).map(({ selector, count }) => [
+      selector.text,
+      count,
+    ]);
+  expect(quote("Then the test of smoke.sh: PASS")).toEqual([
+    ["Then the test of smoke.sh: PASS", 1],
+  ]);
+  expect(quote("the test")).toEqual([
+    ["the test", 2],
+    ["the test", 2],
+  ]);
+  const [last] = collectMobileAssistantTextSelectors(reply, "0:0", "PASS");
+  expect(last!.selector.suffix).not.toContain("1111");
+});

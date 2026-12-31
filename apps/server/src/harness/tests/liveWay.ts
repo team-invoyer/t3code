@@ -6,13 +6,14 @@ import {
   type HarnessTestRecord,
   waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
-import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
+import type { HarnessNamedComputer } from "@t3tools/contracts/settings";
 
 // Who puts a tested change live: the ticket's own computer, or the one the owner named for live
 // work. An agent can't know whether that one is on, so the server decides what is offered.
 
-export interface LiveComputer extends HarnessLiveComputer {
-  readonly on: boolean;
+export interface LiveComputer extends HarnessNamedComputer {
+  /** Undefined while this server has just started: the computer had no time for a sign yet. */
+  readonly on: boolean | undefined;
 }
 
 type Shown = Pick<HarnessTestRecord, "risky" | "liveJob" | "pullRequest">;
@@ -26,7 +27,7 @@ export interface Asked {
   readonly accepted: string | null;
 }
 
-export const whenOn = ({ name }: HarnessLiveComputer) => `Works, live when ${name} is on`;
+export const whenOn = ({ name }: HarnessNamedComputer) => `Works, live when ${name} is on`;
 
 /** Whether commands on the live system belong to it, by the question or by the record. */
 export const hasCommands = (
@@ -55,7 +56,7 @@ export function offered(
   const options = asked.options.filter(
     (label) => label !== A.urgent && waitsForComputer(label) === null,
   );
-  if (computer === null || computer.on) return options;
+  if (computer === null || computer.on !== false) return options;
   if (asked.kind === "go-live") {
     return mustBeOn(asked, shown, computer)
       ? options.filter((label) => label !== A.goLive)
@@ -100,11 +101,47 @@ export function liveWay(
   }
   if (!now) return { now, there: null };
   if (shown.pullRequest === null) return { now, there: { part: "owed", merge: false } };
-  if (computer.on) return { now, there: { part: "all", merge: false } };
-  return waitsForIt(asked)
-    ? { now: false, there: { part: "all", merge: true } }
-    : { now, there: { part: "owed", merge: false } };
+  if (computer.on !== true && waitsForIt(asked)) {
+    return { now: false, there: { part: "all", merge: true } };
+  }
+  return { now, there: { part: computer.on === false ? "owed" : "all", merge: false } };
 }
+
+/**
+ * Whether this answer puts it live now, and in another way or not at all with that computer off,
+ * while nobody knows whether it is. What waits for the computer anyway hangs on nothing.
+ */
+export function hangsOnIt(
+  asked: Asked,
+  label: string,
+  shown: Shown,
+  computer: LiveComputer | null,
+): boolean {
+  if (computer === null || computer.on !== undefined) return false;
+  const [on, off] = [true, false].map((is) => ({ ...computer, on: is })) as [
+    LiveComputer,
+    LiveComputer,
+  ];
+  const without = liveWay(asked, label, shown, off);
+  return (
+    without.now &&
+    (!offered(asked, shown, off).includes(label) ||
+      without.there?.part !== liveWay(asked, label, shown, on).there?.part)
+  );
+}
+
+/** Whether something of this answer goes live now or later, so that a hold keeps it back. */
+export const leadsLive = (...about: Parameters<typeof liveWay>): boolean => {
+  const [asked, label, shown] = about;
+  const { now, there } = liveWay(...about);
+  return (
+    now ||
+    there !== null ||
+    label === A.putLive ||
+    (label === A.works && !shown.risky && hasCommands(asked, shown)) ||
+    waitsForComputer(label) !== null
+  );
+};
 
 /** The computer that runs the commands once the owner says "Put it live". */
 export const runsOn = (asked: Asked, shown: Shown, computer: LiveComputer | null, own: string) =>
@@ -120,7 +157,7 @@ export function awayFor(
   shown: Shown,
   computer: LiveComputer | null,
 ): HarnessTestQuestion["away"] {
-  if (computer === null || computer.on) return undefined;
+  if (computer === null || computer.on !== false) return undefined;
   const away = { computer: computer.name, onlyThere: onlyThere(asked, shown) };
   const waits = liveWay(asked, A.goLive, shown, computer).there?.merge === true;
   return waits ? { ...away, waits } : away;

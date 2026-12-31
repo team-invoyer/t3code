@@ -1,13 +1,26 @@
 import { assert, describe, it } from "@effect/vitest";
+import {
+  HARNESS_GATE_WS_METHODS,
+  HarnessGateRpcs,
+  HarnessGateSnapshot,
+} from "@t3tools/contracts/harnessGate";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
+import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { layerStore, seedThread } from "../questions/askedQuestions.testkit.ts";
+import { liveThreadId } from "../tests/liveThread.ts";
 import { KEEP_MS, openGateLog, type GateLogEntry } from "./gateLog.ts";
+import { HarnessGate } from "./HarnessGate.ts";
 import { OWNER_SECRET } from "./ownerSecrets.ts";
+import { harnessGateRpcHandlers } from "./rpcHandlers.ts";
 
 const FILE = "/state/gate-log.jsonl";
 const DAY = 86_400_000;
@@ -230,4 +243,53 @@ describe("openGateLog", () => {
       assert.lengthOf(log.counted(), 1);
     }).pipe(Effect.provide(memoryFiles(files)));
   });
+});
+
+describe("the Servers list", () => {
+  const LIVE = liveThreadId("one", false);
+  const GONE = liveThreadId("two", false);
+  const encode = Schema.encodeEffect(HarnessGateSnapshot);
+
+  it.effect("names the chat of every line and allowance, archived or not", () =>
+    Effect.gen(function* () {
+      yield* seedThread(LIVE, { archived: true });
+      yield* seedThread("open");
+      yield* seedThread(GONE, { deleted: true });
+      const store = yield* ProjectionStoreV2;
+      const lines = [LIVE, "open", GONE, ""].map((threadId, at) => ({
+        ...row("ssh web1 ls", { threadId, hosts: ["web1"] }),
+        at,
+      }));
+      const allows = [LIVE, "open", GONE].map((threadId) => ({
+        threadId,
+        tool: "ssh",
+        host: "web1",
+      }));
+      const shownWith = Effect.fnUntraced(function* (getThreadTitles: unknown) {
+        const client = yield* RpcTest.makeClient(HarnessGateRpcs).pipe(
+          Effect.provide(harnessGateRpcHandlers),
+          Effect.provideService(HarnessGate, {
+            snapshot: () => Effect.succeed({ log: lines, trusted: [], allows, settings: [] }),
+          } as never),
+          Effect.provideService(ThreadManagementService, { getThreadTitles } as never),
+        );
+        return yield* encode(yield* client[HARNESS_GATE_WS_METHODS.snapshot]({}));
+      });
+      const { log, allows: allowed } = yield* shownWith(store.getThreadTitles);
+      const names = [`Title of ${LIVE}`, "Title of open", undefined];
+      assert.deepStrictEqual(
+        log.map(({ title }) => title),
+        [...names, undefined],
+      );
+      assert.deepStrictEqual(
+        allowed.map(({ title }) => title),
+        names,
+      );
+      // Revoking goes by the chat's id, which stays beside its name.
+      assert.strictEqual(allowed[0]?.threadId, LIVE);
+      // Without the names the list is still there.
+      const unnamed = yield* shownWith(() => Effect.fail({ message: "busy" }));
+      assert.lengthOf(unnamed.log, 4);
+    }).pipe(Effect.scoped, Effect.provide(layerStore)),
+  );
 });

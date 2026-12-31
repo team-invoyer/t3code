@@ -18,9 +18,12 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
+import type { LiveCommands } from "../gate/liveCommands.ts";
 import { scan } from "../gate/projectSettings.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { TicketService } from "../tickets/TicketService.ts";
@@ -107,10 +110,11 @@ const isBusy = ({
 export class LiveRuns extends Context.Service<
   LiveRuns,
   {
+    /** Refused for a computer the owner's setting here does not name. */
     readonly start: (input: {
       readonly from: EnvironmentId;
       readonly job: HarnessLiveJob;
-    }) => Effect.Effect<HarnessLiveRun, HarnessStateError>;
+    }) => Effect.Effect<HarnessLiveRun, HarnessStateError | HarnessLiveError>;
     /** All of them now, then after every change. */
     readonly runs: Stream.Stream<ReadonlyArray<HarnessLiveRun>>;
     readonly told: (claim: string) => Effect.Effect<void, HarnessStateError>;
@@ -132,6 +136,8 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const tests = yield* TestStore;
   const random = yield* SecureRandom.SecureRandom;
+  const settings = yield* ServerSettingsService;
+  const own = yield* (yield* ServerEnvironment).getEnvironmentId;
   const home = yield* HostProcess.HomeDirectory;
   const one = yield* Semaphore.make(1);
   const book = yield* SubscriptionRef.make(
@@ -166,13 +172,39 @@ const make = Effect.gen(function* () {
   });
 
   /** It came to a command the owner did not allow: the ticket's chat asks about it. */
-  const stopped = (claim: string) => (command: string, note: string | null) =>
-    edit(claim, { report: { state: "stopped", command, note } }).pipe(
-      Effect.catch((error) => Effect.logError("A stopped live step was not kept", { error })),
-    );
+  const stopped =
+    (claim: string): LiveCommands["onStop"] =>
+    (command, note, ran) =>
+      edit(claim, { report: { state: "stopped", command, note, ran } }).pipe(
+        Effect.catch((error) => Effect.logError("A stopped live step was not kept", { error })),
+      );
+
+  /**
+   * Whether this computer does the live work of that one: its own, or one the owner named here.
+   * Null when its settings can't be read now.
+   */
+  const takesFrom = Effect.fn("LiveRuns.takesFrom")(
+    function* (from: EnvironmentId) {
+      if (from === own) return true;
+      const { harnessLiveComputer: chosen } = yield* settings.getSettings;
+      return (
+        chosen?.environmentId === own &&
+        chosen.takesFrom.some(({ environmentId }) => environmentId === from)
+      );
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("Whose live work this computer does is unread", { error }).pipe(
+        Effect.as(null),
+      ),
+    ),
+  );
 
   /** The folder it works in, and the commit it needs there; fails with why it can't start. */
-  const launch = Effect.fn("LiveRuns.launch")(function* (threadId: string, job: HarnessLiveJob) {
+  const launch = Effect.fn("LiveRuns.launch")(function* (
+    threadId: string,
+    from: EnvironmentId,
+    job: HarnessLiveJob,
+  ) {
     const { ticket, claim, steps, commit, merged } = job;
     const { project } = yield* tickets.get(ticket);
     const folder = project === null ? null : yield* folders.folderFor(project.id);
@@ -207,6 +239,7 @@ const make = Effect.gen(function* () {
       ticket,
       commit: merged ?? commit,
       commands: steps,
+      isWanted: takesFrom(from),
       onStop: stopped(claim),
     });
     yield* engine
@@ -229,6 +262,16 @@ const make = Effect.gen(function* () {
   }: Parameters<LiveRuns["Service"]["start"]>[0]) {
     const before = yield* known((run) => run.claim === job.claim);
     if (before !== null) return shown(before);
+    const takes = yield* takesFrom(from);
+    if (takes !== true) {
+      return yield* new HarnessLiveError({
+        reason: "refused",
+        detail:
+          takes === null
+            ? "The settings of the computer for live work could not be read."
+            : "The computer for live work does not take this computer's tickets yet. The owner allows it in Settings, Computers.",
+      });
+    }
     const { ticket, run, claim, needs } = job;
     const threadId = ThreadId.make(liveThreadId(yield* random.uuidV4(), needs.includes("signIn")));
     const entry: StoredRun = {
@@ -242,7 +285,7 @@ const make = Effect.gen(function* () {
     };
     // Kept first: a server that stops in the middle of a start must not start a second one.
     yield* change((runs) => [...runs, entry]);
-    const why = yield* launch(threadId, job).pipe(
+    const why = yield* launch(threadId, from, job).pipe(
       Effect.as(null),
       Effect.catch((error) =>
         Effect.logWarning("A live step did not start", { ticket, error }).pipe(
@@ -299,12 +342,21 @@ const make = Effect.gen(function* () {
   });
 
   // What the owner allowed lived in the process that is gone: nothing more runs, and nobody is asked.
-  yield* Effect.forEach(yield* SubscriptionRef.get(book), ({ threadId, ticket, claim, over }) =>
-    threadId === null || over === true
-      ? Effect.void
-      : gate
-          .openLive({ threadId, ticket, commit: "", commands: [], onStop: stopped(claim) })
-          .pipe(Effect.ignore({ log: "Warn" })),
+  yield* Effect.forEach(
+    yield* SubscriptionRef.get(book),
+    ({ threadId, ticket, claim, from, over }) =>
+      threadId === null || over === true
+        ? Effect.void
+        : gate
+            .openLive({
+              threadId,
+              ticket,
+              commit: "",
+              commands: [],
+              isWanted: takesFrom(from),
+              onStop: stopped(claim),
+            })
+            .pipe(Effect.ignore({ log: "Warn" })),
   );
   yield* forkParked(
     Effect.gen(function* () {

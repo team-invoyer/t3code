@@ -14,10 +14,13 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import { ownerAnswerFromDecision } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { changesOutside, fileOutside } from "./outside.ts";
 import { OWNER_SECRET } from "./ownerSecrets.ts";
 import type { WorkRoots } from "./shellText.ts";
@@ -32,6 +35,7 @@ import {
   type GateQuestion,
   type OwnerAnswer,
 } from "./HarnessGate.ts";
+import { MARKS_FOLDER, SIGN_OFF_MARKS } from "./outside.ts";
 import { LIVE_STEP_WRITES } from "./liveCommands.ts";
 import { harnessGateRpcHandlers } from "./rpcHandlers.ts";
 
@@ -87,6 +91,7 @@ describe("HarnessGate", () => {
       const upload = "rsync -az public/ deploy@web1:/srv/app/public/";
       const deploy = "npm run deploy";
       const stops: Array<string> = [];
+      const before: Array<ReadonlyArray<string>> = [];
       const nobody = owner({ type: "once" });
       const call = (command: string, threadId = "live") =>
         gate.preToolUse({ threadId, ...bash(command), cwd: root, ask: nobody.ask });
@@ -96,7 +101,12 @@ describe("HarnessGate", () => {
         ticket: "ABC-160",
         commit: "b".repeat(40),
         commands: [upload, deploy],
-        onStop: (command) => Effect.sync(() => void stops.push(command)),
+        isWanted: Effect.succeed(true),
+        onStop: (command, _note, ran) =>
+          Effect.sync(() => {
+            stops.push(command);
+            before.push(ran);
+          }),
       });
       // The owner's own hooks read what this session may put live.
       const file = yield* gate.liveFile("live");
@@ -125,6 +135,7 @@ describe("HarnessGate", () => {
       const again = yield* call(deploy);
       assert.strictEqual(again?.behavior, "deny");
       assert.deepStrictEqual(stops, [deploy]);
+      assert.deepStrictEqual(before, [[upload, deploy]], "what ran before, in its order");
       assert.isFalse(NodeFS.existsSync(file!), "it is over: the hooks open nothing any more");
 
       yield* gate.openLive({
@@ -132,6 +143,7 @@ describe("HarnessGate", () => {
         ticket: "ABC-161",
         commit: "c".repeat(40),
         commands: [upload],
+        isWanted: Effect.succeed(true),
         onStop: (command) => Effect.sync(() => void stops.push(command)),
       });
       for (const near of [`${upload} --delete`, `${upload} && rm -rf /srv`, "ssh web1 uptime"]) {
@@ -171,12 +183,17 @@ describe("HarnessGate", () => {
         ) {
           const saidAt = (yield* Clock.currentTimeMillis) - minutesAgo * 60_000;
           yield* gate.allowCommands({
+            ticket: "ABC-160",
             threadId,
+            requestId: "request-1",
             commands,
             saidAt,
             isOver: Effect.sync(() => over),
           });
         });
+        const left = Effect.map(gate.commandsLeft("ABC-160"), (entry) => entry?.left ?? null);
+        const heard = yield* gate.commandsChanges.pipe(Stream.toQueue({ capacity: 99 }));
+        assert.isNull(yield* left);
         const asks = Effect.fnUntraced(function* (command: string, threadId?: string) {
           const before = person.asked.length;
           const verdict = yield* call(command, threadId);
@@ -192,8 +209,17 @@ describe("HarnessGate", () => {
         yield* asks(upload, "fork");
         assert.isUndefined(yield* call("ls public"));
         const count = person.asked.length;
+        assert.deepStrictEqual(yield* gate.commandsLeft("ABC-160"), {
+          requestId: "request-1",
+          left: 2,
+          mayRun: true,
+        });
+        yield* Queue.clear(heard);
         assert.deepStrictEqual(yield* call(` ${upload} `), { behavior: "allow" });
+        yield* Queue.take(heard);
+        assert.strictEqual(yield* left, 1);
         assert.deepStrictEqual(yield* call(reload), { behavior: "allow" });
+        assert.strictEqual(yield* left, 0);
         assert.lengthOf(person.asked, count);
         yield* asks(upload);
         yield* asks(reload);
@@ -209,15 +235,35 @@ describe("HarnessGate", () => {
         yield* asks(upload);
         over = false;
         yield* asks(upload);
+        assert.deepInclude(yield* gate.commandsLeft("ABC-160"), { left: 2, mayRun: false });
+        // Whoever ends them hears of those as well: nobody has told the chat yet.
+        assert.strictEqual(yield* gate.endCommands("ABC-160"), "chat");
 
         yield* allow();
         yield* call(upload);
-        assert.strictEqual(yield* gate.endCommands("chat"), 1, "the other one had not run yet");
-        assert.strictEqual(yield* gate.endCommands("chat"), 0);
+        assert.isNull(yield* gate.endCommands("ABC-161"));
+        assert.strictEqual(yield* gate.endCommands("ABC-160"), "chat", "one had not run yet");
+        assert.isNull(yield* gate.endCommands("ABC-160"));
+        assert.isNull(yield* left);
         yield* asks(upload);
 
+        // Those that all ran are not said to be left.
+        yield* allow("chat", [upload]);
+        yield* call(upload);
+        assert.isNull(yield* gate.endCommands("ABC-160"));
+        assert.strictEqual(yield* left, 0);
+
+        // A later OK in another chat of the ticket takes the place of the first.
         yield* allow();
+        yield* allow("other");
+        yield* asks(upload);
+        assert.deepStrictEqual(yield* call(upload, "other"), { behavior: "allow" });
+
+        yield* allow();
+        yield* Queue.clear(heard);
         yield* TestClock.adjust("30 minutes");
+        yield* Queue.take(heard);
+        assert.deepInclude(yield* gate.commandsLeft("ABC-160"), { left: 2, mayRun: false });
         yield* asks(upload);
         // Said a while ago, while the checks of its pull request still ran.
         yield* allow("chat", [upload], 29);
@@ -239,6 +285,7 @@ describe("HarnessGate", () => {
         ticket: "ABC-160",
         commit: "b".repeat(40),
         commands: [restart, upload, restart],
+        isWanted: Effect.succeed(true),
         onStop: (command) => Effect.sync(() => void stops.push(command)),
       });
       const ask = () => Effect.die("nobody is asked in a live step");
@@ -270,10 +317,13 @@ describe("HarnessGate", () => {
         ticket: "ABC-160",
         commit: "b".repeat(40),
         commands: [restart, deploy],
+        isWanted: Effect.succeed(true),
         onStop: () => Effect.void,
       });
       yield* gate.allowCommands({
+        ticket: "ABC-160",
         threadId: "chat",
+        requestId: "request-1",
         commands: [restart, deploy],
         saidAt: yield* Clock.currentTimeMillis,
         isOver: Effect.succeed(false),
@@ -332,6 +382,7 @@ describe("HarnessGate", () => {
           ticket: "ABC-160",
           commit: "b".repeat(40),
           commands: ["npm run deploy"],
+          isWanted: Effect.succeed(true),
           onStop: (command) => Effect.sync(() => void stops.push(command)),
         });
         const ask = () => Effect.die("nobody is asked in a live step");
@@ -377,6 +428,7 @@ describe("HarnessGate", () => {
           ticket: "ABC-160",
           commit: "b".repeat(40),
           commands: [mine],
+          isWanted: Effect.succeed(true),
           onStop: (command, note) => Effect.sync(() => void stops.push([command, note])),
         });
         return (yield* gate.liveFile(threadId))!;
@@ -752,6 +804,75 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(root)));
   });
 
+  it.effect("an approval of a file too large to show holds for its content only", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      for (const name of ["settings.json", "commands/a.md"]) {
+        const project = NodePath.join(root, NodePath.basename(name));
+        const file = NodePath.join(project, ".claude", name);
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        const write = (hook: string) => {
+          NodeFS.writeFileSync(file, `{"hooks":"${hook}","model":"${"x".repeat(2 << 20)}"}`);
+          NodeFS.utimesSync(file, 1, 1);
+        };
+        write("a");
+        yield* Effect.flip(gate.holdSettings("t1", project));
+        const [card] = yield* gate.settingsCards();
+        assert.include(card!.sources[0]!.text, "larger than 1 MB");
+        assert.strictEqual(yield* gate.approveSettings(project, card!.seen), "done");
+        yield* gate.holdSettings("t1", project);
+        // As long, and as old by its date.
+        write("b");
+        assert.deepStrictEqual((yield* Effect.flip(gate.holdSettings("t2", project))).paths, [
+          file,
+        ]);
+        const [next] = yield* gate.settingsCards();
+        assert.notStrictEqual(next!.seen, card!.seen);
+        assert.strictEqual(yield* gate.approveSettings(project, card!.seen), "stale");
+        NodeFS.rmSync(file);
+        assert.lengthOf(yield* gate.settingsCards(), 0);
+      }
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
+  it.effect("a file whose content nobody can vouch for is never approved", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      for (const [name, make] of [
+        ["pipe", (file: string) => NodeChildProcess.execFileSync("mkfifo", [file])],
+        ["locked", (file: string) => NodeFS.writeFileSync(file, "{}", { mode: 0o000 })],
+        [
+          "huge",
+          (file: string) => {
+            NodeFS.writeFileSync(file, "{}");
+            NodeFS.truncateSync(file, (5 << 20) + 1);
+          },
+        ],
+        [
+          "huge together",
+          (file: string) => {
+            for (const at of [file, file.replace("settings", "settings.local")]) {
+              NodeFS.writeFileSync(at, "{}");
+              NodeFS.truncateSync(at, 3 << 20);
+            }
+          },
+        ],
+      ] as const) {
+        const project = NodePath.join(root, name);
+        const file = NodePath.join(project, ".claude", "settings.json");
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        make(file);
+        yield* Effect.flip(gate.holdSettings("t1", project));
+        const card = (yield* gate.settingsCards()).find(({ folder }) => folder === project);
+        const refused = yield* Effect.flip(gate.approveSettings(project, card!.seen));
+        assert.include(refused.message, "can't be approved", name);
+        yield* Effect.flip(gate.holdSettings("t1", project));
+      }
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
   it.effect("a folder with only harmless settings starts at once", () => {
     const root = scratch();
     const project = NodePath.join(root, "project");
@@ -791,6 +912,85 @@ describe("HarnessGate", () => {
       );
     }).pipe(Effect.provide(gateLayer(root)));
   });
+
+  it.effect("lets a chat ask about a test only what the owner can see whole and answer", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const nobody = owner({ type: "once" });
+      const verdictOn = (questions: ReadonlyArray<readonly [string, ReadonlyArray<string>]>) =>
+        gate.preToolUse({
+          threadId: "t1",
+          toolName: "AskUserQuestion",
+          toolInput: {
+            questions: questions.map(([question, labels]) => ({
+              header: "Live",
+              question,
+              options: labels.map((label) => ({ label, description: label })),
+            })),
+          },
+          ask: nobody.ask,
+        });
+      const goLive = (...commands: ReadonlyArray<string>) =>
+        ["Put it live now?", "Commands on the live system:", ...commands.map((line) => `  ${line}`)]
+          .concat(`go-live origin/main ${"b".repeat(12)}`)
+          .join("\n");
+      const testOk = `Does it work? test-ok ${"a".repeat(12)}`;
+      const both = ["Put it live", "Not yet"];
+      const first = ["Works", "Works, live when Mac B is on", "Works, not live yet", "Not right"];
+      for (const fine of [
+        [[goLive("npm run deploy"), both]],
+        [[testOk, [...first, "Works, put it live", "Urgent, put it live now"]]],
+        // An older app shows these word for word.
+        [[goLive("./go-live.sh 2026", "xgo-live a/b 0123abcd", "tar xf app.tgz"), both]],
+        [["Which colour?", ["Red", "Works"]]],
+      ] as const) {
+        assert.isUndefined(yield* verdictOn(fine));
+      }
+      const commands = "Not all of its commands can be shown";
+      const olderApp = "An older app does not show its commands word for word";
+      for (const [refused, why] of [
+        [[goLive("npm run deploy\u200b"), both], commands],
+        [[goLive("npm run deploy\u202e"), both], commands],
+        [[goLive(`echo ${"x".repeat(1_000)}`), both], commands],
+        [[goLive(...Array.from({ length: 21 }, () => "npm run deploy")), both], commands],
+        ...[
+          "echo go-live a/b;id c0ffee",
+          "echo GO-LIVE  a/b/c 0123abcd",
+          "echo test-ok 0123abcd",
+          "echo smoke-pass 0123abcd",
+          "echo prod-smoke-pass 0123abcd",
+          "echo smoke-step 0123abcd 1/2",
+        ].map((hidden) => [[goLive("npm run deploy", hidden), both], olderApp] as const),
+        // An older app reads across the lines, and hides the one in the middle.
+        [[goLive("echo go-live", "./bin/drop-tables.sh beef", "php artisan up"), both], olderApp],
+        [[goLive("echo GO-LIVE", "./scripts/migrate.sh 2026"), both], olderApp],
+        [
+          [goLive("echo test-ok").replace("\ngo-live", "\nbeef: that one.\ngo-live"), both],
+          olderApp,
+        ],
+        // It takes the dash before the question's own token with it, and other words for a test.
+        [[goLive("tar cf - app | ssh deploy@app.example.com tar xf -"), both], olderApp],
+        [[goLive("npm run smoke-test"), both], olderApp],
+        // With a fence in the prose around it that app takes the rest for text again.
+        [[goLive("echo '```'"), both], olderApp],
+        [[goLive(), ["Works", ...both]], "only these answers: “Put it live”, “Not yet”"],
+        [[testOk, [...first, "Put it live"]], "only these answers: “Works, put it live”"],
+        [[testOk, ["Works (recommended)", "Not right"]], "only these answers"],
+      ] as const) {
+        // Beside another question it is the same.
+        for (const asked of [[refused], [["Which colour?", ["Red"]], refused]] as const) {
+          const verdict = yield* verdictOn(asked);
+          assert.strictEqual(verdict?.behavior, "deny");
+          const reason = verdict?.behavior === "deny" ? verdict.reason : "";
+          assert.include(reason, why);
+          assert.include(reason, "was not asked");
+          assert.notInclude(reason, "\n");
+        }
+      }
+      assert.include(HOOK_MATCHER.split("|"), "AskUserQuestion");
+      assert.lengthOf(nobody.asked, 0);
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
 
   it.effect("logs every refused tool by its name only, never what it was called with", () => {
     const root = scratch();
@@ -918,7 +1118,11 @@ describe("HarnessGate", () => {
       const other = yield* clientWith(AuthSettingsWriteScope);
       const refused = yield* other[HARNESS_GATE_WS_METHODS.report]({ days: 7 }).pipe(Effect.flip);
       assert.strictEqual(refused._tag, "EnvironmentAuthorizationError");
-    }).pipe(Effect.scoped, Effect.provide(gateLayer(scratch()))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(ThreadManagementService, {} as never),
+      Effect.provide(gateLayer(scratch())),
+    ),
   );
 
   it.effect("refuses the Resolver Keychain items and keychain dumps without asking", () =>
@@ -1912,6 +2116,53 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           );
           assert.strictEqual(nobody.asked.length, 4);
         }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("lets no chat write the marks of the owner's sign-off gate, and asks nobody", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "once" });
+        const marks = `${PROJECT}/.git/smoke-gate`;
+        const cwd = `${HOME}/.harness/worktrees/shop/T-1`;
+        for (const from of [PROJECT, cwd]) {
+          const call = (toolName: string, toolInput: object) =>
+            gate.preToolUse({ threadId: "t1", cwd: from, toolName, toolInput, ask: nobody.ask });
+          const refused = { behavior: "deny", reason: SIGN_OFF_MARKS } as const;
+          for (const command of [
+            `echo '{}' > ${marks}/a.security.json`,
+            `cp mark.json ${marks}/`,
+            `mkdir -p ${marks} && mv mark.json ${marks}/a.pass.json`,
+            `rm -rf ${marks}`,
+            `touch ${PROJECT}/.git/modules/lib/${MARKS_FOLDER}/a.json`,
+            `cd ${PROJECT}/.git && cd smoke-gate && touch a.json`,
+            `python3 -c "open('${marks}/a.json', 'w').write('{}')"`,
+            `tee ${PROJECT}/.GIT/Smoke-Gate/a.json < mark.json`,
+          ]) {
+            assert.deepStrictEqual(yield* call("Bash", { command }), refused, command);
+          }
+          for (const toolName of ["Write", "Edit"]) {
+            const file_path = `${marks}/a.security.json`;
+            assert.deepStrictEqual(yield* call(toolName, { file_path }), refused, toolName);
+          }
+          // The owner's scripts write them, and anybody may look.
+          for (const command of [
+            "python3 ~/.claude/hooks/test_record.py finish 0a1b2c3d --ask /tmp/ask.txt --minutes 2 --goes-live 'The merge puts it live.'",
+            "python3 ~/.claude/hooks/test_record.py security 0a1b2c3d --result /tmp/review.json",
+            "python3 ~/.claude/hooks/smoke_gate.py record-live --result good --note 'Seen.'",
+            "python3 ~/.claude/hooks/smoke_gate.py status",
+            "python3 ~/.claude/hooks/security_review.py start 0a1b2c3d",
+            `ls ${marks}`,
+            `cat ${marks}/a.security.json`,
+          ]) {
+            for (const dangerouslyDisableSandbox of [false, true]) {
+              const verdict = yield* call("Bash", { command, dangerouslyDisableSandbox });
+              assert.isUndefined(verdict, command);
+            }
+          }
+        }
+        assert.lengthOf(nobody.asked, 0);
+        assert.notInclude(SIGN_OFF_MARKS, "sandbox", "it leads nobody out of it");
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
     it.effect("asks before a file that decides what this repository's git does is written", () =>

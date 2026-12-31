@@ -10,9 +10,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
-  AlarmClockIcon,
   ArrowRightIcon,
-  CalendarClockIcon,
   ChevronDownIcon,
   Clock3Icon,
   CopyIcon,
@@ -23,7 +21,6 @@ import {
   PackageIcon,
   PencilIcon,
   PlayIcon,
-  MessageSquareReplyIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -131,7 +128,7 @@ import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
+import { PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { markdownProseDirection, textDirection } from "~/textDirection";
@@ -727,7 +724,9 @@ function ScheduledTaskEnvironmentList({
         {empty ? (
           <SettingsRow
             title={gt`No scheduled tasks`}
-            description={gt`No tasks match this environment and project selection.`}
+            {...(hiddenBySelection
+              ? { description: gt`No tasks match this environment and project selection.` }
+              : {})}
           />
         ) : null}
         {Object.entries(summaries).map(([label, entries]) => {
@@ -754,7 +753,6 @@ function ScheduledTaskEnvironmentList({
       {empty && !hiddenBySelection && onUseTemplate ? (
         <ScheduledTaskTemplates onUseTemplate={onUseTemplate} />
       ) : null}
-      {empty && !hiddenBySelection ? <ScheduledTaskRunTiles /> : null}
     </>
   );
 }
@@ -844,12 +842,7 @@ function ScheduledTaskEnvironmentSection({
                 description={gt`No tasks match this environment and project selection.`}
               />
             ) : tasks.length === 0 ? (
-              <PageEmptyState
-                className="py-8"
-                icon={<CalendarClockIcon />}
-                title={gt`No scheduled tasks yet`}
-                description={gt`A task sends its prompt to a chat you choose, on a schedule. What it did stands in that chat.`}
-              />
+              <SettingsRow title={gt`No scheduled tasks`} />
             ) : (
               tasks.map((task) => (
                 <ScheduledTaskRow
@@ -866,9 +859,6 @@ function ScheduledTaskEnvironmentSection({
       </SettingsSection>
       {connected && !tasksQuery.error && tasks?.length === 0 && !hasAnyTask && onUseTemplate ? (
         <ScheduledTaskTemplates onUseTemplate={onUseTemplate} />
-      ) : null}
-      {connected && !tasksQuery.error && tasks?.length === 0 && !hasAnyTask ? (
-        <ScheduledTaskRunTiles />
       ) : null}
     </>
   );
@@ -907,29 +897,6 @@ function ScheduledTaskTemplates({
           </Button>
         </PageEmptyTile>
       ))}
-    </PageEmptyTiles>
-  );
-}
-
-function ScheduledTaskRunTiles() {
-  const gt = useGT();
-  return (
-    <PageEmptyTiles title={gt`How a run works`} wide>
-      <PageEmptyTile
-        icon={<AlarmClockIcon />}
-        title={gt`On schedule`}
-        description={gt`The task starts at its time, as long as Resolver runs on its computer.`}
-      />
-      <PageEmptyTile
-        icon={<MessageSquareIcon />}
-        title={gt`In a chat you choose`}
-        description={gt`Each run goes on in that chat, in its folder and with its model.`}
-      />
-      <PageEmptyTile
-        icon={<MessageSquareReplyIcon />}
-        title={gt`Answered there`}
-        description={gt`What it did and what it asks stands in that chat, like after a message of yours.`}
-      />
     </PageEmptyTiles>
   );
 }

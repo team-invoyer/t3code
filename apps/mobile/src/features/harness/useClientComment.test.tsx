@@ -9,9 +9,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vite-plus/test";
 
-import { useClientComment } from "./useClientComment";
+import { clearClientComments, useClientComment } from "./useClientComment";
 
 const HOME = EnvironmentId.make("mac-b");
+const OTHER = EnvironmentId.make("mac-a");
 type Answer = AtomCommandResult<TicketWriteResult, unknown>;
 const written = (outcome: TicketWriteResult["outcome"]): Answer =>
   AsyncResult.success({ outcome, message: "Timed out.", code: "ABC-160" });
@@ -24,9 +25,13 @@ function setup() {
   const told = { posted: 0, reread: 0 };
   let crash: (cause: unknown) => void = () => {};
   let current: ReturnType<typeof useClientComment>;
-  function Probe(props: { readonly code: string; readonly on: boolean }) {
+  function Probe(props: {
+    readonly code: string;
+    readonly on: boolean;
+    readonly computer: EnvironmentId;
+  }) {
     current = useClientComment(
-      { environmentId: HOME, code: props.code },
+      { environmentId: props.computer, code: props.code },
       {
         canPost: props.on,
         postComment: (target) => {
@@ -43,11 +48,11 @@ function setup() {
     return null;
   }
   const root = createRoot(document.createElement("div"));
-  const show = (code = "ABC-160", on = true) =>
+  const show = (code = "ABC-160", on = true, computer = HOME) =>
     act(() =>
       root.render(
         <RegistryContext value={registry}>
-          <Probe code={code} on={on} />
+          <Probe code={code} on={on} computer={computer} />
         </RegistryContext>,
       ),
     );
@@ -56,6 +61,7 @@ function setup() {
     get now() {
       return current;
     },
+    registry,
     requests,
     told,
     show,
@@ -126,6 +132,27 @@ it("posts nothing without a connection, and keeps each ticket's text to itself",
   sheet.show("ABC-160");
   expect(sheet.now.text).toBe("Done today.");
   expect(sheet.requests).toEqual([]);
+});
+
+it("keeps a text for the computer it was written for", () => {
+  using sheet = setup();
+  sheet.type("Done today.");
+  sheet.show("ABC-160", true, OTHER);
+  expect(sheet.now).toMatchObject({ text: "", post: null });
+  sheet.type("Other client.");
+  sheet.show();
+  expect(sheet.now.text).toBe("Done today.");
+});
+
+it("forgets the texts of a computer that is removed", () => {
+  using sheet = setup();
+  sheet.type("Done today.");
+  sheet.show("ABC-160", true, OTHER);
+  sheet.type("Other client.");
+  sheet.act(() => clearClientComments(sheet.registry, HOME));
+  expect(sheet.now.text).toBe("Other client.");
+  sheet.show();
+  expect(sheet.now.text).toBe("");
 });
 
 it("is never stuck on posting, and does not offer what may have been posted", async () => {

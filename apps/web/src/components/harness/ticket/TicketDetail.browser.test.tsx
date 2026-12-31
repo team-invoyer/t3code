@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { stageParts } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { HarnessTicketUnits } from "@t3tools/contracts/harnessUnits";
 import type { TicketComment, TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
@@ -42,6 +43,7 @@ const comment = (overrides: Partial<TicketComment>): TicketComment => ({
 
 const props = (overrides: Partial<TicketDetailViewProps> = {}): TicketDetailViewProps => ({
   asking: new Map(),
+  environmentId: EnvironmentId.make("mac-a"),
   ticket: ticket(),
   comments: [],
   commentsError: null,
@@ -255,11 +257,18 @@ describe("Ticket detail", () => {
     await userEvent.click(page.getByRole("button", { name: "Skip" }));
     expect(onAnswerParked).toHaveBeenCalledTimes(1);
     expect(onAnswerParked).toHaveBeenCalledWith([
-      { question: "Show VAT at checkout?", answer: "Per seller line" },
-      { question: "Ship to Latvia?", answer: null },
+      { unit: "u3", question: "Show VAT at checkout?", answer: "Per seller line" },
+      { unit: "u3", question: "Ship to Latvia?", answer: null },
     ]);
     await expect.element(page.getByText("Answers sent ✓")).toBeVisible();
     expect(screen.container.querySelector("[data-parked-question]")).toBeNull();
+
+    // Another one was parked while the owner wrote: it is still open.
+    const later = { ...units.units[0]!, id: "u4", title: "U4 Mails", parked: ["Which sender?"] };
+    await screen.rerender(
+      <TicketDetailView {...props({ units: { ...units, units: [later] }, onAnswerParked })} />,
+    );
+    await expect.element(page.getByText("Which sender?")).toBeVisible();
   });
 
   it("keeps handoff questions read-only while there is no coordinator", async () => {

@@ -5,6 +5,7 @@ import {
   PrimaryConnectionTarget,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -12,6 +13,7 @@ import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { environmentSession } from "~/state/session";
 
 export const MAC_A = EnvironmentId.make("mac-a");
 export const MAC_B = EnvironmentId.make("mac-b");
@@ -28,6 +30,16 @@ const macB = another(MAC_B, "Mac B");
 const macC = another(EnvironmentId.make("mac-c"), "Mac C");
 
 type Phase = SupervisorConnectionState["phase"];
+
+/** What a computer says of this device's rights there: the owner's, or only to look and to chat. */
+export const rightsOn = (environmentId: EnvironmentId, isOwner = true) =>
+  [
+    environmentSession.sessionStateAtom(environmentId),
+    AsyncResult.success({
+      authenticated: true,
+      scopes: ["orchestration:read", ...(isOwner ? [AuthAccessWriteScope] : [])],
+    }),
+  ] as const;
 
 /** Mac A is this computer, the others are not; one that is left out is not known at all. */
 export function computerValues(
@@ -59,6 +71,7 @@ export function computerValues(
           AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase }),
         ] as const,
     ),
+    ...computers.map(({ target }) => rightsOn(target.environmentId)),
   ];
 }
 

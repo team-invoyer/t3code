@@ -1,5 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { useGT } from "gt-react-native";
 import { memo, useState } from "react";
 import { Pressable, type ColorValue } from "react-native";
@@ -13,6 +14,8 @@ const COPY_FEEDBACK_DURATION_MS = 1200;
 export const CopyTextButton = memo(function CopyTextButton(props: {
   readonly accessibilityLabel: string;
   readonly text: string;
+  /** An agent wrote it: the copy holds what is shown of it. */
+  readonly byAgent?: boolean;
   readonly onBeforeCopy?: () => void;
   readonly onCopy?: () => Promise<void>;
   /** Lets a long-press menu wrap the button (`Menu` injects it on Android). */
@@ -46,7 +49,7 @@ export const CopyTextButton = memo(function CopyTextButton(props: {
         props.onBeforeCopy?.();
         try {
           if (props.onCopy) await props.onCopy();
-          else if (!(await tryCopyTextWithHaptic(props.text))) {
+          else if (!(await tryCopyTextWithHaptic(ownerMarkdown(props.text, !props.byAgent)))) {
             Dialog.alert(gt`Could not copy`, gt`Try again.`);
             return;
           }

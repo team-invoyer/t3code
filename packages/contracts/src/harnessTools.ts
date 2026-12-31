@@ -9,6 +9,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "./auth.ts";
 import { TicketProject, TicketWriteResult } from "./tickets.ts";
+import { HarnessUnitRow } from "./harnessUnits.ts";
 
 const TASK_CODE = /^[A-Z]+-\d+(?:-\d+)?$/;
 
@@ -206,6 +207,8 @@ export const HarnessBoardUnit = Schema.Struct({
   note: Schema.String,
   /** Its own chat, known once it has ended for the first time. */
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** As in `HarnessUnitRow`: `cancelled` and `interrupted` were stopped, whatever the column. */
+  end: HarnessUnitRow.fields.end,
 });
 export type HarnessBoardUnit = typeof HarnessBoardUnit.Type;
 

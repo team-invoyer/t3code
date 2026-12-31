@@ -1972,6 +1972,8 @@ export function deriveMessagesTimelineRows(
     subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     expandedWorkGroupIds?: ReadonlySet<string>;
+    /** Its question's card stands under the timeline: it waits, and does not think. */
+    awaitsAnswer?: boolean;
     isWorking: boolean;
     /** Native subagent work has no app run; runless entries form the live response. */
     runlessWorkActive?: boolean;
@@ -2972,6 +2974,7 @@ export function deriveMessagesTimelineRows(
   }
   if (
     input.isWorking &&
+    input.awaitsAnswer !== true &&
     input.latestRun?.turnEnded !== true &&
     workingAgents?.expanded !== false &&
     !replyIsStreaming &&

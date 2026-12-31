@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export const RUN = "0a1b2c3d";
+/** A later one of the same ticket. */
+export const NEXT_RUN = "1f2e3d4c";
 export const TREE = "aaaaaaaaaaaa1111111111111111111111111111";
 export const COMMIT = "bbbbbbbbbbbb2222222222222222222222222222";
 

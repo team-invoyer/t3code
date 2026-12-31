@@ -13,6 +13,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import { HarnessPillButton } from "../session/HarnessPillButton";
@@ -127,7 +128,7 @@ function Row({
     >
       <p
         className={cn(
-          "w-20 shrink-0 truncate",
+          "w-20 shrink-0 truncate @max-[36rem]/tests:w-14",
           code === null ? "text-label-tertiary" : "font-mono text-accent-text",
           !done && "font-medium",
         )}
@@ -149,18 +150,30 @@ function Row({
             )}
           </p>
           {reason === null ? null : (
-            <p className={cn("line-clamp-2 pb-1.5", TONE_TEXT[reason.tone])}>{reason.text}</p>
+            <Tooltip>
+              <TooltipTrigger
+                render={<p className={cn("line-clamp-2 pb-1.5", TONE_TEXT[reason.tone])} />}
+              >
+                {reason.text}
+              </TooltipTrigger>
+              <TooltipPopup className="max-w-100 whitespace-normal">{reason.text}</TooltipPopup>
+            </Tooltip>
           )}
         </div>
-        <div className="flex shrink-0 items-center">
-          <div className="w-37.5 shrink-0 text-label-secondary">{detail}</div>
-          <p className={cn("w-40 shrink-0 truncate ps-2.5 font-medium", TONE_TEXT[state.tone])}>
+        <div className="flex shrink-0 items-center @max-[56rem]/tests:max-w-full @max-[56rem]/tests:shrink @max-[56rem]/tests:flex-wrap @max-[56rem]/tests:gap-x-2.5">
+          <div className="w-37.5 max-w-full shrink-0 text-label-secondary">{detail}</div>
+          <p
+            className={cn(
+              "w-45 max-w-full shrink-0 truncate ps-2.5 font-medium @max-[56rem]/tests:w-auto @max-[56rem]/tests:ps-0 @max-[36rem]/tests:whitespace-normal",
+              TONE_TEXT[state.tone],
+            )}
+          >
             {state.text}
           </p>
         </div>
       </div>
       <p className="w-12 shrink-0 text-right text-label-secondary">{at}</p>
-      <div className="flex w-30 shrink-0 justify-end">
+      <div className="flex w-30 shrink-0 justify-end @max-[36rem]/tests:w-auto">
         {verb === null ? null : verb.kind === "plain" ? (
           <button
             type="button"
@@ -229,6 +242,11 @@ export function TestsView({
   const shown = bands.reduce((sum, band) => sum + band.rows.length, runs.length);
   const groups: ReadonlyArray<{ readonly id: Filter; readonly label: string; readonly n: number }> =
     [
+      {
+        id: "halted" as const,
+        label: gt`Stopped ${{ n: count("halted") }}`,
+        n: count("halted"),
+      },
       { id: "waits" as const, label: gt`Waits on you ${{ n: count("waits") }}`, n: count("waits") },
       {
         id: "tested" as const,
@@ -313,7 +331,12 @@ export function TestsView({
                       )
                     }
                     computer={computerName(at.environmentId)}
-                    state={card.state}
+                    // The band's title has it already.
+                    state={
+                      card.state.text === title && !isNamed
+                        ? { ...card.state, text: "" }
+                        : card.state
+                    }
                     at={formatCompactRelativeTime(at.test.updatedAt, m, nowMs)}
                     verb={card.verb}
                     onOpen={() => onOpen(at, card.verb?.opens ?? "test")}

@@ -3,7 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
-import { type ComponentProps, use, useState, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -32,6 +32,7 @@ import {
   useSessionTicket,
   type HarnessSessionInfo,
   type SessionPanel,
+  type SessionTest,
   type SessionTicket,
   type ThreadMerge,
 } from "./sessionData";
@@ -59,7 +60,7 @@ export function HarnessSessionFrame({
   const answerBox = useAnswerBox(threadRef, session);
   const step = useChatStep(session === null ? null : threadRef)?.step;
   const merge = useThreadMerge(session === null ? null : threadRef);
-  const testState = useTestState(session);
+  const test = useTestState(session);
   const panel = useSessionPanel(session === null ? null : threadRef);
   const navigate = useNavigate();
   const startTab = useSearch({ strict: false, select: (search) => search.sessionTab });
@@ -88,7 +89,8 @@ export function HarnessSessionFrame({
         )
       }
       merge={step?.kind === "ask" && step.canMerge ? merge : null}
-      testState={testState}
+      test={test}
+      isDone={step?.kind === "done"}
       panel={panel}
     >
       {children}
@@ -104,7 +106,8 @@ export function HarnessSessionView({
   startTab,
   renderQuestions,
   merge,
-  testState,
+  test,
+  isDone = false,
   panel,
   children,
 }: {
@@ -117,11 +120,18 @@ export function HarnessSessionView({
   readonly startTab: SessionTab | undefined;
   readonly renderQuestions: (tab: SessionQuestionsTabId, showChat: () => void) => ReactNode;
   readonly merge: ThreadMerge | null;
-  readonly testState: ComponentProps<typeof ShippingBar>["testState"];
+  readonly test: SessionTest;
+  /** The chat's next step says that all of it is live. */
+  readonly isDone?: boolean;
   readonly panel: SessionPanel;
   readonly children: ReactNode;
 }) {
   const detail = ticket.ticket;
+  const gatesShown = session?.pullRequest != null && detail !== null;
+  // "Live" said of an earlier pull request, or of a merge whose commands wait, is not live.
+  const isBehind = test.commandsLeft || session?.pullRequest?.state === "open";
+  const stage =
+    detail === null ? null : isBehind && detail.stage > 10 && detail.stage < 13 ? 10 : detail.stage;
   const opened = { key, startTab, tab: startTab ?? ("chat" as SessionTab) };
   const [view, setView] = useState(opened);
   // One choice for every chat.
@@ -143,12 +153,16 @@ export function HarnessSessionView({
     <div
       data-harness-session={session ? "" : undefined}
       data-harness-session-tab={session ? tab : undefined}
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", session && "gap-2.5 p-2.5")}
+      className={cn(
+        "group/session flex min-h-0 min-w-0 flex-1 flex-col",
+        session && "gap-2.5 p-2.5",
+      )}
     >
       {session ? (
         <SessionHeader
           session={session}
-          stage={detail === null ? null : deliveryStage(detail.stage)}
+          stage={stage === null ? null : deliveryStage(stage)}
+          stageShown={tab !== "chat" || !(isDone || gatesShown)}
           tab={tab}
           onTabChange={(next) => setView({ ...current, tab: next })}
           railShown={railShown}
@@ -175,11 +189,11 @@ export function HarnessSessionView({
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={tab === "chat" ? "contents" : "hidden"}>
-            {session?.pullRequest && detail !== null ? (
+            {gatesShown && !isDone && session?.pullRequest && detail !== null ? (
               <ShippingBar
                 key={`${key} ${session.pullRequest.number}`}
                 stage={detail.stage}
-                testState={testState}
+                test={test}
                 pullRequest={session.pullRequest}
                 merge={merge}
               />
@@ -202,7 +216,7 @@ export function HarnessSessionView({
           </div>
         </div>
         {railShown ? (
-          detail === null || ticket.onPost === null ? (
+          session === null || detail === null || ticket.onPost === null ? (
             <aside className="flex w-80 shrink-0 flex-col border-l border-border p-4 text-xs">
               {ticket.ticketError === null ? (
                 <T>
@@ -216,6 +230,7 @@ export function HarnessSessionView({
             </aside>
           ) : (
             <TicketRail
+              environmentId={session.environmentId}
               ticket={detail}
               comments={ticket.comments}
               commentsError={ticket.commentsError}

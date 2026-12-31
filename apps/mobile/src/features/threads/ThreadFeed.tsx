@@ -1,4 +1,5 @@
 import { isAgentsMessage } from "@t3tools/client-runtime/harness/step-reply";
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -557,6 +558,7 @@ export interface ThreadFeedProps {
 
 function UserMessageCopyButton(props: {
   readonly text: string;
+  readonly byAgent: boolean;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
   readonly tintColor: ColorValue;
@@ -566,6 +568,7 @@ function UserMessageCopyButton(props: {
     <CopyTextButton
       accessibilityLabel={gt`Copy message`}
       text={props.text}
+      byAgent={props.byAgent}
       onBeforeCopy={props.onBeforeCopy}
       onCopy={props.onCopy}
       tintColor={props.tintColor}
@@ -642,7 +645,7 @@ function AssistantShareButton(props: {
       accessibilityLabel={gt`Share response`}
       onPress={() => {
         void Haptics.selectionAsync();
-        Share.share({ message: props.text }).catch((cause: unknown) =>
+        Share.share({ message: ownerMarkdown(props.text) }).catch((cause: unknown) =>
           console.error("Failed to share response.", cause),
         );
       }}
@@ -2038,6 +2041,7 @@ function ThreadAutomationMessageRow(props: {
           </Text>
           <UserMessageCopyButton
             text={props.text}
+            byAgent
             onBeforeCopy={props.onCancelPendingWorkRowCopy}
             onCopy={undefined}
             tintColor={props.iconSubtleColor}
@@ -2291,6 +2295,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
           <CopyTextButton
             accessibilityLabel={m(msg("Copy message"))}
             text={renderedText}
+            byAgent
             onBeforeCopy={props.onCancelPendingWorkRowCopy}
             tintColor={iconSubtleColor}
             buttonSize={props.replyActionSize.button}
@@ -2564,6 +2569,7 @@ function renderFeedEntry(
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={entry.text}
+              byAgent
               onBeforeCopy={props.onCancelPendingWorkRowCopy}
               tintColor={iconSubtleColor}
               buttonSize={props.replyActionSize.button}
@@ -3190,15 +3196,19 @@ function renderFeedEntry(
               {renderedText.trim().length > 0 ? (
                 <UserMessageCopyButton
                   text={renderedText}
+                  byAgent={isAgentsMessage(message)}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
                     message.context && presentation.attribution !== "guest"
                       ? () =>
-                          writeComposerContextClipboard(message.text, {
-                            version: 1,
-                            source: { environmentId: props.environmentId, messageId: message.id },
-                            records: message.context!.records,
-                          })
+                          writeComposerContextClipboard(
+                            ownerMarkdown(message.text, !isAgentsMessage(message)),
+                            {
+                              version: 1,
+                              source: { environmentId: props.environmentId, messageId: message.id },
+                              records: message.context!.records,
+                            },
+                          )
                       : undefined
                   }
                   tintColor={iconSubtleColor}
@@ -3885,7 +3895,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setToast({ message, until: Date.now() + 2_000 }),
   );
   const copyThought = async (text: string) => {
-    if (await tryCopyTextWithHaptic(text)) showToast(gt`Copied`);
+    if (await tryCopyTextWithHaptic(ownerMarkdown(text))) showToast(gt`Copied`);
     else Dialog.alert(gt`Could not copy`, gt`Try again.`);
   };
   const fileShareSourceIdentifier = useId();

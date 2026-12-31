@@ -15,8 +15,8 @@ const news = (a: StepsAnswer, b: StepsAnswer, rest: Partial<Input> = {}) =>
   widgetNews({
     ready: true,
     computers: [
-      { environmentId: A, name: "Mac A", connected: true },
-      { environmentId: B, name: "Mac B", connected: true },
+      { environmentId: A, name: "Mac A", connected: true, isOwn: true },
+      { environmentId: B, name: "Mac B", connected: true, isOwn: true },
     ],
     away: new Set(),
     answer: "told",
@@ -42,9 +42,12 @@ it("tells what each computer's answer is worth", () => {
 });
 
 it("tells nothing while a computer is read, or when none answers", () => {
+  const answered = (told: ReturnType<typeof news>) =>
+    told !== null && told !== "noComputers" && told.answered;
   expect(news("told", "reading", { answer: "reading" })).toBeNull();
-  expect(news("lost", "silent")).toBeNull();
-  expect(news("told", "told", { away: new Set([A, B]) })).toBeNull();
+  expect(answered(news("lost", "silent"))).toBe(false);
+  expect(answered(news("told", "told", { away: new Set([A, B]) }))).toBe(false);
+  expect(answered(news("silent", "told"))).toBe(true);
 });
 
 it("knows a list of computers that is empty from one that is not read yet", () => {
@@ -56,8 +59,8 @@ it("tells the accounts once every connected computer was asked for them", () => 
   const accounts = (b: ReturnType<Input["accountsOf"]>, connected = true) => {
     const told = news("told", "told", {
       computers: [
-        { environmentId: A, name: "Mac A", connected: true },
-        { environmentId: B, name: "Mac B", connected },
+        { environmentId: A, name: "Mac A", connected: true, isOwn: true },
+        { environmentId: B, name: "Mac B", connected, isOwn: true },
       ],
       accountsOf: (id) => (id === A ? AsyncResult.success(list) : b),
     });

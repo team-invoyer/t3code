@@ -35,11 +35,11 @@ export function widgetNews(input: {
     name,
     answer: input.away.has(environmentId) ? "off" : answerOf(input.answers.get(environmentId)),
   }));
-  if (!computers.some(({ answer }) => answer === "told" || answer === "partial")) return null;
   const lists = input.computers
     .filter(({ connected }) => connected)
     .map((computer) => ({ computer, result: input.accountsOf(computer.environmentId) }));
   return {
+    answered: computers.some(({ answer }) => answer === "told" || answer === "partial"),
     computers,
     shells: input.shells,
     steps: input.steps,

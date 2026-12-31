@@ -32,7 +32,9 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
+import { isOwnCopy } from "../harness/repositories/gitData.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { EntersNestedRepositories } from "../vcs/nestedRepositories.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 
@@ -499,6 +501,11 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
       ),
     )?.ignoreRepositories ?? []
   ).map((entry) => path.resolve(root, entry));
+  // An agent that works in the project can make a repository in it, with programs of its choice.
+  const isRepository = fileSystem
+    .exists(path.join(root, ".git"))
+    .pipe(Effect.orElseSucceed(() => true));
+  if (!(yield* EntersNestedRepositories) && (yield* isRepository)) return [];
   // Everything the scan could find would be dropped, so skip the walk.
   if (ignored.some((entry) => isWithinRoot(path, root, entry))) return [];
   // Uncapped: the folders outside the project are dropped below, and must not use up the room.
@@ -701,6 +708,15 @@ const make = Effect.gen(function* () {
         if (recorded.has(checkout) || !(yield* exists(path.join(checkout, ".git")))) return [];
         const real = yield* realPath(checkout);
         if (real === cwd || !isWithinRoot(path, real, cwd)) return [];
+        // Any other repository there is the agent's own, and git would take its settings from it.
+        const isCopy = yield* isOwnCopy({
+          repositoryPath: folder.path,
+          worktreePath: checkout,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
+        if (!isCopy) return [];
         return [
           { name: folder.name, path: checkout, isGitRepository: true, repositoryPath: folder.path },
         ];
@@ -771,6 +787,7 @@ const make = Effect.gen(function* () {
   const submodules: WorkspaceFolders["Service"]["submodules"] = Effect.fn(
     "WorkspaceFolders.submodules",
   )(function* (input) {
+    if (!(yield* EntersNestedRepositories)) return [];
     // A worktree can outlive its project record; its submodules are then named by where they are.
     const projectRoot = yield* readProject(input.projectId).pipe(
       Effect.map((project) => path.resolve(project.workspaceRoot)),

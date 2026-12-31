@@ -21,7 +21,7 @@ const row = (code: string): HarnessQueueRow => ({
   queueable: true,
   reason: "Ready",
 });
-const macB = { environmentId: MAC_B, name: "Mac B", connected: true };
+const macB = { environmentId: MAC_B, name: "Mac B", connected: true, isOwn: true };
 const OPEN: TicketHome = { kind: "on", computer: macB, threadId: "chat-b" as ThreadId };
 
 it("never queues a ticket that is open on another computer", async () => {

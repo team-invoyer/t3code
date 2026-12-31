@@ -110,6 +110,18 @@ const Broken = {
    * owner sees that first, whatever the chat does or asks. `why`: in the report's words.
    */
   liveBroken: Schema.optionalKey(Schema.Struct({ why: Schema.NullOr(Schema.String) })),
+  /**
+   * The live step came to a command the owner did not allow and stopped there: it is merged, and
+   * part of it may have run. Until they answer the next question about it, or leave it.
+   */
+  liveStopped: Schema.optionalKey(
+    Schema.Struct({
+      computer: Schema.String,
+      command: Schema.String,
+      /** When it stopped; the chat's `since` is about what it does meanwhile. */
+      at: Schema.optionalKey(Schema.String),
+    }),
+  ),
 };
 
 /**
@@ -206,7 +218,7 @@ export const HarnessNextStep = Schema.Union([
     merged: Schema.optionalKey(Schema.Literal(true)),
     /**
      * With `liveBad` what failed, in the report's words. With `merged`: what is left. Else why the
-     * owner's OK put nothing live, and what the chat does about it; it stopped before that.
+     * owner's OK put nothing live. The chat stopped before it did anything about that.
      */
     why: Schema.optionalKey(Schema.String),
   }),
@@ -226,20 +238,23 @@ export const HarnessNextStep = Schema.Union([
     reportsTo: Schema.NullOr(Schema.String),
     /**
      * Another computer is at the ticket's live step, or takes it by itself once it is on. How it
-     * went comes into this chat. `on`: it gives signs of life; absent from an older server.
+     * went comes into this chat. `on`: it gives signs of life; absent from an older server, and
+     * from one that started moments ago.
      */
     waitsFor: Schema.optionalKey(
       Schema.Struct({
         computer: Schema.String,
         running: Schema.Boolean,
         on: Schema.optionalKey(Schema.Boolean),
+        /** It is merged, and commands of the owner's OK have not all run. */
+        commands: Schema.optionalKey(Schema.Literal(true)),
       }),
     ),
     /** The pull request whose checks run: it is merged, or can be, once they are green. */
     waitsForChecks: Schema.optionalKey(Schema.Int),
     /** The owner said that it works but does not go live yet: "Put it live" has the chat ask again. */
     parked: Schema.optionalKey(Schema.Literal(true)),
-    /** It is merged, and the owner took its commands on the live system back: they did not run. */
+    /** It is merged, and its commands on the live system did not all run. */
     commandsWait: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);
@@ -269,7 +284,10 @@ export const HarnessChatStep = Schema.Struct({
   ),
   /** The finished steps of its task list, also once it is done. Absent: it keeps none. */
   tasks: Schema.optionalKey(Schema.Struct({ done: Schema.Int, of: Schema.Int })),
-  /** The stage of the ticket, on the one chat that carries it. Absent: not read yet. */
+  /**
+   * The stage of the ticket, on the one chat that carries it; of its newest pull request or test,
+   * when it was live before. Absent: not read yet.
+   */
   stage: Schema.optionalKey(Schema.Int),
 });
 export type HarnessChatStep = typeof HarnessChatStep.Type;

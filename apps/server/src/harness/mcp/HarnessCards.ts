@@ -127,7 +127,7 @@ function inOwnersWords(proposal: CardProposal): CardProposal {
 const isTimeEntryOf = (card: Card, ticketCode: string) =>
   card.proposal.kind === "timeEntry" && card.ticketCode === ticketCode;
 
-const isSession = (card: Card): card is SessionCard => card.proposal.kind === "session";
+export const isSession = (card: Card): card is SessionCard => card.proposal.kind === "session";
 /** Nothing is left to decide: dismissed, or its chat is open. */
 const isSettled = (card: Card) => card.status === "dismissed" || card.started?.threadId != null;
 

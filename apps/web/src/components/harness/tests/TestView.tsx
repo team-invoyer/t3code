@@ -3,12 +3,16 @@ import { testOnScreen } from "@t3tools/client-runtime/harness/tests";
 import { formatRelativeTimeSentence } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessTest, HarnessTestRow } from "@t3tools/contracts/harnessTests";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import { HarnessPillButton } from "../session/HarnessPillButton";
+import { TicketName, useTicketTitle } from "../TicketName";
 import { CheckBar, TONE_TEXT } from "./CheckBar";
 import { KeptRemark } from "./KeptRemark";
 import { SecurityLine } from "./SecurityLine";
@@ -41,17 +45,22 @@ export function TestView({
   const m = useMessages();
   const minute = Date.parse(`${useNowMinute()}:00.000Z`);
   const row = testRow(now, m);
+  const ticketTitle =
+    useTicketTitle(environmentId, now.ticket) ?? (ownerText(now.record?.title ?? "") || null);
   const test = read === null ? null : testOnScreen(now, read);
   const card = test === null ? null : testCard(test, m);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const about = card?.about.map((words) =>
     typeof words === "string"
       ? words
-      : formatRelativeTimeSentence(
-          words.startedAt,
-          startedAgo,
-          m,
-          Math.max(minute, Date.parse(words.startedAt)),
-        ),
+      : "saidAt" in words
+        ? formatDayAwareTimestamp(words.saidAt, timestampFormat, minute, undefined, m)
+        : formatRelativeTimeSentence(
+            words.startedAt,
+            startedAgo,
+            m,
+            Math.max(minute, Date.parse(words.startedAt)),
+          ),
   );
   const nothing = (words: string, alert = false) => (
     <p
@@ -105,6 +114,14 @@ export function TestView({
                   {card.reason.text}
                 </p>
               )}
+              {place === "page" ? null : (
+                <TicketName
+                  code={now.ticket}
+                  title={ticketTitle}
+                  // The lines to check need the height; the chat's header has the name too.
+                  className="in-data-cramped:hidden"
+                />
+              )}
               {about === undefined || about.length === 0 ? null : (
                 <p className="text-xs text-label-secondary">{about.join(" · ")}</p>
               )}
@@ -140,6 +157,7 @@ export function TestView({
             ticket={now.ticket}
             test={now}
             toChat={actions.toChat}
+            hasField={actions.goOn !== null}
             className={cn("border-b border-border", place === "page" ? "px-6 py-3" : "px-4 py-2.5")}
           />
           {card.checks !== null ? (
@@ -167,7 +185,11 @@ export function TestView({
               {error}
             </p>
           ) : null}
-          {now.state === "ready" && now.question === null && now.notLive === undefined ? (
+          {now.state === "ready" &&
+          now.question === null &&
+          now.notLive === undefined &&
+          now.answered === undefined &&
+          now.parked !== true ? (
             <p className="shrink-0 border-t border-border px-6 py-3 text-xs text-label-secondary">
               <T>Nothing is asked about it now.</T>
             </p>

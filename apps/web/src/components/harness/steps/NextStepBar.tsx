@@ -1,9 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
 import { hasOwnCard } from "@t3tools/client-runtime/harness/next-steps";
-import { isLiveBroken, saysNothing, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
+import {
+  isLiveBroken,
+  saysNothing,
+  stepCopy,
+  waitsForOwner,
+} from "@t3tools/client-runtime/harness/step-copy";
+import { testOfChat } from "@t3tools/client-runtime/harness/tests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
-import { isOwnersStep } from "@t3tools/contracts/harnessSessions";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -14,8 +20,9 @@ import { useQuietThreadShellSelector } from "~/state/entities";
 import { useEnvironmentScope } from "~/state/session";
 
 import { HarnessPillButton } from "../session/HarnessPillButton";
+import { testsAtom } from "../tests/testsData";
 import { useChatStep } from "./nextSteps";
-import { StepActions } from "./stepActions";
+import { ChatStoppedAt, StepActions } from "./stepActions";
 
 function AsideLabel({ until }: { readonly until: string }) {
   const gt = useGT();
@@ -59,11 +66,17 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
     threadRef,
     (shell) => shell?.hasPendingApprovals === true,
   );
+  const isOnCard = useAtomValue(
+    testsAtom,
+    ({ tests }) => threadRef !== null && testOfChat(tests, threadRef) !== null,
+  );
   if (chat === null || threadRef === null || hasOwnCard(chat.step)) return null;
   // Asked in its ticket's chat, but the owner opened the sub-session, which has the card as well.
   if (chat.asksIn !== undefined && asksHere) return null;
   const { step, asideUntil, since } = chat;
   if (asideUntil === null && saysNothing(step)) return null;
+  // The card of its test says that it waits for the checks, and has the way out.
+  if (step.kind === "none" && step.waitsForChecks !== undefined && isOnCard) return null;
   const { title, detail } = stepCopy(step, m);
   const actions = (
     <StepActions
@@ -75,7 +88,7 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
     />
   );
   const broken = isLiveBroken(step);
-  if (isOwnersStep(step) && asideUntil === null) {
+  if (waitsForOwner(chat)) {
     return (
       <section
         aria-label={gt`Next step`}
@@ -107,6 +120,11 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
             </p>
           )}
         </div>
+        {step.liveStopped === undefined ? null : (
+          <div className="basis-full">
+            <ChatStoppedAt threadRef={threadRef} command={step.liveStopped.command} />
+          </div>
+        )}
         <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-3">
           {actions}
         </div>

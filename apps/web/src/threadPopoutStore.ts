@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
+import { guardPresses } from "./lib/steadyPresses";
 
 export interface ThreadPopout {
   readonly key: string;
@@ -325,6 +326,7 @@ export async function openThreadPopout(
     };
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
+    guardPresses(child);
     watchMainWindowFocus();
     child.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: key }));
     // A new window opens in front, but the user can leave it while the chat loads.

@@ -16,6 +16,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
+import { EntersNestedRepositories } from "../../vcs/nestedRepositories.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
@@ -932,6 +933,13 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** Whether it is clean, or what the move takes of it, only git in there could say. */
+  const nestedRepository = (displayPath: string) =>
+    new HandoffGitStepError({
+      step: "submodule",
+      detail: `${displayPath} is a repository inside this one, and a move takes none along. Take it out of the folder, then move again.`,
+    });
+
   const verifyTreeGitlinks: (input: {
     readonly dir: string;
     readonly gitlinks: ReadonlyMap<string, string>;
@@ -947,6 +955,8 @@ const make = Effect.gen(function* () {
         const hasGit = yield* fileSystem
           .exists(path.join(subDir, ".git"))
           .pipe(Effect.orElseSucceed(() => true));
+        if (hasGit && !(yield* EntersNestedRepositories))
+          return yield* nestedRepository(displayPath);
         const decl = declaredByPath.get(subPath);
         if (decl === undefined) {
           if (hasGit || (tipGitlinks !== null && tipGitlinks.get(subPath) !== sha)) {
@@ -1144,6 +1154,14 @@ const make = Effect.gen(function* () {
           step: "status",
           detail: `Resolve the merge conflicts in ${indexGitlinks.unmergedFiles.join(", ")}, then move again.`,
         });
+      }
+      if (!(yield* EntersNestedRepositories)) {
+        const nested = yield* Effect.findFirst([...indexGitlinks.staged.keys()], (link) =>
+          fileSystem
+            .exists(path.join(topLevel, link, ".git"))
+            .pipe(Effect.orElseSucceed(() => true)),
+        );
+        if (Option.isSome(nested)) return yield* nestedRepository(nested.value);
       }
       const forceAdded: Array<string> = [];
       yield* streamNullRecords(

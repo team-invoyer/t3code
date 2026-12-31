@@ -571,7 +571,7 @@ function FoldedMessageRow({
               {typeof revertTurnCount === "number" && (
                 <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
               )}
-              <MessageCopyButton text={text} variant="ghost" />
+              <MessageCopyButton text={text} byAgent variant="ghost" />
             </div>
           </div>
         </div>
@@ -1117,6 +1117,7 @@ function UserTimelineRow({
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}
+            byAgent={isAgentsMessage(row.message)}
             {...(contextClipboardFragment
               ? {
                   extraFlavors: {

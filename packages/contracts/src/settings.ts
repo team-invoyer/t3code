@@ -1507,10 +1507,20 @@ export const HarnessPushSettings = Schema.Struct({
 });
 export type HarnessPushSettings = typeof HarnessPushSettings.Type;
 
-/** The one computer that puts tickets live and checks them there. `name` is what the owner reads. */
-export const HarnessLiveComputer = Schema.Struct({
+/** One of the owner's computers, by the name the owner reads. */
+export const HarnessNamedComputer = Schema.Struct({
   environmentId: EnvironmentId,
   name: TrimmedNonEmptyString,
+});
+export type HarnessNamedComputer = typeof HarnessNamedComputer.Type;
+
+/** The one computer that puts tickets live and checks them there. */
+export const HarnessLiveComputer = Schema.Struct({
+  ...HarnessNamedComputer.fields,
+  /** The computers whose tickets it takes besides its own. It refuses every other one's. */
+  takesFrom: Schema.Array(HarnessNamedComputer).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
 });
 export type HarnessLiveComputer = typeof HarnessLiveComputer.Type;
 

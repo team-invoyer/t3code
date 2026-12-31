@@ -540,7 +540,7 @@ describe("Accounts & usage", () => {
       }),
     ]);
     await using _screen = await render(<Served server={server} />);
-    expect(card("main").textContent).toContain("Signed in as main@example.com5 h window");
+    expect(card("main").textContent).toContain("Signed in as main@example.comThis week");
     expect(card("login-def").textContent).toMatch(
       /Signed in as it@example\.com · Chrome did not answer 0?8:25/,
     );
@@ -829,6 +829,7 @@ describe("Accounts & usage", () => {
         login(`login-${id}`, `A very long account name ${id}`, long, {
           reservedFor: "LONGPREFIX",
           signedInAs: id === "a" ? `other-${long}` : long,
+          meter: MAIN.meter,
           chrome: { state: "missing", at: 1_798_000_000 },
         }),
       ),
@@ -847,6 +848,8 @@ describe("Accounts & usage", () => {
       await page.viewport(width, 800);
       await using accounts = await render(<Served server={server} />);
       expect(accounts.container.querySelectorAll("[data-harness-account]")).toHaveLength(6);
+      // One line in place of the empty bars of the one that nobody used yet.
+      expect(accounts.getByText("Not measured yet").elements()).toHaveLength(1);
       expect(overflowing()).toEqual([]);
       await accounts.unmount();
       await using usage = await render(
@@ -854,7 +857,8 @@ describe("Accounts & usage", () => {
           <HarnessUsagePage />
         </Served>,
       );
-      expect(usage.container.querySelectorAll('[role="meter"]')).toHaveLength(12);
+      expect(usage.container.querySelectorAll('[role="meter"]')).toHaveLength(9);
+      expect(usage.getByText("Not measured yet").elements()).toHaveLength(1);
       expect(overflowing()).toEqual([]);
     }
   });

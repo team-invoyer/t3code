@@ -3,7 +3,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { ticketCodeOf, titleWithoutCode } from "@t3tools/client-runtime/harness/ticket-code";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ownPullRequest } from "@t3tools/contracts/tickets";
+import { ownPullRequest, type TicketPullRequestHead } from "@t3tools/contracts/tickets";
 import { part, plural, useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -20,8 +20,12 @@ import { useQuietThreadShell } from "../../state/entities";
 import { computersAtom, harnessCommands } from "../../state/harness";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useReturnToThread } from "../threads/thread-inspector-navigation";
+import { useLargeText } from "./CardText";
 import { useMerge } from "./useMerge";
 import { useRecordVisit } from "./useRecordVisit";
+
+const repositoryOf = ({ host, repository }: TicketPullRequestHead) =>
+  host === "github.com" ? repository : `${host}/${repository}`;
 
 function mergeOf(shell: EnvironmentThreadShell | null) {
   const code = shell === null ? null : ticketCodeOf(shell);
@@ -37,7 +41,7 @@ function mergeOf(shell: EnvironmentThreadShell | null) {
   };
 }
 
-/** The owner's merge of a chat's pull request. The tap approves the commit that shows here. */
+/** The owner's merge of a chat's pull request. The tap approves the merge that shows here. */
 export function MergeSheet(
   props: StaticScreenProps<{
     readonly environmentId: string;
@@ -89,26 +93,24 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
       },
     },
   );
+  const head = state.kind === "ready" || state.kind === "merging" ? state.head : null;
+  // The chat's own picture of it is older: it can be about another branch.
+  const counted = head !== null && snapshot?.baseBranch === head.baseBranch ? snapshot : null;
   const facts = [
     {
       label: gt`Latest commit`,
-      detail:
-        state.kind === "reading"
-          ? gt`Reading…`
-          : state.kind === "ready" || state.kind === "merging"
-            ? state.headSha.slice(0, 8)
-            : null,
+      detail: head?.headSha.slice(0, 8) ?? (state.kind === "reading" ? gt`Reading…` : null),
     },
     {
       label: gt`Changes`,
       detail:
-        snapshot?.changedFiles === undefined
+        counted?.changedFiles === undefined
           ? null
           : [
-              gt`${plural({ count: snapshot.changedFiles }, { one: part`${{ count: snapshot.changedFiles }} file`, other: part`${{ count: snapshot.changedFiles }} files` })}`,
-              snapshot.additions === undefined || snapshot.deletions === undefined
+              gt`${plural({ count: counted.changedFiles }, { one: part`${{ count: counted.changedFiles }} file`, other: part`${{ count: counted.changedFiles }} files` })}`,
+              counted.additions === undefined || counted.deletions === undefined
                 ? null
-                : `+${snapshot.additions} −${snapshot.deletions}`,
+                : `+${counted.additions} −${counted.deletions}`,
             ]
               .filter(Boolean)
               .join(", "),
@@ -120,6 +122,13 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
     pending: gt`Checks pending`,
   };
   const openChat = () => returnToThread({ environmentId, threadId });
+  // Above the buttons it would take the room of the branch it goes into.
+  const large = useLargeText();
+  const alsoApproves = (
+    <AppText className="text-sm text-foreground-secondary">
+      {gt`Merging also approves it, and may put it live.`}
+    </AppText>
+  );
   const over = state.kind === "merged" || state.kind === "notTold";
 
   return (
@@ -137,9 +146,7 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
           <Button fullWidth tone="primary" label={gt`Open chat`} onPress={openChat} />
         ) : (
           <View className="gap-3">
-            <AppText className="px-1 text-sm text-foreground-secondary">
-              {gt`Merging also approves it, and may put it live.`}
-            </AppText>
+            {large ? null : <View className="px-1">{alsoApproves}</View>}
             <View className="flex-row gap-3">
               <View className="flex-1">
                 <Button
@@ -153,6 +160,7 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
                 <Button
                   fullWidth
                   tone="primary"
+                  answers={`${number} ${head?.baseBranch} ${head?.headSha}`}
                   label={gt({ context: "verb, merge a pull request" })`Merge`}
                   loading={state.kind === "merging"}
                   disabled={merge === null}
@@ -168,6 +176,12 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
         <AppText className="font-mono text-sm text-primary-text">{code}</AppText>
         <AppText className="text-base font-t3-bold text-foreground">{props.ticketTitle}</AppText>
       </View>
+      {head === null ? null : (
+        // A row would cut a long name.
+        <AppText className="text-base text-foreground">
+          {gt`Into ${{ base: head.baseBranch }} of ${{ repository: repositoryOf(head) }}`}
+        </AppText>
+      )}
       {over ? null : (
         <Button
           size="compact"
@@ -202,21 +216,17 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
       {connected || computer === undefined || state.kind === "failed" ? null : (
         <Notice tone="warning" message={gt`${{ computer: computer.name }} is not connected.`} />
       )}
-      {snapshot === null ? null : (
-        <AppText className="text-base text-foreground">
-          {gt`${{ branch: snapshot.headBranch }} into ${{ base: snapshot.baseBranch }}`}
-        </AppText>
-      )}
-      {facts.length === 0 && snapshot?.checksState == null ? null : (
+      {facts.length === 0 ? null : (
         <ListSection separated>
           {facts.map((fact) => (
             <ListRowLayout key={fact.label} {...fact} />
           ))}
-          {snapshot?.checksState == null ? null : (
-            <ListRowLayout key="checks" label={checks[snapshot.checksState]} />
+          {counted?.checksState == null ? null : (
+            <ListRowLayout key="checks" label={checks[counted.checksState]} />
           )}
         </ListSection>
       )}
+      {large && !over ? alsoApproves : null}
     </FitSheet>
   );
 }

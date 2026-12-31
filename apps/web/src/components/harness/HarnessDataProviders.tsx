@@ -49,6 +49,7 @@ import {
   type HarnessOpenAiSignIn,
 } from "./accounts/harnessAccountsClient";
 import {
+  askedComputersAtom,
   computersAtom,
   connectionsAtom,
   continueSession,
@@ -382,7 +383,8 @@ function makeSource(
     atomCommand: AtomCommand<W, A, E>,
     input: W extends { input: infer I } ? I : never,
   ): Promise<A> => {
-    const [first = environmentId, ...others] = registry.get(invoyerReadersAtom);
+    const [first, ...others] = registry.get(invoyerReadersAtom);
+    if (first === undefined) throw new Error("None of your computers is connected.");
     const ask = (reader: EnvironmentId) =>
       call(registry, atomCommand, { environmentId: reader, input } as W);
     return others.reduce(
@@ -433,8 +435,8 @@ function makeSource(
     continueSession: (code, on = environmentId) =>
       call(registry, continueSession, { environmentId: on, input: { code } }),
     coordinators: async () => {
-      const connected = registry.get(computersAtom).filter((computer) => computer.connected);
-      if (connected.length < 2) return run(command.ticketCoordinators, {});
+      const connected = registry.get(askedComputersAtom).filter((computer) => computer.connected);
+      if (registry.get(computersAtom).length < 2) return run(command.ticketCoordinators, {});
       const answers = await Promise.allSettled(
         connected.map((computer) =>
           call(registry, command.ticketCoordinators, {

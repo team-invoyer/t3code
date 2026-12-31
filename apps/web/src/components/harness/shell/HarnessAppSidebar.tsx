@@ -1,14 +1,16 @@
 import { ownersChats } from "@t3tools/client-runtime/harness/next-steps";
+import { connectionLost } from "@t3tools/client-runtime/harness/step-copy";
 import { ownListStatus, sidebarSessions } from "@t3tools/client-runtime/harness/ticket-groups";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { useLocation } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 
 import { isElectron } from "~/env";
 import { isMacPlatform } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 
-import { useChatSteps, useStepsAnswer } from "../steps/nextSteps";
+import { useChatSteps, useLostComputer, useStepsAnswer } from "../steps/nextSteps";
 import { useHarnessConnectionProblem } from "../waiting/harnessWaitingData";
 import { HarnessSidebar } from "./HarnessSidebar";
 
@@ -19,10 +21,18 @@ export function HarnessAppSidebar() {
   const steps = useChatSteps();
   const answer = useStepsAnswer();
   const setupProblem = useHarnessConnectionProblem();
+  const m = useMessages();
+  const lost = useLostComputer();
+  // The heading of these two says it.
+  const isInHeading = useLocation({
+    select: ({ pathname }) => pathname === "/today" || pathname === "/waiting",
+  });
   // Without the server's answer a missing count would read as nothing waiting.
   const connectionProblem =
     answer === "lost"
-      ? gt`Connection lost`
+      ? isInHeading
+        ? undefined
+        : connectionLost(lost, m)
       : answer === "silent"
         ? gt`No answer about your chats`
         : setupProblem;

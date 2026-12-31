@@ -195,6 +195,9 @@ function baseProps(): Omit<TimelineProps, "timelineEntries"> {
   };
 }
 
+const REPLY_WITH_TOKENS =
+  "Smoke test: PASS. Run `pnpm smoke`. smoke-pass 111111111111\n\n<!-- test-ok 111111111111 -->";
+
 function message(
   text: string,
   overrides: Partial<Extract<Entry, { kind: "message" }>["message"]> = {},
@@ -1304,6 +1307,52 @@ describe("MessagesTimeline messages", () => {
     });
     expect(button.getAttribute("aria-describedby")).toBe(popup.id);
     expect(getComputedStyle(actions).opacity).toBe("1");
+  });
+
+  it.each([
+    {
+      by: "an agent's reply",
+      entry: message(REPLY_WITH_TOKENS, { role: "assistant" }),
+      copied: "Test: PASS. Run `pnpm smoke`.\n\n<!--  -->",
+    },
+    {
+      by: "the owner's own message",
+      entry: message("My smoke test of the smoke detector"),
+      copied: "My smoke test of the smoke detector",
+    },
+  ])("copies $by as it is shown", async ({ entry, copied }) => {
+    setup();
+    using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await using screen = await renderElement(
+      <MessagesTimeline {...baseProps()} timelineEntries={[entry]} />,
+    );
+    await click(await vi.waitFor(() => screen.button("Copy message")));
+    expect(copy.mock.calls[0]![0].trim()).toBe(copied);
+  });
+
+  it.each([
+    ["    test-ok 1a2b3c4d", /^(?:text)?test-ok 1a2b3c4d$/u],
+    [
+      "Done.\n\n\\`test-ok 1a2b3c4d\\` <!-- test-ok 1a2b3c4d -->",
+      /^Done\.(?!.*(?:test-ok|1a2b))/su,
+    ],
+    ["Commands on the live system:\n  ssh app test-ok 1a2b3c4d", /:\s+ssh app test-ok 1a2b3c4d$/u],
+  ])("copies what is drawn of another chat's message: %j", async (written, expected) => {
+    setup();
+    using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const senderThreadId = ThreadId.make("sender");
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        timelineEntries={[message(written, { createdBy: "agent", senderThreadId })]}
+      />,
+    );
+    const fold = await vi.waitFor(() => screen.container.querySelector("[aria-expanded]")!);
+    if (fold.getAttribute("aria-expanded") === "false") await userEvent.click(fold);
+    await click(await vi.waitFor(() => screen.button("Copy message")));
+    expect(copy.mock.calls[0]![0].trim()).toMatch(expected);
+    const body = screen.container.querySelector("[data-thread-find-text]");
+    expect(body?.textContent.trim()).toMatch(expected);
   });
 
   it("renders unsafe user HTML as inert source text", async () => {

@@ -23,7 +23,7 @@ type Send<Input, Answer> = (target: {
 
 export type MergeState =
   | { readonly kind: "reading" }
-  | { readonly kind: "ready" | "merging"; readonly headSha: string }
+  | { readonly kind: "ready" | "merging"; readonly head: TicketPullRequestHead }
   /** `waits`: nothing is wrong, the pull request's checks still run. */
   | { readonly kind: "failed"; readonly message: string; readonly waits?: true }
   | { readonly kind: "merged" }
@@ -31,8 +31,8 @@ export type MergeState =
   | { readonly kind: "notTold" };
 
 /**
- * The owner's merge of one pull request, on the computer its chat is on. It approves only the
- * commit in `state`: after any failure the commit has to be read, and shown, again.
+ * The owner's merge of one pull request, on the computer its chat is on. It approves only what
+ * `head` in `state` names: after any failure that has to be read, and shown, again.
  */
 export function useMerge(
   {
@@ -72,9 +72,9 @@ export function useMerge(
     void from.readHead({ environmentId, input: pullRequest }).then((result) => {
       const answer: MergeState =
         result._tag === "Success"
-          ? { kind: "ready", headSha: result.value.headSha }
+          ? { kind: "ready", head: result.value }
           : failed(result, m(ENVIRONMENT_REQUEST_INTERRUPTED));
-      // The commit on screen never changes once it is there.
+      // What is on screen never changes once it is there.
       setState((current) => (current.kind === "reading" ? answer : current));
     });
   };
@@ -82,11 +82,11 @@ export function useMerge(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the computer for the commit once, as the sheet opens
   useEffect(() => readOnOpen(), []);
 
-  const merge = (headSha: string) => {
+  const merge = (head: TicketPullRequestHead) => {
     if (merging.current) return;
     merging.current = true;
-    setState({ kind: "merging", headSha });
-    void from.merge({ environmentId, input: { ...pullRequest, headSha } }).then((result) => {
+    setState({ kind: "merging", head });
+    void from.merge({ environmentId, input: { ...pullRequest, ...head } }).then((result) => {
       merging.current = false;
       if (result._tag !== "Success") {
         setState(
@@ -105,7 +105,7 @@ export function useMerge(
 
   return {
     state,
-    merge: from.connected && state.kind === "ready" ? () => merge(state.headSha) : null,
+    merge: from.connected && state.kind === "ready" ? () => merge(state.head) : null,
     readAgain:
       from.connected && state.kind === "failed"
         ? () => {

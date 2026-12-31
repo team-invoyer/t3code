@@ -20,7 +20,9 @@ import { cardsAtom, computersAtom, harnessCommands } from "../../state/harness";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SuggestionAnswers, usePlace, useTrouble } from "./SuggestionCard";
+import { ticketName, useTicketTitle } from "./TicketName";
 import { useCard } from "./useCard";
+import { WholeText } from "./WholeText";
 
 /** What goes out to Invoyer as it is written here. */
 type Write = Exclude<HarnessOwnerCard["proposal"], { readonly kind: "session" }>;
@@ -62,17 +64,17 @@ export function CardSheet(
   const decided = card.kind === "gone" || suggestion?.state === "started";
   const shown = card.kind === "shown" && !decided ? card.card : null;
   const write = shown === null || shown.proposal.kind === "session" ? null : shown.proposal;
+  const ticketTitle = useTicketTitle(environmentId, shown?.ticketCode ?? null);
 
   const title = () => {
     if (shown === null) return gt`Confirm`;
-    const code = shown.ticketCode;
     switch (shown.proposal.kind) {
       case "clientDraft":
-        return gt`Reply to the client on ${{ code }}`;
+        return gt`Reply to the client`;
       case "task":
-        return gt`New task from ${{ code }}`;
+        return gt`New task from ${{ code: shown.ticketCode }}`;
       case "timeEntry":
-        return gt`Time entry on ${{ code }}`;
+        return gt`Time entry`;
       case "session":
         return gt`Suggested`;
     }
@@ -93,6 +95,11 @@ export function CardSheet(
       header={
         <SheetHeader
           title={title()}
+          subtitle={
+            shown === null || write === null || write.kind === "task"
+              ? undefined
+              : ticketName(shown.ticketCode, ticketTitle)
+          }
           onClose={() => navigation.goBack()}
           // Closed meanwhile, the sheet could not say that nothing was written.
           dismissDisabled={busy}
@@ -125,6 +132,7 @@ export function CardSheet(
               <Button
                 fullWidth
                 tone="primary"
+                answers={shown?.seen}
                 label={accept(write)}
                 loading={busy}
                 disabled={act === null}
@@ -209,23 +217,27 @@ function SuggestionText(props: {
   readonly computer: string | null;
   readonly warn: boolean;
 }) {
-  const { title, why, prompt } = props.card.proposal;
+  const gt = useGT();
+  const { startsAt, worksOn } = props.card;
+  const { title, why, prompt, repository } = props.card.proposal;
   const trouble = useTrouble(props.card);
+  const works = worksOn ?? repository;
   return (
     <>
       {trouble === null || !props.warn ? null : <Notice tone="warning" message={trouble} />}
       <AppText selectable className="text-sm text-foreground-secondary">
         {usePlace(props.card, props.computer)}
       </AppText>
-      <AppText selectable className="text-base font-t3-bold text-foreground">
-        {title}
-      </AppText>
-      <AppText selectable className="text-base text-foreground">
-        {why}
-      </AppText>
-      <AppText selectable className="text-base text-foreground">
-        {prompt}
-      </AppText>
+      {works === null && startsAt === undefined ? null : (
+        <AppText selectable className="text-sm text-foreground-secondary">
+          {works === null
+            ? gt`No repository on this computer`
+            : gt`Works in ${{ repository: works }}`}
+        </AppText>
+      )}
+      <WholeText text={title} className="text-base font-t3-bold text-foreground" />
+      <WholeText text={why} className="text-base text-foreground" />
+      <WholeText text={prompt} className="text-base text-foreground" />
     </>
   );
 }

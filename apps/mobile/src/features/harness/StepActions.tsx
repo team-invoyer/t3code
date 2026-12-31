@@ -17,6 +17,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { useRecordVisit } from "./useRecordVisit";
+import { AskChat } from "./NotLiveYet";
 import { useStepActions, type StepButton } from "./useStepActions";
 
 /** `useStepActions` for a chat of this app, and the sheet that merges its pull request. */
@@ -76,13 +77,14 @@ export function StepButtons(props: {
     <View className="gap-2">
       {props.buttons.length === 0 ? null : (
         <View className="flex-row flex-wrap justify-end gap-2">
-          {props.buttons.map(({ label, main, disabled, onPress }) => (
+          {props.buttons.map(({ label, main, disabled, answers, onPress }) => (
             <Button
               key={label}
               label={label}
               size="compact"
               tone={main ? "primary" : "secondary"}
               disabled={disabled}
+              answers={answers}
               onPress={onPress}
             />
           ))}
@@ -106,6 +108,16 @@ export function StepActions(props: {
   readonly threadRef: ScopedThreadRef;
   readonly chat: HarnessChatStep;
 }) {
+  const { asideUntil, step } = props.chat;
   const { buttons, error } = useChatStepActions({ ...props, place: "chat" });
+  const again = step.liveStopped !== undefined;
+  const waits = asideUntil === null && step.kind === "none" && (step.parked || step.commandsWait);
+  if (again || waits) {
+    return (
+      <View className="shrink flex-row flex-wrap justify-end gap-2">
+        <AskChat again={again} chat={props.threadRef} />
+      </View>
+    );
+  }
   return <StepButtons buttons={buttons} error={error} />;
 }

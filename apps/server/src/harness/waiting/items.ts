@@ -115,6 +115,11 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* () {
       )
       .map((unit) => unit.id),
   );
+  const deletable = yield* Effect.filter(
+    merged,
+    (entry) => merges.canGo(entry.folder, entry.branch),
+    { concurrency: 4 },
+  );
   const notices = yield* openNotices().pipe(
     Effect.catch((error) =>
       Effect.logWarning("Resolver waiting: notices unreadable", { error }).pipe(Effect.as([])),
@@ -127,7 +132,7 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* () {
     ...noticeItems(notices),
     ...(connected ? [] : [{ kind: "invoyerDisconnected" as const }]),
     ...(chromeMissing ? [{ kind: "chromeDisconnected" as const }] : []),
-    ...merged.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
+    ...deletable.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
       kind: "mergedBranch",
       ticket,
       branch,

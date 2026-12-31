@@ -63,10 +63,17 @@ import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.ts";
+import { isBaseBranch, REMOTE_HEADS } from "./baseBranches.ts";
 import { gitBool } from "./checkpointCaptureIndex.ts";
 import { indexLockIdentity, releaseIndexLock } from "./gitIndexLock.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import {
+  EntersNestedRepositories,
+  gitlinksIn,
+  mayHoldGitlinks,
+  withoutNestedWork,
+} from "./nestedRepositories.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
@@ -1904,6 +1911,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ...input,
         args: [...input.args],
       } as const;
+      const args = (yield* EntersNestedRepositories) ? input.args : withoutNestedWork(input.args);
       const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : input.timeoutMs;
       const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
       const appendTruncationMarker = input.appendTruncationMarker ?? false;
@@ -1945,9 +1953,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }
         // On the command line, which every Git reads and which wins over all other configuration.
         const spawnArgs =
-          limits === undefined
-            ? commandInput.args
-            : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
+          limits === undefined ? args : ["-c", `core.hooksPath=${limits.hooksPath}`, ...args];
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
         const spawnError = (cause: unknown) =>
@@ -5777,6 +5783,48 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const config = env
       ? ["-c", "core.splitIndex=false", "-c", "splitIndex.sharedIndexExpire=never"]
       : [];
+    // `git add` has no switch that keeps it out of them.
+    if (!(yield* EntersNestedRepositories)) {
+      const index = yield* runGitStdout("GitVcsDriver.commit.nestedRepositories", cwd, [
+        "rev-parse",
+        "--git-path",
+        "index",
+      ]);
+      const listed = yield* fileSystem.realPath(cwd).pipe(
+        Effect.flatMap((root) => fileSystem.readFile(path.resolve(root, index.replace(/\n$/, "")))),
+        Effect.map(mayHoldGitlinks),
+        Effect.catch((cause) => Effect.succeed(cause.reason._tag !== "NotFound")),
+      );
+      const links = listed
+        ? gitlinksIn(
+            yield* runGitStdoutWithOptions(
+              "GitVcsDriver.commit.nestedRepositories",
+              cwd,
+              ["ls-files", "--stage", "--full-name", "-z", "--", ":/"],
+              { maxOutputBytes: Number.POSITIVE_INFINITY },
+            ),
+          )
+        : [];
+      const root =
+        links.length === 0
+          ? ""
+          : (yield* runGitStdout("GitVcsDriver.commit.nestedRepositories", cwd, [
+              "rev-parse",
+              "--show-toplevel",
+            ])).replace(/\n$/, "");
+      const nested = yield* Effect.findFirst(links, (link) =>
+        // An unreadable path counts as present, so a doubt refuses.
+        fileSystem.exists(path.join(root, link, ".git")).pipe(Effect.orElseSucceed(() => true)),
+      );
+      if (Option.isSome(nested)) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.commit",
+          command: "git commit",
+          cwd,
+          detail: `${nested.value} holds a repository of its own, so nothing was committed. Let the chat commit, or take that folder away.`,
+        });
+      }
+    }
     if (filePaths && filePaths.length > 0) {
       const fromStdin = yield* supportsPathspecFromFile(cwd);
       const selection = commitPathspecs(filePaths, fromStdin);
@@ -11391,6 +11439,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       // Each parent checks gitlinks. Check each populated worktree once because the parent's
       // --ignore-submodules flag does not reach nested submodules.
       const hasSubmodules = yield* hasGitmodules(input.cwd);
+      if (hasSubmodules && !(yield* EntersNestedRepositories)) {
+        // Whether they are clean can't be known from outside.
+        return { headCommit, moved: false, onTarget: false };
+      }
       const status = [
         "status",
         "--porcelain",
@@ -11965,6 +12017,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const deleteLocalBranch: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"] = Effect.fn(
     "deleteLocalBranch",
   )(function* (input) {
+    const heads = yield* runGitStdout("GitVcsDriver.deleteLocalBranch.remoteHeads", input.cwd, [
+      "for-each-ref",
+      "--format=%(symref)",
+      REMOTE_HEADS,
+    ]);
+    if (isBaseBranch(input.refName, heads)) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.deleteLocalBranch",
+        command: "git branch",
+        cwd: input.cwd,
+        detail: `${input.refName} is a branch that others build on. It was not deleted.`,
+      });
+    }
     yield* executeGit(
       "GitVcsDriver.deleteLocalBranch",
       input.cwd,

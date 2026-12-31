@@ -69,6 +69,7 @@ export function SuggestionAnswers(props: {
       {started === undefined ? (
         <Button
           {...answer("accept")}
+          answers={card.seen}
           tone="quiet"
           label={gt({ context: "verb, start a suggested session" })`Start`}
         />
@@ -106,10 +107,12 @@ export function SuggestionCard({
   const { environmentId, card, state } = suggestion;
   const connected = useAtomValue(connectedAtom(environmentId));
   const mayAct = useAtomValue(harnessCommands.actOnCard.permissionAtom(environmentId));
+  const openCard = () => navigation.navigate("HarnessCard", { environmentId, cardId: card.id });
   const { running, act, error } = useSuggestion(suggestion, {
     canWrite: connected && mayAct,
     actOnCard: useAtomCommand(harnessCommands.actOnCard, { reportFailure: false }),
     reread: useAtomRefresh(cardsAtom(environmentId)),
+    openBrief: openCard,
     now: () => new Date(),
   });
   const { title } = card.proposal;
@@ -127,7 +130,7 @@ export function SuggestionCard({
       <RowPressable
         accessibilityRole="button"
         accessibilityLabel={[title, why, place].join(", ")}
-        onPress={() => navigation.navigate("HarnessCard", { environmentId, cardId: card.id })}
+        onPress={openCard}
         android_ripple={{ color: ripple.backgroundColor }}
         unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
         className="gap-0.5 bg-grouped-card px-4 pt-3 pb-3"

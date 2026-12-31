@@ -1962,6 +1962,8 @@ export default function ChatView(props: ChatViewProps) {
     optimisticMessages: optimisticUserMessages,
     anchoredMessages: anchoredTimelineMessages,
     attachmentUrlById: timelineAttachmentUrlById,
+    // A provider's own subagent has no card for it: its parent is asked.
+    questionOnCard: isProviderSubagent ? null : (activePendingUserInput?.requestId ?? null),
     ...(serverProjection === null
       ? {}
       : { attempts: serverProjection.attempts, plans: serverProjection.plans }),

@@ -22,6 +22,7 @@ const TOLD_AT = new Date(2026, 11, 29, 23, 50).getTime();
 const SECRET = "Acme";
 
 const news = (rest: Partial<WidgetNews> = {}): WidgetNews => ({
+  answered: true,
   shells: [
     {
       id: CHAT,

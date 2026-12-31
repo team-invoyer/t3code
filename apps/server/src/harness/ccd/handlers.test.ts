@@ -104,6 +104,11 @@ const SHELLS: Record<string, OrchestrationV2ThreadShell> = {
     working: false,
     worktreePath: "/repo-link",
   }),
+  // The second of its name.
+  "thread-new-child": {
+    ...shell(ThreadId.make("thread-new-child"), { parent: COORD }),
+    title: "U2 ccd tools (2)",
+  },
 };
 const CHILDREN: Record<string, ReadonlyArray<ThreadId>> = {
   [COORD]: [CHILD_A, CHILD_B, ASKING, IN_MY_FOLDER],
@@ -406,6 +411,7 @@ describe("ccd_session", () => {
         source_branch: "feature/JKLM-595-2",
       });
       assert.strictEqual(result.session_id, "thread-new-child");
+      assert.strictEqual(result.title, "U2 ccd tools (2)", "the name its chat got");
       assert.deepStrictEqual(seen.delegated, [
         {
           input: {

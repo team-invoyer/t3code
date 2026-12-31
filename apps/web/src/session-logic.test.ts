@@ -1050,6 +1050,65 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("leaves an open question to its card, and lists it once it is over", () => {
+    const onCard = RuntimeRequestId.make("question");
+    const question = (over: boolean, requestId = onCard) =>
+      visible({
+        ...base,
+        id: TurnItemId.make(requestId),
+        status: over ? "cancelled" : "waiting",
+        type: "user_input_request",
+        requestId,
+        questions: [],
+      });
+    const tool = (over: boolean) =>
+      visible({
+        ...base,
+        id: TurnItemId.make("tool"),
+        status: over ? "completed" : "running",
+        type: "dynamic_tool",
+        toolName: "AskUserQuestion",
+        input: {},
+      });
+    const at = (...items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ({
+      visibleTurnItems: items,
+      optimisticMessages: [],
+      questionOnCard: onCard,
+    });
+    const open = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      at(tool(false), question(false)),
+    );
+    expect(open.entries).toEqual([]);
+    const answered = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      at(tool(true), question(false)),
+      open,
+    );
+    expect(answered.entries).toHaveLength(1);
+    const over = at(tool(true), question(true));
+    expect(deriveTimelineEntriesFromVisibleTurnItemsWithState(over, answered).entries).toHaveLength(
+      2,
+    );
+    // Only the first of two has a card, and a view without a message box has none.
+    const next = question(false, RuntimeRequestId.make("next"));
+    const two = deriveTimelineEntriesFromVisibleTurnItemsWithState(at(question(false), next));
+    expect(two.entries.map(({ id }) => id)).toEqual(["next"]);
+    const noCard = { ...at(question(false), next), questionOnCard: null };
+    expect(deriveTimelineEntriesFromVisibleTurnItemsWithState(noCard, two).entries).toHaveLength(2);
+    // The tool behind it has no row of its own beside that, whichever of them came first.
+    const idsOf = ({ entries }: { readonly entries: ReadonlyArray<{ readonly id: string }> }) =>
+      entries.map(({ id }) => id);
+    const asking = { ...at(tool(false)), questionOnCard: null };
+    const runs = deriveTimelineEntriesFromVisibleTurnItemsWithState(asking);
+    expect(idsOf(runs)).toEqual(["tool"]);
+    const asks = { ...at(...asking.visibleTurnItems, question(false)), questionOnCard: null };
+    const asked = deriveTimelineEntriesFromVisibleTurnItemsWithState(asks, runs);
+    expect(idsOf(asked)).toEqual(["question"]);
+    const again = { ...at(tool(false), asks.visibleTurnItems[1]!), questionOnCard: null };
+    expect(idsOf(deriveTimelineEntriesFromVisibleTurnItemsWithState(again, asked))).toEqual([
+      "question",
+    ]);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

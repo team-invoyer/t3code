@@ -154,11 +154,15 @@ export function withCreationProvenance(
       } = command;
       return { ...rest, ...provenance };
     }
+    case "delegated_task.request": {
+      // The server's own word for the owner's click on a suggestion.
+      const { outsideRun: _outsideRun, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     case "message.dispatch":
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":
-    case "delegated_task.request":
       return { ...command, ...provenance };
     case "thread.issue.link":
     case "thread.issue.unlink":

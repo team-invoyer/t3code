@@ -59,6 +59,15 @@ export class TestStore extends Context.Service<
   }
 >()("t3/harness/tests/TestStore") {}
 
+/** Whether the ticket was tested once more after this test, by the files as they are now. */
+export const hasNewerTest = Effect.fn("TestStore.hasNewerTest")(function* ({
+  ticket,
+  run,
+}: HarnessTestInput) {
+  const newest = (yield* (yield* TestStore).refresh).find((test) => test.ticket === ticket);
+  return newest !== undefined && newest.run !== run;
+});
+
 const isRunning = ({ state }: StoredTest) => state === "testing" || state === "fixing";
 const later = (left: string, right: string) => right.localeCompare(left);
 

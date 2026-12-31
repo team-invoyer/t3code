@@ -10,7 +10,7 @@ import { mSource } from "gt-i18n";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { RpcPermissionGuard } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { parkedQueue, postCommentOnce } from "./ticketDetail.ts";
+import { parkedQueue, postCommentOnce, unitNote, unitState } from "./ticketDetail.ts";
 
 const refused = new TicketError({
   operation: "postComment",
@@ -92,6 +92,13 @@ describe("the parked questions of a ticket", () => {
     expect(asked(unit())).toEqual([]);
   });
 
+  it("say which unit asks, so that an answer names its question", () => {
+    expect(parkedQueue(unit({ parked: ["CSV?"] }), handoff).map(({ unit: id }) => id)).toEqual([
+      "u1",
+    ]);
+    expect(parkedQueue(null, handoff).map(({ unit: id }) => id)).toEqual([null]);
+  });
+
   it("are the handoff's while no unit knows of any", () => {
     const fromHandoff = [[null, handoff.parked[0]]];
     expect(asked(null)).toEqual(fromHandoff);
@@ -102,4 +109,24 @@ describe("the parked questions of a ticket", () => {
     // Parked by the board because it stopped, not because it asked.
     expect(asked(unit({ note: "its process ended in the middle of a turn" }))).toEqual(fromHandoff);
   });
+});
+
+it.each([
+  ["done", "cancelled", "stopped"],
+  ["done", "interrupted", "stopped"],
+  ["done", "completed", "done"],
+  // It works again, or waits for its answers: how an earlier run ended says less.
+  ["working", "interrupted", "working"],
+  // Parked without a question, it only stopped.
+  ["parked", "cancelled", "stopped"],
+  ["parked", "completed", "parked"],
+] as const)("a unit under %s whose run was %s reads as %s", (column, end, state) => {
+  expect(unitState({ column, end, note: "stopped" })).toBe(state);
+});
+
+it("a stopped unit whose questions wait for the owner stays parked", () => {
+  const unit = { column: "parked", end: "cancelled", note: "Parked: Which colour?" } as const;
+  expect(unitState(unit)).toBe("parked");
+  expect(unitNote(unit)).toBe("Which colour?");
+  expect(unitNote({ ...unit, note: "stopped" })).toBeNull();
 });

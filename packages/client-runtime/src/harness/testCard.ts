@@ -5,6 +5,7 @@
 import { DeviceNotFoundError, DeviceOperationError } from "@t3tools/contracts/device";
 import {
   HARNESS_TEST_ANSWERS,
+  HarnessTestsError,
   type HarnessTest,
   type HarnessTestBrief,
   type HarnessTestCheck,
@@ -17,12 +18,8 @@ import {
   type HarnessTestSimulator,
   waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
-import {
-  isSignOffToken,
-  LIVE_COMMANDS_LINE,
-  ownerText,
-  splitLiveCommands,
-} from "@t3tools/shared/ownerText";
+import { isSignOffToken, ownerText, splitLiveCommands } from "@t3tools/shared/ownerText";
+import { parseUrl } from "@t3tools/shared/url";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -34,18 +31,20 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "../state/runtime.ts";
+import { letsCommandsRun } from "./liveCommands.ts";
 import type { TestAt } from "./tests.ts";
 
+const isTestsError = Schema.is(HarnessTestsError);
 const isDeviceGone = Schema.is(DeviceNotFoundError);
 const isDeviceOperationError = Schema.is(DeviceOperationError);
 
 /** `waits`: for the owner's answer. `tested`: the agent is at it. */
-/** `broken`: live, and its check failed. */
 /**
- * `tested`: it goes on without the owner. `parked`: they said that it works, and it is not live yet.
+ * `halted`: its live step came to a command nobody allowed, so part of it may have run. `broken`:
+ * live, and its check failed. `waits`: for the owner's answer. `tested`: it goes on without the owner. `parked`: they said that it works, and it is not live yet.
  * `done`: live and checked, or stopped.
  */
-export type TestGroup = "broken" | "waits" | "tested" | "parked" | "done";
+export type TestGroup = "halted" | "broken" | "waits" | "tested" | "parked" | "done";
 export type TestTone = "good" | "warning" | "now" | "bad" | "plain";
 
 export interface TestWords {
@@ -67,7 +66,7 @@ export interface TestRowCard {
   readonly tally: string | null;
   /** What failed on the live system, or why a yes put nothing live and what its chat does now. */
   readonly reason: TestWords | null;
-  /** The one button of a row. It opens the test or its chat, and answers nothing. */
+  /** The one button of a row. It opens the test or its chat, answers nothing and never sounds so. */
   readonly verb: {
     readonly label: string;
     readonly kind: "main" | "second" | "plain";
@@ -99,13 +98,17 @@ export interface TestAnswer {
   readonly main: boolean;
   /** It goes only with what the owner writes. */
   readonly needsText: boolean;
+  /** It lets `commands` run, so it goes only once the owner has seen all of them. */
+  readonly runsCommands: boolean;
 }
 
 export interface TestCard extends TestRowCard {
   readonly title: string;
   readonly headline: string;
-  /** Under the headline, in order. `startedAt` reads as `startedAgo`. */
-  readonly about: ReadonlyArray<string | { readonly startedAt: string }>;
+  /** Under the headline, in order. `startedAt` reads as `startedAgo`, `saidAt` as a day and a time. */
+  readonly about: ReadonlyArray<
+    string | { readonly startedAt: string } | { readonly saidAt: string }
+  >;
   /** "2 of 6 passed"; null without checks. */
   readonly passed: TestWords | null;
   /** The review by somebody who did not write the change. Null for a test from before there was one. */
@@ -140,14 +143,14 @@ export interface TestCard extends TestRowCard {
     readonly title: string;
     readonly texts: ReadonlyArray<string>;
   }>;
-  /** The second question in its own words: what changes on the live system, how to undo it. */
-  readonly asks: string | null;
-  /** `asks` without its commands, for a screen that shows those by themselves. */
+  /** The second question in its own words, besides its commands: what changes, how to undo it. */
   readonly asksBesides: string | null;
-  /** What "Put it live" lets run on the live system, word for word. They stand in `asks` too. */
+  /** What "Put it live" lets run on the live system, word for word. */
   readonly commands: ReadonlyArray<string>;
   /** The question's options, in its order. */
   readonly answers: ReadonlyArray<TestAnswer>;
+  /** Why none of the answers puts it live; stands at the buttons. */
+  readonly securityHold: TestWords | null;
   /** The computer that puts it live is off. */
   readonly away: { readonly title: string; readonly detail: string | null } | null;
   /** The owner's answer, kept until the checks of the pull request are through. */
@@ -161,9 +164,11 @@ export interface TestCard extends TestRowCard {
     readonly tone: TestTone;
     /**
      * `harnessTests.takeBack` still keeps from the live system what has not run: "Don't put it
-     * live yet". This says what happens then.
+     * live yet". One press does it at once; asking first, it would go live meanwhile.
      */
-    readonly takeBack?: string;
+    readonly canTakeBack: boolean;
+    /** The command nobody allowed, word for word, and the allowed ones that ran before it. */
+    readonly stoppedAt?: { readonly command: string; readonly ran: ReadonlyArray<string> };
   } | null;
   /** Where the pictures of its check are: the test's record with this run, on that computer. */
   readonly livePictures:
@@ -201,6 +206,7 @@ function groupOf(row: HarnessTestRow): TestGroup {
   const { liveStep, merged, question, record, state } = row;
   // Answered, and carried out by itself once the checks of its pull request are through.
   if (question?.held !== undefined) return "tested";
+  if (question === null && liveStep?.state === "stopped") return "halted";
   // One that the owner parked is asked about again without waiting for them.
   if (
     question !== null &&
@@ -210,6 +216,8 @@ function groupOf(row: HarnessTestRow): TestGroup {
   }
   if (endedOf(row) !== null) return "tested";
   if (row.commandsWait === true) return "waits";
+  // Their yes was taken back before the chat wrote it down.
+  if (row.parked === true && state === "ready" && liveStep === undefined) return "parked";
   switch (state) {
     case "live":
     case "stopped":
@@ -222,7 +230,6 @@ function groupOf(row: HarnessTestRow): TestGroup {
         case "waiting":
         case "running":
           return "tested";
-        case "stopped":
         case "unknown":
           return "waits";
         default:
@@ -239,9 +246,17 @@ const endedOf = ({ notLive, question }: HarnessTestRow) =>
 
 function reasonOf(row: HarnessTestRow): TestWords | null {
   const ended = endedOf(row);
-  if (ended !== null) return { text: ownerText(`${ended.text} ${ended.next}`), tone: "warning" };
-  const note = row.state === "liveBad" ? row.record?.live?.note : null;
-  return note == null ? null : { text: ownerText(note), tone: "bad" };
+  if (ended !== null) {
+    // Nothing comes next while its chat has stopped.
+    const text = [ended.text, ended.next].filter(Boolean).join(" ");
+    return { text: ownerText(text), tone: "warning" };
+  }
+  const live = row.state === "liveBad" ? row.record?.live : null;
+  if (live?.note == null) return null;
+  const note = ownerText(live.note);
+  // Which computer it was looked at from, unless the note says so.
+  const text = live.from === null || note.includes(live.from) ? note : `${live.from}: ${note}`;
+  return { text, tone: "bad" };
 }
 
 function passedWords(record: Pick<HarnessTestBrief, "checks">, resolve: M): TestWords | null {
@@ -259,15 +274,20 @@ const triesOf = ({ checks }: Pick<HarnessTestBrief, "checks">): number | null =>
   return tries === undefined ? null : Math.min(Math.max(tries, 1), TRIES_MAX);
 };
 
-/** What says more about an accepted test than that it is not live yet. */
-function liveStepWords({ computer, state }: HarnessTestLiveStep, resolve: M): TestWords | null {
+/** What says more about an accepted test than that it is not live yet, or only partly checked. */
+function liveStepWords(
+  { commands, computer, state }: HarnessTestLiveStep,
+  resolve: M,
+): TestWords | null {
   switch (state) {
     case "waiting":
-      return { text: resolve(msg`Waits for ${{ computer }}`), tone: "plain" };
+      return commands === true
+        ? { text: resolve(msg`Merged, the commands wait`), tone: "warning" }
+        : { text: resolve(msg`Waits for ${{ computer }}`), tone: "plain" };
     case "running":
       return { text: resolve(msg`Live step on ${{ computer }}`), tone: "now" };
     case "stopped":
-      return { text: resolve(msg`Stopped on ${{ computer }}`), tone: "warning" };
+      return { text: resolve(msg`Stopped: a command you didn't allow`), tone: "bad" };
     case "unknown":
       return { text: resolve(msg`Not known if it is live`), tone: "bad" };
     case "done":
@@ -307,12 +327,19 @@ function stateWords(row: HarnessTestRow, resolve: M): TestWords {
       };
     }
     case "ready":
-      return passedWords({ checks }, resolve) ?? { text: resolve(msg`Tested`), tone: "good" };
+      return (
+        // Its record says "accepted" only once its chat wrote it.
+        (question === null && liveStep !== undefined ? liveStepWords(liveStep, resolve) : null) ??
+        (question === null && row.parked === true
+          ? ({ text: resolve(msg`Not live yet`), tone: "plain" } as const)
+          : null) ??
+        passedWords({ checks }, resolve) ?? { text: resolve(msg`Tested`), tone: "good" }
+      );
     case "accepted":
       return (
         (liveStep === undefined ? null : liveStepWords(liveStep, resolve)) ??
         (merged !== true
-          ? { text: resolve(msg`OK, not live yet`), tone: "plain" }
+          ? { text: resolve(msg`Not live yet`), tone: "plain" }
           : row.commandsWait === true || asksCommands(question)
             ? { text: resolve(msg`Merged, the commands wait`), tone: "warning" }
             : { text: resolve(msg`Merged, no live check yet`), tone: "plain" })
@@ -322,7 +349,12 @@ function stateWords(row: HarnessTestRow, resolve: M): TestWords {
     case "live":
       return { text: resolve(msg`Live, checked`), tone: "good" };
     case "liveOwed":
-      return { text: resolve(msg`Live, partly checked`), tone: "warning" };
+      return (
+        // Merged alone is not live: what the commands do is still missing.
+        (liveStep?.state === "stopped" || liveStep?.commands === true
+          ? liveStepWords(liveStep, resolve)
+          : null) ?? { text: resolve(msg`Live, partly checked`), tone: "warning" }
+      );
     case "liveBad":
       return { text: resolve(msg`Live, a check failed`), tone: "bad" };
     case "stopped":
@@ -338,7 +370,8 @@ function verbOf(row: HarnessTestRow, group: TestGroup, resolve: M): TestRowCard[
   if (question?.held !== undefined) return { label: open, kind: "plain", opens: "test" };
   if (question?.kind === "go-live") {
     const kind = group === "waits" ? "main" : "second";
-    return { label: resolve(msg`Put it live`), kind, opens: "test" };
+    const label = resolve(msg({ context: "verb, opens the second question" })`Look`);
+    return { label, kind, opens: "test" };
   }
   if (question !== null) {
     return {
@@ -351,6 +384,11 @@ function verbOf(row: HarnessTestRow, group: TestGroup, resolve: M): TestRowCard[
   // Nothing is asked about the test itself: what is left stands in its chat.
   const inChat = resolve(msg`Open chat`);
   if (endedOf(row) !== null) return { label: inChat, kind: "plain", opens: "chat" };
+  // What is left to say is on its page.
+  if (group === "halted" || row.commandsWait === true) {
+    const label = resolve(msg({ context: "verb, opens the second question" })`Look`);
+    return { label, kind: "main", opens: "test" };
+  }
   if (group === "waits" || group === "broken") {
     return { label: inChat, kind: "main", opens: "chat" };
   }
@@ -421,7 +459,11 @@ function headlineOf(test: HarnessTest, state: string, resolve: M): string {
     case "fixing":
       return resolve(msg`I found a fault and am fixing it`);
     case "ready":
-      return resolve(msg`Tested`);
+      return test.answered === undefined || test.parked === true
+        ? test.liveStep === undefined && test.parked !== true
+          ? resolve(msg`Tested`)
+          : state
+        : resolve(msg`You said: ${{ answer: answerText(test.answered.label, resolve) }}`);
     case "notRight":
       return resolve(msg`You said it is not right`);
     default:
@@ -438,9 +480,17 @@ function aboutOf(test: HarnessTest, record: HarnessTestRecord, resolve: M): Test
     ];
   }
   const { faultsFixed: count } = record;
+  const saidAt =
+    test.state === "ready" &&
+    test.parked !== true &&
+    test.question === null &&
+    test.answered !== undefined
+      ? [{ saidAt: test.answered.at }]
+      : [];
   return count === 0
-    ? []
+    ? saidAt
     : [
+        ...saidAt,
         resolve(
           msg`${plural({ count }, { one: part`${{ count }} fault found and fixed on the way`, other: part`${{ count }} faults found and fixed on the way` })}`,
         ),
@@ -457,12 +507,12 @@ function latestOf({ checks, pictures }: HarnessTestRecord): HarnessTestPicture["
 function openOf(record: HarnessTestRecord, resolve: M): TestOpen | null {
   const { address, installer, noAddressReason, simulator } = record;
   if (address !== null) {
+    const { account, url } = address;
     return {
       kind: "page",
-      label: resolve(msg`Open test page`),
-      url: address.url,
-      account:
-        address.account === null ? null : resolve(msg`Sign in as ${{ account: address.account }}`),
+      label: resolve(msg`Open test page · ${{ host: parseUrl(url)?.host || url }}`),
+      url,
+      account: account === null ? null : resolve(msg`Sign in as ${{ account }}`),
     };
   }
   if (simulator !== null) {
@@ -474,22 +524,25 @@ function openOf(record: HarnessTestRecord, resolve: M): TestOpen | null {
 
 const waitsToGoLive = ({ question, state }: HarnessTest) => question !== null || state === "ready";
 
+/** As the server has it: a clear one counts only for the tested commit. */
+const isOfAnother = ({ commit, security }: HarnessTestRecord): boolean =>
+  security?.state === "clear" && security.commit !== undefined && security.commit !== commit;
+
 function securityOf(
   test: HarnessTest,
-  { commit, security }: HarnessTestRecord,
+  record: HarnessTestRecord,
   resolve: M,
 ): TestCard["security"] {
-  // As the server has it: a clear one counts only for the tested commit.
-  const isOfAnother =
-    security?.state === "clear" && security.commit !== undefined && security.commit !== commit;
-  if (security === null || security.state === "notRun" || isOfAnother) {
+  const { security } = record;
+  const ofAnother = isOfAnother(record);
+  if (security === null || security.state === "notRun" || ofAnother) {
     // A test from before there was a review has none to miss.
     return security === null && !waitsToGoLive(test)
       ? null
       : {
           text: resolve(msg`Security: not finished yet`),
           tone: "warning",
-          quiet: security?.note && !isOfAnother ? ownerText(security.note) : null,
+          quiet: security?.note && !ofAnother ? ownerText(security.note) : null,
           open: [],
         };
   }
@@ -576,13 +629,23 @@ function answerText(label: string, resolve: M): string {
 const isMain = (label: string) =>
   label === putLive || label === works || label === goLive || waitsForComputer(label) !== null;
 
-function answersOf(question: HarnessTestQuestion, resolve: M): ReadonlyArray<TestAnswer> {
-  const main = question.options.find(isMain);
-  return question.options.map((label) => ({
+function answersOf(
+  { held, kind, noLive, options: offered, text }: HarnessTestQuestion,
+  resolve: M,
+): ReadonlyArray<TestAnswer> {
+  // What they said stands above the buttons; those are for another answer.
+  const options = offered.filter((one) => one !== held?.label);
+  const main =
+    kind === "go-live"
+      ? goLive
+      : (options.find(isMain) ?? (noLive === undefined ? undefined : notLiveYet));
+  const hasCommands = kind === "go-live" && splitLiveCommands(text).commands.length > 0;
+  return options.map((label) => ({
     label,
     text: answerText(label, resolve),
     main: label === main,
     needsText: label === notRight,
+    runsCommands: hasCommands && letsCommandsRun(label),
   }));
 }
 
@@ -595,8 +658,8 @@ const PULL_REQUEST_LINK = /\s*https?:\/\/\S+\/(?:pull|pull-requests|merge_reques
 function asksOf(
   question: HarnessTestQuestion | null,
   goesLive: string | null,
-): Pick<TestCard, "asks" | "asksBesides" | "commands"> {
-  if (question?.kind !== "go-live") return { asks: null, asksBesides: null, commands: [] };
+): Pick<TestCard, "asksBesides" | "commands"> {
+  if (question?.kind !== "go-live") return { asksBesides: null, commands: [] };
   const { besides, commands } = splitLiveCommands(question.text);
   const lines = besides.split(/\r?\n/u).flatMap((line) => {
     const left = line
@@ -606,13 +669,7 @@ function asksOf(
       .replace(PULL_REQUEST_LINK, "");
     return left === "" || isSignOffToken(left) ? [] : [left];
   });
-  const words = lines.length === 0 ? null : ownerText(lines.join("\n"));
-  const block = commands.map((command) => `  ${command}`);
-  const asks = [
-    ...(words === null ? [] : [words]),
-    ...(block.length === 0 ? [] : [LIVE_COMMANDS_LINE, ...block]),
-  ];
-  return { asks: asks.length === 0 ? null : asks.join("\n"), asksBesides: words, commands };
+  return { asksBesides: lines.length === 0 ? null : ownerText(lines.join("\n")), commands };
 }
 
 /** What it means for the answers that the computer for live work is off. */
@@ -637,9 +694,6 @@ function awayOf(
         : resolve(msg`Urgent: ${{ tester }} puts it live, ${{ computer }} checks the rest later.`);
     }
     if (only !== null) return waits || hasAny(goLive, putLive, notYet) ? only : null;
-    if (options.includes(goLive) && away.waits === true) {
-      return resolve(msg`It goes live once it is on.`);
-    }
     if (hasAny(goLive, putLive)) {
       return tester === null
         ? resolve(msg`It checks the rest later.`)
@@ -648,6 +702,8 @@ function awayOf(
     // What the answers themselves say, or what only the second question decides.
     return null;
   };
+  // "Goes live when Mac B is on" stands at the button.
+  if (options.includes(goLive) && away.waits === true) return null;
   const words = detail();
   return words === null && !waits ? null : { title, detail: words };
 }
@@ -666,15 +722,7 @@ export function liveStepOf(
         title: resolve(msg`Waits for your ${{ computer }}`),
         detail: liveStep.on === true ? null : resolve(msg`Goes on once it is on.`),
         tone: "warning",
-        ...(liveStep.canTakeBack === true
-          ? {
-              takeBack: resolve(msg`Nothing is merged then.`),
-            }
-          : liveStep.canStopCommands === true
-            ? {
-                takeBack: resolve(msg`The merge stays, its commands do not run.`),
-              }
-            : {}),
+        canTakeBack: liveStep.canTakeBack === true || liveStep.canStopCommands === true,
       };
     case "running":
       return {
@@ -683,18 +731,23 @@ export function liveStepOf(
           : resolve(msg`${{ computer }} puts it live and checks it`),
         detail: liveStep.on === false ? resolve(msg`Not connected`) : null,
         tone: "now",
+        canTakeBack: false,
       };
     case "stopped":
       return {
-        title: resolve(msg`Stopped on ${{ computer }}`),
-        detail: resolve(msg`It came to a command you did not allow. The chat asks you.`),
-        tone: "warning",
+        // Its command stands below, and an older computer did not tell which it was.
+        title: resolve(msg`Stopped: a command you didn't allow`),
+        detail: resolve(msg`On ${{ computer }}`),
+        tone: "bad",
+        canTakeBack: liveStep.canStopCommands === true,
+        ...(liveStep.stoppedAt === undefined ? {} : { stoppedAt: liveStep.stoppedAt }),
       };
     case "unknown":
       return {
         title: resolve(msg`Not known whether it ran on ${{ computer }}`),
         detail: resolve(msg`It went silent. The chat asks you.`),
         tone: "bad",
+        canTakeBack: false,
       };
     case "done":
       return null;
@@ -761,6 +814,7 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
     endedOf(test) === null &&
     ((question !== null && row.group === "waits") || test.state === "ready");
   const open = asking ? openOf(record, resolve) : null;
+  const answers = question === null ? [] : answersOf(question, resolve);
   return {
     ...row,
     title: ownerText(record.title),
@@ -799,7 +853,15 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
           },
     remarks: remarksOf(record, resolve),
     ...asksOf(question, test.merged === true ? null : record.goesLive),
-    answers: question === null ? [] : answersOf(question, resolve),
+    answers,
+    // The server alone knows it: also what the owner put aside, and what it was compared with.
+    securityHold:
+      question?.noLive === undefined
+        ? null
+        : {
+            text: ownerText(question.noLive),
+            tone: record.security?.state === "open" ? "bad" : "warning",
+          },
     away: question === null ? null : awayOf(question, record, resolve),
     held:
       question?.held === undefined
@@ -814,17 +876,20 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
     risky: question?.kind === "test-ok" && record.risky ? riskyWords(record, resolve) : null,
     asksAgain:
       question?.second === "commands" &&
-      [putLive, works, urgent].some((label) => question.options.includes(label))
+      answers.some(({ label }) => label === putLive || label === works || label === urgent)
         ? resolve(msg`You are asked once more, with the commands.`)
         : null,
     runsOn:
-      question?.runsOn === undefined
+      question?.runsOn === undefined ||
+      (question.away?.waits === true && question.away.computer === question.runsOn)
         ? null
         : resolve(msg`The commands run on ${{ computer: question.runsOn }}.`),
     goesLive:
-      question === null || test.merged === true || record.goesLive === null || onlyMerges(test)
-        ? null
-        : ownerText(record.goesLive),
+      question?.away?.waits === true && answers.some(({ label }) => label === goLive)
+        ? resolve(msg`Goes live when ${{ computer: question.away.computer }} is on`)
+        : question === null || test.merged === true || record.goesLive === null || onlyMerges(test)
+          ? null
+          : ownerText(record.goesLive),
   };
 }
 
@@ -863,6 +928,7 @@ export function testBands(
     rows: rows.filter(({ card }) => card.group === group),
   });
   return [
+    band("halted", resolve(msg`Stopped: a command you didn't allow`), "bad"),
     band("broken", resolve(msg`Live, a check failed`), "bad"),
     band("waits", resolve(msg`Waits on you`), "warning"),
     band("tested", resolve(msg`In progress`), "now"),
@@ -878,7 +944,7 @@ export function testBands(
 
 /** The heading over the list says what its only band is, so the band needs no title of its own. */
 export const isBandInHeading = (bands: ReadonlyArray<TestBand>): boolean =>
-  bands.length === 1 && (bands[0]!.group === "waits" || bands[0]!.group === "broken");
+  bands.length === 1 && ["halted", "broken", "waits"].includes(bands[0]!.group);
 
 /**
  * What is said over the list. `known`: every computer has told its tests over the connection it
@@ -887,6 +953,12 @@ export const isBandInHeading = (bands: ReadonlyArray<TestBand>): boolean =>
 export function testsHeading(bands: ReadonlyArray<TestBand>, known: boolean, resolve: M): string {
   const countOf = (group: TestGroup) =>
     bands.find((band) => band.group === group)?.rows.length ?? 0;
+  const halted = countOf("halted");
+  if (halted > 0) {
+    return resolve(
+      msg`${plural({ count: halted }, { one: part`${{ count: halted }} ticket stopped on the way live`, other: part`${{ count: halted }} tickets stopped on the way live` })}`,
+    );
+  }
   const broken = countOf("broken");
   if (broken > 0) {
     return resolve(
@@ -909,6 +981,19 @@ export const takenBackWords = (said: string | null, resolve: M) => ({
   title: resolve(msg`Your yes is taken back`),
   detail: said === null ? null : ownerText(said),
 });
+
+/**
+ * The question is over, or an answer is on its way: another window or device was first. Its row
+ * says so by itself, and nothing went wrong here. Until then the question may still be open.
+ */
+export const wasAnsweredElsewhere = (result: { readonly cause: Cause.Cause<unknown> }): boolean => {
+  const error = squashAtomCommandFailure(result);
+  return isTestsError(error) && error.reason === "closed";
+};
+
+/** The refusal that ends once the computer for live work takes this one's tickets, in its server's words. */
+export const isAboutLiveList = (refusal: string | null): boolean =>
+  refusal?.includes("may not put this computer's work live yet") === true;
 
 /** Why an answer did not count. The question stays open, so the buttons do too. */
 export function refusedAnswer(

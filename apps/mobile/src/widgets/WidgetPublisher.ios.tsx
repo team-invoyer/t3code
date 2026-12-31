@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Linking from "expo-linking";
 import { followedTests } from "@t3tools/client-runtime/harness/widget-facts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent } from "react";
 import { useColorScheme } from "react-native";
@@ -9,7 +10,8 @@ import { testPath } from "../features/harness/testRoute";
 import { useMessageTimeFormatter } from "../features/threads/useMessageTimeFormatter";
 import { useAppActive } from "../lib/appState";
 import { useNowMinuteMs } from "../lib/clock";
-import { activityNewsAtom, widgetNewsAtom } from "../state/harness";
+import { activityNewsAtom, environmentIdsAtom, widgetNewsAtom } from "../state/harness";
+import { mobilePreferencesAtom } from "../state/preferences";
 import { makeTestActivities } from "./testActivities";
 import TestProgress from "./TestProgress";
 import { useWidgetPublisher } from "./useWidgetPublisher";
@@ -35,6 +37,7 @@ async function publish(timelines: WidgetTimelines) {
 function Publisher() {
   useWidgetPublisher({
     news: useAtomValue(widgetNewsAtom),
+    computers: useAtomValue(environmentIdsAtom),
     active: useAppActive(),
     links,
     formatTime: useMessageTimeFormatter(),
@@ -60,12 +63,21 @@ function TestActivities() {
   const formatTime = useMessageTimeFormatter();
   const active = useAppActive();
   const news = useAtomValue(activityNewsAtom);
+  const computers = useAtomValue(environmentIdsAtom);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const allowed = AsyncResult.isInitial(preferences)
+    ? null
+    : AsyncResult.getOrElse(preferences, () => null)?.liveActivitiesEnabled !== false;
   const minute = useNowMinuteMs(active);
   const light = useColorScheme() !== "dark";
   const show = useEffectEvent(() => {
-    if (!active || news === null) return;
+    if (!active) return;
     showActivities(
-      followedTests({ ...news, at: Date.now() }, formatTime, resolve),
+      {
+        allowed,
+        computers,
+        followed: news && followedTests({ ...news, at: Date.now() }, formatTime, resolve),
+      },
       light,
       ({ environmentId, chat, facts }) =>
         links.test({ environmentId, ticket: facts.code, ...chat }),
@@ -75,7 +87,7 @@ function TestActivities() {
   useEffect(
     () => show(),
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each of these changes what they show
-    [active, news, minute, light, formatTime, resolve],
+    [active, news, computers, allowed, minute, light, formatTime, resolve],
   );
   return null;
 }

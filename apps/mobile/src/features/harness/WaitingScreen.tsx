@@ -273,6 +273,7 @@ function ItemRow({
   };
   return (
     <WaitingRow
+      environmentId={environmentId}
       ticket={item.ticket}
       title={item.title}
       detail={item.detail}
@@ -312,7 +313,9 @@ function TestsLine() {
       <ListRow
         label={gt`Testing runs`}
         description={
-          bands.some(({ group }) => group === "broken" || group === "waits") ? heading : undefined
+          bands.some(({ group }) => ["halted", "broken", "waits"].includes(group))
+            ? heading
+            : undefined
         }
         onPress={() => navigation.navigate("HarnessTests")}
       />

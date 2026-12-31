@@ -29,7 +29,7 @@ export const cardAnswer = (
 
 export type ActOnCard = (target: {
   readonly environmentId: EnvironmentId;
-  readonly input: ReturnType<typeof cardAnswer>;
+  readonly input: ReturnType<typeof cardAnswer> & { readonly seenBrief?: true };
 }) => Promise<AtomCommandResult<TicketWriteResult | null, unknown>>;
 
 export type CardView =
@@ -93,7 +93,12 @@ export function useCard(
     run(async () => {
       setUnconfirmed(null);
       setTapped(action);
-      const input = cardAnswer(card, action, from.now());
+      const input = {
+        ...cardAnswer(card, action, from.now()),
+        // This view shows all that a suggested session is handed.
+        ...(action === "accept" &&
+          card.proposal.kind === "session" && { seenBrief: true as const }),
+      };
       const result = await from.actOnCard({ environmentId, input });
       cards.refresh();
       if (result._tag !== "Success") {

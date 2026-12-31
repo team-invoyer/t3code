@@ -1,16 +1,34 @@
+import {
+  connectionRoutes,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  routeHttpBaseUrl,
+} from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { HARNESS_PUSH_WS_METHODS } from "@t3tools/contracts/harnessPush";
-import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentCommand,
+  createEnvironmentRpcCommand,
+  runAtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { subscribeAppActive } from "../../lib/appState";
+import { runtime } from "../../lib/runtime";
+import { loadHarnessPushHolders, saveHarnessPushHolders } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { leaveHarnessHost } from "./harnessPushLeave";
 import { makeHarnessPushRegistration } from "./harnessPushRegistration.logic";
 import { requestAgentNotificationPermission } from "./notificationPermissions";
 
@@ -26,6 +44,32 @@ const unregister = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: HARNESS_PUSH_WS_METHODS.unregister,
 });
 
+/** Every computer in the app, also one that is off; null until the list is read. */
+const savedEnvironmentIdsAtom = Atom.make((get) => {
+  const { entries, isReady } = get(environmentCatalog.catalogValueAtom);
+  return isReady ? new Set(entries.keys()) : null;
+}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness-push-saved"));
+
+/** Where a connected computer is reached now, and its other saved addresses. */
+const readAddresses = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "harness-push:addresses",
+  execute: Effect.fn("harnessPush.addresses")(function* (
+    _input: null,
+    _registry,
+    environmentId: EnvironmentId,
+  ) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    const connection = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
+    const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+    const addresses = [
+      connection?.httpBaseUrl,
+      ...(entry === undefined ? [] : connectionRoutes(entry).map(routeHttpBaseUrl)),
+    ];
+    return [...new Set(addresses.filter((address) => typeof address === "string"))];
+  }),
+});
+
 const tokenOf = ({ data }: Notifications.DevicePushToken) =>
   typeof data === "string" ? data : null;
 
@@ -39,6 +83,9 @@ const registration = makeHarnessPushRegistration({
   connected: () => appAtomRegistry.get(connectedEnvironmentIdsAtom),
   onConnected: (listener) =>
     appAtomRegistry.subscribe(connectedEnvironmentIdsAtom, listener, { immediate: true }),
+  saved: () => appAtomRegistry.get(savedEnvironmentIdsAtom),
+  onSaved: (listener) =>
+    appAtomRegistry.subscribe(savedEnvironmentIdsAtom, listener, { immediate: true }),
   onReturn: subscribeAppActive,
   onToken: (listener) => {
     const subscription = Notifications.addPushTokenListener((changed) => {
@@ -77,21 +124,35 @@ const registration = makeHarnessPushRegistration({
     );
     return result._tag === "Success";
   },
-  unregister: (environmentId, token) =>
-    runAtomCommand(
+  unregister: async (environmentId, token) => {
+    const result = await runAtomCommand(
       appAtomRegistry,
       unregister,
       { environmentId, input: { token } },
       { reportFailure: false },
-    ),
+    );
+    return result._tag === "Success";
+  },
+  addresses: async (environmentId) => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      readAddresses,
+      { environmentId, input: null },
+      { reportFailure: false },
+    );
+    return AsyncResult.getOrThrow(result);
+  },
+  leave: (holder) => runtime.runPromise(leaveHarnessHost(holder)),
+  holders: { load: loadHarnessPushHolders, save: saveHarnessPushHolders },
+  now: () => Date.now(),
+  later: (run, ms) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
 });
 
 /** The owner's tap on Alerts; `inSettings` when only the system's Settings can change it. */
 export const allowHarnessPush = registration.allow;
-
-/** Takes this device off a host, before the host is removed from the app. */
-export const unregisterHarnessPush = (environmentId: EnvironmentId): Promise<void> =>
-  registration.leave(environmentId);
 
 /** Keeps this device registered with every connected host until the returned function runs. */
 export function installHarnessPushRegistration(): () => void {

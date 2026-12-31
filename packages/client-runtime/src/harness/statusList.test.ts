@@ -361,6 +361,17 @@ describe("what a row says", () => {
     expect(words(row!)).toBe("a | The disk is full |  | Failed");
   });
 
+  it("keeps code and commands in a line as they were written", () => {
+    const token = "go-live origin/main 1a2b3c4d5e6f";
+    const parked = `Run \`git log ${token}\`?\nCommands on the live system:\n  ssh app ${token}`;
+    const [row] = rows([subSession("a", "coord")], [chatStep("a", NONE, in_("coord"))], {
+      units: [unit("a", { column: "parked", parked: [parked] })],
+    });
+    expect(words(row!)).toContain(
+      `Run git log ${token}? Commands on the live system: ssh app ${token}`,
+    );
+  });
+
   it("a chat that is on no board tells its end itself", () => {
     const state = (status: string, message?: string) =>
       words(
@@ -874,7 +885,7 @@ describe("the list a screen reads", () => {
       Effect.sync(() => AtomRegistry.make({ defaultIdleTTL: 60_000 })),
       (atoms) => Effect.sync(() => atoms.dispose()),
     );
-    const mac = { environmentId: MAC_A, name: "Mac A", connected: true };
+    const mac = { environmentId: MAC_A, name: "Mac A", connected: true, isOwn: true };
     const computersAtom = Atom.make([mac]).pipe(Atom.keepAlive);
     const shellsAtom = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]).pipe(Atom.keepAlive);
     const chatStepsAtom = Atom.make<ChatSteps>(new Map()).pipe(Atom.keepAlive);

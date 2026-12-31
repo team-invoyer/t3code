@@ -76,6 +76,9 @@ describe("Servers", () => {
           <ServersPage />
         </HarnessGateClientContext.Provider>,
       );
+      // Nobody knows its chat any more; its id tells the owner nothing.
+      expect(screen.container.textContent).toContain("Deleted chat");
+      expect(screen.getByText("t1", { exact: true }).query()).toBeNull();
       const time = [...screen.container.querySelectorAll("span")].find((span) =>
         /^\d+:\d\d/.test(span.textContent ?? ""),
       );

@@ -47,6 +47,7 @@ it.each(["resume", "draft", "question"] as const)(
     const pendingAction =
       mode === "question"
         ? {
+            id: "question",
             questionIndex: 0,
             isLastQuestion: true,
             canAdvance: true,

@@ -23,7 +23,8 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makePullRequestServiceHarness } from "../../../testkit/PullRequestServiceHarness.ts";
-import { link, MERGED, mergeSetup as setup, TREE } from "./mergePullRequest.testkit.ts";
+import { mergedNote } from "./mergePullRequest.ts";
+import { link, MERGED, mergeSetup as setup, SHOWN, TREE } from "./mergePullRequest.testkit.ts";
 
 /** Resolver's own GitHub code over a GitHub that, like the real one, sends only what a query names. */
 const gitHubAt = Effect.fnUntraced(function* (pullRequest: Readonly<Record<string, unknown>>) {
@@ -201,10 +202,10 @@ describe("tickets.mergePullRequest", () => {
     Effect.gen(function* () {
       const { live, service } = yield* gitHubAt({ headRefOid: "227be71cc6" });
       const { head, mergeAt } = setup({ stage: 9, pullRequests: service });
-      assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
+      assert.deepStrictEqual(yield* head, { ...SHOWN, headSha: "227be71cc6" });
       // The agent pushes seconds later, while Resolver still holds the read above.
       live.pullRequest = { headRefOid: "0ff1ce0000" };
-      assert.deepStrictEqual(yield* head, { headSha: "0ff1ce0000" });
+      assert.deepStrictEqual(yield* head, { ...SHOWN, headSha: "0ff1ce0000" });
       assert.strictEqual(
         (yield* Effect.flip(mergeAt("227be71cc6"))).detail,
         "Pull request 42 changed since you opened this. Look at it again.",
@@ -256,7 +257,7 @@ describe("tickets.mergePullRequest", () => {
 
       // GitHub points it at main once 41 is merged.
       live.pullRequest = { ...upper, baseRefName: "main" };
-      assert.deepStrictEqual(yield* head, { headSha: "227be71cc6" });
+      assert.deepStrictEqual(yield* head, { ...SHOWN, headSha: "227be71cc6" });
       assert.deepStrictEqual(yield* mergeAt("227be71cc6"), {
         number: 42,
         sha: MERGED,
@@ -322,6 +323,15 @@ describe("tickets.mergePullRequest", () => {
     }).pipe(Effect.scoped);
   });
 
+  it("a ticket is shipped once the last of its commands ran, not with its merge", () => {
+    const noteFor = (commands: boolean) =>
+      mergedNote({ number: 42, sha: "def4560", tested: { commands, there: null } });
+    assert.include(noteFor(false), "10 Ready for shipping and 11 Shipped as each one applies,");
+    const waits = noteFor(true);
+    assert.include(waits, "through 9 Accepted and 10 Ready for shipping as each one applies,");
+    assert.include(waits, "11 Shipped comes only after the last of its commands ran.");
+  });
+
   it.effect("the button merges nothing of a ticket whose test can't be read", () => {
     const { actions, live, merge } = setup({ stage: 9 });
     return Effect.gen(function* () {
@@ -358,7 +368,7 @@ describe("tickets.mergePullRequest", () => {
     const { actions, live, merge, head } = setup({ stage: 9 });
     const changed = "Pull request 42 changed since you opened this. Look at it again.";
     return Effect.gen(function* () {
-      assert.deepStrictEqual(yield* head, { headSha: "abc123" });
+      assert.deepStrictEqual(yield* head, SHOWN);
       // The agent pushes while the dialog is open.
       live.headSha = "0ff1ce";
       assert.strictEqual((yield* Effect.flip(merge)).detail, changed);
@@ -473,7 +483,8 @@ describe("tickets.mergePullRequest", () => {
   });
 
   it.effect("refuses what goes into another chat's open branch, also without a stack", () => {
-    const { actions, live, head, merge } = setup({ stage: 9 });
+    const { actions, live, head, mergeShown } = setup({ stage: 9 });
+    const merge = mergeShown(42, { baseBranch: "greet-check" });
     live.baseBranch = "greet-check";
     const other = (state: string, syncedAt: string) => ({
       ...link,
@@ -511,6 +522,28 @@ describe("tickets.mergePullRequest", () => {
         { ...key, number: 42 },
         { ...key, number: 43 },
       ]);
+    }).pipe(Effect.scoped);
+  });
+
+  it.effect("merges only into the branch and in the repository that the owner was shown", () => {
+    const { actions, live, merge, mergeShown, head } = setup({ stage: 9 });
+    const detailOf = (click: typeof merge) =>
+      Effect.map(Effect.flip(click), ({ detail, ends }) => [detail, ends]);
+    const otherBranch = "The pull request goes to another branch now. Look again.";
+    const otherRepository = "The pull request is in another repository now. Look again.";
+    return Effect.gen(function* () {
+      // The agent points it at another branch, at the same commit.
+      live.baseBranch = "production";
+      assert.deepStrictEqual(yield* detailOf(merge), [otherBranch, undefined]);
+      assert.deepStrictEqual(yield* head, { ...SHOWN, baseBranch: "production" });
+      live.baseBranch = "main";
+      // It links the pull request of the same number somewhere else.
+      for (const other of [{ repository: "team/fork" }, { host: "git.example.com" }]) {
+        live.links = [{ ...link, ...other }];
+        assert.deepStrictEqual(yield* detailOf(merge), [otherRepository, undefined]);
+      }
+      assert.deepStrictEqual(actions, []);
+      assert.include(yield* mergeShown(42, { host: "git.example.com" }), { number: 42 });
     }).pipe(Effect.scoped);
   });
 

@@ -10,6 +10,7 @@ import type {
   UserInputAttachments,
 } from "@t3tools/contracts/providerPolicy";
 import {
+  isRequestOver,
   type PendingThreadRequests,
   questionAnswerModel,
   seedUserInputDraftAnswers,
@@ -33,6 +34,9 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { composerDraftContentChanged } from "./composerSend.logic";
+import { letsCommandsRun } from "@t3tools/client-runtime/harness/live-commands";
+import { splitLiveCommands } from "@t3tools/shared/ownerText";
+import { afterCommands } from "../harness/tests/LiveCommands";
 import {
   buildPendingUserInputAnswers,
   setPendingUserInputCustomAnswer,
@@ -394,10 +398,11 @@ export function usePendingThreadRequests(input: {
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      setThreadError(
-        activeThreadId,
-        thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
-      );
+      if (!isRequestOver(error))
+        setThreadError(
+          activeThreadId,
+          thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
+        );
     }
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
     return result;
@@ -510,10 +515,11 @@ export function usePendingThreadRequests(input: {
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        setThreadError(
-          activeThreadId,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
-        );
+        if (!isRequestOver(error))
+          setThreadError(
+            activeThreadId,
+            thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
+          );
       }
       return result;
     };
@@ -535,10 +541,11 @@ export function usePendingThreadRequests(input: {
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      setThreadError(
-        activeThreadId,
-        thrownErrorMessage(error, m) ?? m(msg("Failed to dismiss the question.")),
-      );
+      if (!isRequestOver(error))
+        setThreadError(
+          activeThreadId,
+          thrownErrorMessage(error, m) ?? m(msg("Failed to dismiss the question.")),
+        );
     }
     setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
     return result;
@@ -720,25 +727,33 @@ export function usePendingThreadRequests(input: {
     ) {
       return;
     }
-    if (activePendingProgress.isLastQuestion) {
-      if (
-        activeThreadId &&
-        hasActiveVoiceInputForQuestionRequest(
-          environmentId,
-          activeThreadId,
-          activePendingUserInput.requestId,
-          activePendingUserInput.questions,
-        )
-      ) {
+    const goOn = () => {
+      if (activePendingProgress.isLastQuestion) {
+        if (
+          activeThreadId &&
+          hasActiveVoiceInputForQuestionRequest(
+            environmentId,
+            activeThreadId,
+            activePendingUserInput.requestId,
+            activePendingUserInput.questions,
+          )
+        ) {
+          return;
+        }
+        if (activePendingResolvedAnswers) {
+          void onRespondToUserInput(activePendingUserInput.requestId, activePendingResolvedAnswers);
+        }
         return;
       }
-      if (activePendingResolvedAnswers) {
-        void onRespondToUserInput(activePendingUserInput.requestId, activePendingResolvedAnswers);
-      }
-      return;
-    }
-    if (!activePendingProgress.canAdvance) return;
-    setActivePendingUserInputQuestionIndex(activePendingProgress.questionIndex + 1);
+      if (!activePendingProgress.canAdvance) return;
+      setActivePendingUserInputQuestionIndex(activePendingProgress.questionIndex + 1);
+    };
+    const { activeQuestion, resolvedAnswer } = activePendingProgress;
+    const letsRun =
+      splitLiveCommands(activeQuestion?.question ?? "").commands.length > 0 &&
+      [resolvedAnswer ?? []].flat().some(letsCommandsRun);
+    if (letsRun) afterCommands(activePendingUserInput.requestId, goOn);
+    else goOn();
   };
   const onAdvanceActivePendingUserInputStable = useStableCallback(onAdvanceActivePendingUserInput);
 

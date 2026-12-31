@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -92,6 +93,10 @@ export interface TicketReading {
   readonly blockedReason: string | null;
 }
 
+/** 11 Shipped and 12 Verified live. */
+export const isShipped = (stage: number): boolean =>
+  stage === TICKET_STAGE_VERIFIED_LIVE - 1 || stage === TICKET_STAGE_VERIFIED_LIVE;
+
 type Read<A> = Effect.Effect<A, TicketError>;
 type Write = Effect.Effect<TicketWriteResult, TicketError>;
 
@@ -119,6 +124,10 @@ export class TicketService extends Context.Service<
     readonly connected: () => Effect.Effect<boolean>;
     /** Where each ticket stands, every time anything here reads or writes one, from now on. */
     readonly readings: Stream.Stream<TicketReading>;
+    /** Its last reading when that says shipped, else null; no request is made. */
+    readonly shipped: (code: string) => Effect.Effect<TicketReading | null>;
+    /** A ticket became shipped, or is no longer. */
+    readonly shippedChanges: Stream.Stream<void>;
   }
 >()("t3/harness/tickets/TicketService") {}
 
@@ -219,6 +228,22 @@ export const make = Effect.gen(function* () {
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const api = yield* InvoyerApi.InvoyerApi;
   const readings = yield* PubSub.unbounded<TicketReading>();
+  const shipped = yield* SubscriptionRef.make<ReadonlyMap<string, TicketReading>>(new Map());
+  const learn = Effect.fnUntraced(function* (news: ReadonlyArray<TicketReading>) {
+    yield* SubscriptionRef.update(shipped, (known) => {
+      const isNews = ({ code, stage }: TicketReading) => known.get(code)?.stage !== stage;
+      if (!news.some((one) => (isShipped(one.stage) ? isNews(one) : known.has(one.code)))) {
+        return known;
+      }
+      const after = new Map(known);
+      for (const one of news) {
+        if (isShipped(one.stage)) after.set(one.code, one);
+        else after.delete(one.code);
+      }
+      return after;
+    });
+    yield* PubSub.publishAll(readings, news);
+  });
 
   const validCode = (operation: string, raw: string) => {
     const code = taskCode(raw);
@@ -282,7 +307,7 @@ export const make = Effect.gen(function* () {
     const decoded = yield* decodeTask(answer.json).pipe(
       Effect.mapError(() => fail(operation, "unexpected", "Invoyer returned an unexpected task.")),
     );
-    yield* PubSub.publish(readings, readingOf(decoded.data));
+    yield* learn([readingOf(decoded.data)]);
     return decoded.data;
   });
 
@@ -338,7 +363,14 @@ export const make = Effect.gen(function* () {
     const written = yield* write(operation, "PUT", `/api/tasks/${code}`, fields);
     if (isResult(written)) return { ...written, code };
     const held = yield* readTask(operation, code).pipe(Effect.option);
-    if (held._tag === "None") return notConfirmed("The task could not be read back.", code);
+    if (held._tag === "None") {
+      const { internal_stage: stage, internal_stage_blocked_reason: reason } = fields;
+      if (typeof stage === "number") {
+        const blockedReason = typeof reason === "string" ? reason : null;
+        yield* learn([{ code, stage, stageLabel: null, blockedReason }]);
+      }
+      return notConfirmed("The task could not be read back.", code);
+    }
     const task: Record<string, unknown> = held.value;
     const kept = Object.entries(fields).every(([name, value]) =>
       // Invoyer may store markup its own way: only that something is there is checked.
@@ -404,6 +436,14 @@ export const make = Effect.gen(function* () {
 
   return TicketService.of({
     readings: Stream.fromPubSub(readings),
+    shipped: Effect.fn("TicketService.shipped")(function* (code) {
+      return (yield* SubscriptionRef.get(shipped)).get(code) ?? null;
+    }),
+    shippedChanges: SubscriptionRef.changes(shipped).pipe(
+      Stream.changes,
+      Stream.drop(1),
+      Stream.as(undefined),
+    ),
     connected: Effect.fn("TicketService.connected")(function* () {
       return yield* token("connected").pipe(
         Effect.as(true),
@@ -416,10 +456,7 @@ export const make = Effect.gen(function* () {
         const code = taskCode(row.ticket.ticket_id ?? "");
         return code === null ? [] : [{ code, row }];
       });
-      yield* PubSub.publishAll(
-        readings,
-        planned.map(({ code, row }) => readingOf({ ...row.ticket, ticket_id: code })),
-      );
+      yield* learn(planned.map(({ code, row }) => readingOf({ ...row.ticket, ticket_id: code })));
       // Only stages 5–8 route by the coding-start confirmation, so only those handoffs are read.
       return yield* Effect.forEach(
         planned,

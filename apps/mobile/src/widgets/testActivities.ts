@@ -1,4 +1,7 @@
 import type { BarPart, followedTests } from "@t3tools/client-runtime/harness/widget-facts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+
+import { makeGoneComputers } from "./useWidgetPublisher";
 
 /** What one test gives the lock screen and the Dynamic Island. */
 export interface TestActivityProps {
@@ -29,7 +32,15 @@ export function makeTestActivities(kit: {
   readonly failed: (error: unknown) => void;
 }) {
   /** Null until the ones of an earlier start are gone: nothing says which test they showed. */
-  let held: Map<string, { readonly activity: Activity | null; content: string }> | null = null;
+  let held: Map<
+    string,
+    {
+      readonly environmentId: EnvironmentId;
+      readonly activity: Activity | null;
+      content: string;
+    }
+  > | null = null;
+  const isGone = makeGoneComputers();
   const settle = (done: Promise<void>) => void done.catch(kit.failed);
   const attempt = <A>(run: () => A): A | null => {
     try {
@@ -41,21 +52,34 @@ export function makeTestActivities(kit: {
   };
 
   return (
-    followed: ReturnType<typeof followedTests>,
+    news: {
+      /** What the owner chose in Settings; null until that is read. */
+      readonly allowed: boolean | null;
+      readonly computers: ReadonlyArray<EnvironmentId>;
+      /** Null while there being no test proves nothing yet. */
+      readonly followed: ReturnType<typeof followedTests> | null;
+    },
     light: boolean,
     urlOf: (test: ReturnType<typeof followedTests>[number]) => string,
   ): void => {
+    const gone = isGone(news.computers);
+    const followed = news.allowed === false ? [] : news.allowed === null ? null : news.followed;
+    if (followed === null && !gone) return;
     if (held === null) {
       for (const activity of attempt(kit.running) ?? []) settle(activity.end("immediate"));
       held = new Map();
     }
     const now = held;
-    for (const [key, { activity }] of now) {
-      if (followed.some((test) => test.key === key)) continue;
+    for (const [key, { activity, environmentId }] of now) {
+      const stays =
+        followed === null
+          ? news.computers.includes(environmentId)
+          : followed.some((test) => test.key === key);
+      if (stays) continue;
       now.delete(key);
       if (activity !== null) settle(activity.end("immediate"));
     }
-    for (const test of followed) {
+    for (const test of followed ?? []) {
       const { facts } = test;
       const props: TestActivityProps = {
         code: facts.code,
@@ -73,7 +97,7 @@ export function makeTestActivities(kit: {
       if (known === undefined) {
         // One that iOS refused, or that the owner took away, is not started again.
         const activity = attempt(() => kit.start(props, urlOf(test), oldAt));
-        now.set(test.key, { activity, content });
+        now.set(test.key, { environmentId: test.environmentId, activity, content });
       } else if (known.content !== content) {
         known.content = content;
         if (known.activity !== null) settle(known.activity.update(props, oldAt));

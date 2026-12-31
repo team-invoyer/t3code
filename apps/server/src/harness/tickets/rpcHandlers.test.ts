@@ -16,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { HarnessGate } from "../gate/HarnessGate.ts";
 import { LiveSteps } from "../tests/LiveSteps.ts";
 import { TestStore } from "../tests/TestStore.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
@@ -75,7 +76,15 @@ const unplanned = (code: string, stage: number, authorizationConfirmed: boolean)
 /** `JKLM-404` cannot be read. `plan` and `open` may change while a test runs. */
 const setup = (open: ReadonlyArray<string> | "fails") => {
   const reads: Array<string> = [];
-  const state = { plan: [PLANNED], open, coordinatorReads: 0, active: 0, mostActive: 0 };
+  const state = {
+    plan: [PLANNED],
+    open,
+    coordinatorReads: 0,
+    active: 0,
+    mostActive: 0,
+    chats: [] as ReadonlyArray<unknown> | "fails",
+    tests: [] as ReadonlyArray<unknown>,
+  };
   const stages: Record<string, number> = { "JKLM-3": 3 };
   const handlers = ticketRpcHandlers({
     sessionId: "client",
@@ -121,11 +130,19 @@ const setup = (open: ReadonlyArray<string> | "fails") => {
             }),
         } as never),
         Layer.succeed(PullRequestSyncReactor, {} as never),
-        Layer.succeed(ThreadManagementService, {} as never),
+        Layer.succeed(ThreadManagementService, {
+          getShellSnapshot: () =>
+            Effect.suspend(() =>
+              state.chats === "fails"
+                ? Effect.fail({ message: "locked" })
+                : Effect.succeed({ threads: state.chats }),
+            ),
+        } as never),
         Layer.succeed(PullRequestService, {} as never),
         Layer.succeed(BaseChanges, {} as never),
-        Layer.succeed(TestStore, {} as never),
-        Layer.succeed(LiveSteps, {} as never),
+        Layer.succeed(TestStore, { newest: Effect.sync(() => state.tests) } as never),
+        Layer.succeed(LiveSteps, { all: Effect.succeed([]) } as never),
+        Layer.succeed(HarnessGate, {} as never),
         Layer.succeed(SqlClient.SqlClient, {} as never),
       ),
     ),
@@ -135,6 +152,39 @@ const setup = (open: ReadonlyArray<string> | "fails") => {
 
 const client = RpcTest.makeClient(TicketRpcs);
 const date = "2026-12-22";
+
+describe("a ticket that was live before", () => {
+  it.effect("shows the stage of its new test, in the lists and on its page", () => {
+    const { handlers, state, stages } = setup(["JKLM-2"]);
+    stages["JKLM-2"] = 12;
+    state.plan = [{ ...PLANNED, stage: 11, stageLabel: "Shipped" }];
+    state.tests = ["JKLM-1", "JKLM-2"].map((ticket) => ({
+      ticket,
+      run: "0a1b2c3d",
+      state: "testing",
+      record: null,
+    }));
+    return Effect.gen(function* () {
+      const rpc = yield* client;
+      const stagesNow = Effect.gen(function* () {
+        const rows = yield* rpc[M.ticketsToday]({ date, withOpen: true });
+        const page = yield* rpc[M.ticketsGet]({ code: "JKLM-2" });
+        return [...rows, page].map(({ stage, stageLabel }) => [stage, stageLabel]);
+      });
+      const testing = [8, "In testing"];
+      assert.deepStrictEqual(yield* stagesNow, [testing, testing, testing]);
+      const [plain] = yield* rpc[M.ticketsToday]({ date });
+      assert.strictEqual(plain?.stage, 8);
+      // It went live: Invoyer's own word stands again.
+      state.tests = [];
+      const own = [12, "In development"];
+      assert.deepStrictEqual(yield* stagesNow, [[11, "Shipped"], own, own]);
+      // What can't be read here must not cost the owner the list.
+      state.chats = "fails";
+      assert.deepStrictEqual(yield* stagesNow, [[11, "Shipped"], own, own]);
+    }).pipe(Effect.scoped, Effect.provide(handlers));
+  });
+});
 
 describe("tickets.today", () => {
   it.effect("adds the open sessions' tickets that are not on the day's plan", () => {

@@ -20,7 +20,14 @@ const environmentId = "env-1" as EnvironmentId;
 const chat = (id: string, code: string, step: HarnessNextStep): ChatAtStep => ({
   shell: {
     ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: `${code} coordinator` }),
-    issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
+    issues: [
+      {
+        tracker: "invoyer",
+        key: code,
+        displayKey: code,
+        title: "Filter by colour",
+      } as ThreadIssueLink,
+    ],
   },
   chat: chatStep(id, step),
 });
@@ -92,29 +99,19 @@ describe("Today", () => {
       [...screen.container.querySelectorAll("[data-harness-ticket-step]")].map(
         (cell) => cell.textContent,
       ),
-    ).toEqual([
-      "You: continue the brainstorm",
-      "Working · step 2 of 4",
-      "",
-      "You: answer 2 questions",
-    ]);
+    ).toEqual(["Working · step 2 of 4", ""]);
     expect(screen.container.querySelectorAll("[data-harness-waits] a")).toHaveLength(2);
     expect(
       [...screen.container.querySelectorAll<HTMLElement>("[data-harness-part]")].map(
         (group) => group.dataset.harnessPart,
       ),
-    ).toEqual(["brainstorm", "coding", "testing", "blocked"]);
+    ).toEqual(["coding", "testing"]);
     expect(screen.container.textContent).not.toContain("DEF-2497");
     expect(
       [...screen.container.querySelectorAll("[data-harness-part] a")].map((row) =>
         row.getAttribute("href"),
       ),
-    ).toEqual([
-      "/tickets/WXYZ-121",
-      "/tickets/ABC-001",
-      "/tickets/INVOYER-021",
-      "/tickets/OPQ-042",
-    ]);
+    ).toEqual(["/tickets/ABC-001", "/tickets/INVOYER-021"]);
 
     await screen.rerender(<TodayView {...props({ chats: [] })} />);
     await expect.element(page.getByText("Nothing waits on you")).toBeVisible();
@@ -129,7 +126,7 @@ describe("Today", () => {
       .toBeVisible();
     expect(state(screen.container)).toBe("broke");
     expect(screen.container.querySelector("[data-harness-waits]")).not.toBeNull();
-    expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(4);
+    expect(screen.container.querySelectorAll("[data-harness-part]")).toHaveLength(2);
   });
 
   it("shows a project's name with some letters of it, or not at all, whatever the title leaves", async () => {

@@ -1,4 +1,8 @@
-import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
+import {
+  type HarnessChatStep,
+  type HarnessNextStep,
+  isOwnersStep,
+} from "@t3tools/contracts/harnessSessions";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { TICKET_STAGE_READY_FOR_TESTING } from "@t3tools/contracts/tickets";
 import * as DateTime from "effect/DateTime";
@@ -12,7 +16,10 @@ import { CUT_STUCK_TOPIC, noticeAnswered, type OwnerNotice } from "../waiting/Ow
 export interface Wait {
   readonly since: string;
   readonly body: string;
-  /** The chat can't go on without an answer: a request other than folder settings, or a stuck wait. */
+  /**
+   * It can't go on without an answer: a request other than folder settings, a stuck wait or a live
+   * step that stopped.
+   */
   readonly asks: boolean;
   /** It is about a ticket's test, which a tap opens instead of the chat. */
   readonly test: boolean;
@@ -41,8 +48,9 @@ const requestText = ({ request, questions, signoff }: StepOf<"request">): string
   }
 };
 
-/** Null for the steps that are not the owner's. */
+/** Null for the steps that are not the owner's. A live step that stopped is, whatever its chat does. */
 const stepText = (step: HarnessNextStep): string | null => {
+  if (step.liveStopped !== undefined) return "Stopped on the way live";
   switch (step.kind) {
     case "request":
       return requestText(step);
@@ -78,10 +86,16 @@ export const waitOf = (
   notice: OwnerNotice | undefined,
 ): Wait | null => {
   if (chat === undefined || chat.asideUntil !== null) return null;
-  const { step, since } = chat;
+  const { step } = chat;
+  const { liveStopped } = step;
+  // A chat that goes on says since when it does, not since when that step stands still.
+  const since = isOwnersStep(step) ? chat.since : (liveStopped?.at ?? chat.since);
   const body = stepText(step);
   if (body !== null) {
-    const asks = step.kind === "stuck" || (step.kind === "request" && step.request !== "settings");
+    const asks =
+      liveStopped !== undefined ||
+      step.kind === "stuck" ||
+      (step.kind === "request" && step.request !== "settings");
     const signoff = step.kind === "request" ? step.signoff : null;
     return { since, body, asks, test: signoff === "test-ok" || signoff === "go-live" };
   }

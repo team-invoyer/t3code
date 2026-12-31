@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- runs the owner's real shells on the written profile
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -1044,7 +1046,11 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
       worktree: `${git(name)}/worktrees/${name}`,
       copy: `/Users/o/.harness/worktrees/acme.shop/T-1/${name}`,
     });
-    const base = { ...t3Options, sandbox: { filesystem: { allowWrite: ["/own"] } } };
+    const base = {
+      ...t3Options,
+      cwd: "/Users/o/.harness/worktrees/acme.shop/T-1",
+      sandbox: { filesystem: { allowWrite: ["/own"] } },
+    };
     const { sandbox } = yield* inFolder(
       { ...ticketFolder, gitData: [copyOf("shop")] },
       thread,
@@ -1063,9 +1069,13 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
     ]);
     // Whatever the owner's own settings allow.
     assert.includeMembers(sandbox?.filesystem?.denyWrite ?? [], [
+      // The folder itself is no repository, and git would take its settings from one made there.
+      "/Users/o/.harness/worktrees/acme.shop/T-1/.git",
       `${HOME}/.harness/run`,
       `${git("shop")}/config`,
       `${git("shop")}/hooks`,
+      // The owner's sign-off gate keeps there what was tested and reviewed.
+      `${git("shop")}/smoke-gate`,
       `${git("shop")}/worktrees/shop/config.worktree`,
       // Either would have git take its settings from a folder of the chat's own.
       `${git("shop")}/worktrees/shop/commondir`,
@@ -1082,6 +1092,70 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
     );
     const started = yield* inFolder(later, thread, base);
     assert.deepStrictEqual(more, { sandbox: started.sandbox });
+  }),
+);
+
+it.effect("a chat in the main folder of several repositories writes the settings of none", () =>
+  Effect.gen(function* () {
+    const cwd = "/Users/o/Code/acme.shop";
+    const deniedWith = (mainRepositories: HarnessEngine["Service"]["mainRepositories"]) =>
+      harnessThreadQueryOptions({ ...t3Options, cwd }, thread, host).pipe(
+        Effect.provide(accountRouter),
+        Effect.provideService(HarnessEngine, { ...recordingEngine().engine, mainRepositories }),
+        Effect.map(({ sandbox }) => sandbox?.filesystem?.denyWrite ?? []),
+      );
+    const none = yield* deniedWith(() => Effect.succeed([]));
+    const mains = [`${cwd}/shop/.git`, `${cwd}/apps/admin/.git`];
+    const denied = yield* deniedWith(() => Effect.succeed(mains));
+    assert.sameMembers(
+      denied.filter((path) => !none.includes(path)),
+      [
+        // Every one of them leads git to settings, and so to programs, of the chat's choice.
+        `${cwd}/.git`,
+        ...mains.flatMap((git) =>
+          ["config", "config.worktree", "commondir", "hooks", "worktrees", "smoke-gate"].map(
+            (name) => `${git}/${name}`,
+          ),
+        ),
+      ],
+    );
+    const unread = new HarnessEngineError({ operation: "mainRepositories", detail: "locked" });
+    assert.deepStrictEqual(yield* deniedWith(() => Effect.fail(unread)), none, "it starts");
+  }),
+);
+
+it.effect("a chat in a project with one repository writes neither its settings nor its marks", () =>
+  Effect.gen(function* () {
+    const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "marks-")));
+    const main = NodePath.join(root, "shop");
+    const worktree = NodePath.join(root, "T-1");
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@b", ...args], {
+        cwd,
+        stdio: "ignore",
+      });
+    NodeFS.mkdirSync(NodePath.join(main, "src"), { recursive: true });
+    const deniedIn = (cwd: string) =>
+      harnessThreadQueryOptions({ ...t3Options, cwd }, thread, host).pipe(
+        Effect.provide(accountRouter),
+        Effect.map(({ sandbox }) =>
+          (sandbox?.filesystem?.denyWrite ?? []).filter((path) => path.startsWith(root)),
+        ),
+      );
+    assert.deepStrictEqual(yield* deniedIn(main), [], "no repository yet");
+    git(main, "init", "-q");
+    git(main, "commit", "-q", "--allow-empty", "-m", "one");
+    git(main, "worktree", "add", "-q", worktree);
+    for (const cwd of [main, NodePath.join(main, "src"), worktree]) {
+      assert.sameMembers(
+        yield* deniedIn(cwd),
+        ["config", "config.worktree", "commondir", "hooks", "smoke-gate"].map(
+          (name) => `${main}/.git/${name}`,
+        ),
+        cwd,
+      );
+    }
+    NodeFS.rmSync(root, { recursive: true, force: true });
   }),
 );
 

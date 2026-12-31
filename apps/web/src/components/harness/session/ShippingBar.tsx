@@ -4,20 +4,19 @@ import { useGT } from "gt-react";
 import { cn } from "~/lib/utils";
 
 import { MergeButton } from "./MergeButton";
-import type { HarnessSessionInfo, ThreadMerge } from "./sessionData";
+import type { HarnessSessionInfo, SessionTest, ThreadMerge } from "./sessionData";
 
 const CONFIRMED: ReadonlyArray<HarnessTestState> = ["accepted", "live", "liveOwed", "liveBad"];
 
 /** Part 3 gates from the Invoyer stage and the thread's pull request; shown only with a PR. */
 export function ShippingBar({
   stage,
-  testState,
+  test: { state: testState, commandsLeft },
   pullRequest,
   merge,
 }: {
   readonly stage: number;
-  /** The ticket's newest test; undefined without one, and then the stage says whether it passed. */
-  readonly testState: HarnessTestState | null | undefined;
+  readonly test: SessionTest;
   readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
   /** Set while the chat's question holds the next-step bar and the pull request can be merged. */
   readonly merge: ThreadMerge | null;
@@ -29,12 +28,13 @@ export function ShippingBar({
       ? stage >= 9 && stage <= 12
       : testState !== null && CONFIRMED.includes(testState);
   // Until this one is merged, a stage further on speaks of the ticket's pull request before it.
+  const deployed = merged && !commandsLeft;
   const gates = [
     { label: gt`Testing confirmed`, done: confirmed },
     { label: gt`PR #${{ number: pullRequest.number }}`, done: true },
     { label: gt`Merged`, done: merged },
-    { label: gt`Deployed`, done: merged && (stage === 11 || stage === 12) },
-    { label: gt`Verified live`, done: merged && stage === 12 },
+    { label: gt`Deployed`, done: deployed && (stage === 11 || stage === 12) },
+    { label: gt`Verified live`, done: deployed && stage === 12 },
   ];
   return (
     <div

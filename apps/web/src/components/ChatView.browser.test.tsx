@@ -29,6 +29,8 @@ import { IssueTrackerKind, type ThreadIssueLink } from "@t3tools/contracts/issue
 import type { McpGatewayServers } from "@t3tools/contracts/provider";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  OrchestrationV2DispatchCommandError,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
@@ -149,6 +151,7 @@ import {
   installFakeEnvironment,
   updateSteps,
   updateTests,
+  updateVcsStatus,
   pushThreadEvent,
   rejectPendingCommand,
   threadWithHistory,
@@ -163,7 +166,8 @@ import {
 import { chatStep } from "../../test/chatSteps";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
-import { act, stubGlobal } from "../../test/render";
+import { pressCounts, steadyPresses } from "~/lib/steadyPresses";
+import { act, fakeTimers, stubGlobal } from "../../test/render";
 import { harnessTest, TEST_ANSWERS, testChecks, testQuestion } from "../../test/tests";
 import { openTicketRail } from "../../test/ticketRail";
 import { unreadableText } from "../../test/unreadableText";
@@ -241,6 +245,13 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     },
   };
 });
+
+const PULL_REQUEST_HEAD: TicketPullRequestHead = {
+  host: "github.com",
+  repository: "example/shop",
+  baseBranch: "main",
+  headSha: "3f9a1c0e77",
+};
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
@@ -940,7 +951,7 @@ it("a refused action on Waiting on you says why, and a booking that works shows 
     }
     await vi.waitFor(() => expect(row(id)).toBeNull());
   };
-  const timeEntry = "Time entry on ABC-042";
+  const timeEntry = "Time entry";
   await decide("card:works", timeEntry, "Book 1.5h");
   expect(toast).not.toHaveBeenCalled();
 
@@ -1013,7 +1024,7 @@ it("what the owner does with a chat from a list counts as being in it, a refusal
   });
   using _styles = await appStyles();
   using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
-    Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+    Effect.succeed(PULL_REQUEST_HEAD),
   );
   let refuses = true;
   using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, () =>
@@ -1731,6 +1742,43 @@ it.each(["question", "approval", "sub-session's approval", "plan"] as const)(
   },
 );
 
+it.each([1400, 420])(
+  "words that were typed for a message answer no question that has just come (%i px)",
+  async (width) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(width, 900);
+    const working = withTurn(threadWithHistory(`thread-just-asked-${width}`, 1), "running");
+    const thread = withOpenQuestion(working, "which-one", "Which one?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await expect.element(page.getByText("Which one?").first()).toBeVisible();
+    const answers = () =>
+      dispatchedCommands().filter(({ type }) => type === "runtime-request.respond").length;
+    const box = page.getByTestId("composer-editor");
+    await userEvent.click(box);
+    await userEvent.keyboard("the first");
+    const submit = await vi.waitFor(() => {
+      const buttons = page.getByRole("button", { name: /^Submit/u }).elements();
+      return buttons.find((button) => button.matches(":enabled") && button.checkVisibility())!;
+    });
+    using _steady = {
+      [Symbol.dispose]: () => void Object.assign(steadyPresses, { isWaiting: false }),
+    };
+    steadyPresses.isWaiting = true;
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(submit);
+    expect(answers()).toBe(0);
+    await expect.element(box).toHaveTextContent("the first");
+    steadyPresses.isWaiting = false;
+    await userEvent.click(box);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(answers()).toBe(1));
+  },
+);
+
 it("Escape never ends an open question in a chat's own window either", async () => {
   const working = withTurn(threadWithHistory("thread-escape-window", 1), "running");
   const thread = withOpenQuestion(working, "which-one", "Which one?");
@@ -2185,6 +2233,8 @@ it("Resolver session: a suggestion stands under its turn's answer, and Start lea
       repository: null,
     },
     seen: "seen",
+    startsAt: "view",
+    worksOn: "shop",
   };
   using _cards = answerRpc(
     HARNESS_WAITING_WS_METHODS.cards,
@@ -2195,6 +2245,7 @@ it("Resolver session: a suggestion stands under its turn's answer, and Start lea
     card = { ...card, started: { code: "ABC-171", threadId: "thread-171" } };
     return Effect.succeed({ outcome: "confirmed", message: "Created.", code: "ABC-171" });
   });
+  using _styles = await appStyles();
   await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   announceWaitingItems();
   await expect.element(page.getByRole("button", { name: "Speed up the list" })).toBeVisible();
@@ -2202,6 +2253,9 @@ it("Resolver session: a suggestion stands under its turn's answer, and Start lea
   expect(text.indexOf("Answer 0")).toBeLessThan(text.indexOf("Speed up the list"));
   expect(text.indexOf("Speed up the list")).toBeLessThan(text.indexOf("Answer 1"));
   await userEvent.click(page.getByRole("button", { name: "Start", exact: true }));
+  const brief = page.getByRole("dialog");
+  await expect.element(brief.getByText("Look at the query.")).toBeVisible();
+  await userEvent.click(brief.getByRole("button", { name: "Start", exact: true }));
   await expect.element(page.getByText("ABC-171", { exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: "Start", exact: true }).query()).toBeNull();
 });
@@ -2740,10 +2794,10 @@ it("Resolver: the page of a test that is not live yet offers what its chat offer
   const { idle, test } = chatAskingAboutTest("thread-parked-page");
   const chat: FakeThread = { ...idle, issues: [invoyerLink("ABC-198")] };
   using _environment = installFakeEnvironment([chat], { acceptCommands: true });
-  updateTests([{ ...test, ticket: "ABC-198", state: "accepted", question: null }]);
+  updateTests([{ ...test, ticket: "ABC-198", state: "accepted", question: null, parked: true }]);
   updateSteps([chatStep(chat.id, { kind: "none", recap: null, reportsTo: null, parked: true })]);
   await using screen = await openApp(`/testing-runs?computer=${ENVIRONMENT_ID}&ticket=ABC-198`);
-  await expect.element(page.getByRole("heading", { name: "OK, not live yet" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Not live yet" })).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Put it live" }));
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
@@ -2758,6 +2812,47 @@ it("Resolver: the page of a test that is not live yet offers what its chat offer
     expect(screen.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${chat.id}`),
   );
   expect(screen.container.querySelector('[data-harness-session-tab="chat"]')).not.toBeNull();
+});
+
+it("Resolver: what a test's chat was told is told once, and again when it never begins", async () => {
+  const { idle, test } = chatAskingAboutTest("thread-told-once");
+  const chat: FakeThread = { ...idle, issues: [invoyerLink("ABC-198")] };
+  using _environment = installFakeEnvironment([chat]);
+  const told: Array<string> = [];
+  using _dispatch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+    (command: OrchestrationV2Command) => {
+      if (command.type !== "message.dispatch") return Effect.succeed({ sequence: 1 });
+      told.push(command.messageId);
+      if (told.length > 1) return Effect.succeed({ sequence: 1 });
+      // It arrived, and only the answer was lost.
+      return Effect.fail(
+        new OrchestrationV2DispatchCommandError({
+          commandId: command.commandId,
+          commandType: command.type,
+          message: "The connection was lost.",
+        }),
+      );
+    },
+  );
+  updateTests([{ ...test, ticket: "ABC-198", state: "accepted", question: null, parked: true }]);
+  // A server that tells no next step for this chat.
+  updateSteps([]);
+  await using _screen = await openApp(`/testing-runs?computer=${ENVIRONMENT_ID}&ticket=ABC-198`);
+  const putLive = page.getByRole("button", { name: "Put it live" });
+  const asked = page.getByRole("button", { name: "Asked" });
+  await userEvent.click(putLive);
+  await expect.element(putLive).toBeEnabled();
+  using _timers = fakeTimers({ shouldAdvanceTime: true });
+  await userEvent.click(putLive);
+  await expect.element(asked).toBeDisabled();
+  expect(told).toHaveLength(2);
+  expect(told[1]).toBe(told[0]);
+  vi.advanceTimersByTime(60_000);
+  await expect.element(putLive).toBeEnabled();
+  await userEvent.click(putLive);
+  await vi.waitFor(() => expect(told).toHaveLength(3));
+  expect(told[2]).not.toBe(told[0]);
 });
 
 it("Resolver: whoever adds a second account gets no advice against it and no way to T3's site", async () => {
@@ -2783,8 +2878,9 @@ it("Resolver: a ticket's chat does not offer to go back from the ticket's own br
     issues: [invoyerLink("ABC-199")],
   };
   using _environment = installFakeEnvironment([plain, ticketed]);
-  using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
-    Stream.succeed({
+  await using screen = await openApp(`/${ENVIRONMENT_ID}/${plain.id}`);
+  await vi.waitFor(() =>
+    updateVcsStatus({
       _tag: "snapshot",
       local: {
         isRepo: true,
@@ -2795,9 +2891,8 @@ it("Resolver: a ticket's chat does not offer to go back from the ticket's own br
         workingTree: { files: [], insertions: 0, deletions: 0 },
       },
       remote: null,
-    } satisfies VcsStatusStreamEvent),
+    }),
   );
-  await using screen = await openApp(`/${ENVIRONMENT_ID}/${plain.id}`);
   const restore = page.getByRole("button", { name: "Restore branch" });
   const editor = page.getByTestId("composer-editor");
   await userEvent.type(editor, "and now");
@@ -2816,7 +2911,9 @@ it("Resolver: a test answered on Testing runs counts as being in its chat", asyn
   let refuses = true;
   using _answer = answerRpc(HARNESS_TESTS_WS_METHODS.answer, () =>
     refuses
-      ? Effect.fail(new HarnessTestsError({ reason: "closed", detail: "It was taken back." }))
+      ? Effect.fail(
+          new HarnessTestsError({ reason: "unexpected", detail: "The host did not answer." }),
+        )
       : Effect.succeed({ merged: { number: 412, sha: null } }),
   );
   await using _screen = await openApp(`/testing-runs?computer=${ENVIRONMENT_ID}&ticket=ABC-042`);
@@ -2824,12 +2921,48 @@ it("Resolver: a test answered on Testing runs counts as being in its chat", asyn
   await expect.element(works).toBeEnabled();
   const told = visits();
   await userEvent.click(works);
-  await expect.element(page.getByText("It was taken back.")).toBeVisible();
+  await expect.element(page.getByText("The host did not answer.")).toBeVisible();
   expect(told()).toEqual([]);
   refuses = false;
   await userEvent.click(works);
   await vi.waitFor(() => expect(told()).toEqual([idle.id]));
 });
+
+it.each([
+  ["This question has already been answered.", false],
+  ["Mac A did not answer.", true],
+] as const)(
+  "Resolver: a second answer refused with %s shows a fault: %s",
+  async (message, isShown) => {
+    const idle = harnessThread("thread-answered-twice", "ABC-042");
+    const thread = withOpenQuestion(idle, "colour", "Which colour?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    let refused = 0;
+    using _dispatch = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      (command: OrchestrationV2Command) => {
+        if (command.type === "runtime-request.respond") refused += 1;
+        return Effect.fail(
+          new OrchestrationV2DispatchCommandError({
+            commandId: command.commandId,
+            commandType: command.type,
+            message,
+          }),
+        );
+      },
+    );
+    await using _screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await userEvent.click(page.getByRole("button", { name: /^Pass/u }));
+    await vi.waitFor(() => expect(refused).toBe(1), { interval: 100 });
+    const fault = page.getByText(message);
+    if (isShown) await expect.element(fault).toBeVisible();
+    else {
+      // Sent, refused and settled: the options can be pressed again, and nothing is said.
+      await expect.element(page.getByRole("button", { name: /^Pass/u })).toBeEnabled();
+      expect(fault.query()).toBeNull();
+    }
+  },
+);
 
 it("Resolver: a test that waits for another computer is taken back where it waits", async () => {
   const thread: FakeThread = {
@@ -2853,17 +2986,53 @@ it("Resolver: a test that waits for another computer is taken back where it wait
     sent.push(input);
     const { liveStep: _, ...gone } = waits;
     // The record is the same one: only its row changes.
-    updateTests([gone]);
+    updateTests([{ ...gone, parked: true }]);
     return Effect.succeed({});
   });
   await using _screen = await openApp(`/testing-runs?computer=${ENVIRONMENT_ID}&ticket=ABC-042`);
-  await expect.element(page.getByText("Waits for your Mac B")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Waits for Mac B" })).toBeVisible();
   const told = visits();
   await userEvent.click(page.getByRole("button", { name: "Don't put it live yet" }));
-  await userEvent.click(page.getByRole("button", { name: "Don't put it live", exact: true }));
-  await expect.element(page.getByText("Waits for your Mac B")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("heading", { name: "Waits for Mac B" }))
+    .not.toBeInTheDocument();
   expect(sent).toEqual([{ ticket: "ABC-042", run: waits.run }]);
   await vi.waitFor(() => expect(told()).toEqual([thread.id]));
+
+  // At once, although its chat hears of it first and works meanwhile.
+  updateSteps([chatStep(thread.id, { kind: "working", plan: null })]);
+  await expect.element(page.getByRole("heading", { name: "Not live yet" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Put it live" })).toBeEnabled();
+  await userEvent.click(page.getByRole("button", { name: "Not right" }));
+  const remark = page.getByRole("textbox", { name: "What is not right" });
+  await userEvent.fill(remark, "The filter is");
+  // Whatever its chat does meanwhile, the owner writes on where they are.
+  const field = remark.element();
+  for (const step of [
+    { kind: "none", recap: null, reportsTo: null },
+    { kind: "working", plan: null },
+  ] as const) {
+    await act(() => updateSteps([chatStep(thread.id, step)]));
+  }
+  await userEvent.keyboard(" empty.");
+  await expect.element(remark).toHaveValue("The filter is empty.");
+  expect(remark.element()).toBe(field);
+  expect(page.getByText("Written, not sent").query()).toBeNull();
+  await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ threadId: thread.id, text: "Not right: The filter is empty." }),
+    ),
+  );
+  await expect.element(remark).not.toBeInTheDocument();
+  // One of them is enough until the chat rests again.
+  const putLive = page.getByRole("button", { name: "Put it live" });
+  // It was told, not asked.
+  await expect.element(putLive).toBeDisabled();
+  await expect.element(page.getByRole("button", { name: "Not right" })).toBeDisabled();
+  const rests = { kind: "none", recap: null, reportsTo: null, parked: true } as const;
+  updateSteps([chatStep(thread.id, rests, { since: "2026-12-29T14:20:00.000Z" })]);
+  await expect.element(putLive).toBeEnabled();
 });
 
 it("Resolver session: a test that waits for another computer is taken back in its chat too", async () => {
@@ -2898,12 +3067,8 @@ it("Resolver session: a test that waits for another computer is taken back in it
   await using _screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const bar = page.getByRole("region", { name: "Next step" });
   await expect.element(bar.getByText("Waits for Mac B")).toBeVisible();
-  const takeBack = async () => {
-    await userEvent.click(bar.getByRole("button", { name: "Don't put it live yet" }));
-    const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog.getByText(/^Nothing is merged then/u)).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "Don't put it live", exact: true }));
-  };
+  const takeBack = () =>
+    userEvent.click(bar.getByRole("button", { name: "Don't put it live yet" }));
   await takeBack();
   await expect.element(page.getByText("It runs already.")).toBeVisible();
   await takeBack();
@@ -3080,7 +3245,7 @@ it.each([
         command.type === "runtime-request.respond" ? [command.answers] : [],
       );
     const list = page.getByRole("list", { name: "Questions" });
-    await expect.element(list.getByText("Waiting for your answer")).toBeVisible();
+    await expect.element(list).toBeVisible();
     const editor = page.getByTestId("composer-editor");
     await expect.element(editor).toBeVisible();
     const box = screen.container.querySelector("[data-chat-composer-overlay]")!;
@@ -3252,7 +3417,6 @@ it("Resolver session: the stage follows Invoyer when a turn ends, and stays when
   const thread: FakeThread = {
     ...harnessThread("thread-harness-stage", "ABC-101"),
     issues: [invoyerLink("ABC-101")],
-    pullRequests: OPEN_PULL_REQUEST,
   };
   using _environment = installFakeEnvironment([thread]);
   using invoyer = fakeInvoyer(5);
@@ -3263,7 +3427,6 @@ it("Resolver session: the stage follows Invoyer when a turn ends, and stays when
   await page.viewport(1440, 900);
   await using screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await vi.waitFor(() => expect(currentStage(screen)).toBe("Scoping"));
-  await expect.element(page.getByText(/Testing confirmed/)).toBeVisible();
   const chat = screen.container.querySelector("[data-harness-session-chat] > *");
 
   // Work, a new title and an open turn are no reason to ask.
@@ -3466,7 +3629,7 @@ it.each([
     });
     const merged: unknown[] = [];
     using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
-      Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+      Effect.succeed(PULL_REQUEST_HEAD),
     );
     using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
       merged.push(input);
@@ -3493,7 +3656,7 @@ it.each([
       page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }),
     );
     await vi.waitFor(() =>
-      expect(merged).toEqual([{ code, threadId: thread.id, number: 14, headSha: "3f9a1c0e77" }]),
+      expect(merged).toEqual([{ code, threadId: thread.id, number: 14, ...PULL_REQUEST_HEAD }]),
     );
     expect([...invoyer.codes, ...comments]).toEqual([code, code]);
   },
@@ -3598,7 +3761,7 @@ it("a merge, its dialog and a starting session stay with their own ticket", asyn
   using _comments = fakeComments();
   const merged: unknown[] = [];
   using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
-    Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+    Effect.succeed(PULL_REQUEST_HEAD),
   );
   using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
     merged.push(input);
@@ -3685,7 +3848,6 @@ it("Resolver session without a link of its own: offers no Merge, even when its t
   ] as const) {
     await act(() => router.navigate({ href: `/${ENVIRONMENT_ID}/${thread.id}` }));
     await vi.waitFor(() => expect(sessionHeader(screen)?.[0]).toBe(code));
-    await vi.waitFor(() => expect(currentStage(screen)).toBe("Testing"));
     await expect.element(page.getByRole("list", { name: "Shipping gates" })).toBeInTheDocument();
     await expect.element(merge, { message: code }).not.toBeInTheDocument();
   }
@@ -4402,7 +4564,8 @@ it("Resolver: a sub-session that needs the owner is said in the same words on ev
     });
   const says = "You: allow a command";
   for (const [href, selector, words] of [
-    ["/today", "[data-harness-tickets-by-part] [data-harness-ticket-step]", says],
+    // It waits, so it stands in the top list and nowhere below it.
+    ["/today", "[data-harness-waits] [data-harness-chat-step]", "Allow a command"],
     ["/parts/coding", `[data-harness-part-ticket="${code}"] [data-harness-ticket-step]`, says],
     ["/units", '[data-harness-unit="u1"]', says],
     [`/tickets/${code}`, "[data-unit-column]", "Needs you"],
@@ -4734,7 +4897,7 @@ it("Resolver: a parked question's answer names it as the unit asked it", async (
     expect(sent).toEqual([
       {
         ticket: "ABC-190",
-        answers: [{ question: "Which smoke run counts?", answer: "The last one." }],
+        answers: [{ unit: "u1", question: "Which smoke run counts?", answer: "The last one." }],
       },
     ]),
   );
@@ -4762,7 +4925,7 @@ it("Resolver session: its next step answers with a click, and only the owner's o
   using _invoyer = fakeInvoyer(8);
   const merged: unknown[] = [];
   using _head = answerRpc(TICKET_WS_METHODS.ticketsPullRequestHead, () =>
-    Effect.succeed({ headSha: "3f9a1c0e77" } satisfies TicketPullRequestHead),
+    Effect.succeed(PULL_REQUEST_HEAD),
   );
   using _merge = answerRpc(TICKET_WS_METHODS.ticketsMergePullRequest, (input: unknown) => {
     merged.push(input);
@@ -4823,7 +4986,7 @@ it("Resolver session: its next step answers with a click, and only the owner's o
   );
   await expect.element(bar.getByRole("button", { name: "Merged" })).toBeDisabled();
   expect(merged).toEqual([
-    { code: "ABC-160", threadId: thread.id, number: 14, headSha: "3f9a1c0e77" },
+    { code: "ABC-160", threadId: thread.id, number: 14, ...PULL_REQUEST_HEAD },
   ]);
 
   // Without words of its own the chat goes on from its ticket, or waits until the morning.
@@ -4875,6 +5038,56 @@ function askingToRun(
     requestId,
   };
 }
+
+it("a command can be allowed while the chat goes on writing above it", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1400, 900);
+  using _styles = await appStyles();
+  const { subSessionOf: _none, ...asking } = askingToRun(
+    "thread-writes-on",
+    "Build",
+    ThreadId.make("nobody"),
+  );
+  const written = (paragraphs: number): FakeThread => ({
+    ...asking,
+    items: [
+      ...asking.items.slice(0, -1),
+      {
+        ...base(asking.id, asking.runs.at(-1)!.id, "written", 3),
+        type: "assistant_message",
+        status: "running",
+        messageId: MessageId.make("written"),
+        text: Array.from({ length: paragraphs }, (_, at) => `Paragraph ${at}.`).join("\n\n"),
+        streaming: true,
+      },
+      ...asking.items.slice(-1),
+    ] as FakeThread["items"],
+  });
+  using _environment = installFakeEnvironment([written(30)], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+  const allow = page.getByRole("button", { name: "Allow once", exact: true });
+  await expect.element(allow).toBeVisible();
+  using _steady = {
+    [Symbol.dispose]: () => void Object.assign(steadyPresses, { isWaiting: false }),
+  };
+  steadyPresses.isWaiting = true;
+  // The list follows its end, so each paragraph pushes the button away for a moment.
+  const { height, width, x, y } = allow.element().getBoundingClientRect();
+  const mouse = { clientX: x + width / 2, clientY: y + height / 2 };
+  let paragraphs = 30;
+  await expect
+    .poll(
+      () => {
+        updateThread(written((paragraphs += 1)));
+        return pressCounts(allow.element(), new PointerEvent("pointerdown", mouse));
+      },
+      { interval: 150, timeout: 6_000 },
+    )
+    .toBe(true);
+});
 
 it("a sub-session's approval can be answered in the chat that started it", async () => {
   const parent = threadWithHistory("thread-asking-parent", 1);

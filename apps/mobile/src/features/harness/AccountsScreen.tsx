@@ -158,17 +158,27 @@ function Account(props: {
   const gt = useGT();
   const m = useMessages();
   const { account, nowSeconds } = props;
+  const { fiveHour, sevenDay } = account.meter;
+  const isMeasured = fiveHour !== null || sevenDay !== null;
   return (
-    <AccountRow name={account.label} standing={standingText(account, props.standing, m)}>
-      <Limit label={gt`5 h window`} window={account.meter.fiveHour} nowSeconds={nowSeconds} />
-      <Limit label={gt`This week`} window={account.meter.sevenDay} nowSeconds={nowSeconds} />
+    <AccountRow
+      name={account.label}
+      detail={isMeasured ? undefined : gt`Not measured yet`}
+      standing={standingText(account, props.standing, m)}
+    >
+      {isMeasured ? (
+        <>
+          <Limit label={gt`5 h window`} window={fiveHour} nowSeconds={nowSeconds} />
+          <Limit label={gt`This week`} window={sevenDay} nowSeconds={nowSeconds} />
+        </>
+      ) : null}
     </AccountRow>
   );
 }
 
 function AccountRow(props: {
   readonly name: string;
-  readonly detail?: string;
+  readonly detail?: string | undefined;
   readonly standing: { readonly text: string; readonly tone: keyof typeof TONE_CLASS } | null;
   readonly children: ReactNode;
 }) {

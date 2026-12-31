@@ -23,6 +23,7 @@ async function setup() {
   const sent: unknown[] = [];
   const answers: ((result: AtomCommandResult<HarnessTestAnswerResult, unknown>) => void)[] = [];
   const answered: string[] = [];
+  let elsewhere = 0;
   let canAnswer = true;
   let current: ReturnType<typeof useTestAnswer>;
   function Probe() {
@@ -33,6 +34,7 @@ async function setup() {
         return new Promise((resolve) => answers.push(resolve));
       },
       onAnswered: (label) => answered.push(label),
+      onAnsweredElsewhere: () => (elsewhere += 1),
     });
     return null;
   }
@@ -42,6 +44,7 @@ async function setup() {
   return {
     sent,
     answered,
+    elsewhere: () => elsewhere,
     now: () => ({ on: current.answer !== null, sending: current.sending, error: current.error }),
     /** Taps in one task, before React draws again. */
     tap: (...taps: ReadonlyArray<readonly [label: string, text?: string]>) => {
@@ -128,4 +131,19 @@ it("can be answered again after the connection was lost, but not without one", a
   expect(screen.now().error).toContain("counts only once");
   await screen.connect(false);
   expect(screen.now().on).toBe(false);
+});
+
+it("finds no fault when another window was first: that answer shows by itself", async () => {
+  await using screen = await setup();
+  screen.tap(["Works, put it live"]);
+  const detail = "You answered this already: Works, not live yet";
+  await screen.settle(
+    AsyncResult.failure<never, HarnessTestsError>(
+      Cause.fail(new HarnessTestsError({ reason: "closed", detail })),
+    ),
+  );
+  // The question can still be open: the other answer may yet be refused.
+  expect(screen.now()).toEqual({ on: true, sending: null, error: null });
+  expect(screen.answered).toEqual([]);
+  expect(screen.elsewhere()).toBe(1);
 });

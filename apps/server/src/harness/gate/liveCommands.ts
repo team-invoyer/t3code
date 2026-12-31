@@ -12,8 +12,18 @@ export interface LiveCommands {
   /** What goes live. */
   readonly commit: string;
   readonly commands: ReadonlyArray<string>;
+  /**
+   * Whether this computer still does live work for the ticket's; null when that can't be read now.
+   * Asked before each of them.
+   */
+  readonly isWanted: Effect.Effect<boolean | null>;
   /** The step came to a command it may not run, `note` when that needs a word. Called once. */
-  readonly onStop: (command: string, note: string | null) => Effect.Effect<void>;
+  readonly onStop: (
+    command: string,
+    note: string | null,
+    /** Its own commands that ran before, in their order. */
+    ran: ReadonlyArray<string>,
+  ) => Effect.Effect<void>;
 }
 
 const LiveFile = Schema.fromJsonString(
@@ -26,13 +36,20 @@ const LiveFile = Schema.fromJsonString(
 );
 const encodeFile = Schema.encodeEffect(LiveFile);
 
-export const LIVE_STEP_OVER =
-  "This live step may run only the commands the owner allowed, each as often as it was allowed. This is not one of them, so the step stops here. Run nothing more on a server and end your turn: the ticket's chat asks the owner.";
+export const LIVE_STEP_ENDS =
+  "The step stops here. Run nothing more on a server and end your turn: the ticket's chat asks the owner.";
+export const LIVE_STEP_OVER = `This live step may run only the commands the owner allowed, each as often as it was allowed. This is not one of them. ${LIVE_STEP_ENDS}`;
 export const LIVE_STEP_WRITES =
   "A live step changes nothing outside its own folder. Do without it, and name it in your report.";
 
 export const LIVE_STEP_CHANGED =
   "Something on that computer changed what this step may run, so it runs nothing more.";
+
+export const LIVE_STEP_UNWANTED =
+  "The owner took the ticket's computer off the list of those this one does live work for.";
+
+export const LIVE_STEP_UNREAD =
+  "This computer's settings could not be read just now, so the command did not run. Try the same one again in a minute.";
 
 /**
  * `folder` is one that no agent's command is let write to. The owner's own hooks read there which
@@ -49,6 +66,7 @@ export const makeLiveCommands = Effect.fn("HarnessGate.liveCommands")(function* 
     string,
     LiveCommands & {
       readonly left: Array<string>;
+      readonly ran: Array<string>;
       over: boolean;
       file: { readonly path: string; readonly text: string } | null;
     }
@@ -96,9 +114,10 @@ export const makeLiveCommands = Effect.fn("HarnessGate.liveCommands")(function* 
       const step = steps.get(threadId);
       const at = step?.left.indexOf(command.trim()) ?? -1;
       if (step === undefined || step.over || at === -1) return false;
-      step.left.splice(at, 1);
+      step.ran.push(...step.left.splice(at, 1));
       return true;
     },
+    isWanted: (threadId: string) => steps.get(threadId)?.isWanted ?? Effect.succeed(true),
     /** One of its own, whether or not it may still run. */
     owns: (threadId: string, command: string) =>
       steps.get(threadId)?.commands.includes(command.trim()) === true,
@@ -111,7 +130,7 @@ export const makeLiveCommands = Effect.fn("HarnessGate.liveCommands")(function* 
       if (step === undefined || step.over) return;
       step.over = true;
       yield* closeFile(threadId);
-      yield* step.onStop(command.trim(), note);
+      yield* step.onStop(command.trim(), note, step.ran);
     }),
     open: Effect.fn("HarnessGate.openLive")(function* (step: LiveCommands) {
       const commands = step.commands.map((command) => command.trim());
@@ -130,6 +149,7 @@ export const makeLiveCommands = Effect.fn("HarnessGate.liveCommands")(function* 
         ...step,
         commands,
         left: [...commands],
+        ran: [],
         over: false,
         file,
       });

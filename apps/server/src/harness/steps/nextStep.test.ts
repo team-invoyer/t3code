@@ -54,13 +54,14 @@ const pullRequest = {
   deletions: 5,
 } as const;
 const MAC_B = { computer: "Mac B", running: false };
-const CHECKS = "Its checks failed. The chat asks again.";
+const CHECKS = { text: "Its checks failed.", next: "The chat asks again." };
 const tested = (
   word: NonNullable<ChatFacts["test"]>["word"],
   rest: Partial<NonNullable<ChatFacts["test"]>> = {},
 ): ChatFacts["test"] => ({ word, liveBad: null, notLive: null, commandsWait: false, ...rest });
 const BROKEN = tested("goesLive", { liveBad: { note: "The page answers with an error." } });
 const ERROR = { liveBroken: { why: "The page answers with an error." } } as const;
+const STOPPED = { liveStopped: { computer: "Mac B", command: "php artisan migrate" } } as const;
 const questions = { request: "questions", questions: 2, signoff: null } as const;
 
 const ASK: HarnessNextStep = {
@@ -481,7 +482,7 @@ const TABLE: ReadonlyArray<
   [
     "4 their OK put nothing live: the chat works, and says on what",
     { running: true, ticket: ticket(9), test: tested(null, { notLive: CHECKS }) },
-    { kind: "working", plan: null, why: CHECKS },
+    { kind: "working", plan: null, why: "Its checks failed. The chat asks again." },
     false,
   ],
   [
@@ -491,7 +492,8 @@ const TABLE: ReadonlyArray<
       pullRequest: { ...pullRequest, checksState: "failing" },
       test: tested(null, { notLive: CHECKS }),
     },
-    { ...stage(9), why: CHECKS } as HarnessNextStep,
+    // It does nothing more about it by itself.
+    { ...stage(9), why: "Its checks failed." } as HarnessNextStep,
     true,
   ],
   [
@@ -529,6 +531,41 @@ const TABLE: ReadonlyArray<
     true,
   ],
   ["9 verified live", { ticket: ticket(12) }, { kind: "done" }, false],
+  [
+    "0 its live step stopped at a command nobody allowed: that stands on whatever comes next",
+    {
+      ticket: ticket(10),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { ...stage(10), merged: true, why: "It is merged.", ...STOPPED } as HarnessNextStep,
+    true,
+  ],
+  [
+    "0 also beside the question its chat asks about it",
+    {
+      ticket: ticket(10),
+      request: { request: "questions", questions: 1, signoff: "go-live" },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { kind: "request", request: "questions", questions: 1, signoff: "go-live", ...STOPPED },
+    true,
+  ],
+  [
+    "0 but in no other chat on the ticket",
+    {
+      ticket: { ...ticket(10), carried: false },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "8 a new pull request while Invoyer still says that it is live: no merge that would be refused",
+    { ticket: { ...ticket(8), invoyerStage: 12 }, pullRequest },
+    stage(8),
+    true,
+  ],
   [
     "- a ticket Invoyer did not give",
     { ticket: { code: "JKLM-598", carried: true, failed: true } },

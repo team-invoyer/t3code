@@ -36,6 +36,7 @@ it("moves the desktop window by its title bars but not by their controls", async
             pullRequest: null,
           }}
           stage="coding"
+          stageShown
           tab="chat"
           onTabChange={() => {}}
           railShown

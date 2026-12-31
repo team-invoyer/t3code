@@ -2079,7 +2079,7 @@ describe("ChatMarkdown calls the test in an agent's text a test", () => {
     expect(screen.container.querySelector("pre")!.textContent).toContain("smoke --all");
   });
 
-  it("copies and quotes what the agent wrote", async () => {
+  it("copies and quotes what it shows, without the tokens", async () => {
     setup();
     await using screen = await renderText(reply);
     const select = (node: Node) => {
@@ -2091,12 +2091,14 @@ describe("ChatMarkdown calls the test in an agent's text a test", () => {
       return selection;
     };
     const all = chatMarkdownClipboardPayload(select(screen.container))!;
-    expect(all.text).toContain("`smoke-step ab12cd34 1/3` **Smoke** test: PASS");
-    expect(all.text).toContain("then a smoke run. See [the smoke plan](https://example.com/smoke)");
-    expect(all.html).toContain("smoke run");
+    expect(all.text).toMatch(/^\*\*Test\*\*: PASS\n/u);
+    expect(all.text).toContain("then a test run. See [the test plan](https://example.com/smoke).");
+    expect(all.text).toContain("smoke --all");
+    expect(all.html).toContain("test run");
+    expect(all.html).not.toContain("smoke-step");
 
     const word = screen.container.querySelector("strong")!;
-    expect(chatMarkdownClipboardPayload(select(word))!.text).toBe("Smoke");
+    expect(chatMarkdownClipboardPayload(select(word))!.text).toBe("Test");
 
     const source = document.createElement("div");
     source.dataset.assistantCitationSource = "message-1";
@@ -2104,7 +2106,7 @@ describe("ChatMarkdown calls the test in an agent's text a test", () => {
     paragraph.replaceWith(source);
     source.append(paragraph);
     const quote = captureAssistantTextSelection(document.body, select(paragraph))!;
-    expect(quote.selector.text).toBe("Run pnpm smoke, then a smoke run. See the smoke plan.");
+    expect(quote.selector.text).toBe("Run pnpm smoke, then a test run. See the test plan.");
     expect(resolveAssistantCitationRange(source, quote.selector)!.toString()).toBe(
       "Run pnpm smoke, then a test run. See the test plan.",
     );

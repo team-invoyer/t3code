@@ -1,8 +1,10 @@
 import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { refusesTickets } from "@t3tools/client-runtime/harness/ticket-detail";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { TICKET_WS_METHODS, type TicketSummary } from "@t3tools/contracts/tickets";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -76,12 +78,13 @@ export interface KeptTickets {
 export const keptTicketsAtom = Atom.family(
   (input: { readonly date: string; readonly withOpen?: boolean }) =>
     Atom.make((get): KeptTickets | null => {
-      const computers = get(computersAtom);
+      const computers = get(computersAtom).filter(({ isOwn }) => isOwn !== false);
       // Nobody is there yet, as at a start: asking them all would only read the plan twice.
       if (!computers.some(({ connected }) => connected)) return null;
       return computers.reduce<KeptTickets | null>((newest, { environmentId, connected }) => {
         if (connected) return newest;
         const answer = get(ticketsTodayQuery({ environmentId, input }));
+        if (answer._tag === "Failure" && refusesTickets(Cause.squash(answer.cause))) return newest;
         const read = answer._tag === "Failure" ? Option.getOrNull(answer.previousSuccess) : answer;
         return read?._tag === "Success" && read.timestamp > (newest?.readAt ?? -1)
           ? { tickets: read.value, readAt: read.timestamp }

@@ -7,12 +7,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
+import { environmentCatalog } from "~/connection/catalog";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { isElectron } from "~/env";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
@@ -59,6 +62,10 @@ const live = createLiveComputerAtoms({
   computersAtom,
   choiceAtom,
   owedAtom,
+  pairedAtom: Atom.make((get): ReadonlySet<EnvironmentId> | null => {
+    const catalog = AsyncResult.getOrElse(get(environmentCatalog.catalogAtom), () => null);
+    return catalog?.isReady === true ? new Set(catalog.entries.keys()) : null;
+  }).pipe(Atom.withLabel("harness:paired-computers")),
   save: async (registry, environmentId, value) => {
     const result = await runAtomCommand(
       registry,
@@ -87,14 +94,15 @@ const live = createLiveComputerAtoms({
 export const { choose: chooseLiveComputer, share: shareLiveComputer } = live;
 export const useLiveComputer = () => useAtomValue(live.standAtom);
 
-/** This app's own server while it is the computer for live work, else null. */
-const liveHereAtom = Atom.make((get): EnvironmentId | null => {
+/** What this app's own server has while it is the computer for live work, else null. */
+const liveHereAtom = Atom.make((get): HarnessLiveComputer | null => {
   const own = get(localEnvironmentIdAtom);
-  return own !== null && get(choiceAtom(own))?.environmentId === own ? own : null;
+  const choice = own === null ? null : get(choiceAtom(own));
+  return choice?.environmentId === own ? (choice ?? null) : null;
 }).pipe(Atom.withLabel("harness:live-here"));
 
 const courierAtom = createLiveCourierAtom(connectionAtomRuntime, {
-  selfAtom: liveHereAtom,
+  liveAtom: liveHereAtom,
   computersAtom,
 });
 
@@ -110,6 +118,7 @@ export function startLiveWork(
   if (desktop !== undefined) {
     stops.push(
       registry.mount(courierAtom),
+      live.forgetRemoved(registry),
       registry.subscribe(liveHereAtom, (here) => void desktop.setRunsWhenClosed?.(here !== null), {
         immediate: true,
       }),

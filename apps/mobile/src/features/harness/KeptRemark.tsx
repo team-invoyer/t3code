@@ -12,7 +12,7 @@ import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
-import { testRemarkAtom, writeTestRemark } from "../../state/testRemarks";
+import { NO_QUESTION, testRemarkAtom, writeTestRemark } from "../../state/testRemarks";
 import { appendComposerDraftText, getComposerDraftSnapshot } from "../../state/use-composer-drafts";
 import { useChatTest } from "./TestAskCard";
 
@@ -32,14 +32,17 @@ export function KeptRemark(props: {
   readonly ticket: string;
   /** The open one: what was written to it stands behind its own "Not right". */
   readonly question: Pick<HarnessTestQuestion, "requestId"> | null;
+  /** They can write about it although it asks nothing. */
+  readonly hasField?: boolean;
   /** Null without a chat. */
   readonly toChat: ((text: string) => void) | null;
   readonly className?: string;
 }) {
   const gt = useGT();
-  const { environmentId, ticket, question, toChat } = props;
+  const { environmentId, ticket, question, hasField = false, toChat } = props;
   const { asked, text } = useAtomValue(testRemarkAtom(environmentId, ticket));
-  if (text.trim() === "" || asked === question?.requestId) return null;
+  if (text.trim() === "" || asked === question?.requestId || (hasField && asked === NO_QUESTION))
+    return null;
   const drop = () => writeTestRemark(environmentId, ticket, { text: "", asked });
   return (
     <View className={cn("gap-2.5 rounded-2xl bg-subtle px-3.5 py-3", props.className)}>

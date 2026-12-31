@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { refusedAnswer } from "@t3tools/client-runtime/harness/test-card";
+import { refusedAnswer, wasAnsweredElsewhere } from "@t3tools/client-runtime/harness/test-card";
 import {
   type AtomCommandResult,
   atomCommandFailureMessage,
@@ -90,6 +90,7 @@ export function useTestAnswer(
     if (!isRemark) changeRemark(registry, remark, { asked: null, writing: false });
     const settle = (result: AtomCommandResult<HarnessTestAnswerResult, unknown>) => {
       if (result._tag !== "Success") {
+        if (wasAnsweredElsewhere(result)) return change({ state: "open", label: null });
         return change({ state: "open", label: null, ...refuse(refusedAnswer(result, m)) });
       }
       if (isRemark) changeRemark(registry, remark, { text: "", writing: false });

@@ -2,6 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { mcpClientScopes, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -392,6 +394,53 @@ describe("TicketService", () => {
       yield* TestClock.adjust("61 seconds");
       yield* tickets.today("2026-12-21");
       assert.strictEqual(reads(), 4);
+    }),
+  );
+
+  it.effect(
+    "knows from its last reading that a ticket is shipped, and says when that changes",
+    () =>
+      Effect.gen(function* () {
+        const task = { ...TASK, internal_stage: 6 };
+        const tickets = yield* fakeInvoyer(() => Response.json({ data: task })).service;
+        const heard = yield* Queue.unbounded<void>();
+        yield* Stream.runForEach(tickets.shippedChanges, () => Queue.offer(heard, undefined)).pipe(
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const readAt = Effect.fnUntraced(function* (stage: number) {
+          task.internal_stage = stage;
+          yield* tickets.get("JKLM-595");
+          return (yield* tickets.shipped("JKLM-595"))?.stage ?? null;
+        });
+        assert.isNull(yield* tickets.shipped("JKLM-595"));
+        assert.isNull(yield* readAt(10));
+        assert.strictEqual(yield* readAt(11), 11);
+        yield* Queue.take(heard);
+        assert.strictEqual(yield* readAt(11), 11);
+        assert.isNull(yield* readAt(8));
+        yield* Queue.take(heard);
+        assert.strictEqual(yield* Queue.size(heard), 0, "only when it does");
+        assert.isNull(yield* readAt(13));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("knows the stage it wrote also when Invoyer can't be read after that", () =>
+    Effect.gen(function* () {
+      const task = { ...TASK, internal_stage: 11 };
+      let isDown = false;
+      const tickets = yield* fakeInvoyer(({ method }) =>
+        method === "PUT"
+          ? Response.json({ success: true, data: null })
+          : isDown
+            ? new Response("down", { status: 500 })
+            : Response.json({ data: task }),
+      ).service;
+      yield* tickets.get("JKLM-595");
+      assert.isNotNull(yield* tickets.shipped("JKLM-595"));
+      isDown = true;
+      const { outcome } = yield* tickets.setStage(owner, "JKLM-595", 8);
+      assert.strictEqual(outcome, "not_confirmed");
+      assert.isNull(yield* tickets.shipped("JKLM-595"));
     }),
   );
 

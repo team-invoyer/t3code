@@ -392,7 +392,7 @@ describe("Spec: Steering & Completion Races", () => {
             feedback: "Too late.",
           }),
         ),
-        Story.rejected("OrchestratorDispatchError", /is expired/),
+        Story.rejected("OrchestratorDispatchError", /This request is no longer open\./),
       );
     },
   );

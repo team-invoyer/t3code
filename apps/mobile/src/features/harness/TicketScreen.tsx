@@ -13,6 +13,7 @@ import {
   stageParts,
   type StageSegment,
   unitNote,
+  unitState,
 } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -64,7 +65,7 @@ import { useLargeText } from "./CardText";
 import { TestRow } from "./TestRow";
 import { stageText } from "./TicketRow";
 import { useParkedCount } from "./useParkedAnswers";
-import { useTicketPlace } from "./useTicketPlace";
+import { helperOf, useTicketPlace } from "./useTicketPlace";
 
 /** One ticket, read from the computer its chat runs on. */
 export function TicketScreen({
@@ -138,11 +139,11 @@ function TicketPage(props: {
   const registry = use(RegistryContext);
   const { code, computer } = props;
   const { environmentId } = computer;
-  const helper = useAtomValue(computersAtom, (computers) =>
-    computer.connected ? undefined : computers.find(({ connected }) => connected)?.environmentId,
+  const helper = useAtomValue(
+    computersAtom,
+    (computers) => helperOf(computer, computers)?.environmentId,
   );
   const ownTicket = useEnvironmentQuery(harnessQueries.ticket({ environmentId, input: { code } }));
-  // Every computer can read a ticket from Invoyer: another one does while its own is off.
   const reader = ownTicket.data === null && helper !== undefined ? helper : environmentId;
   const ticketAtom = harnessQueries.ticket({ environmentId: reader, input: { code } });
   const commentsAtom = harnessQueries.comments({ environmentId: reader, input: { code } });
@@ -448,11 +449,13 @@ function Units({
   const m = useMessages();
   const state = (unit: HarnessUnitRow) => {
     if (asking.has(unit.id)) return gt`Needs you`;
-    switch (unit.column) {
+    switch (unitState(unit)) {
       case "merged":
         return gt`Merged`;
       case "working":
         return gt({ context: "unit state" })`Coding`;
+      case "stopped":
+        return gt({ context: "state of a session" })`Stopped`;
       case "done":
         return gt({ context: "unit state" })`Done`;
       case "parked":
@@ -479,7 +482,7 @@ function Units({
               <AppText
                 className={cn(
                   "text-xs font-t3-medium",
-                  unit.column === "parked" || ask !== undefined
+                  unitState(unit) === "parked" || ask !== undefined
                     ? "text-warning-foreground"
                     : "text-foreground-muted",
                 )}
@@ -627,13 +630,16 @@ function Comment({ comment }: { readonly comment: TicketComment }) {
   );
 }
 
+/** How the handoff begins its line; the heading over it says the same. */
+const CONFIRMATION = /^\s*coding-start confirmation\s*[:—–-]\s*/iu;
+
 function Status({ ticket }: { readonly ticket: TicketDetail }) {
   const gt = useGT();
   const missing = gt`Not recorded`;
   const rows = [
     {
       title: gt`Coding-start confirmation`,
-      text: handoffField(ticket.handoff, "Authorization") ?? missing,
+      text: handoffField(ticket.handoff, "Authorization")?.replace(CONFIRMATION, "") ?? missing,
     },
     // oxlint-disable-next-line t3code/no-untranslated-copy -- a name
     { title: "Git", text: handoffField(ticket.handoff, "Git") ?? missing },

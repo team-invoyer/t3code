@@ -617,6 +617,27 @@ describe("chatSteps", () => {
     );
   });
 
+  it("a ticket that was live before shows the stage of its new pull request", () => {
+    const standing = { stage: 12, stageLabel: "Verified live", blockedReason: null };
+    const shells = [
+      shell("new", { code: "JKLM-1", ...pullRequest() }),
+      shell("done", { code: "JKLM-2" }),
+    ];
+    const known = {
+      tickets: new Map([
+        ["JKLM-1", standing],
+        ["JKLM-2", standing],
+      ]),
+    };
+    assert.deepStrictEqual(
+      stepsOf(shells, known).map(([, { stage, step }]) => [stage, step.kind]),
+      [
+        [8, "stage"],
+        [12, "done"],
+      ],
+    );
+  });
+
   it("a live step's chat never carries its ticket, asks for itself and reports to the ticket", () => {
     const live = liveThreadId("1", false);
     const step = (over: object = {}) => shell(live, { code: "JKLM-1", at: 5, ...over });
@@ -793,11 +814,18 @@ const start = Effect.fn("startNextSteps")(function* (
     tests: [] as ReadonlyArray<object>,
     computer: "mac-b",
     /** Every computer for live work gives signs of life. */
-    alive: true,
+    alive: true as boolean | undefined,
     /** How often the records of the tests were read again. */
     refreshed: 0,
+    /** What the gate says of the commands of the chat's own. */
+    commandsLeft: null as {
+      readonly requestId: string;
+      readonly left: number;
+      readonly mayRun: boolean;
+    } | null,
   };
   const stepped = yield* PubSub.unbounded<void>();
+  const ranOne = yield* PubSub.unbounded<void>();
   const invoyer = { reachable, asked: [] as Array<string> };
   const context = yield* Layer.build(
     layer.pipe(
@@ -841,6 +869,8 @@ const start = Effect.fn("startNextSteps")(function* (
             } as never),
           Layer.succeed(HarnessGate, {
             settingsCards: () => readable("settings", () => [{ threadIds: ["unsettled"] }]),
+            commandsLeft: () => Effect.sync(() => book.commandsLeft),
+            commandsChanges: Stream.fromPubSub(ranOne),
           } as never),
           Layer.succeed(CutRuns, { waits: ({ threadId }) => held.has(threadId) }),
           HeldAnswers.layer.pipe(Layer.provide(baseLayer("harness-next-steps-"))),
@@ -905,11 +935,18 @@ const start = Effect.fn("startNextSteps")(function* (
         Effect.andThen(PubSub.publish(stepped, undefined)),
         Effect.andThen(TestClock.adjust("1 second")),
       ),
+    commandsLeft: (commandsLeft: typeof book.commandsLeft) =>
+      Effect.sync(() => Object.assign(book, { commandsLeft })).pipe(
+        Effect.andThen(PubSub.publish(ranOne, undefined)),
+        Effect.andThen(TestClock.adjust("1 second")),
+      ),
     heard,
     step: (id: string): HarnessNextStep | undefined => seen.get(id)?.step,
     asksIn: steps.asksIn,
     ticketChat: steps.ticketChat,
+    goesOn: steps.goesOn,
     asks: (id: string) => seen.get(id)?.asks,
+    stage: (id: string) => seen.get(id)?.stage,
     aside: (id: string) => seen.get(id)?.asideUntil,
     since: (id: string) => seen.get(id)?.since,
     changed: (id: string, next: OrchestrationV2ThreadShell | null) =>
@@ -1329,6 +1366,25 @@ describe("NextSteps", () => {
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 
+  it.effect("reads the ticket again once its test is asked about", () =>
+    Effect.gen(function* () {
+      for (const [question, reads] of [
+        [`Does it work? test-ok ${TREE.slice(0, 12)}`, 2],
+        ["Which colour?", 1],
+      ] as const) {
+        const working = { code: "JKLM-1", ...running() };
+        const live = yield* start([shell("coord", working)], {
+          asking: [{ header: "JKLM-1", question }],
+        });
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(live.invoyer.asked, ["JKLM-1"]);
+        yield* live.changed("coord", shell("coord", { ...working, ...asks("user_input") }));
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(live.invoyer.asked, reads, question);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerStore)),
+  );
+
   it.effect("says how long the owner's check of a test takes, when the test says so", () =>
     Effect.gen(function* () {
       const minutesFor = Effect.fnUntraced(function* (question: string) {
@@ -1375,7 +1431,29 @@ describe("NextSteps", () => {
         live.book.alive = false;
         yield* live.liveSteps([{ ...waiting, state: "started" }], [TEST]);
         assert.deepInclude(live.step("coord"), waits(true, false), "it gives no sign of life");
+        live.book.alive = undefined;
+        yield* live.liveSteps([{ ...waiting, state: "started" }], [TEST]);
+        assert.deepInclude(live.step("coord"), {
+          waitsFor: { computer: "Mac B", running: true },
+        });
         live.book.alive = true;
+        // Merged, and its commands have not all run: that is not live, whatever Invoyer says.
+        const merged = { ...waiting, commands: true, merged: "b".repeat(40) } as const;
+        yield* live.liveSteps([merged], [TEST]);
+        yield* live.reading("JKLM-1", 11);
+        assert.deepInclude(live.step("coord"), {
+          kind: "none",
+          waitsFor: { computer: "Mac B", running: false, on: true, commands: true },
+        });
+        assert.strictEqual(live.stage("coord"), 10);
+        const stoppedAt = { command: "php artisan migrate", ran: [] };
+        const at = "2026-12-23T07:30:00.000Z";
+        yield* live.liveSteps([{ ...merged, state: "stopped", stoppedAt, since: at }], [TEST]);
+        assert.deepInclude(live.step("coord"), {
+          kind: "stage",
+          stage: 10,
+          liveStopped: { computer: "Mac B", command: "php artisan migrate", at },
+        });
         for (const state of ["stopped", "unknown", "done"] as const) {
           yield* live.liveSteps([{ ...waiting, state }], [TEST]);
           assert.strictEqual(live.step("coord")?.kind, "stage", state);
@@ -1481,9 +1559,21 @@ describe("NextSteps", () => {
       assert.deepInclude(yield* say(2, TEST_OK, "Works, not live yet"), { parked: true });
       assert.deepInclude(yield* say(3, GO_LIVE, "Not yet"), { parked: true });
       // Their OK put nothing live, and the chat stopped before it did its part.
-      const why = "Its checks failed. The chat asks again.";
+      const why = "Its checks failed.";
       const ended = notLiveNote(checksFailed);
       assert.deepInclude(yield* say(4, TEST_OK, ended), { kind: "stage", why });
+      assert.isFalse(yield* live.goesOn("JKLM-1"));
+      yield* live.changed(
+        "coord",
+        shell("coord", { code: "JKLM-1", ...pullRequest(), ...running() }),
+      );
+      assert.deepInclude(live.step("coord"), {
+        kind: "working",
+        why: `${why} The chat asks again.`,
+      });
+      assert.isTrue(yield* live.goesOn("JKLM-1"));
+      yield* live.changed("coord", coord);
+      assert.isTrue(yield* live.goesOn("JKLM-404"), "nothing says that it stopped");
       yield* live.liveSteps(
         [],
         [{ ...test, record: { ...record, startedAt: AskedQuestions.iso(8) } }],
@@ -1507,6 +1597,10 @@ describe("NextSteps", () => {
       yield* live.liveSteps([merged], [{ ...test, record }]);
       assert.deepInclude(live.step("coord"), { kind: "none", commandsWait: true });
       assert.notProperty(live.step("coord"), "parked");
+      // The app gave them up, not the owner: their last word is still the yes.
+      const byApp = { ...step, state: "takenBack", byApp: true, commands: true, merged: COMMIT };
+      yield* live.liveSteps([byApp as never], [{ ...test, record }]);
+      assert.deepInclude(live.step("coord"), { kind: "none", commandsWait: true });
       // The owner had them run after all, in words of their own.
       const checked = { state: "bad", from: "Mac A", note: "An error.", owed: [], at: iso(8) };
       yield* live.liveSteps([merged], [{ ...test, record: { ...record, live: checked } }]);
@@ -1519,6 +1613,26 @@ describe("NextSteps", () => {
         test: "liveBad",
         why: "The page answers with an error.",
       });
+      // Without another computer the chat runs them itself.
+      yield* live.liveSteps([], [{ ...test, record: { ...record, pullRequest: { number: 1 } } }]);
+      const commands = "\nCommands on the live system:\n  npm run deploy\n";
+      yield* say(10, GO_LIVE.replace("? ", `?${commands}`), "Put it live");
+      const left = { requestId: "request:coord:10", left: 1, mayRun: false };
+      yield* live.commandsLeft(left);
+      assert.notProperty(live.step("coord"), "commandsWait", "nobody knows that it is merged");
+      const itsMerged = pullRequest({ state: "merged" });
+      yield* live.changed("coord", shell("coord", { code: "JKLM-1", ...itsMerged }));
+      yield* live.commandsLeft(left);
+      assert.deepInclude(live.step("coord"), { kind: "none", commandsWait: true });
+      yield* live.commandsLeft({ ...left, mayRun: true });
+      assert.notProperty(live.step("coord"), "commandsWait", "its chat runs them now");
+      yield* live.commandsLeft({ requestId: "request:coord:5", left: 0, mayRun: false });
+      assert.isTrue(
+        (live.step("coord") as { commandsWait?: true }).commandsWait,
+        "of an earlier OK",
+      );
+      yield* live.commandsLeft({ ...left, left: 0 });
+      assert.notProperty(live.step("coord"), "commandsWait");
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 

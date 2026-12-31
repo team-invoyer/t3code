@@ -5,7 +5,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Computer } from "./computers.ts";
-import { createLiveComputerAtoms } from "./liveComputer.ts";
+import { allowing, createLiveComputerAtoms, liveComputerOf, takesFrom } from "./liveComputer.ts";
 
 const A = EnvironmentId.make("mac-a");
 const B = EnvironmentId.make("mac-b");
@@ -15,8 +15,8 @@ const NAMES = new Map([
   [B, "Mac B"],
   [C, "Mac C"],
 ]);
-const LIVE: HarnessLiveComputer = { environmentId: A, name: "Mac A" };
-const OTHER: HarnessLiveComputer = { environmentId: B, name: "Mac B" };
+const LIVE: HarnessLiveComputer = { environmentId: A, name: "Mac A", takesFrom: [] };
+const OTHER: HarnessLiveComputer = { environmentId: B, name: "Mac B", takesFrom: [] };
 
 /** Three computers and what each server has; the app sits beside Mac A. */
 function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<EnvironmentId> = []) {
@@ -26,12 +26,14 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
       environmentId: id,
       name: NAMES.get(id)!,
       connected: !away.includes(id),
+      isOwn: true,
     }));
   const computersAtom = Atom.make(computers(off)).pipe(Atom.keepAlive);
   const choice = Atom.family((_: EnvironmentId) =>
     Atom.make<HarnessLiveComputer | null | undefined>(null).pipe(Atom.keepAlive),
   );
   const owedAtom = Atom.make<ReadonlyArray<EnvironmentId>>([]).pipe(Atom.keepAlive);
+  const pairedAtom = Atom.make<ReadonlySet<EnvironmentId> | null>(null).pipe(Atom.keepAlive);
   const saved: Array<string> = [];
   /** While set, a save on another computer is under way until it is called. */
   let arrive: Array<() => void> | null = null;
@@ -40,6 +42,7 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
     computersAtom,
     choiceAtom: choice,
     owedAtom,
+    pairedAtom,
     save: (_registry, environmentId, value) => {
       saved.push(`${environmentId} ${value?.name ?? "own"}`);
       const works = !refuses.includes(environmentId);
@@ -53,17 +56,24 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
         : new Promise((resolve) => held.push(() => resolve(land())));
     },
   });
-  const stop = live.start(registry);
+  const stops = [live.start(registry), live.forgetRemoved(registry)];
   return {
     live,
     registry,
     saved,
     hold: (): Array<() => void> => (arrive = []),
     owed: () => registry.get(owedAtom),
+    paired: (...ids: ReadonlyArray<EnvironmentId>) => registry.set(pairedAtom, new Set(ids)),
     has: (id: EnvironmentId) => registry.get(choice(id)),
     set: (id: EnvironmentId, value: HarnessLiveComputer | null | undefined) =>
       registry.set(choice(id), value),
     away: (ids: ReadonlyArray<EnvironmentId>) => registry.set(computersAtom, computers(ids)),
+    /** What this device may do on Mac C. */
+    ownsC: (isOwn: Computer["isOwn"]) =>
+      registry.set(
+        computersAtom,
+        computers([]).map((one) => (one.environmentId === C ? { ...one, isOwn } : one)),
+      ),
     choose: (value: HarnessLiveComputer | null) => live.choose(registry, value),
     stand: () => {
       const { chosen, later, differs } = registry.get(live.standAtom);
@@ -71,7 +81,7 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
       return { chosen: chosen?.name ?? null, later: names(later), differs: names(differs) };
     },
     [Symbol.dispose]: () => {
-      stop();
+      for (const stop of stops) stop();
       registry.dispose();
     },
   };
@@ -111,6 +121,50 @@ describe("the computer for live work", () => {
     expect(app.stand()).toEqual({ chosen: "Mac B", later: [], differs: [] });
   });
 
+  it("reaches no computer before it is known to be the owner's", async () => {
+    using app = setup();
+    app.ownsC(null);
+    app.set(A, LIVE);
+    expect(app.stand().differs).toEqual(["Mac B"]);
+    await app.choose(LIVE);
+    await settled();
+    expect(app.saved).toEqual(["mac-a Mac A", "mac-b Mac A"]);
+    app.ownsC(false);
+    await settled();
+    expect(app.saved).toHaveLength(2);
+    app.ownsC(true);
+    await settled();
+    expect(app.has(C)).toEqual(LIVE);
+  });
+
+  it("takes no work from a computer that was removed, nor from one that is paired under its id", async () => {
+    using app = setup();
+    const both = { ...LIVE, takesFrom: [OTHER, { environmentId: C, name: "Mac C" }] };
+    await app.choose(both);
+    app.paired(A, B, C);
+    await settled();
+    expect(app.has(A)).toEqual(both);
+    // Removed and there again before anything was saved.
+    app.paired(A, C);
+    app.paired(A, B, C);
+    await settled();
+    expect(app.has(A)?.takesFrom.map(({ name }) => name)).toEqual(["Mac C"]);
+    // The owner's own word counts again.
+    await app.choose(both);
+    await settled();
+    expect(app.has(A)).toEqual(both);
+  });
+
+  it("leaves the list to the app of the computer for live work", async () => {
+    using app = setup();
+    const onB = { ...OTHER, takesFrom: [{ environmentId: C, name: "Mac C" }] };
+    await app.choose(onB);
+    app.paired(A, B, C);
+    app.paired(A, B);
+    await settled();
+    expect(app.has(A)).toEqual(onB);
+  });
+
   it("waits until that computer has told its settings", async () => {
     using app = setup([C]);
     app.set(C, undefined);
@@ -136,6 +190,41 @@ describe("the computer for live work", () => {
     expect(app.has(B)).toEqual(OTHER);
     expect(app.has(C)).toEqual(OTHER);
     expect(app.owed()).toEqual([]);
+  });
+
+  it("takes the tickets of the owner's computers that are there when it is named", () => {
+    const at = (environmentId: EnvironmentId, rest: Partial<Computer> = {}): Computer => ({
+      environmentId,
+      name: NAMES.get(environmentId)!,
+      connected: true,
+      isOwn: true,
+      ...rest,
+    });
+    const D = EnvironmentId.make("mac-d");
+    const live = liveComputerOf(at(A), [
+      at(A),
+      at(B),
+      at(C, { connected: false }),
+      at(D, { name: "Mac D", isOwn: false }),
+    ]);
+    expect(live).toEqual({ ...LIVE, takesFrom: [{ environmentId: B, name: "Mac B" }] });
+    expect([A, B, C, D].map((id) => takesFrom(live, id))).toEqual([true, true, false, false]);
+    const more = allowing(live, at(C), true);
+    expect(more.takesFrom.map(({ name }) => name)).toEqual(["Mac B", "Mac C"]);
+    expect(allowing(more, at(C), true)).toEqual(more);
+    expect(allowing(more, at(B), false).takesFrom.map(({ name }) => name)).toEqual(["Mac C"]);
+  });
+
+  it("hands on a list that changed alone", async () => {
+    using app = setup();
+    await app.choose(LIVE);
+    await settled();
+    const longer = allowing(LIVE, OTHER, true);
+    await app.choose(longer);
+    await settled();
+    expect([A, B, C].map(app.has)).toEqual([longer, longer, longer]);
+    app.set(B, LIVE);
+    expect(app.stand().differs).toEqual(["Mac B"]);
   });
 
   it("goes nowhere when it could not be saved here", async () => {

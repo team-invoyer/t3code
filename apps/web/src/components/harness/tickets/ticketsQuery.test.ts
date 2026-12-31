@@ -68,6 +68,11 @@ describe("the day's tickets with several computers", () => {
       previous: Option.some(told(ticket("ABC-2"))),
     });
     expect(kept(reading, lost as never, "backoff")).toEqual(["ABC-2"]);
+    // One that refuses takes back what it said before.
+    const denied = AsyncResult.failureWithPrevious(refused.cause, {
+      previous: Option.some(told(ticket("ABC-2"))),
+    });
+    expect(kept(reading, denied as never, "backoff")).toBeNull();
     expect(kept(told(ticket("ABC-1")), told(ticket("ABC-2")))).toBeNull();
     expect(kept(told(ticket("ABC-1")), reading, "backoff")).toBeNull();
     // While nobody is there yet, as at a start, no computer is asked for the sake of it.

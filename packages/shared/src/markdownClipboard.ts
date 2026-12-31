@@ -970,26 +970,6 @@ export function mathWrapperOf(element: Element | null): Element | null {
   return element?.closest(MATH_SELECTOR) ?? null;
 }
 
-/** The part around `element` that shows another word than its `data-written` text. */
-export function writtenWrapperOf(element: Element | null): Element | null {
-  return element?.closest("[data-written]") ?? null;
-}
-
-/** Puts back what was written wherever another word is shown. */
-function restoreWritten(container: Element): void {
-  for (const reworded of container.querySelectorAll("[data-written]")) {
-    const written = reworded.getAttribute("data-written") ?? "";
-    if (reworded.hasAttribute("data-written-code")) {
-      const code = document.createElement("code");
-      code.textContent = written;
-      reworded.replaceWith(code);
-    } else {
-      reworded.replaceWith(written);
-    }
-  }
-  container.normalize();
-}
-
 /** A cell's text on one line, with each formula as its TeX. */
 function csvCellText(cell: Element): string {
   const parts: string[] = [];
@@ -1679,7 +1659,6 @@ export function chatMarkdownClipboardPayload(
     if (range.collapsed) continue;
     const container = document.createElement("div");
     cloneWithListMarkers(range, container);
-    restoreWritten(container);
     // The indentation typed at a line start only shows; pasted, it would turn lines into code.
     for (const indentation of container.querySelectorAll("[data-leading-whitespace]")) {
       indentation.remove();
@@ -1703,13 +1682,6 @@ export function chatMarkdownClipboardPayload(
     if (math) {
       texts.push(math.getAttribute("data-markdown-copy")?.trim() ?? "");
       htmls.push(`<meta charset="utf-8">${mathSourceElement(math).outerHTML}`);
-      continue;
-    }
-    const written = writtenWrapperOf(ancestorElement)?.getAttribute("data-written");
-    if (written != null) {
-      texts.push(written);
-      container.textContent = written;
-      htmls.push(sanitizedHtmlFrom(container));
       continue;
     }
     // A range inside one code element clones only its text, which would otherwise be escaped as prose.

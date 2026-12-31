@@ -76,6 +76,8 @@ describe("deriveMessagesTimelineRows", () => {
         {
           ...common,
           id: TurnItemId.make("input"),
+          // Open, it has its card and no row.
+          status: "completed",
           type: "user_input_request",
           requestId: RuntimeRequestId.make("input-request"),
           questions: [],
@@ -139,6 +141,17 @@ describe("deriveMessagesTimelineRows", () => {
           .flatMap((row) => row.groupedEntries)
           .some((entry) => entry.itemType === "approval_request"),
       ).toBe(false);
+      const live = (awaitsAnswer: boolean) =>
+        deriveMessagesTimelineRows({
+          timelineEntries: [],
+          awaitsAnswer,
+          isWorking: true,
+          runningRunId: fixture.runId,
+          activeTurnStartedAt: fixture.time(0),
+          turnDiffSummaries: [],
+          supportsConversationRollback: false,
+        }).some((row) => row.kind === "thinking");
+      expect([live(false), live(true)]).toEqual([true, false]);
       const approvalOnlyRows = deriveMessagesTimelineRows({
         timelineEntries: entries.slice(1, 2),
         pendingApprovalRequestIds: new Set([RuntimeRequestId.make("approval-request")]),

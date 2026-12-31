@@ -212,6 +212,7 @@ function TicketDetailLoaded(props: { readonly code: string; readonly place: Tick
       ) : null}
       {ticket !== null ? (
         <TicketDetailView
+          environmentId={home}
           ticket={ticket}
           comments={
             comments._tag === "Success"

@@ -91,7 +91,7 @@ function runInTerminal(
 
 const settings = (extra: object = {}) =>
   JSON.stringify({
-    env: { SOME_KEY: SECRET },
+    env: { SOME_MODE: "fast" },
     hooks: {
       PreToolUse: [
         { matcher: "Bash", hooks: [{ type: "command", command: '"$HOME/.claude/hooks/gate.sh"' }] },
@@ -233,6 +233,57 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")("resolver-comp
       } finally {
         NodeFS.chmodSync(locked, 0o755);
       }
+    });
+
+    it("leaves out what can be a key, says so, and leaves the other side its own", () => {
+      const NAMES = {
+        SHOP_API_KEY: SECRET,
+        BUILD: "a1b2c3d4e5f6a7b8c9d0e1f2",
+        ANTHROPIC_CUSTOM_HEADERS: "X-Team: made up",
+        PROXY_AUTHORIZATION_LINE: "Basic x",
+        GREETING: "Authorization: Bearer made-up",
+        MODELS: "one,sk-made-up",
+        RUNNER: "task-runner",
+        MAX_OUTPUT_TOKENS: "64000",
+        CLAUDE_MODEL: "opus",
+      };
+      const KEPT = { RUNNER: "task-runner", MAX_OUTPUT_TOKENS: "64000", CLAUDE_MODEL: "opus" };
+      write(from, {
+        ...RULES,
+        ".claude/settings.json": settings({ env: NAMES }),
+        ".claude/plugins/a/.mcp.json": SECRET,
+      });
+
+      const first = runInTerminal(["mac-b", "rules"], "yes");
+      expect(first.code, first.output).toBe(0);
+      expect(first.output).toContain(
+        "Left out, as it can be a key: ANTHROPIC_CUSTOM_HEADERS in settings.json, BUILD in settings.json, GREETING in settings.json, MODELS in settings.json, PROXY_AUTHORIZATION_LINE in settings.json, SHOP_API_KEY in settings.json, plugins/a/.mcp.json",
+      );
+      expect(first.output).not.toContain(SECRET);
+      expect(JSON.stringify(tree(to))).not.toContain(SECRET);
+      const there = () => JSON.parse(tree(to)[".claude/settings.json"]!) as { env: object };
+      expect(there()).toEqual({ ...JSON.parse(settings()), env: KEPT });
+
+      // The owner writes a key of its own there: no difference, and it stays through the next copy.
+      write(to, { ".claude/settings.json": settings({ env: { ...KEPT, SHOP_API_KEY: "own" } }) });
+      expect(runInTerminal(["mac-b", "rules"], "yes").output).toContain("the same on both");
+      expect(run(["mac-b", "check"]).output).toMatch(/^ok +rules are the same$/m);
+      write(from, {
+        ".claude/settings.json": settings({ env: { ...NAMES, CLAUDE_MODEL: "haiku" } }),
+      });
+      const next = runInTerminal(["mac-b", "rules"], "yes");
+      expect(next.code, next.output).toBe(0);
+      expect(there().env).toEqual({ ...KEPT, CLAUDE_MODEL: "haiku", SHOP_API_KEY: "own" });
+      expect(next.output).not.toMatch(/own"|made-up/);
+      expect(Object.keys(tree(NodePath.join(to, "Backups/claude-rules")))).toHaveLength(1);
+    });
+
+    it("copies nothing when nobody can say what is in the settings", () => {
+      write(from, { ...RULES, ".claude/settings.json": `{"env":{"KEY":"${SECRET}"` });
+      const { code, output } = runInTerminal(["mac-b", "rules"], "yes");
+      expect(code).not.toBe(0);
+      expect(output).toContain("~/.claude/settings.json can't be read here");
+      expect(tree(to)).toEqual({});
     });
 
     it("names a link that leads nowhere on the other side", () => {

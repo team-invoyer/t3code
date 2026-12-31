@@ -1,4 +1,3 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { HarnessWaitingError } from "@t3tools/contracts/harnessWaiting";
 import type { TicketWriteResult } from "@t3tools/contracts/tickets";
 import * as DateTime from "effect/DateTime";
@@ -8,11 +7,11 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { SubSessions } from "../ccd/startSession.ts";
 import type { Card, SessionCard } from "../mcp/HarnessCards.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
-import { NextSteps } from "../steps/NextSteps.ts";
 import type { OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import type { HarnessStateError } from "../units/jsonState.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { chatOf, suggestionPlace } from "./suggestionPlace.ts";
 
 /** Invoyer type of a ticket an agent proposed (Harness task_drafts.rs). */
 export const PROPOSED_TASK_TYPE = 3;
@@ -37,23 +36,30 @@ export const startSuggestion = Effect.fn("HarnessWaiting.startSuggestion")(funct
   owner: OwnerConfirmation,
   card: SessionCard,
   store: (card: Card) => Effect.Effect<void, HarnessStateError>,
+  /** The click came from where the whole brief is shown. */
+  seenBrief: boolean,
 ): Effect.fn.Return<
   TicketWriteResult,
   HarnessWaitingError,
-  TicketService | ProjectFolders | HarnessEngine | NextSteps | ThreadManagementService | SubSessions
+  TicketService | HarnessEngine | SubSessions | Effect.Services<ReturnType<typeof suggestionPlace>>
 > {
   const { proposal } = card;
+  if (!seenBrief && (yield* suggestionPlace(card)).startsAt === "view") {
+    return yield* new HarnessWaitingError({
+      operation: "actOnCard",
+      reason: "stale",
+      detail: "Open it first: it starts where its whole brief is shown.",
+    });
+  }
   const keep = (next: Card) => store(next).pipe(Effect.mapError(because));
   const engine = yield* HarnessEngine;
   const cannotStart = yield* engine.whyNoStart().pipe(Effect.mapError(because));
   if (cannotStart !== null) return yield* failed(cannotStart);
 
   if (proposal.place === "ticket") {
-    // Moved to another account or archived since, the ticket goes on in another chat: the
-    // sub-session starts there, so its report arrives where the work is.
-    const current = (yield* (yield* NextSteps).ticketChat(card.ticketCode)) ?? card.threadId;
+    // It starts in the chat the ticket has now, so its report arrives where the work is.
     const chat = yield* (yield* ThreadManagementService)
-      .getThreadShell(ThreadId.make(current))
+      .getThreadShell(yield* chatOf(card))
       .pipe(Effect.mapError(because));
     if (chat === null || chat.deletedAt !== null || chat.archivedAt !== null) {
       return yield* failed(

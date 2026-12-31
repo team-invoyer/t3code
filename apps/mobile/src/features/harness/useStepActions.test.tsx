@@ -120,6 +120,34 @@ function setup(input: {
   };
 }
 
+it("offers a list no answer about what is not live yet, or stopped on the way", () => {
+  const notLiveYet: HarnessNextStep = {
+    kind: "none",
+    recap: null,
+    reportsTo: null,
+    parked: true,
+  };
+  using row = setup({ step: notLiveYet, place: "row" });
+  expect(row.labels()).toEqual([]);
+  const stopped = { ...stage, liveStopped: { computer: "Mac B", command: "rm -rf cache" } };
+  using stoppedRow = setup({ step: stopped, place: "row" });
+  expect(stoppedRow.labels()).toEqual([]);
+  // In the chat both have a button of their own, which every place shares.
+  for (const step of [stopped, notLiveYet]) {
+    using chat = setup({ step });
+    expect(chat.labels()).toEqual([]);
+  }
+});
+
+it("names for each answer to the chat what it answers, so that no stray tap gives one", () => {
+  using screen = setup({ step: ask("Start", "Wait") });
+  expect(screen.button("Start").answers).toBe("thread-1 2026-12-29T10:00:00.000Z Start");
+  expect(screen.button("Wait").answers).toBe("thread-1 2026-12-29T10:00:00.000Z Wait");
+  using next = setup({ step: stage });
+  expect(next.button("Continue").answers).toContain("Continue");
+  expect(next.button("Later").answers).toBeUndefined();
+});
+
 it("shows a button in the owner's words and sends the agent's", () => {
   using bar = setup({ step: ask("Start smoke test") });
   expect(bar.labels()).toEqual(["Start test"]);
@@ -323,11 +351,6 @@ it.each([
     { kind: "unblock", reason: "2 parked questions" },
     "Ask me",
     "Ask me your parked questions now.",
-  ],
-  [
-    { kind: "none", recap: null, reportsTo: null, parked: true },
-    "Put it live",
-    "I want it live now. Ask me your question about going live.",
   ],
 ] as const)("has the chat act on %o with one tap, in a list too", (step, label, text) => {
   for (const place of ["chat", "row"] as const) {

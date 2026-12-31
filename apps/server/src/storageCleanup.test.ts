@@ -44,6 +44,7 @@ import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { EntersNestedRepositories } from "./vcs/nestedRepositories.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { approveLayoutCommands, layerTaskFoldersWithGit } from "./workspace/TaskFolders.testkit.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -1917,7 +1918,7 @@ it.live("removes clean submodules recursively, including deinitialized repositor
       expect(report.counts).toEqual({ removed: 1, kept: 0, failed: 0 });
       expect(yield* fs.exists(worktree)).toBe(false);
       expect(yield* fs.exists(admin)).toBe(false);
-    }),
+    }).pipe(Effect.provideService(EntersNestedRepositories, true)),
   ),
 );
 
@@ -1961,6 +1962,23 @@ it.live("keeps nested submodule files protected by the current keep rule", () =>
           ? yield* fs.readFileString(`${child}/notes.txt`)
           : null,
       }).toEqual({ outcome: "kept", contents: "notes after deinit\n" });
+    }),
+  ),
+);
+
+it.live("keeps a worktree that holds a repository of its own, and runs nothing of it", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const { service, fs, worktree, submodule, command } = yield* submoduleCleanupFixture();
+      const mark = `${yield* fs.makeTempDirectoryScoped()}/ran`;
+      yield* fs.writeFileString(`${submodule}/.gitattributes`, "* filter=x\n");
+      yield* command(submodule, ["config", "filter.x.clean", `sh -c 'touch "${mark}"; cat'`]);
+      yield* fs.writeFileString(`${submodule}/tracked.txt`, "only here\n");
+      expect(
+        (yield* service.runNow).entries.find((entry) => entry.path === worktree),
+      ).toMatchObject({ outcome: "kept", reason: "Holds a repository of its own" });
+      expect(yield* fs.exists(mark)).toBe(false);
+      expect(yield* fs.readFileString(`${submodule}/tracked.txt`)).toBe("only here\n");
     }),
   ),
 );
@@ -2009,7 +2027,7 @@ it.live("keeps unpushed submodule history after checkout and deinitialization", 
       expect(
         (yield* command(worktree, ["--git-dir", childGit, "show", `${local}:tracked.txt`])).stdout,
       ).toBe("unpublished work\n");
-    }),
+    }).pipe(Effect.provideService(EntersNestedRepositories, true)),
   ),
 );
 

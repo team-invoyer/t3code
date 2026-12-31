@@ -125,6 +125,8 @@ export const disposeWorktree = Effect.fn("Ccd.disposeWorktree")(function* (input
           return `Its worktree at ${path} has changes that are not committed, so it was kept.`;
         case "files":
           return `Its worktree at ${path} was kept: ignored files: ${hold.names.join(", ")}.`;
+        case "repositories":
+          return `Its worktree at ${path} was kept: it holds a repository of its own: ${hold.names.join(", ")}.`;
         case "unknown":
           return `Its worktree at ${path} was kept: your own branch could not be read, so its merge is unknown.`;
         case "unsaved":

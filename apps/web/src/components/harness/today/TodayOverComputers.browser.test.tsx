@@ -26,7 +26,7 @@ const ticket = (code: string): TicketSummary => ({
   dailyStatusLabel: null,
   finished: false,
 });
-const macB = { environmentId: MAC_B, name: "Mac B", connected: false };
+const macB = { environmentId: MAC_B, name: "Mac B", connected: false, isOwn: true };
 const HOMES: Record<string, TicketHome | null> = {
   "ABC-1": { kind: "on", computer: macB, threadId: ThreadId.make("chat") },
   "ABC-2": { kind: "unsure", notConnected: [macB] },

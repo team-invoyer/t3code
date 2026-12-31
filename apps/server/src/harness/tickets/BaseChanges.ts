@@ -11,6 +11,7 @@ import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityReso
 import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { plainText } from "../repositories/plainFile.ts";
+import { MARKS_FOLDER } from "../gate/outside.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { isBound, packageRoots, riskReasons } from "./changedFiles.ts";
 
@@ -87,7 +88,6 @@ const ReviewMark = Schema.Struct({
 });
 export type SecurityReview = Pick<typeof ReviewMark.Type, "run" | "state" | "base" | "aside">;
 const decodeMark = Schema.decodeUnknownEffect(Schema.fromJsonString(ReviewMark));
-const MARKS_FOLDER = "smoke-gate";
 const MARK_BYTES = 64 * 1024;
 
 /** The names of a whole repository; the default is too little for a large one. */

@@ -11,7 +11,11 @@ import { cn } from "../../lib/cn";
 import { TONE_DOT, TONE_TEXT } from "./testTones";
 
 /** What the owner should know beside their answer: a title with its dot, and one sentence. */
-export function TestNotice({ title, detail, tone }: NonNullable<TestCard["liveStep"]>) {
+export function TestNotice({
+  title,
+  detail,
+  tone,
+}: Pick<NonNullable<TestCard["liveStep"]>, "title" | "detail" | "tone">) {
   return (
     <View accessible className="flex-row gap-2.5 p-1">
       <View className="h-5 justify-center">
@@ -43,15 +47,17 @@ export function OwnersLines({ lines }: Pick<NonNullable<TestCard["check"]>, "lin
   );
 }
 
-/** What stands under the headline while the agent tests. */
+/** What stands under the headline while the agent tests, and once the owner answered. */
 export function About({ about }: Pick<TestCard, "about">) {
   return (
     <AppText className="text-xs text-foreground-secondary">
       {about.map((words, place) => (
-        <Fragment key={typeof words === "string" ? words : "started"}>
+        <Fragment key={typeof words === "string" ? words : Object.keys(words)[0]}>
           {place === 0 ? null : " · "}
           {typeof words === "string" ? (
             words
+          ) : "saidAt" in words ? (
+            <RelativeTime timestamp={words.saidAt} />
           ) : (
             <RelativeTime timestamp={words.startedAt} sentence={startedAgo} />
           )}

@@ -2,6 +2,8 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   type Computer,
   createComputerAtoms,
+  createUnreadRightsAtom,
+  isOwnComputer,
   type TicketHome,
 } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -12,7 +14,20 @@ import { useGT } from "gt-react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { environmentSummaries } from "~/state/presentation";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { environmentSession } from "~/state/session";
 import { environmentThreadShells } from "~/state/threads";
+
+const unreadRightsAtom = createUnreadRightsAtom({
+  connectedAtom: Atom.family((id: EnvironmentId) =>
+    Atom.make((get) =>
+      get(environmentSummaries.environmentsAtom).some(
+        ({ environmentId, connectionState }) =>
+          environmentId === id && connectionState === "connected",
+      ),
+    ),
+  ),
+  sessionStateAtom: environmentSession.sessionStateAtom,
+});
 
 /** Every switched-on computer with Resolver, this one first. */
 export const computersAtom = Atom.make((get): ReadonlyArray<Computer> => {
@@ -23,11 +38,21 @@ export const computersAtom = Atom.make((get): ReadonlyArray<Computer> => {
       environmentId,
       name: environmentLabel,
       connected: connectionState === "connected",
+      isOwn:
+        isOwnComputer(get(environmentSession.sessionStateAtom(environmentId))) ??
+        // The page itself comes from the first one.
+        (environmentId === primary ? true : get(unreadRightsAtom(environmentId)) ? false : null),
     }))
     .toSorted((a, b) => Number(b.environmentId === primary) - Number(a.environmentId === primary));
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("harness:computers"));
 
-/** Start and Open ask every computer; their atoms know which one has a ticket. */
+/** Who is asked about tickets: the owner's own computers, and another's only while it is all there is. */
+export const askedComputersAtom = Atom.make((get): ReadonlyArray<Computer> => {
+  const computers = get(computersAtom);
+  return computers.length === 1 ? computers : computers.filter(({ isOwn }) => isOwn === true);
+}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("harness:asked-computers"));
+
+/** Start and Open ask every computer of the owner's; their atoms know which one has a ticket. */
 export const { continueSession, ticketHomeAtom, startChoicesAtom } = createComputerAtoms(
   connectionAtomRuntime,
   { computersAtom, shellsAtom: environmentThreadShells.threadShellsAtom },
@@ -56,21 +81,28 @@ export const chosenComputerAtom = Atom.make((get): EnvironmentId | null => {
 }).pipe(Atom.withLabel("harness:chosen-computer"));
 
 /**
- * Who to read Invoyer through, best first: its tickets are the same from every computer. A
- * computer that is off is asked only when no other one is there.
+ * Who to read Invoyer through, best first: its tickets are the same from every computer of the
+ * owner's. One that is off is asked only when no other one is there.
  */
 export const invoyerReadersAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
   const chosen = get(chosenComputerAtom);
-  const connected = get(computersAtom).flatMap(({ environmentId, connected }) =>
+  const computers = get(computersAtom);
+  if (chosen === null) return [];
+  const connected = get(askedComputersAtom).flatMap(({ environmentId, connected }) =>
     connected ? [environmentId] : [],
   );
-  if (chosen === null || connected.length === 0) return chosen === null ? [] : [chosen];
-  return connected.toSorted((a, b) => Number(b === chosen) - Number(a === chosen));
+  if (connected.length > 0) {
+    return connected.toSorted((a, b) => Number(b === chosen) - Number(a === chosen));
+  }
+  const page = computers.find(({ environmentId }) => environmentId === chosen);
+  const isAnothers = computers.length > 1 && page !== undefined && page.isOwn === false;
+  // Its rights come with the connection.
+  return isAnothers || (page?.connected === true && page.isOwn === null) ? [] : [chosen];
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("harness:invoyer-readers"));
 
 /** What a read that failed waits for. */
 export interface Connections {
-  /** The connected computers, joined by spaces. */
+  /** The connected computers that are asked, joined by spaces. */
   readonly connected: string;
   /** The pages' computer is being reached for the first time: a failure now says nothing yet. */
   readonly connecting: boolean;
@@ -79,7 +111,7 @@ export interface Connections {
 export const connectionsAtom = Atom.make((get): Connections => {
   const chosen = get(chosenComputerAtom);
   return {
-    connected: get(computersAtom)
+    connected: get(askedComputersAtom)
       .flatMap(({ environmentId, connected }) => (connected ? [environmentId] : []))
       .join(" "),
     connecting: get(environmentSummaries.environmentsAtom).some(

@@ -2,18 +2,19 @@ import { ownerText } from "@t3tools/shared/ownerText";
 import {
   isLiveBroken,
   stepRequest,
+  waitsForOwner,
   subSessionToOpen,
 } from "@t3tools/client-runtime/harness/step-copy";
 import { nextMorning, wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
-import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type HarnessChatStep, waitsOnOwner } from "@t3tools/contracts/harnessSessions";
+import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
+import { chatTurn, type StartTurn } from "./chatTurn";
 import { useSingleTap } from "./useSingleTap";
 
 type Send<Input> = (target: {
@@ -26,6 +27,8 @@ export interface StepButton {
   /** The one the chat recommends. */
   readonly main: boolean;
   readonly disabled: boolean;
+  /** For one that answers the chat: see `Button`. */
+  readonly answers?: string;
   readonly onPress: () => void;
 }
 
@@ -52,7 +55,7 @@ export function useStepActions(
     /** The chat's own computer is connected and lets this phone write. */
     readonly canWrite: boolean;
     readonly runtimeMode: RuntimeMode | null;
-    readonly startTurn: Send<StartThreadTurnInput>;
+    readonly startTurn: StartTurn<AtomCommandResult<unknown, unknown>>;
     readonly snooze: Send<{ readonly threadId: ThreadId; readonly snoozedUntil: string }>;
     readonly unsnooze: Send<{ readonly threadId: ThreadId; readonly reason: "user" }>;
     /** Null while the chat's pull request is not known. */
@@ -101,27 +104,22 @@ export function useStepActions(
     runtimeMode === null
       ? []
       : [
-          write(label, main, () => {
-            const id = `${unique}-${main ? "main" : "other"}`;
-            return from.startTurn({
-              environmentId,
-              input: {
-                commandId: CommandId.make(id),
-                threadId,
-                message: {
+          {
+            answers: `${threadId} ${chat.since} ${label}`,
+            ...write(label, main, () => {
+              const id = `${unique}-${main ? "main" : "other"}`;
+              return from.startTurn({
+                environmentId,
+                input: chatTurn({
+                  threadId,
+                  id,
                   messageId: wrapUpReplyMessageId(id),
-                  role: "user",
                   text,
-                  attachments: [],
-                },
-                runtimeMode,
-                interactionMode: "default",
-                dispatchMode: "queue",
-                creationSource: "mobile",
-                resendAfterSocketLoss: false,
-              },
-            });
-          }),
+                  runtimeMode,
+                }),
+              });
+            }),
+          },
         ];
   // A broken live version is nothing to put off, whatever the chat asks about it.
   const later = isLiveBroken(chat.step)
@@ -143,7 +141,12 @@ export function useStepActions(
     }
     const { step } = chat;
     const request = stepRequest(step, m);
-    if (request !== null) return reply(request.label, step.kind !== "none", request.asks);
+    if (request !== null) {
+      // About the live system a list only opens, and in the chat it is `AskChat`.
+      return step.kind === "none" || step.liveStopped !== undefined
+        ? []
+        : reply(request.label, true, request.asks);
+    }
     switch (step.kind) {
       case "ask": {
         const [first, second] = step.actions;
@@ -198,7 +201,7 @@ export function useStepActions(
   };
   return {
     buttons: buttons(),
-    later: waitsOnOwner(chat) ? later : null,
+    later: waitsForOwner(chat) ? later : null,
     error,
   };
 }

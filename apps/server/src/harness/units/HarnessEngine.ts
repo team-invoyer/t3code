@@ -83,6 +83,7 @@ type Run<A = void> = Effect.Effect<A, HarnessEngineError>;
 
 /** The app's own words in a chat, told apart from the owner's and an agent's. */
 export const noteText = (text: string) => `[Resolver: app note] ${text}`;
+export const isNote = (text: string) => text.startsWith(noteText(""));
 
 export class HarnessEngine extends Context.Service<
   HarnessEngine,
@@ -171,6 +172,8 @@ export class HarnessEngine extends Context.Service<
      * folder, and in every project without several repositories.
      */
     readonly ticketFolder: (threadId: string) => Run<TicketFolder | null>;
+    /** The `.git` of each repository in the project's folder, for a chat that works right there. */
+    readonly mainRepositories: (threadId: string) => Run<ReadonlyArray<string>>;
     /** The local folder linked to an Invoyer project, if any. */
     readonly projectFolder: (invoyerProjectId: number) => Run<string | null>;
   }

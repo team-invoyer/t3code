@@ -247,6 +247,8 @@ const layerPersistenceTest = Layer.merge(
       }),
       loadRecentThreadShortcuts: unexpectedStorage(),
       saveRecentThreadShortcuts: unexpectedStorage,
+      loadHarnessPushHolders: unexpectedStorage(),
+      saveHarnessPushHolders: unexpectedStorage,
     }),
   ),
   Layer.succeed(

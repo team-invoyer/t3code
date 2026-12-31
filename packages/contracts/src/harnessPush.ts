@@ -15,12 +15,20 @@ export const HARNESS_PUSH_WS_METHODS = {
   unregister: "harnessPush.unregister",
 } as const;
 
+/**
+ * Ends the alerts of the phone that holds this token, for a phone that has removed the computer and
+ * with it its sign-in: a POST of `HarnessPushLeave`, answered 204 whether the token is known or not.
+ */
+export const HARNESS_PUSH_LEAVE_PATH = "/api/harness/push/leave";
+
 export const HARNESS_PUSH_RPC_SCOPES = {
   [HARNESS_PUSH_WS_METHODS.register]: AuthAccessWriteScope,
   [HARNESS_PUSH_WS_METHODS.unregister]: AuthAccessWriteScope,
 } as const;
 
 const Token = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
+
+export const HarnessPushLeave = Schema.Struct({ token: Token });
 
 export const HarnessPushDevice = Schema.Union([
   Schema.Struct({

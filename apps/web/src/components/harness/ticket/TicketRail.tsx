@@ -1,11 +1,13 @@
 import { useAtom } from "@effect/atom-react";
 import { handoffField } from "@t3tools/client-runtime/harness/ticket-detail";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
 import { StatusDot, ticketAlert } from "./StatusDot";
@@ -20,6 +22,8 @@ export type PostOutcome =
   | { readonly kind: "failed"; readonly message: string };
 
 export interface TicketRailProps {
+  /** The computer that `onPost` posts through. */
+  readonly environmentId: EnvironmentId;
   readonly ticket: TicketDetail;
   /** Null while the thread is still loading. */
   readonly comments: ReadonlyArray<TicketComment> | null;
@@ -161,20 +165,22 @@ interface CommentDraft {
 }
 
 /**
- * A comment goes to the client of one ticket, so what the owner typed and how its post ended
- * belong to that ticket's code, not to the box that happens to be on screen.
+ * A comment goes to the client of one ticket through one computer, so what the owner typed and how
+ * its post ended belong to those two, not to the box that happens to be on screen.
  */
-const commentDraftAtom = Atom.family((code: string) =>
+const commentDraftAtom = Atom.family((key: string) =>
   Atom.make<CommentDraft>({ text: "", post: { kind: "idle" } }).pipe(
     Atom.keepAlive,
-    Atom.withLabel(`harness-comment-draft:${code}`),
+    Atom.withLabel(`harness-comment-draft:${key}`),
   ),
 );
 
 function Comments(props: TicketRailProps) {
   const gt = useGT();
   // `setDraft` keeps writing to this ticket's draft, also after the owner opened another one.
-  const [{ text: draft, post }, setDraft] = useAtom(commentDraftAtom(props.ticket.code));
+  const [{ text: draft, post }, setDraft] = useAtom(
+    commentDraftAtom(`${props.environmentId} ${props.ticket.code}`),
+  );
   const posting = post.kind === "posting";
   const off = props.writesOff ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- "just now · Posted" is only true while the owner stays; the draft outlives this view
@@ -271,7 +277,8 @@ function Comments(props: TicketRailProps) {
           aria-label={gt`Comment to the client`}
           placeholder={gt`Write to the client…`}
           value={draft}
-          disabled={posting}
+          // For the moment of finding out which computer the comment goes through.
+          disabled={posting || off === ""}
           onChange={(event) => setDraft({ text: event.target.value, post: { kind: "idle" } })}
         />
         <div className="flex items-center gap-2">
@@ -290,6 +297,7 @@ function Comments(props: TicketRailProps) {
           </p>
           <button
             type="button"
+            {...steady(`${props.environmentId} ${props.ticket.code}`)}
             className="h-6 cursor-pointer rounded-xl bg-primary px-2.5 font-medium text-card disabled:cursor-default disabled:opacity-55"
             disabled={posting || off !== null || draft.trim() === ""}
             onClick={send}
@@ -330,6 +338,9 @@ function PostStatus(props: { readonly post: PostState }) {
   }
 }
 
+/** How the handoff begins its line; the heading over it says the same. */
+const CONFIRMATION = /^\s*coding-start confirmation\s*[:—–-]\s*/iu;
+
 function Status(props: {
   readonly ticket: TicketDetail;
   readonly accounts: TicketRailProps["accounts"];
@@ -348,7 +359,9 @@ function Status(props: {
         <T>
           <h3 className={heading}>Coding-start confirmation</h3>
         </T>
-        <p className="leading-4.25 text-label-primary">{confirmation ?? gt`Not recorded`}</p>
+        <p className="leading-4.25 text-label-primary">
+          {confirmation?.replace(CONFIRMATION, "") ?? gt`Not recorded`}
+        </p>
       </section>
       {git === null ? null : (
         <section className={section}>

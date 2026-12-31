@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LIVE_STEP_THREAD } from "@t3tools/contracts/harnessSessions";
 import {
@@ -32,6 +33,8 @@ import { v2ThreadShell } from "../state/orchestrationV2TestFixtures.ts";
 import {
   awayComputers,
   createComputerAtoms,
+  createUnreadRightsAtom,
+  isOwnComputer,
   presetChoice,
   startChoices,
   startPlan,
@@ -42,12 +45,14 @@ import {
   type TicketHome,
   unreadComputers,
 } from "./computers.ts";
+import { createTicketSessionsAtom, ticketTitleIn } from "./ticketCode.ts";
 
 const CODE = "ABC-160";
-const computer = (name: string, connected = true): Computer => ({
+const computer = (name: string, connected = true, isOwn: Computer["isOwn"] = true): Computer => ({
   environmentId: EnvironmentId.make(`env-${name}`),
   name,
   connected,
+  isOwn,
 });
 const A = computer("Mac A");
 const B = computer("Mac B");
@@ -107,6 +112,96 @@ describe("unreadComputers", () => {
         [AsyncResult.initial(true)],
       ),
     ).toEqual([]);
+  });
+});
+
+const sessionWith = (scopes: ReadonlyArray<string>) =>
+  AsyncResult.success({ authenticated: true, scopes } as unknown as AuthSessionState);
+
+describe("rights that can't be read", () => {
+  const id = EnvironmentId.make("mac-b");
+  const watched = () => {
+    const session = Atom.make<AsyncResult.AsyncResult<AuthSessionState, unknown>>(
+      AsyncResult.initial(true),
+    );
+    const connected = Atom.make(true);
+    const registry = AtomRegistry.make();
+    const unread = createUnreadRightsAtom({
+      connectedAtom: () => connected,
+      sessionStateAtom: () => session,
+    })(id);
+    registry.mount(unread);
+    const says = (result: AsyncResult.AsyncResult<AuthSessionState, unknown>) => {
+      registry.set(session, result);
+      return registry.get(unread);
+    };
+    const fails = () => says(AsyncResult.failure(Cause.fail(new Error("no answer"))));
+    const asksAgain = () => says(AsyncResult.waiting(registry.get(session)));
+    return { connected, registry, unread, says, fails, asksAgain };
+  };
+
+  it("hold nobody up once they were asked for again, until they are read", () => {
+    const { asksAgain, fails, says } = watched();
+    expect(fails()).toBe(false);
+    expect(asksAgain()).toBe(false);
+    expect(fails()).toBe(true);
+    expect(asksAgain()).toBe(true);
+    expect(says(sessionWith(["access:write"]))).toBe(false);
+    expect(fails()).toBe(false);
+  });
+
+  it("are asked for anew with the next connection", () => {
+    const { connected, fails, registry, unread } = watched();
+    fails();
+    expect(fails()).toBe(true);
+    registry.set(connected, false);
+    expect(registry.get(unread)).toBe(false);
+    registry.set(connected, true);
+    expect(registry.get(unread)).toBe(false);
+    expect(fails()).toBe(false);
+    expect(fails()).toBe(true);
+  });
+
+  it("say nothing when the connection cut the reading off", () => {
+    const { says } = watched();
+    const cut = () => says(AsyncResult.failure(Cause.interrupt()));
+    cut();
+    cut();
+    expect(cut()).toBe(false);
+  });
+});
+
+describe("isOwnComputer", () => {
+  it("goes by the rights this device has there, and by nothing before they are known", () => {
+    expect(isOwnComputer(sessionWith(["orchestration:read", "access:write"]))).toBe(true);
+    expect(isOwnComputer(sessionWith(["orchestration:read", "orchestration:operate"]))).toBe(false);
+    expect(isOwnComputer(AsyncResult.initial())).toBeNull();
+    expect(isOwnComputer(AsyncResult.failure(Cause.fail(new Error("offline"))))).toBeNull();
+  });
+});
+
+describe("ticketTitleIn", () => {
+  const link = (title: string) => [{ tracker: "invoyer", key: CODE, title }] as never;
+  const named = (title: string, own = "") => chat(A, "a", { title: own, issues: link(title) });
+
+  it("is the ticket's name, from its chat where the link has only the code", () => {
+    expect(ticketTitleIn([named(`${CODE}: Filter by colour`)], CODE)).toBe("Filter by colour");
+    expect(ticketTitleIn([named(CODE, `${CODE} Filter by size`)], CODE)).toBe("Filter by size");
+    // What an agent called the chat is no name of the ticket.
+    expect(ticketTitleIn([named(CODE, "Looking into it")], CODE)).toBeNull();
+    expect(ticketTitleIn([named("Filter by colour")], "ABC-1")).toBeNull();
+  });
+
+  it("is looked up among the sessions of that ticket on that computer", () => {
+    const registry = AtomRegistry.make();
+    const shells = [chat(A, "a"), chat(A, "a2"), chat(B, "b"), chat(A, "other", {}, "ABC-1")];
+    const sessions = createTicketSessionsAtom(Atom.make(shells));
+    const idsOf = (on: Computer, code: string | null) =>
+      registry.get(sessions(on.environmentId, code)).map(({ id }) => id);
+    expect(idsOf(A, CODE)).toEqual(["a", "a2"]);
+    expect(idsOf(B, CODE)).toEqual(["b"]);
+    expect(idsOf(B, "ABC-1")).toEqual([]);
+    expect(idsOf(A, null)).toEqual([]);
   });
 });
 
@@ -498,6 +593,52 @@ describe("createComputerAtoms", () => {
       expect(yield* Queue.take(homes)).toEqual({ kind: "on", computer: B, threadId: "b" });
       const others = yield* test.follow(test.atoms.ticketHomeAtom("ABC-161"));
       expect(yield* Queue.take(others)).toEqual({ kind: "none" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "tells no ticket code to a computer that is not the owner's, and finds none there",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* setup;
+        const theirs = computer("Mac B", true, false);
+        test.registry.set(test.computersAtom, [A, theirs]);
+        test.registry.set(test.shellsAtom, [chat(theirs, "b")]);
+        const homes = yield* test.follow(test.atoms.ticketHomeAtom(CODE));
+        expect(yield* Queue.take(homes)).toBeNull();
+        const { on, answer } = yield* Queue.take(test.asked);
+        expect(on).toBe(A.name);
+        yield* Deferred.succeed(answer, []);
+        expect(yield* Queue.take(homes)).toEqual({ kind: "none" });
+        expect(yield* Queue.size(test.asked)).toBe(0);
+
+        const choices = yield* test.follow(test.atoms.startChoicesAtom(CODE));
+        while ((yield* Queue.take(choices)) === null);
+        expect(test.previewed).toEqual([A.name]);
+        expect(test.registry.get(test.atoms.startChoicesAtom(CODE))).toEqual([ready(A)]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("asks a computer only once it is known to be the owner's", () =>
+    Effect.gen(function* () {
+      const test = yield* setup;
+      const unknown = computer("Mac B", true, null);
+      test.registry.set(test.computersAtom, [A, unknown]);
+      const homes = yield* test.follow(test.atoms.ticketHomeAtom(CODE));
+      yield* Deferred.succeed((yield* Queue.take(test.asked)).answer, []);
+      // Nobody can say yet that the ticket is nowhere.
+      expect(test.registry.get(test.atoms.ticketHomeAtom(CODE))).toBeNull();
+      expect(yield* Queue.size(test.asked)).toBe(0);
+      test.registry.set(test.computersAtom, [A, B]);
+      const { on, answer } = yield* Queue.take(test.asked);
+      expect(on).toBe(B.name);
+      yield* Deferred.succeed(answer, []);
+      expect(yield* Queue.take(homes)).toBeNull();
+      expect(yield* Queue.take(homes)).toEqual({ kind: "none" });
+      // One that is off and was never asked for its rights can still have the ticket.
+      const off = computer("Mac B", false, null);
+      test.registry.set(test.computersAtom, [A, off]);
+      expect(yield* Queue.take(homes)).toEqual({ kind: "unsure", notConnected: [off] });
     }).pipe(Effect.scoped),
   );
 

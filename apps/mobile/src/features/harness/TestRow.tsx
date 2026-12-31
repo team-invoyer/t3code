@@ -77,7 +77,7 @@ export function TestRow({
       <AppText
         className={cn(
           "text-base",
-          group === "broken"
+          group === "broken" || group === "halted"
             ? "text-danger-foreground"
             : newer === null
               ? "text-foreground"

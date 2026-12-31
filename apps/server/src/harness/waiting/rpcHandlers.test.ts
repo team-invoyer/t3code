@@ -26,7 +26,9 @@ import * as ChromeMirror from "../chrome/ChromeMirror.ts";
 import { ExtensionBridge, type MirrorHostEvent } from "../credentials/extensionBridge.ts";
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
 import * as HarnessCards from "../mcp/HarnessCards.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import * as TicketService from "../tickets/TicketService.ts";
@@ -50,6 +52,8 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
     readonly started: Deferred.Deferred<void>;
     readonly release: Deferred.Deferred<void>;
   };
+  /** Branches of ended sub-sessions, all of them merged, and whether each may go. */
+  readonly merged?: Readonly<Record<string, boolean>>;
 }) {
   const writes: Array<{ url: string; body: unknown }> = [];
   const http = Layer.succeed(
@@ -118,14 +122,34 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
         refresh: Effect.void,
         asksIn: Effect.succeed,
         ticketChat: () => Effect.succeed(null),
+        goesOn: () => Effect.succeed(true),
       }),
-      Layer.succeed(UnitBoard, { records: () => Effect.succeed([]) } as never),
-      Layer.succeed(UnitMerges, { merged: () => Effect.succeed(false) }),
+      Layer.succeed(UnitBoard, {
+        records: () =>
+          Effect.succeed(
+            Object.keys(options.merged ?? {}).map((branch) => ({
+              id: branch,
+              ticket: "ABC-1",
+              folder: "/work/abc",
+              branch,
+              coordinatorThreadId: "coordinator",
+              state: "ended",
+              merged: true,
+              parked: 0,
+            })),
+          ),
+      } as never),
+      Layer.succeed(UnitMerges, {
+        merged: () => Effect.succeed(true),
+        canGo: (_, branch) => Effect.succeed(options.merged?.[branch] ?? false),
+      }),
       // Only a suggestion's start needs these; `startSuggestion.test.ts` covers it.
       Layer.mergeAll(
         Layer.succeed(ProjectFolders, {} as never),
         Layer.succeed(HarnessEngine, {} as never),
         Layer.succeed(SubSessions, {} as never),
+        Layer.succeed(TicketCopies, {} as never),
+        Layer.succeed(ProjectService, {} as never),
       ),
       Layer.succeed(ThreadManagementService, {
         getThreadShell: () => Effect.succeed(null),
@@ -168,7 +192,9 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
     Effect.sync(() => hostEvent({ type: "host", connected }));
   const items = handlers(READER).pipe(
     Effect.flatMap((all) => all[HARNESS_WAITING_WS_METHODS.items]()),
-    Effect.map((list) => list.map(({ kind }) => kind)),
+    Effect.map((list) =>
+      list.map((item) => (item.kind === "mergedBranch" ? item.branch : item.kind)),
+    ),
     Effect.provideContext(context),
   );
   /** Every time the client is told to read the list again; `told` runs with each. */
@@ -197,6 +223,17 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
 });
 
 describe("Waiting on you handlers", () => {
+  it.effect("offers a merged branch only when it may go", () =>
+    Effect.gen(function* () {
+      const { items } = yield* setup({
+        fail: false,
+        merged: { "customer/base": false, "unit/one": true },
+      });
+      const offered = (yield* items).filter((item) => item.includes("/"));
+      assert.deepStrictEqual(offered, ["unit/one"]);
+    }),
+  );
+
   it.effect("books a time entry once, however often the owner clicks", () =>
     Effect.gen(function* () {
       const { writes, cards, handlers, id, seen } = yield* setup({ fail: false });

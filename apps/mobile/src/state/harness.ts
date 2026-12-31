@@ -1,7 +1,10 @@
+import { createAskedAtoms } from "@t3tools/client-runtime/harness/asked-again";
 import {
   awayComputers,
   createComputerAtoms,
+  createUnreadRightsAtom,
   type Computer,
+  isOwnComputer,
   unreadComputers,
 } from "@t3tools/client-runtime/harness/computers";
 import {
@@ -11,6 +14,7 @@ import {
   ownersChats,
 } from "@t3tools/client-runtime/harness/next-steps";
 import { postCommentOnce } from "@t3tools/client-runtime/harness/ticket-detail";
+import { createTicketSessionsAtom } from "@t3tools/client-runtime/harness/ticket-code";
 import { sidebarSessions, ticketSteps } from "@t3tools/client-runtime/harness/ticket-groups";
 import { createTestAtoms, testOfTicket } from "@t3tools/client-runtime/harness/tests";
 import type { WaitingSource } from "@t3tools/client-runtime/harness/waiting-items";
@@ -20,6 +24,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
+import { parseThreadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { HARNESS_ACCOUNT_WS_METHODS } from "@t3tools/contracts/harnessAccounts";
 import { HARNESS_TESTS_WS_METHODS } from "@t3tools/contracts/harnessTests";
@@ -36,6 +41,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { ticketsDay } from "../features/harness/ticketsDay";
 import { keepLast } from "../features/harness/useTicketPlace";
 import { activityNews, widgetNews } from "../widgets/widgetNews";
+import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
 import {
   environmentThreadDetails,
@@ -48,12 +54,27 @@ const enabledEnvironmentsAtom = Atom.make((get) =>
   get(workspaceConnections.environmentsAtom).filter(({ isEnabled }) => isEnabled),
 );
 
+const unreadRightsAtom = createUnreadRightsAtom({
+  connectedAtom: Atom.family((id: EnvironmentId) =>
+    Atom.make((get) =>
+      get(enabledEnvironmentsAtom).some(
+        ({ environmentId, connectionState }) =>
+          environmentId === id && connectionState === "connected",
+      ),
+    ),
+  ),
+  sessionStateAtom: environmentSession.sessionStateAtom,
+});
+
 /** Every switched-on computer, under the name the rest of the app shows. */
 export const computersAtom = Atom.make((get): ReadonlyArray<Computer> =>
   get(enabledEnvironmentsAtom).map(({ environmentId, environmentLabel, connectionState }) => ({
     environmentId,
     name: environmentLabel,
     connected: connectionState === "connected",
+    isOwn:
+      isOwnComputer(get(environmentSession.sessionStateAtom(environmentId))) ??
+      (get(unreadRightsAtom(environmentId)) ? false : null),
   })),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:computers"));
 
@@ -72,7 +93,8 @@ export const { sessionPreview, continueSession, ticketHomeAtom, startChoicesAtom
     shellsAtom: environmentThreadShells.threadShellsAtom,
   });
 
-const environmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
+/** Every switched-on computer. */
+export const environmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
   get(computersAtom).map(({ environmentId }) => environmentId),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:environments"));
 
@@ -101,6 +123,17 @@ const shellsLoadedAtom = Atom.make((get) => {
 
 export const { chatStepsAtom, stepsAnswerAtom, answersAtom, chatStepAtom, carriedAtom } =
   createNextStepAtoms(connectionAtomRuntime, { environmentIdsAtom, awayAtom, shellsLoadedAtom });
+
+/** The sessions of a ticket on one computer, its chat among them. */
+export const ticketSessionsAtom = createTicketSessionsAtom(
+  environmentThreadShells.quietThreadShellsAtom,
+);
+
+/** Whether a ticket's chat was asked to go live, or to ask again, and is at it. */
+export const askedAtom = createAskedAtoms({
+  chatStepAtom,
+  shellAtom: (key) => environmentThreadShells.quietThreadShellAtom(parseThreadKey(key)),
+});
 
 /** The approval cards a chat shows for others: its children, and its ticket's sub-sessions. */
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
@@ -354,7 +387,7 @@ const widgetAccounts = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime
   refreshTrigger: onForeground,
 });
 
-/** What the widgets are told: null until every computer that is there said what waits. */
+/** What the widgets are told: null while the app still reads what waits. */
 export const widgetNewsAtom = Atom.make((get) =>
   widgetNews({
     ready: get(workspaceConnections.isReadyAtom),

@@ -35,11 +35,13 @@ import {
   seedQuestion,
   seedThread,
 } from "../questions/askedQuestions.testkit.ts";
+import { type AllowedCommands, makeAllowedCommands } from "../gate/allowedCommands.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
 import { mergeTicketPullRequest } from "../tickets/mergePullRequest.ts";
-import { mergeSetup } from "../tickets/mergePullRequest.testkit.ts";
+import { mergeSetup, SHOWN } from "../tickets/mergePullRequest.testkit.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
+import { withShownStage } from "../tickets/shownStage.ts";
 import { baseLayer } from "../units/testEngine.testkit.ts";
 import { LiveRuns } from "./LiveRuns.ts";
 import * as HeldAnswers from "./HeldAnswers.ts";
@@ -47,7 +49,15 @@ import * as LiveSteps from "./LiveSteps.ts";
 import { harnessLiveRpcHandlers } from "./liveRpcHandlers.ts";
 import { harnessTestsRpcHandlers } from "./rpcHandlers.ts";
 import { makeTestStore, TestStore } from "./TestStore.ts";
-import { COMMIT, RUN, testRecord, testsFolder, TREE, writeRecord } from "./testRecord.testkit.ts";
+import {
+  COMMIT,
+  NEXT_RUN,
+  RUN,
+  testRecord,
+  testsFolder,
+  TREE,
+  writeRecord,
+} from "./testRecord.testkit.ts";
 
 // The owner's answers and the live step over stand-ins for the host, the ticket and the chats.
 
@@ -75,6 +85,12 @@ const rewriteBook = Effect.fnUntraced(function* (edit: (step: Kept) => Kept) {
   yield* fileSystem.writeFileString(file, yield* encodeBook(book.map(edit)));
 });
 
+/** The next `setup` in the same test starts with no step of the one before. */
+export const emptyBook = Effect.gen(function* () {
+  const file = `${(yield* ServerConfig).stateDir}/harness-live-steps.json`;
+  yield* (yield* FileSystem.FileSystem).remove(file, { force: true });
+});
+
 export const environment = Layer.mergeAll(
   layerStore,
   NodeCrypto.layer,
@@ -95,16 +111,30 @@ export const ask = (
     [{ ...question("ok", text), options: options.map((label) => ({ label, description: label })) }],
     outcome,
   ).pipe(Effect.as(RuntimeRequestId.make(`request:${thread}:${minute}`)));
-/** The next try of a kept answer has begun, and stands still at its first word with the host. */
-export const tryBegins = Effect.fnUntraced(function* (live: {
+interface Host {
+  chats: Effect.Effect<void>;
   reads: Effect.Effect<void, PullRequestError>;
-}) {
-  const reading = yield* Deferred.make<void>();
+  merging: Effect.Effect<void>;
+}
+/** Whoever comes next stands still at its first word with the host, or once its merge has begun. */
+export const standsStill = Effect.fnUntraced(function* (live: Host, at: keyof Host, nth = 1) {
+  const there = yield* Deferred.make<void>();
   const goesOn = yield* Deferred.make<void>();
-  live.reads = Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(goesOn)));
+  let left = nth;
+  live[at] = Effect.suspend(() => {
+    left -= 1;
+    return left > 0
+      ? Effect.void
+      : Deferred.succeed(there, undefined).pipe(Effect.andThen(Deferred.await(goesOn)));
+  });
+  return { there: Deferred.await(there), goesOn: Deferred.succeed(goesOn, undefined) };
+});
+/** The next try of a kept answer has begun, and stands still there. */
+export const tryBegins = Effect.fnUntraced(function* (live: Host, at: keyof Host = "reads") {
+  const { there, goesOn } = yield* standsStill(live, at);
   yield* TestClock.adjust("20 seconds");
-  yield* Deferred.await(reading);
-  return Deferred.succeed(goesOn, undefined);
+  yield* there;
+  return goesOn;
 });
 /**
  * Time passes until that has happened. `look` reads files, as a try does: one that has yet to go to
@@ -128,6 +158,10 @@ export const setup = Effect.fnUntraced(function* (
     readonly merge?: Partial<Parameters<typeof mergeSetup>[0]>;
     /** Where live work runs, by the setting. */
     readonly live?: EnvironmentId;
+    /** That computer may not put this one's tickets live. */
+    readonly notOnItsList?: boolean;
+    /** Nobody had time for a sign of life yet. */
+    readonly justStarted?: boolean;
   } = {},
 ) {
   const merging = mergeSetup({
@@ -140,51 +174,84 @@ export const setup = Effect.fnUntraced(function* (
   const write = (over: Readonly<Record<string, unknown>> = {}) =>
     writeRecord(testRecord({ ticket: TICKET, ...input.record, ...over }), { ticket: TICKET });
   yield* write();
+  const later = `${yield* testsFolder}/${TICKET}/${NEXT_RUN}`;
+  yield* (yield* FileSystem.FileSystem).remove(later, { recursive: true, force: true });
+  /** An agent tests the same content once more; no event says so. */
+  const testedAnew = Effect.asVoid(
+    writeRecord(
+      testRecord({
+        ticket: TICKET,
+        ...input.record,
+        run: NEXT_RUN,
+        startedAt: "2026-12-22T10:20:00Z",
+      }),
+      { ticket: TICKET, run: NEXT_RUN },
+    ),
+  );
   const events = yield* Queue.unbounded<void>();
   const steps = yield* Queue.unbounded<HarnessNextSteps>();
   const store = yield* makeTestStore(yield* testsFolder, Stream.fromQueue(events));
   /** The commands a chat may run without another question, and what ends that. */
-  const allowed = new Map<
-    string,
-    {
-      readonly commands: ReadonlyArray<string>;
-      readonly saidAt: number;
-      readonly isOver: Effect.Effect<boolean>;
-    }
-  >();
+  const allowed = new Map<string, AllowedCommands>();
+  /** The gate's own book of them. */
+  let gate = yield* makeAllowedCommands;
+  /** The ticket's chat works by itself. */
+  const chat = { goesOn: true };
+  /** Where live work runs, and whether that computer takes this one's tickets. */
+  const liveComputer = (takes: boolean) =>
+    input.live === undefined
+      ? null
+      : {
+          environmentId: input.live,
+          name: "Mac B",
+          takesFrom: takes ? [{ environmentId: HERE, name: "Mac A" }] : [],
+        };
   const services = Layer.mergeAll(
     merging.services,
     Layer.succeed(HarnessGate, {
-      allowCommands: ({ threadId, ...input }) =>
-        Effect.sync(() => void allowed.set(threadId, input)),
-      endCommands: (threadId) =>
-        Effect.sync(() => {
-          const left = allowed.get(threadId)?.commands.length ?? 0;
-          allowed.delete(threadId);
-          return left;
+      allowCommands: (input) =>
+        Effect.suspend(() => {
+          allowed.set(input.threadId, input);
+          return gate.allow(input);
         }),
-    } as Pick<HarnessGate["Service"], "allowCommands" | "endCommands"> as HarnessGate["Service"]),
+      endCommands: (ticket) =>
+        Effect.suspend(() => {
+          for (const [threadId, input] of allowed) {
+            if (input.ticket === ticket) allowed.delete(threadId);
+          }
+          return gate.end(ticket);
+        }),
+      commandsLeft: (ticket) => Effect.suspend(() => gate.left(ticket)),
+      commandsChanges: Stream.suspend(() => gate.changes),
+    } satisfies Partial<HarnessGate["Service"]> as unknown as HarnessGate["Service"]),
     Layer.succeed(TestStore, store),
     Layer.succeed(NextSteps, {
       changes: Stream.fromQueue(steps),
       refresh: Effect.void,
       asksIn: Effect.succeed,
       ticketChat: () => Effect.succeed(null),
+      goesOn: () => Effect.sync(() => chat.goesOn),
     }),
     Layer.succeed(ServerEnvironment, {
       getEnvironmentId: Effect.succeed(HERE),
       getDescriptor: Effect.succeed({ label: "Mac A" }),
     } as never),
     ServerSettingsService.layerTest({
-      harnessLiveComputer:
-        input.live === undefined ? null : { environmentId: input.live, name: "Mac B" },
+      harnessLiveComputer: liveComputer(input.notOnItsList !== true),
     }),
   );
   /** The server's own part once, as one process has it; a second call is the next start. */
-  const start = Effect.fnUntraced(function* () {
+  const start = Effect.fnUntraced(function* (justStarted = false) {
     const context = yield* Layer.build(
-      Layer.merge(LiveSteps.layer, HeldAnswers.layer).pipe(Layer.provideMerge(services)),
+      Layer.merge(LiveSteps.layer, HeldAnswers.layer).pipe(
+        Layer.provideMerge(services),
+        Layer.provide(
+          Layer.succeed(LiveSteps.FIRST_SIGN_WITHIN, justStarted ? "90 seconds" : "0 seconds"),
+        ),
+      ),
     );
+    // Without that time a computer that gave no sign counts as off at once.
+    if (!justStarted) yield* TestClock.adjust(0);
     const running = Layer.succeedContext(context);
     const handlers = harnessTestsRpcHandlers(merging.session).pipe(Layer.provide(running));
     const liveHandlers = harnessLiveRpcHandlers(merging.session).pipe(
@@ -194,12 +261,21 @@ export const setup = Effect.fnUntraced(function* (
     const { changes } = yield* LiveSteps.LiveSteps.pipe(Effect.provide(running));
     const held = yield* HeldAnswers.HeldAnswers.pipe(Effect.provide(running));
     return {
+      liveSteps: yield* LiveSteps.LiveSteps.pipe(Effect.provide(running)),
+      settings: yield* ServerSettingsService.pipe(Effect.provide(running)),
+      /** What the owner reads as the ticket's stage while Invoyer has it at 11. */
+      stageShown: withShownStage([{ code: TICKET, stage: 11, stageLabel: "Shipped" }]).pipe(
+        Effect.map(([ticket]) => ticket!.stage),
+        Effect.provide(running),
+      ),
       /** The owner's Merge click on the ticket, in place of an answer about its test. */
       pressMergeAt: (headSha: string) =>
         mergeTicketPullRequest(mintOwnerConfirmation(merging.session)!, {
           code: TICKET,
           threadId: CHAT,
           number: 42,
+          ...SHOWN,
+          in: SHOWN,
           headSha,
         }).pipe(Effect.provide(running)),
       /** Every change of the book, once it is kept. */
@@ -221,17 +297,32 @@ export const setup = Effect.fnUntraced(function* (
     };
   });
   const process = yield* Scope.fork(yield* Effect.scope);
-  const { handlers, client, guest, carrier, changed, heldChanged, pressMergeAt } =
-    yield* start().pipe(Scope.provide(process));
+  const first = yield* start(input.justStarted).pipe(Scope.provide(process));
+  const { handlers, client, guest, carrier, changed, heldChanged, pressMergeAt } = first;
   const answer = (
     requestId: HarnessTestAnswerInput["requestId"],
     label: string,
     text: string | null = null,
-  ) => client[M.answer]({ ticket: TICKET, run: RUN, requestId, label, text });
+    run = RUN,
+  ) => client[M.answer]({ ticket: TICKET, run, requestId, label, text });
   return {
     ...merging,
     allowed,
+    /** The ticket's chat is about to run one of the commands: whether it may. */
+    runs: (command: string) => Effect.suspend(() => gate.take(CHAT, command)),
+    /** Another server knows nothing of what ran. */
+    forgetsCommands: Effect.map(makeAllowedCommands, (next) => void (gate = next)),
+    chat,
     write,
+    testedAnew,
+    /** What the owner does and sees at that later test. */
+    next: {
+      takeBack: client[M.takeBack]({ ticket: TICKET, run: NEXT_RUN }),
+      shown: client[M.get]({ ticket: TICKET, run: NEXT_RUN }),
+      answer: (requestId: HarnessTestAnswerInput["requestId"], label: string) =>
+        answer(requestId, label, null, NEXT_RUN),
+      claim: carrier[L.claim]({ ticket: TICKET, run: NEXT_RUN, computer: LIVE }),
+    },
     saw: Queue.offer(events, undefined),
     steps,
     handlers,
@@ -242,6 +333,11 @@ export const setup = Effect.fnUntraced(function* (
     heldChanged,
     pressMergeAt,
     pressMerge: pressMergeAt(COMMIT),
+    liveSteps: first.liveSteps,
+    stageShown: first.stageShown,
+    /** The owner puts this computer on that one's list, or takes it off. */
+    takesUs: (takes: boolean) =>
+      Effect.orDie(first.settings.updateSettings({ harnessLiveComputer: liveComputer(takes) })),
     start,
     /** The first process ends, and all that it kept to itself. */
     stop: Scope.close(process, Exit.void),

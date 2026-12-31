@@ -18,6 +18,7 @@ const suggested = (seen: string, rest: Partial<SessionCard> = {}): SessionCard =
   ticketCode: "ABC-160",
   createdAt: "2026-12-29T10:00:00.000Z",
   unconfirmedAt: null,
+  startsAt: "row",
   seen,
   proposal: {
     kind: "session",
@@ -37,6 +38,7 @@ function setup(start: { readonly canWrite?: boolean } = {}) {
   const sent: unknown[] = [];
   const answers: ((result: Answer) => void)[] = [];
   let reread = 0;
+  let opened = 0;
   let current: ReturnType<typeof useSuggestion>;
   function Probe(props: { readonly card: SessionCard }) {
     current = useSuggestion(
@@ -48,6 +50,7 @@ function setup(start: { readonly canWrite?: boolean } = {}) {
           return new Promise((resolve) => answers.push(resolve));
         },
         reread: () => (reread += 1),
+        openBrief: () => (opened += 1),
         now: () => new Date(2026, 11, 29, 16, 30),
       },
     );
@@ -59,6 +62,7 @@ function setup(start: { readonly canWrite?: boolean } = {}) {
   return {
     sent,
     rereads: () => reread,
+    opened: () => opened,
     get now() {
       return current;
     },
@@ -94,6 +98,21 @@ it("starts what is on screen, once, and stays off until the list moved on", asyn
   expect(row.rereads()).toBe(1);
   expect(row.now).toMatchObject({ running: null, act: null, error: null });
 });
+
+it.each<Partial<SessionCard>>([{ startsAt: "view" }, { startsAt: undefined }])(
+  "opens the whole brief in place of a start when it asks for that: %j",
+  (where) => {
+    using row = setup();
+    const { startsAt: _, ...card } = suggested("1");
+    row.list({ ...card, ...(where.startsAt && { startsAt: where.startsAt }) });
+    row.tap("accept");
+    expect(row.opened()).toBe(1);
+    expect(row.sent).toEqual([]);
+    // Nothing went out, so its other answers still count.
+    row.tap("dismiss");
+    expect(row.sent).toEqual([answerOf("dismiss", "1")]);
+  },
+);
 
 it("comes back in the morning after Later", () => {
   using row = setup();

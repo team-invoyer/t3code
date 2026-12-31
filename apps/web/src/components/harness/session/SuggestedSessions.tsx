@@ -6,12 +6,13 @@ import {
 } from "@t3tools/client-runtime/harness/waiting-items";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type HarnessChatStep, waitsOnOwner } from "@t3tools/contracts/harnessSessions";
+import { waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
+import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { HarnessCardAction, HarnessOwnerCard } from "@t3tools/contracts/harnessWaiting";
 import { Link } from "@tanstack/react-router";
 import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
-import { useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import {
@@ -24,6 +25,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells, useQuietThreadShellSelector } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -39,6 +41,7 @@ export type OnSuggestion = (
   card: HarnessOwnerCard,
   action: HarnessCardAction,
   on: EnvironmentId,
+  seenBrief?: boolean,
 ) => Promise<void>;
 
 const TEXT_LINK =
@@ -49,11 +52,14 @@ function Answers({
   suggestion: { card, state, environmentId },
   size,
   onAct,
+  onView,
 }: {
   readonly suggestion: Suggestion;
   /** Paper S1 and S2: 26px in a chat, 24px in a list. */
   readonly size: "chat" | "row";
   readonly onAct: OnSuggestion;
+  /** Opens the view with the whole brief; null in it. */
+  readonly onView: (() => void) | null;
 }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
@@ -64,7 +70,7 @@ function Answers({
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
-    void onAct(card, action, environmentId).finally(() => {
+    void onAct(card, action, environmentId, action === "accept" && onView === null).finally(() => {
       inFlight.current = false;
       setBusy(false);
     });
@@ -92,10 +98,12 @@ function Answers({
       ) : null}
       {card.started === undefined ? (
         <HarnessPillButton
+          {...steady(card.seen)}
           tone="quiet"
           className={cn(height, size === "chat" ? "px-3.5" : "px-3")}
           disabled={disabled}
-          onClick={() => act("accept")}
+          // The server says which one the owner has to read first, and an older one says nothing.
+          onClick={onView === null || card.startsAt === "row" ? () => act("accept") : onView}
         >
           {gt({ context: "verb, start a suggested session" })`Start`}
         </HarnessPillButton>
@@ -124,15 +132,20 @@ function Title({
   className,
   place,
   onAct,
+  open,
+  setOpen,
 }: {
   readonly suggestion: Suggestion;
   readonly className: string;
   readonly place: string;
   readonly onAct: OnSuggestion;
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const gt = useGT();
   const why = useWhy(suggestion);
-  const { title, prompt } = suggestion.card.proposal;
+  const { proposal, worksOn } = suggestion.card;
+  const { title, prompt } = proposal;
   return (
     <>
       <button
@@ -150,6 +163,18 @@ function Title({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{place}</DialogDescription>
+            <p className="text-xs wrap-anywhere text-label-primary">
+              {worksOn === undefined ? (
+                gt`No repository on this computer`
+              ) : (
+                <T>
+                  Works in{" "}
+                  <span className="font-mono">
+                    <Var>{worksOn}</Var>
+                  </span>
+                </T>
+              )}
+            </p>
           </DialogHeader>
           <DialogPanel>
             <p className="text-sm wrap-break-word text-label-primary">{why}</p>
@@ -159,6 +184,7 @@ function Title({
             <Answers
               suggestion={suggestion}
               size="chat"
+              onView={null}
               onAct={(...click) => onAct(...click).then(() => setOpen(false))}
             />
           </DialogFooter>
@@ -180,6 +206,7 @@ function SuggestionCard({
 }) {
   const gt = useGT();
   const why = useWhy(suggestion);
+  const [open, setOpen] = useState(false);
   const { card, state, computer } = suggestion;
   const { place: where, project } = card.proposal;
   const code = card.ticketCode;
@@ -205,12 +232,14 @@ function SuggestionCard({
           className="text-sm font-semibold"
           place={place}
           onAct={onAct}
+          open={open}
+          setOpen={setOpen}
         />
         <p className="text-xs wrap-break-word text-label-secondary">
           {state === "ticket" ? why : `${ends(why)} ${place}`}
         </p>
       </div>
-      <Answers suggestion={suggestion} size="chat" onAct={onAct} />
+      <Answers suggestion={suggestion} size="chat" onAct={onAct} onView={() => setOpen(true)} />
     </div>
   );
 }
@@ -227,7 +256,7 @@ const goingOf = (chat: HarnessChatStep | null): Going =>
     ? "started"
     : ["working", "held", "units"].includes(chat.step.kind)
       ? "working"
-      : waitsOnOwner(chat)
+      : waitsForOwner(chat)
         ? "waits"
         : "started";
 
@@ -286,6 +315,7 @@ export function SuggestionRow({
 }) {
   const gt = useGT();
   const why = useWhy(suggestion);
+  const [open, setOpen] = useState(false);
   const { card, computer } = suggestion;
   const { proposal } = card;
   const code = card.ticketCode;
@@ -305,6 +335,8 @@ export function SuggestionRow({
           className="text-harness-nav leading-4.5 font-medium"
           place={place}
           onAct={onAct}
+          open={open}
+          setOpen={setOpen}
         />
         <p className="text-xs wrap-break-word text-label-secondary">{why}</p>
       </div>
@@ -312,7 +344,7 @@ export function SuggestionRow({
       {computer === "" ? null : <ComputerName name={computer} />}
       <p className="w-18 shrink-0 text-right text-xs text-label-secondary max-lg:hidden">{age}</p>
       <div className="ms-auto flex shrink-0 justify-end lg:min-w-52">
-        <Answers suggestion={suggestion} size="row" onAct={onAct} />
+        <Answers suggestion={suggestion} size="row" onAct={onAct} onView={() => setOpen(true)} />
       </div>
     </div>
   );
@@ -374,7 +406,7 @@ function TurnSuggestions({
           <SuggestionCard
             key={suggestion.key}
             suggestion={suggestion}
-            onAct={(card, action, on) => actOnCard(on, card, action)}
+            onAct={(card, action, on, seenBrief) => actOnCard(on, card, action, seenBrief)}
           />
         ) : (
           <StartedLine key={suggestion.key} suggestion={suggestion} chat={suggestion.chat} />

@@ -198,7 +198,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import { unitIdFor } from "../harness/units/delegation.ts";
+import { unitAskedFor } from "../harness/units/delegation.ts";
 import { UnitBoard } from "../harness/units/UnitBoard.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -3739,22 +3739,27 @@ const make = Effect.gen(function* () {
       // A unit in its own worktree holds no folder and never waits.
       const board = yield* Effect.serviceOption(UnitBoard);
       const ticket = ticketCodeOf(parent.thread);
-      const unitId =
-        Option.isSome(board) && ticket !== null
-          ? unitIdFor({
+      // A repeated call is answered with the task it made, so it is no second one of its name.
+      const unit =
+        Option.isSome(board) && ticket !== null && !isRetryOfAcceptedDelegation
+          ? yield* unitAskedFor(board.value, {
+              ticket,
               parentThreadId: scope.thread.threadId,
-              title: title ?? null,
+              title,
               task: taskPrompt(input),
-            })
+              name: promptTitle(input.task) || "Delegated task",
+            }).pipe(Effect.mapError((error) => failure("orchestration_error", error.message)))
           : null;
-      if (Option.isSome(board) && ticket !== null && unitId !== null) {
+      const taskTitle = unit === null ? title : unit.title;
+      if (Option.isSome(board) && ticket !== null && unit !== null) {
         const folder = worktree?.repository?.copy ?? (yield* parentWorkspaceCwd(parent));
         const slot = yield* board.value
           .request({
-            id: unitId,
+            id: unit.id,
             ticket,
             folder: folder ?? parent.thread.projectId,
-            title: title ?? (promptTitle(input.task) || "Delegated task"),
+            title: unit.name,
+            askedAs: unit.askedAs,
             coordinatorThreadId: scope.thread.threadId,
             brief: input.task,
             branch: worktree?.branch ?? parent.thread.branch,
@@ -3766,7 +3771,7 @@ const make = Effect.gen(function* () {
         if (slot === "running") {
           return yield* failure(
             "invalid_request",
-            `"${title ?? "This unit"}" of ${ticket} is already working; it was not started again. Wait for it to end.`,
+            `"${unit.name}" of ${ticket} is already working; it was not started again. Wait for it to end.`,
           );
         }
         if (slot === "queued") {
@@ -3793,7 +3798,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
-              ...(title === undefined ? {} : { title }),
+              ...(taskTitle === undefined ? {} : { title: taskTitle }),
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
@@ -3815,10 +3820,10 @@ const make = Effect.gen(function* () {
               ),
               // A unit that never started frees its folder for the next one.
               Effect.tapError((error) =>
-                unitId === null || Option.isNone(board)
+                unit === null || Option.isNone(board)
                   ? Effect.void
                   : board.value
-                      .ended({ id: unitId, end: "failed", report: error.message })
+                      .ended({ id: unit.id, end: "failed", report: error.message })
                       .pipe(Effect.ignore),
               ),
             );

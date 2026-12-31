@@ -47,6 +47,20 @@ function setup(over: Partial<ChildThreadApproval["approval"]> = {}, title = "Com
   return thread;
 }
 
+it("calls it no fault when another window decided first", async () => {
+  const thread = setup();
+  const over = new Error("This request has already been answered.");
+  state.respond.mockReset().mockResolvedValueOnce(AsyncResult.failure(Cause.fail(over)));
+  await using screen = await render(
+    <ChildThreadApprovals threadRef={thread} onOpenThread={() => {}} />,
+  );
+  const allow = screen.getByRole("button", { name: "Allow once" });
+  await allow.click();
+  expect(state.respond).toHaveBeenCalledOnce();
+  await expect.element(allow).toBeEnabled();
+  expect(screen.getByText(over.message).query()).toBeNull();
+});
+
 it("shows a failed decision and clears the error when the user retries", async () => {
   const thread = setup();
   await using screen = await render(

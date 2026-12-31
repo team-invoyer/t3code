@@ -202,6 +202,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   canOperateThread: boolean;
   isPreparingWorktree: boolean;
   pendingAction: {
+    id: string;
     questionIndex: number;
     isLastQuestion: boolean;
     canAdvance: boolean;

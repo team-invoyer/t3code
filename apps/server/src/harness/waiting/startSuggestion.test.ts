@@ -7,6 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -16,7 +17,9 @@ import { SubSessions } from "../ccd/startSession.ts";
 import { ChromeMirror } from "../chrome/ChromeMirror.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import * as HarnessCards from "../mcp/HarnessCards.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
@@ -55,6 +58,8 @@ const setup = Effect.fn("setupSuggestions")(function* () {
     ticketChat: "thread-1" as string | null,
     archived: [] as ReadonlyArray<string>,
     gone: [] as ReadonlyArray<string>,
+    /** The repositories each chat has a copy of. */
+    copies: { "thread-1": ["api"] } as Readonly<Record<string, ReadonlyArray<string>>>,
   };
   const created: Array<unknown> = [];
   const opened: Array<unknown> = [];
@@ -88,6 +93,7 @@ const setup = Effect.fn("setupSuggestions")(function* () {
             ? null
             : {
                 id,
+                projectId: "project-1",
                 archivedAt: world.archived.includes(id) ? "2026-12-29T10:00:00.000Z" : null,
                 deletedAt: null,
               },
@@ -100,6 +106,13 @@ const setup = Effect.fn("setupSuggestions")(function* () {
           return "thread-child";
         }),
     } as never),
+    Layer.succeed(ProjectService, {
+      getById: () => Effect.succeedSome({ workspaceRoot: "/code/shop" }),
+    } as never),
+    Layer.succeed(TicketCopies, {
+      names: (threadId: string) => Effect.sync(() => world.copies[threadId] ?? []),
+    } as never),
+    Path.layer,
     Layer.succeed(HarnessGate, {} as never),
     Layer.succeed(NextSteps, {
       ticketChat: () => Effect.sync(() => world.ticketChat),
@@ -120,7 +133,9 @@ const setup = Effect.fn("setupSuggestions")(function* () {
     const owner = yield* handlers(OWNER);
     const list = (withSuggestions = true) =>
       owner[HARNESS_WAITING_WS_METHODS.cards](withSuggestions ? { withSuggestions } : {});
-    const act = owner[HARNESS_WAITING_WS_METHODS.actOnCard];
+    /** From the view with the whole brief, unless `seenBrief` says otherwise. */
+    const act = (click: Parameters<(typeof owner)["harnessWaiting.actOnCard"]>[0]) =>
+      owner[HARNESS_WAITING_WS_METHODS.actOnCard]({ seenBrief: true, ...click });
     const only = Effect.map(list(), (all) => {
       assert.lengthOf(all, 1);
       return all[0]!;
@@ -194,6 +209,52 @@ describe("Suggested sessions", () => {
       }
       assert.deepStrictEqual(created, []);
       assert.isUndefined((yield* only).started);
+    }),
+  );
+
+  it.effect("one that opens new ground starts only where its whole brief is shown", () =>
+    Effect.gen(function* () {
+      const { suggest, only, act, created, delegated, world } = yield* setup();
+      const place = Effect.map(only, ({ startsAt, worksOn }) => ({ startsAt, worksOn }));
+      const inRow = Effect.flatMap(only, ({ id, seen }) =>
+        act({ id, seen, action: "accept", seenBrief: false }),
+      );
+      const { id } = yield* Effect.andThen(suggest(PART), only);
+      assert.deepStrictEqual(yield* place, { startsAt: "row", worksOn: "api" });
+      // The ticket took a second repository in, or went on in a chat that has another one.
+      for (const copies of [["api", "shop"], ["shop"], []]) {
+        world.copies = { "thread-1": copies };
+        assert.deepStrictEqual(yield* place, { startsAt: "view", worksOn: "api" });
+        const refused = yield* Effect.flip(inRow);
+        assert.strictEqual(refused.reason, "stale");
+        assert.include(refused.detail, "Open it first");
+      }
+      world.copies = { "thread-1": ["shop"], "thread-9": ["api"] };
+      world.ticketChat = "thread-9";
+      assert.strictEqual((yield* place).startsAt, "row");
+      yield* act({ id, seen: (yield* only).seen, action: "dismiss" });
+
+      // A new ticket sends its text to Invoyer.
+      yield* suggest({ ...NEW_TICKET, title: "Another title" });
+      assert.deepStrictEqual(yield* place, { startsAt: "view", worksOn: "shop" });
+      assert.strictEqual((yield* Effect.flip(inRow)).reason, "stale");
+      assert.deepStrictEqual([created, delegated], [[], []]);
+    }),
+  );
+
+  it.effect("one in the only repository of its project starts in its row", () =>
+    Effect.gen(function* () {
+      const { suggest, only, act, delegated, world } = yield* setup();
+      yield* suggest({ ...PART, repository: null });
+      const { id, seen, startsAt, worksOn } = yield* only;
+      assert.deepStrictEqual({ startsAt, worksOn }, { startsAt: "row", worksOn: "shop" });
+      // Where it would work can't be said, so it is read first.
+      world.gone = ["thread-1"];
+      assert.strictEqual((yield* only).startsAt, "view");
+      world.gone = [];
+      yield* act({ id, seen, action: "accept", seenBrief: false });
+      assert.lengthOf(delegated, 1);
+      assert.isUndefined((yield* only).startsAt);
     }),
   );
 
@@ -320,7 +381,9 @@ describe("Suggested sessions", () => {
       const before = yield* only;
       world.folder = null;
       assert.include((yield* Effect.flip(click())).detail, "Shop has no folder");
+      assert.isUndefined((yield* only).worksOn);
       assert.deepStrictEqual(created, []);
+      world.folder = "/code/shop";
       assert.deepStrictEqual(yield* only, before);
     }),
   );

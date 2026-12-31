@@ -9,11 +9,13 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import {
   column,
   firstLine,
+  ownReport,
   parkedQuestions,
   parksNothing,
   type Column,
   type UnitEnd,
 } from "./board.ts";
+import type { HarnessParkedAnswer } from "@t3tools/contracts/harnessUnits";
 import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngine.ts";
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
 
@@ -55,6 +57,8 @@ const UnitSchema = Schema.Struct({
   worktree: Schema.optionalKey(Schema.Boolean),
   /** The repository its folder is a copy of, in a project with several. */
   repository: Schema.optionalKey(Schema.String),
+  /** The id its asked name has, where the name got a number. */
+  askedAs: Schema.optional(Schema.String),
   /** Questions the owner already answered; a later report repeating one does not ask again. */
   answered: Schema.optionalKey(Schema.Array(Schema.String)),
   /** When it was asked for and last ended (epoch ms); absent on units recorded before. */
@@ -76,6 +80,7 @@ export interface UnitRequest extends QueuedUnit {
   readonly branch: string | null;
   readonly worktree?: boolean;
   readonly repository?: string;
+  readonly askedAs?: string | undefined;
 }
 
 export interface BoardUnit {
@@ -123,13 +128,18 @@ export class UnitBoard extends Context.Service<
     /** `archive_session` archived the unit's thread: a unit still working ends. */
     readonly threadArchived: (threadId: string) => Effect.Effect<void, HarnessStateError>;
     readonly markMerged: (id: string) => Effect.Effect<void, HarnessStateError>;
-    /** The owner answered the ticket's batch; its questions leave the open list. */
-    readonly answerParked: (ticket: string) => Effect.Effect<void, HarnessStateError>;
+    /** The owner answered these of the ticket's questions: they leave the open list, no other does. */
+    readonly answerParked: (
+      ticket: string,
+      answers: ReadonlyArray<ParkedAnswer>,
+    ) => Effect.Effect<void, HarnessStateError>;
     readonly board: () => Effect.Effect<ReadonlyArray<TicketBoard>, HarnessStateError>;
     /** Every unit as stored, folder and thread included. */
     readonly records: () => Effect.Effect<ReadonlyArray<UnitRecord>, HarnessStateError>;
   }
 >()("t3/harness/units/UnitBoard") {}
+
+type ParkedAnswer = Pick<HarnessParkedAnswer, "unit" | "question">;
 
 const busy = (unit: Unit) => unit.state !== "ended";
 /** Units recorded before they had times are past as soon as another one stands behind them. */
@@ -242,11 +252,10 @@ const make = Effect.gen(function* () {
   const ended: UnitBoard["Service"]["ended"] = (input) =>
     finish(
       (units) =>
-        units.find((unit) => unit.id === input.id && unit.state !== "ended") ??
-        // A follow-up turn's task (send_message) ends under its own title or brief.
-        (input.threadId == null
-          ? undefined
-          : units.find((unit) => unit.threadId === input.threadId && unit.state === "working")),
+        // A follow-up turn's task (send_message) ends under its own title or brief, and in a chat
+        // that is known: whatever it is called, it is no other unit's.
+        units.find((unit) => input.threadId != null && unit.threadId === input.threadId) ??
+        units.find((unit) => unit.id === input.id && unit.state !== "ended"),
       (entry) => {
         const parked = parkedQuestions(input.report).filter(
           (question) => !(entry.answered ?? []).includes(question),
@@ -343,25 +352,27 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    answerParked: Effect.fn("UnitBoard.answerParked")(function* (ticket) {
+    answerParked: Effect.fn("UnitBoard.answerParked")(function* (ticket, answers) {
       const code = ticket.trim().toUpperCase();
-      yield* store.update((state) =>
-        Effect.succeed([
-          undefined,
-          {
-            units: state.units.map((unit) =>
-              unit.ticket === code
-                ? {
-                    ...unit,
-                    answered: [...new Set([...(unit.answered ?? []), ...unit.parked])],
-                    parked: [],
-                    parkedSent: false,
-                  }
-                : unit,
-            ),
-          },
-        ] as const),
-      );
+      const left = yield* store.update((state) => {
+        const units = state.units.map((unit) => {
+          if (unit.ticket !== code) return unit;
+          const answered = unit.parked.filter((parked) =>
+            answers.some(({ unit: id, question }) => id === unit.id && question === parked),
+          );
+          if (answered.length === 0) return unit;
+          const parked = unit.parked.filter((question) => !answered.includes(question));
+          return {
+            ...unit,
+            answered: [...new Set([...(unit.answered ?? []), ...answered])],
+            parked,
+            parkedSent: unit.parkedSent && parked.length > 0,
+          };
+        });
+        const open = units.some((unit) => unit.ticket === code && unit.parked.length > 0);
+        return Effect.succeed([open, { units }] as const);
+      });
+      if (left) return;
       yield* engine
         .withdrawOwnerNotice(`${PARKED_TOPIC}${code}`)
         .pipe(
@@ -391,7 +402,7 @@ const make = Effect.gen(function* () {
             parked: unit.parked,
             threadId: unit.threadId ?? null,
             end: unit.end,
-            report: firstLine(unit.report),
+            report: firstLine(ownReport(unit.report)),
             past: isPast(unit, mine),
             ...column({
               working: unit.state === "working",

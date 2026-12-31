@@ -74,6 +74,8 @@ export const HarnessLiveReport = Schema.Union([
     state: Schema.Literal("stopped"),
     command: Schema.String,
     note: Schema.NullOr(Schema.String),
+    /** The allowed commands that ran before it, in their order. Absent: an older app. */
+    ran: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     state: Schema.Literal("done"),

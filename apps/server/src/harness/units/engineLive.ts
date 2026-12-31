@@ -597,6 +597,18 @@ export const make = Effect.gen(function* () {
       Effect.provideService(Path.Path, path),
     ),
 
+    mainRepositories: Effect.fn("HarnessEngine.mainRepositories")(
+      function* (threadId) {
+        const shell = yield* threads.getThreadShell(ThreadId.make(threadId));
+        if (shell === null || shell.worktreePath !== null) return [];
+        return yield* Effect.forEach(yield* repositories.list(shell.projectId), ({ folder }) => {
+          const git = path.join(folder, ".git");
+          return fileSystem.realPath(git).pipe(Effect.orElseSucceed(() => git));
+        });
+      },
+      Effect.mapError(failWith("mainRepositories")),
+    ),
+
     projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
       return yield* folders.folderFor(id).pipe(Effect.mapError(failWith("projectFolder")));
     }),

@@ -33,6 +33,7 @@ import {
 const HOME = EnvironmentId.make("mac-b");
 const OTHER = EnvironmentId.make("mac-a");
 const THIRD = EnvironmentId.make("mac-c");
+const FOURTH = EnvironmentId.make("mac-d");
 const AT = { ticket: "ABC-160", run: "0a1b2c3d" };
 const JOB: HarnessLiveJob = {
   ...AT,
@@ -314,6 +315,7 @@ describe("the mounted courier", () => {
         environmentId,
         name: environmentId,
         connected,
+        isOwn: true,
       });
       const courier = createLiveCourierAtom(
         Atom.runtime(
@@ -323,9 +325,15 @@ describe("the mounted courier", () => {
           ),
         ),
         {
-          selfAtom: Atom.make(HOME),
+          liveAtom: Atom.make({
+            environmentId: HOME,
+            name: "Mac B",
+            takesFrom: [OTHER, THIRD].map((environmentId) => ({ environmentId, name: "Mac" })),
+          }),
           computersAtom: Atom.make([
             computer(HOME, true),
+            // The owner has not put this one on the list.
+            computer(FOURTH, true),
             computer(OTHER, true),
             computer(THIRD, false),
           ]),

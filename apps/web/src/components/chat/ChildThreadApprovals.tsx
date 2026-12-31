@@ -12,6 +12,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { isRequestOver } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useRef, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
@@ -96,11 +97,13 @@ function ChildApproval({
             answered.current = false;
             if (!isAtomCommandInterrupted(result)) {
               const failure = squashAtomCommandFailure(result);
-              setError(
-                failure instanceof Error
-                  ? failure.message
-                  : gt`Failed to submit approval decision.`,
-              );
+              if (!isRequestOver(failure)) {
+                setError(
+                  failure instanceof Error
+                    ? failure.message
+                    : gt`Failed to submit approval decision.`,
+                );
+              }
             }
             setResponding(false);
             return result;

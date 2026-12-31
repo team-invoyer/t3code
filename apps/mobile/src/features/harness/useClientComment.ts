@@ -9,6 +9,7 @@ import type { TicketWriteResult } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, useMessages } from "gt-react-native";
 import { use } from "react";
 
@@ -20,10 +21,23 @@ interface Draft {
 }
 const EMPTY: Draft = { text: "", posting: false, note: null };
 
-/** By ticket code: a comment goes to one ticket's client, whatever is on screen by then. */
-const draftAtom = Atom.family((code: string) =>
-  Atom.make(EMPTY).pipe(Atom.keepAlive, Atom.withLabel(`mobile:harness:comment-draft:${code}`)),
+/** By computer and ticket: a text goes only where it was written for, whatever is on screen by then. */
+const draftsAtom = Atom.make<ReadonlyMap<string, Draft>>(new Map()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:harness:comment-drafts"),
 );
+const keyOf = (environmentId: EnvironmentId, code: string) => `${environmentId} ${code}`;
+
+/** Forgets what was written for a computer that is removed. */
+export function clearClientComments(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+): void {
+  const others = [...registry.get(draftsAtom)].filter(
+    ([key]) => !key.startsWith(keyOf(environmentId, "")),
+  );
+  registry.set(draftsAtom, new Map(others));
+}
 
 /** A comment the client can read. One that may have been posted is never offered a second time. */
 export function useClientComment(
@@ -46,18 +60,21 @@ export function useClientComment(
   const m = useMessages();
   const registry = use(RegistryContext);
   const { environmentId, code } = ticket;
-  const atom = draftAtom(code);
-  const draft = useAtomValue(atom);
+  const key = keyOf(environmentId, code);
+  const draft = useAtomValue(draftsAtom, (drafts) => drafts.get(key) ?? EMPTY);
+  const read = () => registry.get(draftsAtom).get(key) ?? EMPTY;
+  const write = (next: Draft) =>
+    registry.set(draftsAtom, new Map(registry.get(draftsAtom)).set(key, next));
 
   const post = () => {
-    const now = registry.get(atom);
+    const now = read();
     const text = now.text.trim();
     if (now.posting || text === "" || !from.canPost) return;
-    registry.set(atom, { ...EMPTY, text: now.text, posting: true });
+    write({ ...EMPTY, text: now.text, posting: true });
     const settle = (result: AtomCommandResult<TicketWriteResult, unknown>) => {
       if (result._tag === "Failure" && !isAtomCommandOutcomeUnknown(result)) {
         const reason = atomCommandFailureMessage(result, m);
-        registry.set(atom, {
+        write({
           text: now.text,
           posting: false,
           note: m(msg`Not posted: ${{ reason }}`),
@@ -66,13 +83,13 @@ export function useClientComment(
       }
       from.reread();
       if (result._tag === "Success" && result.value.outcome === "confirmed") {
-        registry.set(atom, EMPTY);
+        write(EMPTY);
         from.onPosted();
         return;
       }
       const reason =
         result._tag === "Success" ? result.value.message : m(msg("No usable answer came back."));
-      registry.set(atom, {
+      write({
         ...EMPTY,
         note: m(msg`Not confirmed: ${{ reason }} Check Invoyer before posting again.`),
       });
@@ -85,7 +102,7 @@ export function useClientComment(
   return {
     text: draft.text,
     setText: (text: string) => {
-      if (!registry.get(atom).posting) registry.set(atom, { ...EMPTY, text });
+      if (!read().posting) write({ ...EMPTY, text });
     },
     posting: draft.posting,
     note: draft.note,

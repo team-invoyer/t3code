@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { requiredScopeForRpcMethod } from "../../auth/RpcAuthorization.ts";
+import { HarnessStateError } from "../units/jsonState.ts";
 import { OwnerNotices, layer as ownerNoticesLayer } from "../waiting/OwnerNotices.ts";
 import { loadPushConfig } from "./config.ts";
 import { HarnessPush, PUSH_OFF_TOPIC, type PushConfig, layer as pushLayer } from "./HarnessPush.ts";
@@ -106,11 +107,23 @@ const setup = (
   config: { current: PushConfig },
   answers: Answers = {},
   files = new Map<string, string>(),
+  /** The sessions that ended, and when the others were last connected. */
+  sessions: { ended?: ReadonlyArray<string>; seen?: number; unread?: boolean } = {},
 ) => {
   const fake = fakeTransport(answers);
   const layer = pushLayer({
     config: Effect.sync(() => config.current),
     environmentId: Effect.succeed("env-1"),
+    session: (id) =>
+      Effect.suspend(() =>
+        sessions.unread === true
+          ? Effect.fail(
+              new HarnessStateError({ file: "auth_sessions", operation: "read", detail: "locked" }),
+            )
+          : Effect.succeed(
+              sessions.ended?.includes(id) === true ? null : { lastSeen: sessions.seen ?? null },
+            ),
+      ),
   }).pipe(
     Layer.provide(Layer.succeed(PushTransport, fake.transport)),
     Layer.provideMerge(ownerNoticesLayer),
@@ -118,6 +131,13 @@ const setup = (
   );
   return { ...fake, layer };
 };
+
+/** Each phone has a session of its own. */
+const register = (
+  push: HarnessPush["Service"],
+  device: HarnessPushDevice,
+  session = device.token,
+) => push.register(device, session);
 
 const NOT_REACHED = { again: ["a1b2c3"], reached: false };
 
@@ -141,8 +161,8 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns, fcm: null } });
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      assert.isTrue(yield* push.register(iphone));
-      yield* push.register(devPhone);
+      assert.isTrue(yield* register(push, iphone));
+      yield* register(push, devPhone);
       assert.deepStrictEqual(yield* push.send(alert), { again: [], reached: true });
 
       assert.deepStrictEqual(
@@ -183,7 +203,7 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns: null, fcm } });
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(pixel);
+      yield* register(push, pixel);
       yield* Effect.all([push.send(alert), push.send(alert)], { concurrency: "unbounded" });
 
       assert.deepStrictEqual(
@@ -220,8 +240,8 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns, fcm } });
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(pixel);
+      yield* register(push, iphone);
+      yield* register(push, pixel);
       const bodies = Effect.fnUntraced(function* (over: Partial<PushAlert>) {
         sent.length = 0;
         yield* push.send({ ...alert, ...over });
@@ -244,9 +264,9 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns, fcm } }, { apns: 410, fcm: 404 });
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(pixel);
-      yield* push.register(iphone);
+      yield* register(push, iphone);
+      yield* register(push, pixel);
+      yield* register(push, iphone);
       assert.deepStrictEqual(yield* push.send(alert), { again: [], reached: false });
       const deliveries = sent.filter((request) => !request.url.includes("oauth2"));
       assert.deepStrictEqual(deliveries.map((request) => request.url).toSorted(), [
@@ -267,8 +287,8 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns, fcm: null } }, answers);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(devPhone);
+      yield* register(push, iphone);
+      yield* register(push, devPhone);
       assert.deepStrictEqual(yield* push.send(alert), { again: ["d4e5f6"], reached: true });
       assert.deepStrictEqual(sent.map(tokenOf), ["a1b2c3", "d4e5f6"]);
 
@@ -300,7 +320,7 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup({ current: { apns, fcm: null } }, answers);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
+      yield* register(push, iphone);
       assert.deepStrictEqual(yield* push.send(alert), NOT_REACHED);
       // Only an outdated token says nothing about the key.
       assert.strictEqual((yield* offNotice) === undefined, reason === "ExpiredProviderToken");
@@ -317,8 +337,8 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup(config, {}, files);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(devPhone);
+      yield* register(push, iphone);
+      yield* register(push, devPhone);
       const [state] = files.keys();
       const devices = files.get(state!)!;
       files.set(state!, "{ half a file");
@@ -340,7 +360,7 @@ describe("HarnessPush", () => {
     const { layer } = setup({ current: { apns, fcm: null } }, { apns: [400, "BadDeviceToken"] });
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
+      yield* register(push, iphone);
       assert.isTrue(yield* push.ready);
       assert.deepStrictEqual(yield* push.send(alert), { again: [], reached: false });
       assert.isFalse(yield* push.ready);
@@ -376,7 +396,7 @@ describe("HarnessPush", () => {
     const { layer } = setup(config, answers);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
+      yield* register(push, iphone);
       assert.deepStrictEqual(yield* push.send(alert), NOT_REACHED);
       const notice = yield* offNotice;
       assert.strictEqual(notice?.title, "Phone alerts are off");
@@ -386,7 +406,7 @@ describe("HarnessPush", () => {
       // Told once: the next try, and a phone that registers again, leave it as it is.
       yield* TestClock.adjust("1 minute");
       assert.deepStrictEqual(yield* push.send(alert, ["a1b2c3"]), NOT_REACHED);
-      yield* push.register(iphone);
+      yield* register(push, iphone);
       assert.deepStrictEqual(yield* offNotice, notice);
 
       config.current = { apns: { ...apns, keyId: "KEY7654321" }, fcm: null };
@@ -401,8 +421,8 @@ describe("HarnessPush", () => {
     const { layer } = setup({ current: { apns, fcm: null } }, answers);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(devPhone);
+      yield* register(push, iphone);
+      yield* register(push, devPhone);
       assert.deepStrictEqual(yield* push.send(alert), { again: ["a1b2c3"], reached: true });
       assert.include((yield* offNotice)?.body, "the other environment");
       // Without a phone there is nothing left to tell.
@@ -419,7 +439,7 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup(config);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
+      yield* register(push, iphone);
       assert.deepStrictEqual(yield* push.send(alert), NOT_REACHED);
       assert.deepStrictEqual(sent, []);
       assert.include((yield* offNotice)?.body, "Check the key id, the team id and the file");
@@ -436,8 +456,8 @@ describe("HarnessPush", () => {
     const { sent, layer } = setup(config, answers);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      yield* push.register(iphone);
-      yield* push.register(devPhone);
+      yield* register(push, iphone);
+      yield* register(push, devPhone);
       const both = [push.send(alert), push.send({ ...alert, threadId: "thread-2" })];
       yield* Effect.all(both, { concurrency: "unbounded" });
       // Apple refuses a provider token that changes more often than every 20 minutes.
@@ -459,7 +479,7 @@ describe("HarnessPush", () => {
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
       assert.isFalse(yield* push.ready);
-      assert.isFalse(yield* push.register(iphone));
+      assert.isFalse(yield* register(push, iphone));
       assert.isFalse(yield* push.ready);
       assert.deepStrictEqual(yield* push.send(alert), { again: [], reached: false });
       assert.deepStrictEqual(sent, []);
@@ -495,9 +515,9 @@ describe("HarnessPush", () => {
     return Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const push = yield* HarnessPush;
-        yield* push.register(iphone);
+        yield* register(push, iphone);
         yield* dismiss;
-        yield* push.register(iphone);
+        yield* register(push, iphone);
         assert.isFalse(yield* push.ready);
         assert.isUndefined(yield* offNotice);
       }).pipe(Effect.provide(start()));
@@ -505,17 +525,17 @@ describe("HarnessPush", () => {
       // The app opens again after the server was restarted.
       yield* Effect.gen(function* () {
         const push = yield* HarnessPush;
-        yield* push.register(iphone);
+        yield* register(push, iphone);
         assert.isUndefined(yield* offNotice);
 
-        yield* push.register(pixel);
+        yield* register(push, pixel);
         assert.include((yield* offNotice)?.body, "your iPhone and your Android phone");
         yield* dismiss;
 
         config.current = { apns, fcm };
-        yield* push.register(iphone);
+        yield* register(push, iphone);
         config.current = { apns: null, fcm };
-        yield* push.register(iphone);
+        yield* register(push, iphone);
         assert.include((yield* offNotice)?.body, "your iPhone yet");
       }).pipe(Effect.provide(start()));
     });
@@ -584,7 +604,7 @@ describe("HarnessPush", () => {
     const { layer } = setup(config);
     return Effect.gen(function* () {
       const push = yield* HarnessPush;
-      assert.isFalse(yield* push.register(iphone));
+      assert.isFalse(yield* register(push, iphone));
       const notice = yield* offNotice;
       assert.strictEqual(notice?.title, "Phone alerts are off");
       assert.strictEqual(
@@ -594,6 +614,79 @@ describe("HarnessPush", () => {
       config.current = { apns, fcm: null };
       assert.isTrue(yield* push.ready);
       assert.isUndefined(yield* offNotice);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a phone's registration ends with the session that made it", () => {
+    const files = new Map<string, string>();
+    const sessions = { ended: [] as ReadonlyArray<string>, unread: false };
+    const { sent, layer } = setup({ current: { apns, fcm } }, {}, files, sessions);
+    const reached = Effect.fnUntraced(function* (push: HarnessPush["Service"]) {
+      const before = sent.length;
+      yield* push.send(alert);
+      return sent.slice(before).map(tokenOf);
+    });
+    return Effect.gen(function* () {
+      const push = yield* HarnessPush;
+      yield* register(push, iphone, "session-1");
+      yield* register(push, devPhone, "session-2");
+      assert.deepStrictEqual(yield* reached(push), ["a1b2c3", "d4e5f6"]);
+      // The host can't tell right now: nothing goes out, and nothing is forgotten.
+      sessions.unread = true;
+      assert.deepStrictEqual(yield* reached(push), []);
+      assert.deepStrictEqual(yield* push.send(alert), { again: null, reached: false });
+      sessions.unread = false;
+      sessions.ended = ["session-1"];
+      assert.deepStrictEqual(yield* reached(push), ["d4e5f6"]);
+      assert.notInclude([...files.values()].join(), "a1b2c3");
+      // Paired again, the same phone is there once more, and only once.
+      yield* register(push, iphone, "session-3");
+      yield* register(push, iphone, "session-4");
+      assert.deepStrictEqual(yield* reached(push), ["d4e5f6", "a1b2c3"]);
+      // A new token of the same phone takes the place of the old one.
+      yield* register(push, { ...iphone, token: "f0f0f0" }, "session-4");
+      assert.deepStrictEqual(yield* reached(push), ["d4e5f6", "f0f0f0"]);
+      sessions.ended = ["session-2", "session-4"];
+      assert.isFalse(yield* push.ready);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a phone that gives no sign for 30 days gets no more alerts", () => {
+    const sessions: { seen?: number } = {};
+    const { sent, layer } = setup({ current: { apns, fcm } }, {}, new Map(), sessions);
+    return Effect.gen(function* () {
+      const push = yield* HarnessPush;
+      yield* register(push, iphone);
+      yield* TestClock.adjust("29 days");
+      yield* push.send(alert);
+      assert.lengthOf(sent, 1);
+      // Connecting is a sign, and so is registering again.
+      sessions.seen = 29 * 86_400_000;
+      yield* TestClock.adjust("29 days");
+      yield* push.send(alert);
+      assert.lengthOf(sent, 2);
+      yield* register(push, iphone);
+      yield* TestClock.adjust("29 days");
+      yield* push.send(alert);
+      assert.lengthOf(sent, 3);
+      yield* TestClock.adjust("2 days");
+      assert.isFalse(yield* push.ready);
+      yield* push.send(alert);
+      assert.lengthOf(sent, 3);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a phone from before sessions were kept registers again before it gets alerts", () => {
+    const old = { devices: [{ device: iphone, registeredAt: "1970-01-01T00:00:00.000Z" }] };
+    const files = new Map([["/state/harness-push-devices.json", JSON.stringify(old)]]);
+    const { sent, layer } = setup({ current: { apns, fcm } }, {}, files);
+    return Effect.gen(function* () {
+      const push = yield* HarnessPush;
+      yield* push.send(alert);
+      assert.deepStrictEqual(sent, []);
+      yield* register(push, iphone);
+      yield* push.send(alert);
+      assert.lengthOf(sent, 1);
     }).pipe(Effect.provide(layer));
   });
 

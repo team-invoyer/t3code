@@ -19,6 +19,15 @@ export const CCD_MCP_HTTP_PATH = "/mcp/ccd";
  */
 export const CCD_WRAP_UP_MESSAGE_ID_PREFIX = "message:wrap-up:";
 
+/**
+ * What the buttons of a stopped live step and of a test that is not live yet send as such a click,
+ * word for word: the chat asks its question about going live. Neither is a yes. The server takes
+ * them while the chat is at something else, one at a time.
+ */
+export const ASK_WITH_THE_COMMAND =
+  "The live step stopped at a command I had not allowed. Ask me your question about going live again, with that command in it.";
+export const ASK_TO_GO_LIVE = "I want it live now. Ask me your question about going live.";
+
 /** The full tool names as Claude reports them in a thread's tool calls. */
 export const CCD_TOOL_NAMES = {
   updatePlan: "mcp__ccd_turn__update_plan",

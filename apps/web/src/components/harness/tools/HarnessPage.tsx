@@ -11,8 +11,6 @@ import { HarnessTopBar } from "../shell/HarnessTopBar";
 export function HarnessPage(props: {
   readonly title: ReactNode;
   readonly action?: ReactNode;
-  /** Screens with a right rail, below the page in a narrow window, without card padding. */
-  readonly bare?: boolean;
   /** The screen looks at every computer by itself, so there is none to pick. */
   readonly everyComputer?: boolean;
   readonly children: ReactNode;
@@ -25,9 +23,7 @@ export function HarnessPage(props: {
           action={props.action}
           oneComputer={props.everyComputer !== true}
         />
-        <HarnessContentCard className={cn("gap-4", props.bare && "gap-0 p-0 xl:flex-row")}>
-          {props.children}
-        </HarnessContentCard>
+        <HarnessContentCard className="gap-4">{props.children}</HarnessContentCard>
       </div>
     </SidebarInset>
   );

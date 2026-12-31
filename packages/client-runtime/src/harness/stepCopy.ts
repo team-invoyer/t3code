@@ -1,4 +1,11 @@
-import type { HarnessNextStep, HarnessSignoff } from "@t3tools/contracts/harnessSessions";
+import { ASK_TO_GO_LIVE, ASK_WITH_THE_COMMAND } from "@t3tools/contracts/harnessCcd";
+import {
+  type HarnessChatStep,
+  type HarnessNextStep,
+  type HarnessSignoff,
+  isOwnersStep,
+  waitsOnOwner,
+} from "@t3tools/contracts/harnessSessions";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import type { StepsAnswer } from "./nextSteps.ts";
@@ -125,8 +132,25 @@ export function subSessionToOpen(
   return { threadId: step.from.threadId, label: resolve(msg`Open the sub-session`) };
 }
 
+// The server knows a press by these words.
+export { ASK_TO_GO_LIVE, ASK_WITH_THE_COMMAND };
+
+/** What the owner writes about a test that asks nothing any more, as its chat reads it. */
+export const notRightMessage = (remark: string) => `Not right: ${remark.trim()}`;
+
 /** Written by the coordinator into the ticket when only the owner's answers are missing. */
 const PARKED = /\bparked questions?\b/iu;
+
+/** Whether a step is the owner's. A live step that stopped is, whatever its chat does meanwhile. */
+export const isForOwner = (step: HarnessNextStep): boolean =>
+  step.liveStopped !== undefined || isOwnersStep(step);
+/** Whether a chat stands on the owner's list; one put aside does not, but for such a stop. */
+export const waitsForOwner = (chat: HarnessChatStep): boolean =>
+  chat.step.liveStopped !== undefined || waitsOnOwner(chat);
+
+/** Its live step stopped, and the chat asks about that already: its card has the answers. */
+export const asksAboutStop = (step: HarnessNextStep): boolean =>
+  step.liveStopped !== undefined && step.kind === "request" && step.signoff === "go-live";
 
 /**
  * What one click has the chat do about a step that asks nothing itself. `asks` goes to the agent and
@@ -136,11 +160,17 @@ export function stepRequest(
   step: HarnessNextStep,
   resolve: M,
 ): { readonly label: string; readonly asks: string } | null {
-  if (step.kind === "none" && step.parked === true) {
+  if (step.liveStopped !== undefined) {
+    if (asksAboutStop(step)) return null;
     return {
-      label: resolve(msg`Put it live`),
-      asks: "I want it live now. Ask me your question about going live.",
+      label: resolve(
+        msg({ context: "verb, the chat asks about a command once more" })`Ask me again`,
+      ),
+      asks: ASK_WITH_THE_COMMAND,
     };
+  }
+  if (step.kind === "none" && (step.parked === true || step.commandsWait === true)) {
+    return { label: resolve(msg`Put it live`), asks: ASK_TO_GO_LIVE };
   }
   if (step.kind === "unblock" && PARKED.test(step.reason ?? "")) {
     return {
@@ -164,11 +194,21 @@ export function stepRequest(
     : null;
 }
 
-/** The live version is broken: red wherever it stands, and nothing to put off. */
-export const isLiveBroken = (step: HarnessNextStep): boolean =>
-  step.liveBroken !== undefined ||
-  // An older server says it only of this kind.
-  (step.kind === "stage" && step.test === "liveBad");
+/**
+ * How far in front a step stands: a live step that stopped halfway, then a live version that is
+ * broken, then all others.
+ */
+export const liveRank = (step: HarnessNextStep): 0 | 1 | 2 =>
+  step.liveStopped !== undefined
+    ? 0
+    : step.liveBroken !== undefined ||
+        // An older server says it only of this kind.
+        (step.kind === "stage" && step.test === "liveBad")
+      ? 1
+      : 2;
+
+/** Something is wrong on the live system: red wherever it stands, and nothing to put off. */
+export const isLiveBroken = (step: HarnessNextStep): boolean => liveRank(step) < 2;
 
 /** A chat at rest that has nothing to say either: its bar would only read that there is nothing. */
 export const saysNothing = (step: HarnessNextStep): boolean =>
@@ -195,9 +235,23 @@ export function stepCopy(step: HarnessNextStep, resolve: M): StepCopy {
   };
 }
 
-/** The owner reads first that the live version is broken, then what its chat asks or does. */
+/** The owner reads first what is wrong on the live system, then what its chat asks or does. */
 function brokenFirst(step: HarnessNextStep, copy: StepCopy, resolve: M): StepCopy {
   const { liveBroken } = step;
+  if (step.liveStopped !== undefined) {
+    // At rest its stage says to go on, which only the owner's answer about the command allows.
+    const atRest = step.kind === "stage" || step.kind === "none" || step.kind === "done";
+    return {
+      title: resolve(msg`Stopped: a command you didn't allow`),
+      short: resolve(msg`Stopped on the way live`),
+      detail: [
+        resolve(msg`On ${{ computer: step.liveStopped.computer }}`),
+        ...(atRest ? [] : [copy.title, copy.detail]),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  }
   if (liveBroken === undefined || (step.kind === "stage" && step.test === "liveBad")) return copy;
   const title = resolve(msg`The live check failed`);
   const atRest = step.kind === "none" || step.kind === "done";
@@ -322,10 +376,13 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
       };
     case "none": {
       if (step.waitsFor !== undefined) {
-        const { computer, on, running } = step.waitsFor;
-        const title = running
-          ? resolve(msg`Live step on ${{ computer }}`)
-          : resolve(msg`Waits for ${{ computer }}`);
+        const { commands, computer, on, running } = step.waitsFor;
+        const waits = resolve(msg`Waits for ${{ computer }}`);
+        if (commands === true && !running) {
+          const title = resolve(msg`Merged, the commands wait`);
+          return { title, short: title, detail: waits };
+        }
+        const title = running ? resolve(msg`Live step on ${{ computer }}`) : waits;
         const detail = running
           ? on === false
             ? resolve(msg`Not connected`)
@@ -341,11 +398,10 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
       }
       if (step.commandsWait === true) {
         const title = resolve(msg`Merged, the commands wait`);
-        const detail = resolve(msg`Write in the chat when they should run.`);
-        return { title, short: title, detail };
+        return { title, short: title, detail: null };
       }
       if (step.parked === true) {
-        const title = resolve(msg`OK, not live yet`);
+        const title = resolve(msg`Not live yet`);
         return { title, short: title, detail: null };
       }
       const title =
@@ -357,8 +413,22 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
   }
 }
 
-/** "3 chats wait on you", or what the empty list is worth. */
-export function waitingHeading(count: number, answer: StepsAnswer, resolve: M): string {
+/** "Connection lost", with the computer where there are several. */
+export const connectionLost = (computer: string | null, resolve: M): string =>
+  computer === null
+    ? resolve(msg`Connection lost`)
+    : resolve(msg`Connection to ${{ computer }} lost`);
+
+/**
+ * "3 chats wait on you", or what the empty list is worth. `lost`: the computer whose connection is
+ * lost, where there are several.
+ */
+export function waitingHeading(
+  count: number,
+  answer: StepsAnswer,
+  resolve: M,
+  lost: string | null = null,
+): string {
   if (count > 0) {
     return resolve(
       msg`${plural({ count }, { one: part`${{ count }} chat waits on you`, other: part`${{ count }} chats wait on you` })}`,
@@ -374,7 +444,7 @@ export function waitingHeading(count: number, answer: StepsAnswer, resolve: M): 
     case "silent":
       return resolve(msg`No answer about your chats`);
     case "lost":
-      return resolve(msg`Connection lost`);
+      return connectionLost(lost, resolve);
   }
 }
 

@@ -1,4 +1,5 @@
 import {
+  isAboutLiveList,
   takenBackWords,
   type TestAnswer,
   type TestCard,
@@ -6,13 +7,22 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessTest, HarnessTestQuestion } from "@t3tools/contracts/harnessTests";
 import { useGT, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
+import { liveCommandsShownWhole } from "@t3tools/shared/ownerText";
+
+import { cn } from "~/lib/utils";
+
+import { AllowLiveWork, useNotAllowed } from "../live/AllowLiveWork";
 import { HarnessPillButton } from "../session/HarnessPillButton";
+import { TONE_TEXT } from "./CheckBar";
+import { afterCommands, LiveCommands } from "./LiveCommands";
 import type { TakeBack } from "./LiveStepNotice";
+import { RemarkField } from "./RemarkField";
 import { TestNotice } from "./TestNotice";
 import type { TestPlace, TestRun } from "./TestPictures";
 import { type SendTestAnswer, useTestAnswer } from "./useTestAnswer";
+import { steady } from "~/lib/steadyPresses";
 
 /** Side by side while every label fits whole, else in more rows. */
 const ANSWERS = "flex flex-wrap gap-2 *:w-auto *:max-w-full *:min-w-max *:grow *:basis-0";
@@ -37,7 +47,16 @@ export function TestAnswers({
   readonly question: Pick<HarnessTestQuestion, "requestId">;
   readonly card: Pick<
     TestCard,
-    "answers" | "away" | "goesLive" | "risky" | "asksAgain" | "held" | "refused" | "runsOn"
+    | "answers"
+    | "asksAgain"
+    | "away"
+    | "commands"
+    | "goesLive"
+    | "held"
+    | "refused"
+    | "risky"
+    | "runsOn"
+    | "securityHold"
   >;
   readonly send: SendTestAnswer | null;
   /** For a yes that waits for checks; null while it can't be done. */
@@ -66,15 +85,28 @@ export function TestAnswers({
     write({ writing: true });
     if (card.held !== null || isKept) takeItBack?.();
   };
-  const trouble = error ?? card.refused;
+  const refusal = error ?? card.refused;
+  // This one of the reasons goes away with one press.
+  const notAllowed = useNotAllowed(isAboutLiveList(refusal) ? environmentId : null);
+  const [lifted, setLifted] = useState<string | null>(null);
+  const isOver = refusal === null || sending !== null;
+  const nowLifted = notAllowed !== null ? refusal : isOver ? null : lifted;
+  if (nowLifted !== lifted) setLifted(nowLifted);
+  const trouble = notAllowed === null && refusal === lifted ? null : refusal;
   const button = (option: TestAnswer) => (
     <HarnessPillButton
       key={option.label}
+      {...steady(`${requestId} ${revision}`)}
       tone={option.main ? "primary" : "outline"}
       className="h-8 justify-center text-harness-nav"
-      disabled={answer === null}
+      disabled={answer === null || (option.runsCommands && !liveCommandsShownWhole(card.commands))}
       aria-busy={sending === option.label}
-      onClick={() => (option.needsText ? sayWhatIsWrong() : answer?.(option.label))}
+      onClick={() => {
+        if (option.needsText) return sayWhatIsWrong();
+        const send = () => answer?.(option.label);
+        if (option.runsCommands) afterCommands(requestId, send);
+        else send();
+      }}
     >
       {option.text}
     </HarnessPillButton>
@@ -110,11 +142,20 @@ export function TestAnswers({
       {card.asksAgain === null ? null : (
         <p className="text-xs text-label-primary">{card.asksAgain}</p>
       )}
+      {card.commands.length === 0 ? null : (
+        <LiveCommands requestId={requestId} commands={card.commands} />
+      )}
       {card.runsOn === null ? null : <p className="text-xs text-label-primary">{card.runsOn}</p>}
       {trouble === null ? null : (
         <p className="text-xs text-destructive" role="alert">
           {trouble}
         </p>
+      )}
+      {notAllowed === null ? null : (
+        <AllowLiveWork computer={notAllowed} className="h-6.5 self-start px-3" />
+      )}
+      {card.securityHold === null ? null : (
+        <p className={cn("text-xs", TONE_TEXT[card.securityHold.tone])}>{card.securityHold.text}</p>
       )}
       {withWords === undefined && place === "chat" ? (
         // In a chat height is dear: all of them in one row while they fit.
@@ -125,35 +166,14 @@ export function TestAnswers({
           <div className={ANSWERS}>{card.answers.filter(({ main }) => !main).map(button)}</div>
         </>
       ) : (
-        <>
-          <textarea
-            autoFocus
-            className="min-h-20 resize-y rounded-lg border border-input bg-card px-2.5 py-2 text-harness-nav leading-4.5 text-label-primary outline-none placeholder:text-label-tertiary focus:border-primary focus:ring-3 focus:ring-accent-subtle focus:ring-inset"
-            aria-label={gt`What is not right`}
-            placeholder={gt`What did you see, and what did you expect?`}
-            value={text}
-            disabled={sending !== null}
-            onChange={(event) => write({ text: event.target.value })}
-          />
-          <div className="flex gap-2">
-            <HarnessPillButton
-              className="h-8 grow basis-0 justify-center text-harness-nav"
-              disabled={sending !== null}
-              onClick={() => write({ writing: false })}
-            >
-              {gt`Cancel`}
-            </HarnessPillButton>
-            <HarnessPillButton
-              tone="primary"
-              className="h-8 grow basis-0 justify-center text-harness-nav"
-              disabled={answer === null || text.trim() === ""}
-              aria-busy={sending !== null}
-              onClick={() => answer?.(withWords.label)}
-            >
-              {gt({ context: "verb, sends what is not right" })`Send`}
-            </HarnessPillButton>
-          </div>
-        </>
+        <RemarkField
+          about={`${requestId} ${revision}`}
+          text={text}
+          sending={sending !== null}
+          onChange={(next) => write({ text: next })}
+          onCancel={() => write({ writing: false })}
+          onSend={answer === null ? null : () => answer(withWords.label)}
+        />
       )}
       {off === null ? null : <p className="text-xs text-warning">{off}</p>}
       <div className="flex items-end justify-end gap-3 empty:hidden">

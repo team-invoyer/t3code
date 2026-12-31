@@ -481,16 +481,7 @@ function McpServerRows({
     return section(
       <>
         {notice}
-        <SettingsRow
-          title={<T>No MCP servers</T>}
-          description={
-            canManage ? (
-              <T>Add one here, or from the servers your agents use below.</T>
-            ) : (
-              <T>No MCP servers configured on this environment.</T>
-            )
-          }
-        />
+        <SettingsRow title={<T>No MCP servers</T>} />
       </>,
     );
   }
@@ -1100,19 +1091,8 @@ function AgentMcpServerRows({
     ownSettings,
     agentFilter,
   );
-  if (servers.length === 0 && unlisted.length === 0) {
-    return section(
-      <SettingsRow
-        title={<T>No MCP servers found</T>}
-        description={
-          <T>
-            None of Claude, Codex, Grok Build, GitHub Copilot, Kiro, Antigravity or fx names one in
-            its config.
-          </T>
-        }
-      />,
-    );
-  }
+  // The list above says already that there is none.
+  if (servers.length === 0 && unlisted.length === 0) return null;
   const filter =
     agents.length < 2 ? undefined : (
       <Select

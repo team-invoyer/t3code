@@ -7,12 +7,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vite-plus/test";
 
-import { keepLast, useTicketPlace } from "./useTicketPlace";
+import { helperOf, keepLast, useTicketPlace } from "./useTicketPlace";
 
 const computer = (name: string, connected = true): Computer => ({
   environmentId: EnvironmentId.make(name),
   name,
   connected,
+  isOwn: true,
 });
 const A = computer("A");
 const B = computer("B");
@@ -116,4 +117,13 @@ it("keeps the last place while the computers are asked again", () => {
   expect(registry.get(kept)).toBe(onB);
   registry.set(homeAtom, { kind: "none" });
   expect(registry.get(kept)).toEqual({ kind: "none" });
+});
+
+it("lets only another computer of the owner's read a ticket while its own is off", () => {
+  const off = computer("Off", false);
+  const theirs = { ...computer("Theirs"), isOwn: false };
+  const unknown = { ...computer("New"), isOwn: null };
+  expect(helperOf(off, [off, theirs, unknown])).toBeUndefined();
+  expect(helperOf(off, [off, theirs, unknown, A])).toBe(A);
+  expect(helperOf(B, [A, B])).toBeUndefined();
 });

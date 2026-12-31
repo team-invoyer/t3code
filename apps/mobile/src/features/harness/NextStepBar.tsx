@@ -1,15 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { barShowsAside, hasOwnCard } from "@t3tools/client-runtime/harness/next-steps";
-import { isLiveBroken, saysNothing, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
+import {
+  isForOwner,
+  isLiveBroken,
+  saysNothing,
+  stepCopy,
+} from "@t3tools/client-runtime/harness/step-copy";
 import { liveStepOf } from "@t3tools/client-runtime/harness/test-card";
 import { testOfTicket } from "@t3tools/client-runtime/harness/tests";
 import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type HarnessNextStep, isOwnersStep } from "@t3tools/contracts/harnessSessions";
+import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { useGT, useMessages } from "gt-react-native";
-import { View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -20,11 +25,22 @@ import { statusOfChatAtom } from "../../state/harnessStatus";
 import { CardText, useLargeText } from "./CardText";
 import { LiveStepNotice } from "./LiveStepNotice";
 import { StepActions } from "./StepActions";
+import { StoppedCommands } from "./StoppedCommands";
 import { useChatTest } from "./TestAskCard";
+
+/** Of the commands of a stopped live step: the conversation and the buttons stay in sight. */
+const STOPPED_OF_SCREEN = 0.22;
 
 /** Whether the bar says that the chat is put aside, so that T3's own line need not repeat it. */
 export const useBarShowsAside = (threadRef: ScopedThreadRef): boolean =>
   useAtomValue(chatStepAtom(threadKey(threadRef)), barShowsAside);
+
+/** Whether a live step that stopped has its bar here, also beside a question about something else. */
+export const useBarShowsStop = (threadRef: ScopedThreadRef): boolean =>
+  useAtomValue(
+    chatStepAtom(threadKey(threadRef)),
+    (chat) => chat?.step.liveStopped !== undefined && !hasOwnCard(chat.step),
+  );
 
 function AsideLabel(props: { readonly until: string }) {
   const gt = useGT();
@@ -39,15 +55,17 @@ function AsideLabel(props: { readonly until: string }) {
   );
 }
 
-/** A test that waits for another computer, with the owner's way to stop it. Null without one. */
-function useWaitingTest(threadRef: ScopedThreadRef) {
+/** A test whose live step on another computer waits or stopped. Null without one. */
+function useLiveStepOfChat(threadRef: ScopedThreadRef) {
   const m = useMessages();
   const shell = useQuietThreadShell(threadRef);
   const code = shell === null ? null : ticketCodeOf(shell);
   const test = useAtomValue(testsAtom, ({ tests }) =>
     code === null ? undefined : testOfTicket(tests, threadRef.environmentId, code)?.test,
   );
-  const step = test?.liveStep?.state === "waiting" ? liveStepOf(test, m) : null;
+  const state = test?.liveStep?.state;
+  const step =
+    test !== undefined && (state === "waiting" || state === "stopped") ? liveStepOf(test, m) : null;
   return test === undefined || step === null ? null : { test, step };
 }
 
@@ -58,12 +76,19 @@ const saysWhy = (step: HarnessNextStep): boolean =>
     : step.kind === "none" && (step.commandsWait === true || step.waitsFor?.on === false);
 
 /** What comes next in this chat, above its message box: amber when it is the owner's. */
-export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function NextStepBar({
+  threadRef,
+  inCard = false,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** On top of the question's card, which scrolls as a whole and says itself what it asks. */
+  readonly inCard?: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const chat = useAtomValue(chatStepAtom(threadKey(threadRef)));
   const asksHere = useQuietThreadShell(threadRef)?.hasPendingApprovals === true;
-  const waiting = useWaitingTest(threadRef);
+  const live = useLiveStepOfChat(threadRef);
   const connected = useAtomValue(connectedAtom(threadRef.environmentId));
   const listsSubSessions = useAtomValue(
     statusOfChatAtom(threadRef),
@@ -71,6 +96,7 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
   );
   const showsTest = useChatTest(threadRef) !== null;
   const large = useLargeText();
+  const { height } = useWindowDimensions();
   if (chat === null || hasOwnCard(chat.step)) return null;
   // Asked in its ticket's chat, but the owner opened the sub-session, which has the card as well.
   if (chat.asksIn !== undefined && asksHere) return null;
@@ -90,7 +116,52 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
       chat={chat}
     />
   );
-  if (isOwnersStep(step) && asideUntil === null) {
+  if (step.liveStopped !== undefined) {
+    const { command, computer } = step.liveStopped;
+    const detail = inCard ? gt`On ${{ computer }}` : copy.detail;
+    return (
+      <View
+        className={cn(
+          "gap-3 rounded-2xl border border-danger-border bg-danger px-3.5 py-3",
+          !inCard && "mx-3 mb-2",
+        )}
+      >
+        <CardText className="gap-0.5" shareOfScreen={inCard ? 1 : undefined}>
+          <AppText className="text-base font-t3-bold text-danger-foreground">{copy.title}</AppText>
+          {detail === null ? null : (
+            <AppText className="text-sm text-danger-foreground">{detail}</AppText>
+          )}
+        </CardText>
+        <ScrollView
+          className="grow-0"
+          style={{ maxHeight: height * STOPPED_OF_SCREEN }}
+          nestedScrollEnabled
+          persistentScrollbar
+        >
+          <StoppedCommands
+            {...(live?.test.liveStep?.stoppedAt ?? {
+              command,
+              ran: [],
+            })}
+          />
+        </ScrollView>
+        {live?.test.liveStep?.state === "stopped" ? (
+          <LiveStepNotice
+            key={`${live.test.ticket} ${live.test.run}`}
+            environmentId={threadRef.environmentId}
+            connected={connected}
+            test={live.test}
+            // Both stand above, where they scroll.
+            step={{ ...live.step, stoppedAt: undefined }}
+            isTitled
+          />
+        ) : (
+          actions
+        )}
+      </View>
+    );
+  }
+  if (isForOwner(step) && asideUntil === null) {
     const detail =
       step.kind === "request" && step.request === "settings"
         ? [step.from === undefined ? null : copy.detail, gt`Needs the Mac`]
@@ -135,14 +206,20 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
       </View>
     );
   }
-  if (step.kind === "none" && step.waitsFor?.running === false && waiting && asideUntil === null) {
+  if (step.kind === "none" && step.waitsFor?.running === false && live && asideUntil === null) {
     return (
       <View className="mx-3 mb-2 rounded-2xl bg-subtle px-2.5 py-1.5">
         <LiveStepNotice
-          key={`${waiting.test.ticket} ${waiting.test.run}`}
+          key={`${live.test.ticket} ${live.test.run}`}
           environmentId={threadRef.environmentId}
           connected={connected}
-          {...waiting}
+          test={live.test}
+          // Merged already, it says that first.
+          step={
+            step.waitsFor.commands === true
+              ? { ...live.step, title: copy.title, detail: copy.detail }
+              : live.step
+          }
         />
       </View>
     );

@@ -8,6 +8,8 @@ import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS, CCD_TOOL_NAMES } from "@t3tools/con
 
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import { headAt } from "../gate/gitPush.ts";
+import { MARKS_FOLDER } from "../gate/outside.ts";
 import type { CopyGitData } from "../repositories/gitData.ts";
 import type { TicketFolder } from "../units/HarnessEngine.ts";
 import {
@@ -215,6 +217,22 @@ export const writeAgentShell = Effect.fn("HarnessAccounts.writeAgentShell")(func
   return { zdotdir, envFile } satisfies AgentShell;
 });
 
+/** What the owner's scripts, which run outside the sandbox, keep in a repository's git folder. */
+const marksIn = (common: string) => `${common}/${MARKS_FOLDER}`;
+
+/**
+ * What no chat writes in a repository's git folder: each would run code outside the sandbox,
+ * whatever else the owner's settings let it write. Git's settings and hooks, and the file that tells
+ * git where those are. The marks say what was tested and reviewed.
+ */
+const neverIn = (common: string) => [
+  `${common}/config`,
+  `${common}/config.worktree`,
+  `${common}/commondir`,
+  `${common}/hooks`,
+  marksIn(common),
+];
+
 /**
  * What git writes in a main repository for its copies. The whole `.git` with exceptions can't be
  * given: refusing the other copies' folders in it would refuse the chat's own copy too.
@@ -241,11 +259,9 @@ export const withGitData = (
     ...GIT_WRITES.map((name) => `${common}/${name}`),
     worktree,
   ]);
-  // Each would run code outside the sandbox, whatever else the owner's settings let it write:
-  // git's settings and hooks, and the two files that tell git where those are.
+  // The copy's own two of these, and its `.git`, which names the folder they are in.
   const never = gitData.flatMap(({ common, worktree, copy }) => [
-    `${common}/config`,
-    `${common}/hooks`,
+    ...neverIn(common),
     `${worktree}/config.worktree`,
     `${worktree}/commondir`,
     `${copy}/.git`,
@@ -290,6 +306,7 @@ export type HarnessQueryFields = Pick<
   | "allowedTools"
   | "hooks"
   | "settings"
+  | "cwd"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
 /**
@@ -366,13 +383,15 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     readonly mainEmail?: string | null;
     /** The ticket folder the chat works in, in a project with several repositories. */
     readonly ticketFolder?: TicketFolder | null;
+    /** The `.git` of each main repository in the folder, when that is the project's own. */
+    readonly mainRepositories?: ReadonlyArray<string>;
     /** The chat's own branch, named with its copy. */
     readonly branch?: string | null;
     /** The chat of a live step, and the file that says what it may put live. */
     readonly liveStep?: { readonly file: string | null } | null;
   },
 ) {
-  const { login, ticketFolder = null, branch = null } = input;
+  const { login, ticketFolder = null, mainRepositories = [], branch = null } = input;
   const env = yield* buildAccountEnvironment({
     token: input.token,
     base: { ...(base.env ?? input.hostEnvironment) },
@@ -388,6 +407,9 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
   // The owner's servers first, so none of them takes the place of one of the app's.
   const mcpServers = login === null ? base.mcpServers : { ...login.mcpServers, ...base.mcpServers };
+  // Its own copies each have this in `withGitData`.
+  const repository =
+    ticketFolder === null && base.cwd !== undefined ? headAt(base.cwd)?.repository : undefined;
   const oneRepository = input.mainSession
     ? MAIN_SESSION_RULES
     : input.subSession
@@ -447,6 +469,12 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
             ...(base.sandbox?.filesystem?.denyWrite ?? []),
             ...serverFolders(home),
             loginFolders(home),
+            ...(repository === undefined ? [] : neverIn(repository)),
+            ...mainRepositories.flatMap((common) => [...neverIn(common), `${common}/worktrees`]),
+            // A folder of several is no repository itself: one made there would name its own programs.
+            ...((ticketFolder === null && mainRepositories.length === 0) || base.cwd === undefined
+              ? []
+              : [`${base.cwd}/.git`]),
           ]),
         ],
       },

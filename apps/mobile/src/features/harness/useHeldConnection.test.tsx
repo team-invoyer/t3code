@@ -10,6 +10,7 @@ const off = (name: string): Computer => ({
   environmentId: EnvironmentId.make(name),
   name,
   connected: false,
+  isOwn: null,
 });
 const told: Connection = { answer: "told", away: [], notConnected: [] };
 const lost: Connection = { answer: "lost", away: ["Mac A"], notConnected: [off("Mac A")] };

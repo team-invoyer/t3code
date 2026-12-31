@@ -1,4 +1,4 @@
-import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { ticketCodeOf, ticketTitleIn } from "@t3tools/client-runtime/harness/ticket-code";
 import type { WaitingIcon } from "@t3tools/client-runtime/harness/waiting-items";
 import { type ChatAtStep, keyOf } from "@t3tools/client-runtime/harness/next-steps";
 import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
@@ -77,6 +77,8 @@ export function ChatStepRows({
         .filter(Boolean)
         .join(" · ") || null;
     const threadRef = scopeThreadRef(shell.environmentId, shell.id);
+    const code = ticketCodeOf(shell);
+    const name = code === null ? null : ticketTitleIn([shell], code);
     // The folder whose settings wait can be a sub-session's.
     const held = (step.kind === "request" && step.from?.threadId) || shell.id;
     const computer =
@@ -104,11 +106,12 @@ export function ChatStepRows({
         <Link
           to="/$environmentId/$threadId"
           params={buildThreadRouteParams(threadRef)}
-          title={[title, detail].filter(Boolean).join(" · ")}
+          title={[code ?? shell.title, name, title, detail].filter(Boolean).join(" · ")}
           className="flex h-full min-w-0 grow items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="w-23 shrink-0 truncate font-mono text-xs font-medium text-accent-text">
-            {ticketCodeOf(shell) ?? shell.title}
+          <span className="w-23 shrink-0 truncate text-xs text-label-secondary sm:w-40 lg:w-60 xl:w-72">
+            <span className="font-mono font-medium text-accent-text">{code ?? shell.title}</span>
+            {name === null ? null : ` · ${name}`}
           </span>
           <span
             className={cn(

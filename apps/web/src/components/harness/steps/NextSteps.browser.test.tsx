@@ -62,7 +62,7 @@ const pullRequest = {
 const chat = (id: string, code: string, title: string, extra: object = {}) =>
   ({
     ...makeThreadFixture({ id: ThreadId.make(id), environmentId, title: `${code} ${title}` }),
-    issues: [{ tracker: "invoyer", key: code, displayKey: code } as ThreadIssueLink],
+    issues: [{ tracker: "invoyer", key: code, displayKey: code, title } as ThreadIssueLink],
     ...extra,
   }) as EnvironmentThreadShell;
 
@@ -106,6 +106,9 @@ const withChats = (
   const registry = AtomRegistry.make({
     initialValues: [
       Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, SHELLS),
+      ...SHELLS.map((shell) =>
+        Atom.initialValue(environmentThreadShells.quietThreadShellAtom(refOf(shell.id)), shell),
+      ),
       Atom.initialValue(chatStepsAtom, chatStepMap(chats)),
       Atom.initialValue(testsAtom, tests),
     ],
@@ -197,7 +200,8 @@ describe("Next step", () => {
       expect.stringContaining("ABC-0"),
       expect.stringContaining("ABC-0"),
     ]);
-    expect(sidebar.textContent).toContain("3 wait on you");
+    // Counted once: the badge says it.
+    expect(sidebar.textContent).not.toContain("wait on you");
     expect(texts(sidebar, '[data-harness-nav="waiting"]')).toEqual(["Waiting on you3"]);
     // Colour is never the only sign: the row's name says the step.
     await expect
@@ -209,21 +213,21 @@ describe("Next step", () => {
       .toBeVisible();
 
     const rows = [
-      expect.stringMatching(/^JKLM-598-1Start the test now\? · Coding is done\./u),
-      expect.stringMatching(/^ABC-052Start the test(?! ·)/u),
-      expect.stringMatching(/^JKLM-598Merge pull request 1 · 2 files, 15 lines\. Merging also/u),
+      expect.stringMatching(/^JKLM-598-1 · [^·]+Start the test now\? · Coding is done\./u),
+      expect.stringMatching(/^ABC-052 · [^·]+Start the test(?! ·)/u),
+      expect.stringMatching(
+        /^JKLM-598 · [^·]+Merge pull request 1 · 2 files, 15 lines\. Merging also/u,
+      ),
     ];
     expect(texts(place("waiting"), "[data-harness-chat-step]")).toEqual(rows);
     expect(texts(place("today"), "[data-harness-chat-step]")).toEqual(rows);
     for (const name of ["waiting", "today"]) {
       expect(place(name).querySelector("h2")?.textContent).toBe("3 chats wait on you");
     }
+    // Those that wait stand in the top list alone.
     expect(texts(place("today"), "[data-harness-ticket-step]")).toEqual([
       "",
       "Working · step 2 of 4",
-      "You: merge pull request 1",
-      "You: start the test",
-      "You: start the test",
     ]);
 
     const bars = [...place("chat").querySelectorAll<HTMLElement>("[data-harness-next-step]")];
@@ -245,12 +249,81 @@ describe("Next step", () => {
     expect(bars[3]!.getBoundingClientRect().height).toBe(34);
   });
 
+  it("a live step that stopped at a command is red and first, and its chat has the command whole", async () => {
+    const liveStopped = { computer: "Mac B", command: "ssh app 'rm -r  old'" };
+    const stopped = {
+      kind: "stage",
+      stage: 11,
+      stageLabel: "Shipped",
+      failed: false,
+      note: null,
+      liveStopped,
+    } as const;
+    const chats = [
+      chatStep("ask", ASK),
+      chatStep("paused", stopped, { since: "2026-12-22T12:00:00.000Z" }),
+    ];
+    await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
+    const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+    const title = "Stopped: a command you didn't allow";
+    for (const name of ["waiting", "today"]) {
+      const row = place(name).querySelector("[data-harness-chat-step]")!;
+      expect(row.textContent).toContain(title);
+      expect([...row.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Look"]);
+    }
+    const bar = [...place("chat").querySelectorAll("[data-harness-next-step]")].find((one) =>
+      one.textContent!.includes(title),
+    )!;
+    expect(bar.querySelector("[data-harness-stopped-at]")!.textContent).toBe(liveStopped.command);
+    expect([...bar.querySelectorAll("button")].map((one) => one.textContent)).toEqual([
+      "Ask me again",
+    ]);
+  });
+
+  it.each([
+    ["works", { kind: "working", plan: null }, []],
+    ["is held", { kind: "held", reason: "limit" }, []],
+    ["waits for its units", { kind: "units", titles: ["Cart"] }, []],
+    ["asks something else", ASK, ["Start test", "Later today"]],
+  ] as const)(
+    "a stopped live step stands everywhere, with its buttons, while its chat %s",
+    async (_what, step, own) => {
+      const liveStopped = { computer: "Mac B", command: "ssh app 'rm -r old'" };
+      const chats = [chatStep("paused", { ...step, liveStopped } as HarnessNextStep)];
+      const test = harnessTest("accepted", {
+        ticket: "ABC-052",
+        liveStep: {
+          computer: "Mac B",
+          state: "stopped",
+          since: "2026-12-22T12:00:00.000Z",
+          canStopCommands: true,
+        },
+      });
+      const { environmentId } = refOf("paused");
+      const tests: AllTests = {
+        tests: [{ environmentId, test }],
+        read: new Set([environmentId]),
+        old: new Set(),
+      };
+      await using screen = await render(withChats(chats, <FourPlaces chats={chats} />, tests));
+      const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
+      for (const name of ["waiting", "today"]) {
+        expect(place(name).querySelector("[data-harness-chat-step]")?.textContent).toContain(
+          "Stopped: a command you didn't allow · On Mac B",
+        );
+      }
+      expect(texts(place("sidebar"), '[data-harness-nav="waiting"]')).toEqual(["Waiting on you1"]);
+      const bar = place("chat").querySelector("[data-harness-next-step]")!;
+      expect(texts(bar, "button")).toEqual([...own, "Leave it", "Ask me again"]);
+    },
+  );
+
   it("a stuck chat waits on the owner in all four places, and says what to do", async () => {
     const reason = "Its last turn was cut off but has not ended. Press Stop in it.";
     const chats = [chatStep("paused", { kind: "stuck", reason })];
     await using screen = await render(withChats(chats, <FourPlaces chats={chats} />));
     const place = (name: string) => screen.container.querySelector(`[data-place="${name}"]`)!;
-    const row = `ABC-052This chat is stuck waiting · ${reason}`;
+    const row = `ABC-052 · Collect the coupon textsThis chat is stuck waiting · ${reason}`;
     for (const name of ["waiting", "today"]) {
       expect(place(name).querySelector("h2")?.textContent).toBe("1 chat waits on you");
       const shown = place(name).querySelector("[data-harness-chat-step]");
@@ -261,9 +334,7 @@ describe("Next step", () => {
     const session = place("sidebar").querySelector('[data-harness-sidebar-session="paused"]');
     expect(session?.textContent).toBe("ABC-052Stuck waiting");
     expect(session?.querySelector(".rounded-sm")?.classList).toContain("bg-warning");
-    expect(texts(place("today"), "[data-harness-ticket-step]")).toContain(
-      "You: this chat is stuck waiting",
-    );
+    expect(place("today").querySelector('[data-harness-ticket-step="stuck"]')).toBeNull();
     const bar = place("chat").querySelector("[data-harness-next-step]");
     expect(bar?.textContent).toBe(`This chat is stuck waiting${reason}`);
     expect(bar?.classList).toContain("from-warning-subtle");
@@ -271,7 +342,7 @@ describe("Next step", () => {
 
   it.each([
     ["test-ok", "Your check, about 2 minutes", "Check it"],
-    ["go-live", "Put it live", "Put it live"],
+    ["go-live", "Put it live", "Look"],
   ] as const)(
     "a question about a test, %s, leads from every list to its pictures",
     async (signoff, title, action) => {
@@ -371,7 +442,8 @@ describe("Next step", () => {
         "Fix it",
       ],
       [{ kind: "unblock", reason: "2 parked questions" }, "Unblock this ticket", "Ask me"],
-      [{ ...none, parked: true }, "OK, not live yet", "Put it live"],
+      [{ ...none, parked: true }, "Not live yet", "Put it live"],
+      [{ ...none, commandsWait: true }, "Merged, the commands wait", "Put it live"],
       [{ ...none, waitsForChecks: 2 }, "Waits for checks", null],
     ] as const) {
       const chats = [chatStep("ask", step)];

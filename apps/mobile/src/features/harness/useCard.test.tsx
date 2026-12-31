@@ -233,3 +233,33 @@ it("says that a card is gone", async () => {
   expect(sheet.seen()).toBe("gone");
   expect(sheet.canAct()).toBe(false);
 });
+
+it("starts a suggestion as one whose whole brief was shown", async () => {
+  await using sheet = await setup();
+  sheet.list({
+    ...timeEntry(1, "b-2"),
+    proposal: {
+      kind: "session",
+      title: "Speed up the list",
+      why: "It loads in 6 seconds.",
+      prompt: "Find out why.",
+      place: "newTicket",
+      project: null,
+      repository: null,
+    },
+    startsAt: "view",
+  });
+  sheet.tap("accept");
+  await sheet.answer(refused("stale", "It changed."));
+  sheet.tap("accept");
+  expect(sheet.sent.at(-1)).toEqual({
+    environmentId: macB,
+    input: { id: "card-1", action: "accept", seen: "b-2", seenBrief: true },
+  });
+  await sheet.answer(refused("write-failed", "No answer."));
+  sheet.tap("dismiss");
+  expect(sheet.sent.at(-1)).toEqual({
+    environmentId: macB,
+    input: { id: "card-1", action: "dismiss", seen: "b-2" },
+  });
+});

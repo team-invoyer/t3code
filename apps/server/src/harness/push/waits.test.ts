@@ -52,6 +52,8 @@ const ask = {
   canMerge: false,
 } satisfies HarnessNextStep;
 
+const STOPPED = { liveStopped: { computer: "Mac B", command: "a client's command", at: iso(8) } };
+
 describe("waitOf", () => {
   it.each<readonly [HarnessNextStep, string, boolean]>([
     [request("questions", 1), "Has a question for you", true],
@@ -76,6 +78,8 @@ describe("waitOf", () => {
     [stage(7), "Ready for testing", false],
     [stage(8), "Stopped and waits for you", false],
     [stage(7, true), "Its last turn failed", false],
+    [{ ...stage(10), ...STOPPED }, "Stopped on the way live", true],
+    [{ ...request("questions", 1, "go-live"), ...STOPPED }, "Stopped on the way live", true],
   ])("%o reads as a fixed sentence", (step, body, asks) => {
     const { test, ...wait } = waitOf(chat(step), undefined)!;
     assert.deepStrictEqual(wait, { since: iso(10), body, asks });
@@ -106,6 +110,24 @@ describe("waitOf", () => {
       test: false,
     });
     assert.isNull(waitOf(chat(step, iso(59)), notice("push:coord")));
+  });
+
+  it.each<HarnessNextStep>([
+    { kind: "held", reason: "limit" },
+    { kind: "working", plan: null },
+    { kind: "units", titles: ["Unit"] },
+    { kind: "none", recap: null, reportsTo: null },
+  ])("a live step that stopped waits since then, also while its chat is %o", (step) => {
+    const stopped = { ...step, ...STOPPED };
+    for (const told of [undefined, notice("push:coord")]) {
+      assert.deepStrictEqual(waitOf(chat(stopped), told), {
+        since: iso(8),
+        body: "Stopped on the way live",
+        asks: true,
+        test: false,
+      });
+    }
+    assert.isNull(waitOf(chat(stopped, iso(59)), undefined), "put aside");
   });
 
   it("a chat that is not open waits for nothing", () => {

@@ -15,6 +15,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { steady } from "~/lib/steadyPresses";
 import { useEnvironmentScope } from "../../state/session";
 
 interface ComposerPendingApprovalActionsProps {
@@ -57,6 +58,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
     <>
       {primaryOptions.map((option) => {
         const buttonProps = {
+          ...steady(requestId),
           disabled: disabled || isResponding || !canRespond,
           "aria-description": option.warning,
           onClick: () => {
@@ -102,6 +104,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
               const item = (
                 <MenuItem
                   key={option.decision}
+                  {...steady(requestId)}
                   disabled={disabled || isResponding || !canRespond}
                   aria-description={option.warning}
                   onClick={() => {

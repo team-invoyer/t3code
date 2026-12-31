@@ -49,7 +49,7 @@ interface Ticket {
 }
 const draftOf = ({ environmentId, code }: Ticket) => draftAtom(`${environmentId} ${code}`);
 
-const keyOf = ({ unitTitle, question }: ParkedQuestion) => JSON.stringify([unitTitle, question]);
+const keyOf = ({ unit, question }: ParkedQuestion) => JSON.stringify([unit, question]);
 const isUnitError = Schema.is(HarnessUnitError);
 
 /** The questions that still need an answer from this phone, each once. */
@@ -72,8 +72,8 @@ const mayHaveArrived = (
 };
 
 /**
- * A ticket's parked questions, one at a time. The server closes all of them with the answers it
- * gets, so they go in one message, and only when every question open now has one.
+ * A ticket's parked questions, one at a time. Their answers go in one message, only when every
+ * question open now has one, and close the questions they name.
  */
 export function useParkedAnswers(
   ticket: Ticket & { readonly questions: ReadonlyArray<ParkedQuestion> },
@@ -146,7 +146,7 @@ export function useParkedAnswers(
             )
           : atomCommandFailureMessage(result, m),
       });
-      if (unknown) from.reread();
+      from.reread();
     };
     void from
       .answerParked({
@@ -154,6 +154,7 @@ export function useParkedAnswers(
         input: {
           ticket: ticket.code,
           answers: questions.map((question) => ({
+            unit: question.unit,
             question: question.question,
             answer: answers.get(keyOf(question)) ?? null,
           })),

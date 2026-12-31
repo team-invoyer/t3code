@@ -760,6 +760,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     pendingApprovalRequestIds,
+    awaitsAnswer: awaitingUser === "input",
     latestRun,
     runningRunId,
     expandedRunIds,

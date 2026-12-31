@@ -16,6 +16,8 @@ export function useSuggestion(
     readonly canWrite: boolean;
     readonly actOnCard: ActOnCard;
     readonly reread: () => void;
+    /** Shows the whole brief and the repository, with a Start of its own. */
+    readonly openBrief: () => void;
     readonly now: () => Date;
   },
 ): {
@@ -29,7 +31,8 @@ export function useSuggestion(
   const [answered, setAnswered] = useState<string | null>(null);
   const { seen } = card;
 
-  const act = (action: HarnessCardAction) =>
+  const act = (action: HarnessCardAction) => {
+    if (action === "accept" && card.startsAt !== "row") return from.openBrief();
     run(async () => {
       setTapped(action);
       const input = cardAnswer(card, action, from.now());
@@ -38,6 +41,7 @@ export function useSuggestion(
       from.reread();
       return result;
     });
+  };
   return {
     running: busy ? tapped : null,
     act: busy || answered === seen || !from.canWrite ? null : act,

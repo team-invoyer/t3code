@@ -3,7 +3,7 @@ import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-ru
 import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import type { AssetResource } from "@t3tools/contracts/assets";
-import type { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { RunId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Checkpoint,
   OrchestrationV2ExecutionNode,
@@ -573,6 +573,8 @@ export interface TimelineEntriesInput {
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
+  /** The open question that a card shows beside these entries. Any other one has its row. */
+  readonly questionOnCard?: RuntimeRequestId | null;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
 }
@@ -624,6 +626,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
     if (turnItemIsWithdrawnReply(item)) continue;
+    if (isSaidElsewhere(item, input)) continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&
@@ -998,6 +1001,22 @@ export function isStreamingTurnItemTextUpdate(
   return Equal.equals(previousMetadata, nextMetadata);
 }
 
+const isWaitingQuestion = (item: OrchestrationV2TurnItem) =>
+  item.type === "user_input_request" && item.status === "waiting";
+
+/** The card says all that a row about its question would, and either says what its tool's would. */
+const isSaidElsewhere = (
+  item: OrchestrationV2TurnItem,
+  { questionOnCard = null, visibleTurnItems }: TimelineEntriesInput,
+): boolean =>
+  (item.type === "user_input_request" &&
+    item.status === "waiting" &&
+    item.requestId === questionOnCard) ||
+  (item.type === "dynamic_tool" &&
+    item.toolName === "AskUserQuestion" &&
+    item.status === "running" &&
+    visibleTurnItems.some((row) => row.item.runId === item.runId && isWaitingQuestion(row.item)));
+
 /**
  * A changed tool or work item maps to exactly one entry with the item's id.
  * Messages and question answers take part in cross-entry dedupe, and anchored
@@ -1014,6 +1033,8 @@ function canRederiveInPlace(
     item.item.type !== "user_message" &&
     item.item.type !== "assistant_message" &&
     item.item.type !== "user_input_request" &&
+    // Answered, it gets its row.
+    !isSaidElsewhere(previousItem.item, input) &&
     // An app call projects two entries; in-place reuse replaces one.
     (previousItem.item.type !== "dynamic_tool" ||
       mcpAppFromToolItem(previousItem.item) === undefined) &&
@@ -1048,6 +1069,7 @@ function reuseTimelineEntries(
     !shallow(input.attempts, before.attempts) ||
     !shallow(input.nodes, before.nodes) ||
     !samePlanStatuses(input.plans, before.plans) ||
+    input.questionOnCard !== before.questionOnCard ||
     input.resolve !== before.resolve
   ) {
     return null;
@@ -1060,13 +1082,14 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  // Answer rows can replace a message already present in the retained prefix.
+  // A question takes the row of the tool behind it, an answer that of a message in the prefix.
   if (
     appended &&
     input.visibleTurnItems
       .slice(before.visibleTurnItems.length)
       .some(
         ({ item }) =>
+          isWaitingQuestion(item) ||
           (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
           (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
       )

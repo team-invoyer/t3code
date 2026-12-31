@@ -1,7 +1,12 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import type { HarnessPushSettings, ServerSettings } from "@t3tools/contracts/settings";
+import { liveComputerOf, takesFrom } from "@t3tools/client-runtime/harness/live-computer";
+import type {
+  HarnessNamedComputer,
+  HarnessPushSettings,
+  ServerSettings,
+} from "@t3tools/contracts/settings";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { use, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -25,6 +30,7 @@ import {
   useUpdateEnvironmentSettings,
 } from "~/hooks/useSettings";
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
@@ -40,6 +46,7 @@ import {
   useOtherComputer,
   useSeveralComputers,
 } from "../computers";
+import { AllowLiveWork, TakenFrom } from "../live/AllowLiveWork";
 import { chooseLiveComputer, shareLiveComputer, useLiveComputer } from "../live/liveComputer";
 import { HarnessDot } from "../shell/HarnessSidebar";
 import { useHarnessSettingsClient, type ClaudeModelChoice } from "./harnessSettingsClient";
@@ -671,7 +678,22 @@ function LiveWorkSection() {
   const [saving, setSaving] = useState(false);
   const known = computers.find(({ environmentId }) => environmentId === chosen?.environmentId);
   // The chosen one stays in the list while it is off, or no longer known here.
-  const choices = computers.filter((computer) => computer.connected || computer === known);
+  const choices = computers.filter(
+    (computer) => (computer.connected && computer.isOwn === true) || computer === known,
+  );
+  const byName = (all: ReadonlyArray<HarnessNamedComputer>) =>
+    all.toSorted((a, b) => a.name.localeCompare(b.name));
+  // It may have been renamed since it was put on the list.
+  const taken = (chosen?.takesFrom ?? []).map(
+    (saved) =>
+      computers.find((computer) => computer.environmentId === saved.environmentId) ?? saved,
+  );
+  const notTaken =
+    chosen == null
+      ? []
+      : computers.filter(
+          ({ environmentId, isOwn }) => isOwn === true && !takesFrom(chosen, environmentId),
+        );
   const label = (value: string) => {
     if (value === OWN_COMPUTER) return gt`The ticket's own computer`;
     const computer = computers.find(({ environmentId }) => environmentId === value);
@@ -683,9 +705,7 @@ function LiveWorkSection() {
     setSaving(true);
     void chooseLiveComputer(
       registry,
-      computer === undefined
-        ? null
-        : { environmentId: computer.environmentId, name: computer.name },
+      computer === undefined ? null : liveComputerOf(computer, computers),
     ).then(() => setSaving(false));
   };
   return (
@@ -711,13 +731,33 @@ function LiveWorkSection() {
               ...choices.map(({ environmentId }) => environmentId),
               ...(chosen && known === undefined ? [chosen.environmentId] : []),
             ].map((value) => (
-              <SelectItem key={value} hideIndicator value={value}>
+              <SelectItem
+                key={value}
+                {...steady(`live work on ${value}`)}
+                hideIndicator
+                value={value}
+              >
                 {label(value)}
               </SelectItem>
             ))}
           </SelectPopup>
         </Select>
+        {taken.length === 0 ? null : (
+          <div className="flex basis-full flex-wrap items-center justify-end gap-1.5 text-label-secondary">
+            <span id="takes-work-from">{gt`Takes work from:`}</span>
+            <ul aria-labelledby="takes-work-from" className="flex flex-wrap justify-end gap-1.5">
+              {byName(taken).map((computer) => (
+                <TakenFrom key={computer.environmentId} computer={computer} />
+              ))}
+            </ul>
+          </div>
+        )}
       </Row>
+      {byName(notTaken).map((computer) => (
+        <Row key={computer.environmentId} label={computer.name} wraps>
+          <AllowLiveWork computer={computer} />
+        </Row>
+      ))}
       {later.length === 0 ? null : (
         <p className="border-b border-border py-2 text-warning">
           {gt`Not connected: ${{ computers: later.map(({ name }) => name).join(", ") }}. This is saved there at the next connection.`}

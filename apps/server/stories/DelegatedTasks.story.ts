@@ -131,7 +131,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.succeed(Provider.respondToRuntimeRequest),
       // The same card, clicked in another window.
       Story.when(Thread.respond(cart, "req-cart", accept)),
-      Story.rejected("OrchestratorDispatchError", /is resolved/),
+      Story.rejected("OrchestratorDispatchError", /has already been answered/),
       Story.projection(menu, (p) => {
         assert.deepEqual(
           p.runtimeRequests.map(({ status }) => status),
@@ -144,7 +144,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.call(Provider.steerTurn, { threadId: parent }),
       Story.succeed(Provider.steerTurn),
       Story.when(Thread.respond(menu, "req-menu", accept)),
-      Story.rejected("OrchestratorDispatchError", /is (?:cancelled|expired)/),
+      Story.rejected("OrchestratorDispatchError", /is no longer open/),
     );
   });
 

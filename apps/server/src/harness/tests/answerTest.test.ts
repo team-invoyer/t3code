@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import {
   HARNESS_TEST_ANSWERS as A,
   HARNESS_TESTS_WS_METHODS as M,
@@ -11,9 +12,11 @@ import { PullRequestOperationError } from "@t3tools/contracts/pullRequest";
 import { RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Stream from "effect/Stream";
@@ -33,6 +36,7 @@ import {
   LIVE,
   reasonOf,
   setup,
+  standsStill,
   TEST_OK,
   TICKET,
   timePasses,
@@ -43,6 +47,7 @@ import { checksFailed, notLiveIn, notLiveNote } from "./notLive.ts";
 import {
   CLEAR,
   COMMIT,
+  NEXT_RUN,
   RUN,
   testRecord,
   testsFolder,
@@ -56,6 +61,9 @@ const MARK = { state: "clear", run: RUN, base: BASE, aside: [] } as const;
 /** Every answer that puts a test live now or later, and the rest: a new one has to be told apart. */
 const PUTS_LIVE = [A.putLive, A.urgent, WHEN_ON, A.goLive];
 const PUTS_NOTHING_LIVE = [A.works, A.notLiveYet, A.notRight, A.notYet];
+
+/** A check of the pull request still runs. */
+const RUNNING = [{ status: "success" }, { status: "pending" }];
 
 type Answered = Effect.Success<ReturnType<typeof setup>>["answered"];
 const saidIn = ({ command }: Answered[number]) =>
@@ -194,6 +202,97 @@ describe("harnessTests.answer", () => {
       assert.strictEqual(yield* reasonOf(answer(later, A.goLive)), "not-this-test");
       assert.deepStrictEqual(actions, []);
       onlyNotes(answered);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("offers no answer that would put it live while the security review holds it", () =>
+    Effect.gen(function* () {
+      const { live, shown, client, write } = yield* setup();
+      const question = Effect.map(shown, (test) => test.question);
+      yield* ask(1, TEST_OK, ALL);
+      assert.notProperty(yield* question, "noLive");
+      const open = [{ severity: "high", title: "A" }];
+      for (const [over, noLive] of [
+        [{ security: null }, "Security review not finished"],
+        [{ security: { ...CLEAR, state: "notRun" } }, "Security review not finished"],
+        [{ securityCommit: "0ff1ce0ff1ce" }, "Security review of another commit"],
+        [{ security: { ...CLEAR, state: "open", open } }, "1 serious finding open"],
+        [
+          { security: { ...CLEAR, state: "open", open: [...open, ...open] } },
+          "2 serious findings open",
+        ],
+      ] as const) {
+        yield* write(over);
+        const now = yield* question;
+        assert.strictEqual(now?.noLive, noLive);
+        assert.deepStrictEqual(now?.options, ALL.slice(1));
+        const [row] = yield* client[M.list]({});
+        assert.strictEqual(row?.question?.noLive, noLive);
+      }
+      // An agent writes the record: the gate's own mark says otherwise.
+      yield* write();
+      live.review = null;
+      assert.strictEqual((yield* question)?.noLive, "Security review not finished");
+      yield* ask(1, TEST_OK, ALL, answeredWith(A.works));
+      yield* ask(2, GO_LIVE, [A.goLive, A.notYet]);
+      assert.deepStrictEqual((yield* question)?.options, [A.notYet]);
+      // The first of two answers puts nothing live yet, except when commands follow it.
+      const liveJob = { steps: ["deploy"], checks: [], needs: [] };
+      yield* ask(2, GO_LIVE, [A.goLive, A.notYet], answeredWith(A.notYet));
+      yield* ask(3, TEST_OK, [A.works, A.notLiveYet, A.notRight]);
+      yield* write({ risky: true, liveJob });
+      assert.strictEqual((yield* question)?.options[0], A.works);
+      yield* write({ liveJob });
+      assert.deepStrictEqual((yield* question)?.options, [A.notLiveYet, A.notRight]);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("offers no answer that would merge while Invoyer has the ticket as shipped", () =>
+    Effect.gen(function* () {
+      const { client, ships, shown, write } = yield* setup();
+      yield* ask(1, TEST_OK, ALL);
+      const told = yield* client[M.changes]({}).pipe(Stream.toQueue({ capacity: 9 }));
+      const next = Effect.map(Queue.take(told), ({ tests }) => tests[0]!.question);
+      assert.deepStrictEqual((yield* next)?.options, ALL);
+      const reading = { code: TICKET, stage: 11, stageLabel: "Shipped", blockedReason: null };
+      yield* ships(reading);
+      const held = { noLive: "The ticket is at 11 Shipped", options: ALL.slice(1) };
+      assert.deepInclude(yield* next, held);
+      assert.deepInclude((yield* shown).question, held);
+      yield* write({ security: null });
+      assert.strictEqual((yield* shown).question?.noLive, "Security review not finished");
+      // Its chat pushes by itself: that asks nobody for the stage.
+      yield* write({ pullRequest: null });
+      assert.notProperty((yield* shown).question, "noLive");
+      yield* write();
+      yield* ships(null);
+      const free = Effect.repeat(next, { until: (question) => question?.options.length === 4 });
+      assert.notProperty(yield* free, "noLive");
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("says what the owner answered last about this content, until the next question", () =>
+    Effect.gen(function* () {
+      const { client, shown, write } = yield* setup();
+      const said = Effect.map(shown, ({ answered }) => answered);
+      assert.isUndefined(yield* said);
+      yield* ask(1, TEST_OK, ALL, answeredWith("Works, live when Mac B is on"));
+      const first = yield* said;
+      assert.strictEqual(first?.label, "Works, live when Mac B is on");
+      assert.isNotNaN(Date.parse(first!.at));
+      const [row] = yield* client[M.list]({});
+      assert.deepStrictEqual(row?.answered, first);
+      yield* ask(2, TEST_OK, ALL);
+      assert.isUndefined(yield* said, "it is asked anew");
+      yield* ask(2, TEST_OK, ALL, answeredWith("Not right: The amount has no euro sign."));
+      assert.strictEqual((yield* said)?.label, A.notRight);
+      yield* ask(3, TEST_OK, ALL, answeredWith(notLiveNote(checksFailed)));
+      assert.isUndefined(yield* said, "that is the app's word, not the owner's");
+      yield* ask(4, TEST_OK, ALL, answeredWith(A.putLive));
+      yield* write({ state: "live" });
+      assert.strictEqual((yield* said)?.label, A.putLive);
+      yield* write({ tree: "c".repeat(40) });
+      assert.isUndefined(yield* said, "another content");
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
@@ -484,6 +583,39 @@ describe("harnessTests.answer", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
+  it.effect("says that the chat asks again only while the chat goes on by itself", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
+      const { chat, client, steps } = yield* setup();
+      yield* ask(1, TEST_OK, ALL, answeredWith(notLiveNote(checksFailed)));
+      const told = yield* client[M.changes]({}).pipe(Stream.toQueue({ capacity: 9 }));
+      const next = Queue.take(told).pipe(Effect.map(({ tests }) => tests[0]?.notLive));
+      const text = "Its checks failed.";
+      assert.deepInclude(yield* next, { text, next: "The chat asks again." });
+      const why = text;
+      const stands = (step: HarnessNextStep) =>
+        Queue.offer(steps, {
+          reset: false,
+          steps: [{ threadId: CHAT, since: "", asideUntil: null, step }],
+          gone: [],
+        });
+      yield* stands({ kind: "working", plan: null, why });
+      chat.goesOn = false;
+      const stage = {
+        kind: "stage",
+        stage: 8,
+        stageLabel: null,
+        failed: false,
+        note: null,
+      } as const;
+      yield* stands({ ...stage, why });
+      assert.deepInclude(yield* next, { text, next: "" });
+      chat.goesOn = true;
+      yield* stands({ kind: "working", plan: null, why });
+      assert.deepInclude(yield* next, { text, next: "The chat asks again." });
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
   it.effect("leaves the question open with the reason when only its host does not answer", () =>
     Effect.gen(function* () {
       const { answer, actions, answered, live, shown } = yield* setup();
@@ -501,8 +633,116 @@ describe("harnessTests.answer", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
+  it.effect.each([
+    [
+      "base branch",
+      { baseBranch: "production" },
+      { base: "production" },
+      "It goes into production now, not main.",
+    ],
+    [
+      "pull request",
+      { links: [{ ...link, number: 43 }] },
+      { pullRequest: { number: 43, url: null } },
+      "It is pull request 43 now, not 42.",
+    ],
+    [
+      "repository",
+      { links: [{ ...link, repository: "team/fork" }] },
+      {},
+      "It goes into team/fork now, not team/app.",
+    ],
+    [
+      "host",
+      { links: [{ ...link, host: "git.example.com" }] },
+      {},
+      "It goes into git.example.com/team/app now, not github.com/team/app.",
+    ],
+    [
+      "commit",
+      { headSha: "c".repeat(40) },
+      { commit: "c".repeat(40) },
+      "It has another commit now.",
+    ],
+    [
+      "repository and the base branch",
+      { links: [{ ...link, repository: "team/fork" }], baseBranch: "production" },
+      { base: "production" },
+      "It goes into team/fork now, not team/app. It goes into production now, not main.",
+    ],
+    [
+      "name something nobody can see",
+      { baseBranch: `ma\u200bin\n${"x".repeat(200)}` },
+      { base: `ma\u200bin\n${"x".repeat(200)}` },
+      `It goes into ma\\u{200b}in\\u{a}${"x".repeat(82)}… now, not main.`,
+    ],
+  ] as const)(
+    "asks the owner to look again when it is not what they were shown, and names it: %s",
+    ([, over, rewritten, says]) =>
+      Effect.gen(function* () {
+        const { answer, actions, answered, client, live, shown, write } = yield* setup();
+        const asked = yield* ask(1, TEST_OK, ALL);
+        yield* client[M.list]({});
+        Object.assign(live, over);
+        yield* write(rewritten);
+        // The app draws it anew by itself, and the owner may not have seen that yet.
+        yield* shown;
+        const refused = yield* Effect.flip(answer(asked, A.putLive));
+        assert.deepInclude(refused, {
+          reason: "merge-refused",
+          detail: `${says} Look again.`,
+        });
+        assert.deepStrictEqual([actions, answered], [[], []]);
+        assert.strictEqual((yield* shown).question?.requestId, asked);
+        // Now they did.
+        yield* answer(asked, A.putLive);
+        assert.lengthOf(actions, 1);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("knows the repository from the record until the chat names its pull request", () =>
+    Effect.gen(function* () {
+      const { answer, actions, client, live } = yield* setup();
+      const asked = yield* ask(1, TEST_OK, ALL);
+      live.links = [];
+      yield* client[M.list]({});
+      live.links = [{ ...link, repository: "team/fork" }];
+      assert.strictEqual(
+        (yield* Effect.flip(answer(asked, A.putLive))).message,
+        "It goes into team/fork now, not team/app. Look again.",
+      );
+      const next = yield* ask(2, TEST_OK, ALL);
+      live.links = [];
+      yield* client[M.list]({});
+      live.links = [{ ...link, repository: "Team/App" }];
+      yield* answer(next, A.putLive);
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("shows the tests also when a chat can't be read", () =>
+    Effect.gen(function* () {
+      const { client, live } = yield* setup();
+      yield* ask(1, TEST_OK, ALL);
+      live.chatUnread = 1;
+      const [test] = yield* client[M.list]({});
+      assert.isBelow(live.chatUnread, 1);
+      assert.isNotNull(test?.question);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("takes every answer that puts nothing live, whatever changed", () =>
+    Effect.gen(function* () {
+      const { answer, actions, answered, shown, write } = yield* setup();
+      const asked = yield* ask(1, TEST_OK, ALL);
+      yield* shown;
+      yield* write({ base: "production", pullRequest: { number: 43, url: null } });
+      yield* answer(asked, A.notRight, "The menu is empty.");
+      assert.deepStrictEqual([actions.length, answered.length], [0, 1]);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
   describe("while checks of the pull request run", () => {
-    const RUNNING = [{ status: "success" }, { status: "pending" }];
     const start = Effect.fnUntraced(function* () {
       yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
       const live = yield* setup();
@@ -555,6 +795,45 @@ describe("harnessTests.answer", () => {
         assert.lengthOf(answered, 1);
         assert.notProperty(yield* question, "held");
       }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect.each([
+      [
+        "goes into another branch",
+        { baseBranch: "production" },
+        { base: "production" },
+        "Pull request 42 goes into production now, not into main.",
+      ],
+      [
+        "is another one",
+        { links: [{ ...link, number: 43 }] },
+        { pullRequest: { number: 43, url: null } },
+        "Pull request 42 has another commit than the tested one.",
+      ],
+      [
+        "is in another repository",
+        { links: [{ ...link, repository: "team/fork" }] },
+        {},
+        "Pull request 42 is in team/fork now, not in team/app.",
+      ],
+      [
+        "has another commit",
+        { headSha: "c".repeat(40) },
+        { commit: "c".repeat(40) },
+        "Pull request 42 has another commit than the tested one.",
+      ],
+    ] as const)(
+      "is for what the owner saw: nothing is merged once the pull request %s, whatever the record says",
+      ([, over, rewritten, text]) =>
+        Effect.gen(function* () {
+          const { actions, answered, live, write } = yield* start();
+          Object.assign(live, over, { checks: [] });
+          yield* write(rewritten);
+          yield* TestClock.adjust("3 hours");
+          assert.deepStrictEqual(actions, []);
+          assert.lengthOf(answered, 1);
+          assert.strictEqual(notLiveIn(saidIn(answered[0]!))?.text, text);
+        }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
     it.effect("gives up when they never end, says so, and the question stays open", () =>
@@ -616,19 +895,42 @@ describe("harnessTests.answer", () => {
         }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
-    it.effect("is taken back by the owner alone, and for its own test only", () =>
+    it.effect("is taken back while it is carried out, until its merge has begun", () =>
+      Effect.gen(function* () {
+        const { actions, answered, asked, live, question, recorded, takeBack } = yield* start();
+        live.checks = [];
+        const goesOn = yield* tryBegins(live);
+        const taking = yield* Effect.forkChild(takeBack, { startImmediately: true });
+        yield* TestClock.adjust("1 second");
+        yield* goesOn;
+        assert.deepStrictEqual(yield* Fiber.join(taking), {});
+        const open = yield* question;
+        assert.strictEqual(open?.requestId, asked);
+        assert.notProperty(open, "held");
+        assert.notProperty(open, "refused");
+        yield* TestClock.adjust("3 hours");
+        assert.deepStrictEqual([actions, answered, recorded.sent], [[], [], []]);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("is taken back by the owner alone, and for its own ticket only", () =>
       Effect.gen(function* () {
         const { client, guest, question } = yield* start();
         const at = { ticket: TICKET, run: RUN };
         assert.strictEqual(yield* reasonOf(guest[M.takeBack](at)), "owner-confirmation-required");
-        yield* Effect.flip(client[M.takeBack]({ ...at, run: "11111111" }));
         yield* Effect.flip(client[M.takeBack]({ ...at, ticket: "JKLM-596" }));
         assert.property(yield* question, "held");
       }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
     it.effect.each([
-      ["it is merged", {}, "It is merged already: its checks were green a moment before.", 1, 1],
+      [
+        "its merge has begun",
+        { at: "merging" },
+        "It is merged already: its checks were green a moment before.",
+        1,
+        1,
+      ],
       [
         "it ended its question",
         { checks: [{ status: "failure" }] },
@@ -649,24 +951,19 @@ describe("harnessTests.answer", () => {
         Effect.gen(function* () {
           const { actions, answered, live, takeBack } = yield* start();
           const chats = yield* Effect.context<Effect.Services<ReturnType<typeof ask>>>();
-          const reading = yield* Deferred.make<void>();
-          const goesOn = yield* Deferred.make<void>();
-          Object.assign(live, { checks: [] }, over);
+          const { at, ...host } = { at: "reads" as const, ...over };
+          Object.assign(live, { checks: [] }, host);
           live.onAnswer = () =>
             ask(1, TEST_OK, ALL, answeredWith(saidIn(answered.at(-1)!))).pipe(
               Effect.provideContext(chats),
               Effect.asVoid,
               Effect.orDie,
             );
-          live.reads = Deferred.succeed(reading, undefined).pipe(
-            Effect.andThen(Deferred.await(goesOn)),
-          );
-          yield* TestClock.adjust("20 seconds");
           // The answer is being carried out: what comes now waits for its end.
-          yield* Deferred.await(reading);
+          const goesOn = yield* tryBegins(live, at);
           const took = yield* Effect.forkChild(Effect.flip(takeBack));
           yield* TestClock.adjust("1 second");
-          yield* Deferred.succeed(goesOn, undefined);
+          yield* goesOn;
           const late = yield* Fiber.join(took);
           assert.deepStrictEqual([late.reason, late.detail], ["closed", says]);
           assert.lengthOf(actions, merges);
@@ -776,6 +1073,23 @@ describe("harnessTests.answer", () => {
       }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
+    it.effect("ends with a newer test of the ticket, at which the owner can say it again", () =>
+      Effect.gen(function* () {
+        const { actions, asked, heldChanged, live, next, testedAnew } = yield* start();
+        yield* Queue.clear(heldChanged);
+        yield* testedAnew;
+        live.checks = [];
+        yield* TestClock.adjust("20 seconds");
+        yield* Queue.take(heldChanged);
+        const { question } = yield* next.shown;
+        assert.strictEqual(question?.requestId, asked);
+        assert.strictEqual(question?.refused, "A newer test of this ticket exists. Look again.");
+        assert.deepStrictEqual(actions, []);
+        assert.isNotNull((yield* next.answer(asked, A.putLive)).merged);
+        assert.lengthOf(actions, 1);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
     it.effect("another answer takes its place", () =>
       Effect.gen(function* () {
         const { actions, answer, answered, asked, live } = yield* start();
@@ -788,6 +1102,202 @@ describe("harnessTests.answer", () => {
       }).pipe(Effect.scoped, Effect.provide(environment)),
     );
   });
+
+  describe("“Don't put it live yet” wins at every moment of", () => {
+    const UPLOAD = "rsync -az public/ deploy@app.example.com:/srv/app/public/";
+    const WITH_COMMANDS = `Put it live now?\nCommands on the live system:\n  ${UPLOAD}\n${GO_LIVE}`;
+    const MOMENTS = ["chats", "reads", "merging"] as const;
+    type Moment = (typeof MOMENTS)[number];
+
+    /** An answer that goes live, up to its first try or up to the next one. */
+    const begin = Effect.fnUntraced(function* (isRetry: boolean, withCommands: boolean) {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
+      const live = yield* setup(
+        withCommands ? { record: { liveJob: { steps: [UPLOAD], checks: [], needs: [] } } } : {},
+      );
+      const chats = yield* Effect.context<Effect.Services<ReturnType<typeof ask>>>();
+      const asking = (outcome?: ReturnType<typeof answeredWith>) =>
+        withCommands
+          ? ask(2, WITH_COMMANDS, [A.goLive, A.notYet], outcome)
+          : ask(1, TEST_OK, ALL, outcome);
+      if (withCommands) yield* ask(1, TEST_OK, ALL, answeredWith(A.putLive));
+      const asked = yield* asking();
+      live.live.onAnswer = () =>
+        asking(answeredWith(saidIn(live.answered.at(-1)!))).pipe(
+          Effect.provideContext(chats),
+          Effect.asVoid,
+          Effect.orDie,
+        );
+      const yes = live.answer(asked, withCommands ? A.goLive : A.putLive);
+      if (!isRetry) return { ...live, asked, tries: Effect.option(yes) };
+      live.live.checks = RUNNING;
+      assert.isTrue((yield* yes).held);
+      yield* Queue.clear(live.heldChanged);
+      const tries = Effect.as(TestClock.adjust("20 seconds"), Option.none());
+      return { ...live, asked, tries };
+    });
+
+    const TRIES = [
+      ["the first try, its checks still run", { isRetry: false, isGreen: false, commands: false }],
+      ["the first try, its checks are green", { isRetry: false, isGreen: true, commands: false }],
+      ["a later try, its checks still run", { isRetry: true, isGreen: false, commands: false }],
+      ["a later try, its checks are green", { isRetry: true, isGreen: true, commands: false }],
+      [
+        "the first try with commands, still run",
+        { isRetry: false, isGreen: false, commands: true },
+      ],
+      ["the first try with commands, green", { isRetry: false, isGreen: true, commands: true }],
+      ["a later try with commands, still run", { isRetry: true, isGreen: false, commands: true }],
+      ["a later try with commands, green", { isRetry: true, isGreen: true, commands: true }],
+    ] as const;
+    it.effect.each([
+      ...TRIES.map(([name, input]) => [name, { ...input, isNext: false }] as const),
+      ...TRIES.map(
+        ([name, input]) =>
+          [`${name}, said at a test that came meanwhile`, { ...input, isNext: true }] as const,
+      ),
+    ])("%s", ([, { isRetry, isGreen, commands: withCommands, isNext }]) =>
+      Effect.gen(function* () {
+        const seen: Array<Moment> = [];
+        const undisturbed = yield* begin(isRetry, withCommands);
+        undisturbed.live.checks = isGreen ? [] : RUNNING;
+        for (const at of MOMENTS) {
+          undisturbed.live[at] = Effect.sync(() => void seen.push(at));
+        }
+        yield* undisturbed.tries;
+        if (isRetry && isGreen) yield* Queue.take(undisturbed.heldChanged);
+        // It waits until the try is through.
+        if (isRetry && !isGreen) yield* undisturbed.takeBack;
+        assert.strictEqual(undisturbed.actions.length, isGreen ? 1 : 0);
+        const all = [...seen];
+        assert.include(all, "reads");
+
+        for (const [index, at] of all.entries()) {
+          const moment = `${at}, call ${index + 1} of ${all.length}`;
+          const given = yield* begin(isRetry, withCommands);
+          const { actions, allowed, answered, asked, handlers, live, shown, tries } = given;
+          live.checks = isGreen ? [] : RUNNING;
+          const nth = all.slice(0, index + 1).filter((entry) => entry === at).length;
+          const { there, goesOn } = yield* standsStill(live, at, nth);
+          const trying = yield* Effect.forkChild(tries);
+          yield* there;
+          const merges = actions.length;
+          const device = yield* RpcTest.makeClient(HarnessTestsRpcs).pipe(Effect.provide(handlers));
+          if (isNext) yield* given.testedAnew;
+          const takesBack = isNext ? given.next.takeBack : given.takeBack;
+          const no = yield* Effect.forkChild(Effect.exit(takesBack), { startImmediately: true });
+          const otherNo = yield* Effect.forkChild(
+            Effect.exit(device[M.takeBack]({ ticket: TICKET, run: isNext ? NEXT_RUN : RUN })),
+            { startImmediately: true },
+          );
+          yield* goesOn;
+          const tried = yield* Fiber.join(trying);
+          const said = [yield* Fiber.join(no), yield* Fiber.join(otherNo)];
+          // The checks turn green, and hours go by.
+          live.checks = [];
+          yield* TestClock.adjust("3 hours");
+          const { question } = yield* shown;
+          assert.lengthOf(actions, merges, moment);
+          assert.isTrue(
+            [...allowed.values()].every(({ commands }) => commands.length === 0),
+            moment,
+          );
+          if (merges > 0) continue;
+          assert.isTrue(Option.isNone(tried), `${moment}: whoever said yes hears of the no`);
+          // At a newer test the yes can have ended by itself before the no.
+          assert.isTrue(isNext || said.some(Exit.isSuccess), `${moment}: it was called off`);
+          assert.strictEqual(question?.requestId, asked, moment);
+          assert.notProperty(question, "held", moment);
+          assert.notProperty(question, "refused", moment);
+          assert.deepStrictEqual(answered, [], moment);
+        }
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+  });
+
+  it.effect.each([
+    ["checks still run", RUNNING],
+    ["checks are green", []],
+  ] as const)(
+    "“Don't put it live yet” ends the yes before it from every device, and none after: %s",
+    ([, checks]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
+        const { actions, answer, handlers, live, shown, takeBack } = yield* setup();
+        const asked = yield* ask(1, TEST_OK, ALL);
+        live.checks = RUNNING;
+        yield* answer(asked, A.putLive);
+        live.checks = checks;
+        const goesOn = yield* tryBegins(live);
+        // It waits for the end of that try, and so does the no that comes after it.
+        const device = yield* RpcTest.makeClient(HarnessTestsRpcs).pipe(Effect.provide(handlers));
+        const input = { ticket: TICKET, run: RUN, requestId: asked, label: A.putLive, text: null };
+        const again = yield* Effect.forkChild(Effect.exit(device[M.answer](input)), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust("1 second");
+        const no = yield* Effect.forkChild(Effect.exit(takeBack), { startImmediately: true });
+        yield* TestClock.adjust("1 second");
+        yield* goesOn;
+        yield* Fiber.join(no);
+        assert.isTrue(Exit.isFailure(yield* Fiber.join(again)));
+        assert.notProperty((yield* shown).question, "held");
+        live.checks = [];
+        yield* TestClock.adjust("3 hours");
+        assert.deepStrictEqual(actions, []);
+        assert.isNotNull((yield* answer(asked, A.putLive)).merged);
+        assert.lengthOf(actions, 1);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("“Don't put it live yet” stops what begins while it is carried out", () =>
+    Effect.gen(function* () {
+      const { callingOff, isCalledOff, noes } = (yield* setup()).liveSteps;
+      const at = { ticket: TICKET, run: RUN };
+      const begins = Effect.flatMap(noes(at), (before) => isCalledOff(at, before));
+      assert.isFalse(yield* begins);
+      assert.isTrue(yield* callingOff(at)(() => begins));
+      assert.isFalse(yield* begins);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("“Don't put it live yet” wins as well where the chat pushes by itself", () =>
+    Effect.gen(function* () {
+      const { answer, answered, live, takeBack } = yield* setup({ record: { pullRequest: null } });
+      const asked = yield* ask(1, TEST_OK, ALL);
+      const { there, goesOn } = yield* standsStill(live, "chats");
+      const answering = yield* Effect.forkChild(reasonOf(answer(asked, A.putLive)));
+      yield* there;
+      const no = yield* Effect.forkChild(takeBack, { startImmediately: true });
+      yield* goesOn;
+      assert.strictEqual(yield* Fiber.join(answering), "closed");
+      assert.deepStrictEqual(yield* Fiber.join(no), {});
+      assert.deepStrictEqual(answered, []);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("an OK that waits for its checks waits on while somebody else is at the test", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
+      const { actions, answer, heldChanged, live, shown } = yield* setup();
+      live.checks = RUNNING;
+      yield* answer(yield* ask(1, TEST_OK, ALL), A.putLive);
+      yield* Queue.clear(heldChanged);
+      const second = yield* ask(2, TEST_OK, ALL);
+      const { there, goesOn } = yield* standsStill(live, "chats");
+      const answering = yield* Effect.forkChild(answer(second, A.putLive));
+      yield* there;
+      Object.assign(live, { chats: Effect.void, checks: [] });
+      yield* TestClock.adjust("40 seconds");
+      // Long enough for a try that went on.
+      yield* Effect.repeat(shown, { times: 30 });
+      const meanwhile = [actions.length, yield* Queue.size(heldChanged)];
+      yield* goesOn;
+      yield* Fiber.join(answering);
+      assert.deepStrictEqual(meanwhile, [0, 0], "neither merged nor refused");
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
 
   it.effect("the ticket's Merge takes no OK for a commit that came after it", () =>
     Effect.gen(function* () {
@@ -898,7 +1408,8 @@ describe("harnessTests.answer", () => {
         Effect.gen(function* () {
           yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
           const given = yield* setup({ record: { liveJob } });
-          const { actions, allowed, answer, live, recorded, takeBack } = given;
+          const { actions, allowed, answer, live, recorded, runs, takeBack } = given;
+          const ran: Array<boolean> = [];
           // Another chat on the ticket asked the first question.
           yield* seedThread("earlier", { ticket: TICKET });
           yield* ask(1, TEST_OK, ALL, answeredWith(A.putLive), "earlier");
@@ -909,23 +1420,26 @@ describe("harnessTests.answer", () => {
           Object.assign(live, {
             checks: [],
             onAnswer: () =>
-              isStored
+              (isStored
                 ? ask(2, WITH_COMMANDS, options, answeredWith(A.goLive)).pipe(
                     Effect.provideContext(chats),
-                    Effect.asVoid,
                     Effect.orDie,
                   )
-                : Effect.void,
+                : Effect.void
+              ).pipe(
+                // The chat is quicker than the no, which waits for the end of this.
+                Effect.andThen(runs(UPLOAD)),
+                Effect.map((may) => void ran.push(may)),
+              ),
           });
-          const goesOn = yield* tryBegins(live);
+          const goesOn = yield* tryBegins(live, "merging");
           const taking = yield* Effect.forkChild(takeBack, { startImmediately: true });
           yield* TestClock.adjust("1 second");
           yield* goesOn;
-          assert.deepStrictEqual(yield* Fiber.join(taking), {
-            said: "It is merged already. Nothing more runs on the live system.",
-          });
+          assert.deepStrictEqual(yield* Fiber.join(taking), { said: "Merged. The commands wait." });
           assert.lengthOf(actions, 1);
           assert.strictEqual(allowed.size, 0);
+          assert.deepStrictEqual(ran, [false]);
           const { text } = recorded.sent.at(-1)!;
           assert.include(text, "Run none of the commands that are left");
           assert.include(text, "Ask again before anything runs on the live system.");
@@ -945,7 +1459,7 @@ describe("harnessTests.answer", () => {
         live.checks = [{ status: "pending" }];
         yield* answer(second, A.goLive);
         live.checks = [];
-        const goesOn = yield* tryBegins(live);
+        const goesOn = yield* tryBegins(live, "merging");
         const taking = yield* Effect.forkChild(takeBack, { startImmediately: true });
         yield* TestClock.adjust("1 second");
         const closing = yield* Effect.forkChild(Fiber.interrupt(taking), {
@@ -968,6 +1482,7 @@ describe("harnessTests.answer", () => {
         assert.strictEqual(allowed.size, 0);
         yield* answer(second, A.goLive);
         assert.strictEqual(allowed.size, 1);
+        assert.strictEqual(allowed.get(CHAT)?.ticket, TICKET);
         yield* answer(yield* ask(3, WITH_COMMANDS, options), A.notYet);
         assert.strictEqual(allowed.size, 0, "a no takes them away");
         yield* answer(yield* ask(4, TEST_OK, ALL), A.putLive);
@@ -1009,11 +1524,81 @@ describe("harnessTests.answer", () => {
       }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
+    it.effect.each([
+      [
+        "a command that is not all to be seen",
+        WITH_COMMANDS.replace("app/", "app/\u200b"),
+        options,
+      ],
+      [
+        "a command in which an older app hides a part",
+        WITH_COMMANDS.replace(`${UPLOAD}\n  `, `${UPLOAD} && echo test-ok\n  0123abcd `),
+        options,
+      ],
+      ["an answer of the first question", WITH_COMMANDS, [A.works, ...options]],
+    ] as const)("allow nothing when the question has %s", ([, text, offered]) =>
+      Effect.gen(function* () {
+        const { actions, allowed, answer, answered } = yield* allowedFor();
+        const asked = yield* ask(3, text, offered);
+        const refused = yield* Effect.flip(answer(asked, A.goLive));
+        assert.strictEqual(refused.reason, "invalid");
+        assert.include(refused.detail, "The chat asks again.");
+        assert.deepStrictEqual([actions, [...allowed]], [[], []]);
+        // The question is over, and its chat hears why.
+        assert.lengthOf(answered, 1);
+        onlyNotes(answered);
+        // A no is one, whatever else the question offers.
+        const again = yield* ask(4, text, offered);
+        assert.deepStrictEqual(yield* answer(again, A.notYet), { merged: null });
+        assert.strictEqual(saidIn(answered.at(-1)!), A.notYet);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("are allowed by the question's own yes alone, in no other words", () =>
+      Effect.gen(function* () {
+        const { actions, allowed, answer, second, client } = yield* allowedFor();
+        for (const typed of [
+          "yes",
+          "put it live",
+          " Put it live",
+          "Put it live!",
+          "Put it live.",
+        ]) {
+          assert.strictEqual(yield* reasonOf(answer(second, typed)), "invalid", typed);
+        }
+        const more = answer(second, A.goLive, "but not the second command");
+        assert.strictEqual(yield* reasonOf(more), "invalid");
+        // Typed into the chat's own field, also with the very words: the chat hears it, and each of
+        // its commands is still asked about. The same for a question from before an update.
+        for (const typed of [A.goLive, "Put it live, all of it"]) {
+          yield* ask(2, WITH_COMMANDS, options, answeredWith(typed));
+          assert.strictEqual(yield* reasonOf(answer(second, A.goLive)), "closed");
+          const [row] = yield* client[M.list]({});
+          assert.isUndefined(row?.liveStep);
+        }
+        assert.deepStrictEqual([actions, [...allowed]], [[], []]);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("wait for a second try when the pull request can't be read at the click", () =>
+      Effect.gen(function* () {
+        const { actions, allowed, answer, answered, live, second } = yield* allowedFor();
+        // Only the look at the click fails: what comes after must not take that for an answer.
+        live.chatUnread = 1;
+        const refused = yield* Effect.flip(answer(second, A.goLive));
+        assert.strictEqual(refused.reason, "unexpected");
+        assert.include(refused.detail, "Try again.");
+        assert.deepStrictEqual([actions, answered, [...allowed]], [[], [], []]);
+        assert.isNotNull((yield* answer(second, A.goLive)).merged);
+        assert.strictEqual(allowed.size, 1);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
     it.effect("are allowed anew by another OK, which merges and tells nothing twice", () =>
       Effect.gen(function* () {
         const start = Date.UTC(2026, 11, 22, 10, 30);
         yield* TestClock.setTime(start);
-        const { actions, allowed, answer, live, recorded, second } = yield* allowedFor();
+        const { actions, allowed, answer, live, recorded, second, takeBack } = yield* allowedFor();
         yield* answer(second, A.goLive);
         live.state = "merged";
         yield* TestClock.adjust("31 minutes");
@@ -1024,6 +1609,154 @@ describe("harnessTests.answer", () => {
         });
         assert.lengthOf(actions, 1);
         assert.lengthOf(recorded.sent, 1);
+        const { isOver } = allowed.get(CHAT)!;
+        assert.isFalse(yield* isOver);
+        yield* takeBack;
+        assert.isTrue(yield* isOver, "also for one that the chat begins in that very moment");
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    /** The owner's yes is stored, as the chat has it. */
+    const putLive = Effect.fnUntraced(function* (before: Readonly<Record<string, unknown>> = {}) {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10, 30));
+      const live = yield* allowedFor();
+      yield* live.write(before);
+      yield* live.answer(live.second, A.goLive);
+      yield* ask(2, WITH_COMMANDS, options, answeredWith(A.goLive));
+      live.live.links = [{ ...link, snapshot: { state: "merged" } }];
+      return live;
+    });
+    const OWED = { state: "owed", from: "Mac A", note: null, owed: ["The app"] } as const;
+
+    it.effect("keep the test from being live until the chat ran the last of them", () =>
+      Effect.gen(function* () {
+        // Its record says so of an earlier part.
+        const { client, runs, shown, stageShown } = yield* putLive({
+          state: "liveOwed",
+          live: { ...OWED, at: "2026-12-22T09:20:00Z" },
+        });
+        for (const command of [UPLOAD, RELOAD]) {
+          const test = yield* shown;
+          assert.deepInclude(test, { state: "accepted", merged: true });
+          assert.notProperty(test, "commandsWait", "its chat runs them now");
+          assert.deepStrictEqual((yield* client[M.list]({}))[0]?.state, "accepted");
+          assert.strictEqual(yield* stageShown, 10, "not shipped yet");
+          assert.isTrue(yield* runs(command));
+        }
+        assert.strictEqual(yield* stageShown, 11);
+        assert.strictEqual((yield* shown).state, "liveOwed");
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("wait once their time is over, and the list hears of it", () =>
+      Effect.gen(function* () {
+        const { client, runs, shown, stageShown } = yield* putLive();
+        assert.isTrue(yield* runs(UPLOAD));
+        const changes = yield* client[M.changes]({}).pipe(Stream.toQueue({ capacity: 9 }));
+        assert.notProperty((yield* Queue.take(changes)).tests[0], "commandsWait");
+        yield* TestClock.adjust("30 minutes");
+        const waits = { state: "accepted", merged: true, commandsWait: true } as const;
+        assert.deepInclude((yield* Queue.take(changes)).tests[0], waits);
+        assert.deepInclude(yield* shown, waits);
+        assert.isFalse(yield* runs(RELOAD));
+        assert.strictEqual(yield* stageShown, 10);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect(
+      "wait once the owner took them back, until something of the live version is written",
+      () =>
+        Effect.gen(function* () {
+          const { client, runs, shown, takeBack, write } = yield* putLive();
+          yield* runs(UPLOAD);
+          const changes = yield* client[M.changes]({}).pipe(Stream.toQueue({ capacity: 9 }));
+          yield* Queue.take(changes);
+          assert.deepStrictEqual(yield* takeBack, { said: "Merged. The commands wait." });
+          const waits = { state: "accepted", commandsWait: true } as const;
+          assert.deepInclude((yield* Queue.take(changes)).tests[0], waits);
+          const at = "2026-12-22T10:40:00Z";
+          for (const [state, live] of [
+            ["liveOwed", { ...OWED, at }],
+            ["liveBad", { ...OWED, state: "bad", owed: [], at }],
+            ["live", { ...OWED, state: "good", owed: [], at }],
+          ] as const) {
+            yield* write({ state: "accepted", live: null });
+            assert.deepInclude(yield* shown, waits);
+            yield* write({ state, live });
+            const checked = yield* shown;
+            assert.strictEqual(checked.state, state);
+            assert.notProperty(checked, "commandsWait", "that is the last word");
+          }
+        }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("wait after a restart until something of the live version is written down", () =>
+      Effect.gen(function* () {
+        const { forgetsCommands, shown, write } = yield* putLive();
+        yield* forgetsCommands;
+        assert.isTrue((yield* shown).commandsWait);
+        // From before the owner's answer it says nothing about them.
+        yield* write({ state: "liveOwed", live: { ...OWED, at: "2026-12-22T09:20:00Z" } });
+        assert.isTrue((yield* shown).commandsWait);
+        yield* write({ state: "liveOwed", live: { ...OWED, at: "2026-12-22T11:00:00Z" } });
+        assert.deepInclude(yield* shown, { state: "liveOwed" });
+        assert.notProperty(yield* shown, "commandsWait");
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("wait as well when the owner says “Not yet” to those that are left", () =>
+      Effect.gen(function* () {
+        const { live, runs, shown } = yield* putLive();
+        yield* runs(UPLOAD);
+        yield* runs(RELOAD);
+        yield* ask(3, WITH_COMMANDS, options, answeredWith(A.notYet));
+        live.links = [link];
+        assert.notProperty(yield* shown, "commandsWait", "nobody knows that it is merged");
+        live.links = [{ ...link, snapshot: { state: "merged" } }];
+        assert.isTrue((yield* shown).commandsWait);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("are taken back at a test of the same content that came since", () =>
+      Effect.gen(function* () {
+        const { allowed, next, recorded, refresh, runs, testedAnew } = yield* putLive();
+        yield* testedAnew;
+        yield* refresh;
+        assert.deepStrictEqual(yield* next.takeBack, { said: "Merged. The commands wait." });
+        assert.strictEqual(allowed.size, 0);
+        assert.isFalse(yield* runs(UPLOAD));
+        assert.include(recorded.sent.at(-1)!.text, "Run none of the commands that are left");
+        assert.isTrue((yield* next.shown).commandsWait);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect("that are left run at stage 11 as well: nothing of them is still to merge", () =>
+      Effect.gen(function* () {
+        const { actions, allowed, answer, client, runs, ships, shown, write } = yield* putLive();
+        yield* runs(UPLOAD);
+        yield* ships({ code: TICKET, stage: 11, stageLabel: "Shipped", blockedReason: null });
+        const rest = `Put it live now?\nCommands on the live system:\n  ${RELOAD}\n${GO_LIVE}`;
+        const third = yield* ask(3, rest, options);
+        const at = "2026-12-22T11:00:00Z";
+        for (const [state, live] of [
+          ["live", { ...OWED, state: "good", owed: [], at }],
+          ["liveOwed", { ...OWED, at }],
+          ["accepted", null],
+        ] as const) {
+          yield* write({ state, live });
+          const { merged, question } = yield* shown;
+          assert.strictEqual(
+            merged,
+            live === null ? true : undefined,
+            "said only until it is live",
+          );
+          assert.deepStrictEqual(question?.options, options);
+          assert.notProperty(question, "noLive");
+          assert.deepStrictEqual((yield* client[M.list]({}))[0]?.question, question);
+        }
+        assert.isNotNull((yield* answer(third, A.goLive)).merged);
+        assert.lengthOf(actions, 1, "it was merged before");
+        assert.deepStrictEqual(allowed.get(CHAT)?.commands, [RELOAD]);
       }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 

@@ -46,7 +46,8 @@ export function ChatStatusList({
   );
   // An open list would leave nothing of the conversation.
   const largeText = useLargeText();
-  const folded = useAtomValue(statusFoldedAtom(key)) ?? (ownCard || largeText);
+  const onlyMerged = list !== null && list.rows.every(({ state }) => state === "merged");
+  const folded = useAtomValue(statusFoldedAtom(key)) ?? (ownCard || largeText || onlyMerged);
   const setFolded = (fold: boolean) => setStatusFolded(key, fold);
   const headHeight = useSharedValue(0);
   const rowsHeight = useSharedValue(0);
@@ -83,6 +84,7 @@ export function ChatStatusList({
             <StatusRows
               rows={list.rows}
               cardsBelow
+              showsMerged={onlyMerged}
               onPress={(row) => {
                 // Its card stands right below, and needs the room.
                 if (row.card !== null) setFolded(true);

@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
+import type { HarnessLiveComputer, HarnessNamedComputer } from "@t3tools/contracts/settings";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -17,8 +17,51 @@ export interface LiveComputerStand {
   readonly differs: ReadonlyArray<Computer>;
 }
 
+const sameName = (a: HarnessNamedComputer, b: HarnessNamedComputer) =>
+  a.environmentId === b.environmentId && a.name === b.name;
 const same = (a: Choice, b: Choice) =>
-  a === b || (a?.environmentId === b?.environmentId && a?.name === b?.name);
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    sameName(a, b) &&
+    a.takesFrom.length === b.takesFrom.length &&
+    a.takesFrom.every((one) => b.takesFrom.some((other) => sameName(one, other))));
+
+const named = ({ environmentId, name }: HarnessNamedComputer): HarnessNamedComputer => ({
+  environmentId,
+  name,
+});
+
+/** What naming a computer for live work saves: it takes the tickets of the owner's others that are there now. */
+export const liveComputerOf = (
+  computer: HarnessNamedComputer,
+  computers: ReadonlyArray<Computer>,
+): HarnessLiveComputer => ({
+  ...named(computer),
+  takesFrom: computers.flatMap((other) =>
+    other.connected && other.isOwn === true && other.environmentId !== computer.environmentId
+      ? [named(other)]
+      : [],
+  ),
+});
+
+/** Whether the computer for live work takes the tickets of that one; its own it always does. */
+export const takesFrom = (live: HarnessLiveComputer, environmentId: EnvironmentId): boolean =>
+  live.environmentId === environmentId ||
+  live.takesFrom.some((computer) => computer.environmentId === environmentId);
+
+/** The same computer for live work, which takes the tickets of `computer` too, or no longer. */
+export const allowing = (
+  live: HarnessLiveComputer,
+  computer: HarnessNamedComputer,
+  allowed: boolean,
+): HarnessLiveComputer => ({
+  ...live,
+  takesFrom: [
+    ...live.takesFrom.filter(({ environmentId }) => environmentId !== computer.environmentId),
+    ...(allowed ? [named(computer)] : []),
+  ],
+});
 
 /**
  * The owner chooses it once, in the app of one computer, and every server needs it. That app keeps
@@ -31,6 +74,8 @@ export function createLiveComputerAtoms(from: {
   readonly computersAtom: Atom.Atom<ReadonlyArray<Computer>>;
   /** What a server has; undefined until it was read. */
   readonly choiceAtom: (environmentId: EnvironmentId) => Atom.Atom<Choice | undefined>;
+  /** Every computer this app is paired with, one that is switched off too; null until it was read. */
+  readonly pairedAtom: Atom.Atom<ReadonlySet<EnvironmentId> | null>;
   /** Who still lacks the choice. Outlives the app: a computer can be off for days. */
   readonly owedAtom: Atom.Writable<ReadonlyArray<EnvironmentId>>;
   /** Whether it was saved. */
@@ -45,14 +90,16 @@ export function createLiveComputerAtoms(from: {
     const chosen = home === null ? undefined : get(from.choiceAtom(home));
     if (chosen === undefined) return { chosen, later: [], differs: [] };
     const owed = get(from.owedAtom);
-    const others = get(from.computersAtom).filter(({ environmentId }) => environmentId !== home);
+    const others = get(from.computersAtom).filter(
+      ({ environmentId, isOwn }) => environmentId !== home && isOwn !== false,
+    );
     return {
       chosen,
       later: others.filter(
         ({ connected, environmentId }) => !connected && owed.includes(environmentId),
       ),
-      differs: others.filter(({ connected, environmentId }) => {
-        if (!connected || owed.includes(environmentId)) return false;
+      differs: others.filter(({ connected, environmentId, isOwn }) => {
+        if (!connected || isOwn !== true || owed.includes(environmentId)) return false;
         const theirs = get(from.choiceAtom(environmentId));
         return theirs !== undefined && !same(theirs, chosen);
       }),
@@ -64,8 +111,8 @@ export function createLiveComputerAtoms(from: {
     const { chosen } = get(standAtom);
     if (chosen === undefined) return [];
     const owed = get(from.owedAtom);
-    return get(from.computersAtom).flatMap(({ connected, environmentId }) => {
-      if (!connected || !owed.includes(environmentId)) return [];
+    return get(from.computersAtom).flatMap(({ connected, environmentId, isOwn }) => {
+      if (!connected || isOwn !== true || !owed.includes(environmentId)) return [];
       const theirs = get(from.choiceAtom(environmentId));
       return theirs === undefined ? [] : [{ environmentId, chosen, has: same(theirs, chosen) }];
     });
@@ -78,18 +125,64 @@ export function createLiveComputerAtoms(from: {
   const drop = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     owe(registry, (owed) => owed.filter((id) => id !== environmentId));
 
+  /** Saves the choice on this app's server; the others follow from there. */
+  const choose = async (registry: AtomRegistry.AtomRegistry, value: Choice): Promise<boolean> => {
+    const home = registry.get(from.homeAtom);
+    if (home === null || !(await from.save(registry, home, value))) return false;
+    owe(registry, () =>
+      registry
+        .get(from.computersAtom)
+        .flatMap(({ environmentId, isOwn }) =>
+          environmentId === home || isOwn === false ? [] : [environmentId],
+        ),
+    );
+    return true;
+  };
+
   return {
     standAtom,
-    /** Saves the choice on this app's server; the others follow from there. */
-    choose: async (registry: AtomRegistry.AtomRegistry, value: Choice): Promise<boolean> => {
-      const home = registry.get(from.homeAtom);
-      if (home === null || !(await from.save(registry, home, value))) return false;
-      owe(registry, () =>
-        registry
-          .get(from.computersAtom)
-          .flatMap(({ environmentId }) => (environmentId === home ? [] : [environmentId])),
-      );
-      return true;
+    choose,
+    /**
+     * Takes a computer that this app is no longer paired with off the list, for as long as the app
+     * runs. A server names its own id when it is paired, so the owner's word for one must not pass
+     * to whoever comes under that id next. Only for the app that carries the live steps.
+     */
+    forgetRemoved: (registry: AtomRegistry.AtomRegistry): (() => void) => {
+      const removed = new Set<EnvironmentId>();
+      let paired: ReadonlySet<EnvironmentId> | null = null;
+      let isSaving = false;
+      const forget = () => {
+        const { chosen } = registry.get(standAtom);
+        if (isSaving || chosen == null || chosen.environmentId !== registry.get(from.homeAtom))
+          return;
+        const kept = chosen.takesFrom.filter(({ environmentId }) => !removed.has(environmentId));
+        if (kept.length === chosen.takesFrom.length) return removed.clear();
+        const taken = [...removed];
+        isSaving = true;
+        void choose(registry, { ...chosen, takesFrom: kept }).then((saved) => {
+          isSaving = false;
+          if (!saved) return;
+          for (const id of taken) removed.delete(id);
+          if (removed.size > 0) forget();
+        });
+      };
+      const stops = [
+        registry.subscribe(
+          from.pairedAtom,
+          (now) => {
+            if (now === null) return;
+            for (const id of paired ?? []) if (!now.has(id)) removed.add(id);
+            paired = now;
+            forget();
+          },
+          { immediate: true },
+        ),
+        // Not saved while its server was away: once more when anything changes.
+        registry.subscribe(standAtom, () => removed.size > 0 && forget()),
+      ];
+      return () => {
+        for (const stop of stops) stop();
+      };
     },
     /** Hands the choice on to one computer that has another. */
     share: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId): void =>

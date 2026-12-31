@@ -18,6 +18,7 @@ const computer = (name: string, connected = true): Computer => ({
   environmentId: EnvironmentId.make(`env-${name}`),
   name,
   connected,
+  isOwn: true,
 });
 const A = computer("Mac A");
 const B = computer("Mac B");

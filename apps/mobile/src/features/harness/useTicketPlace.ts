@@ -11,6 +11,13 @@ export const NO_HOME = Atom.make((): TicketHome | null => null);
 export const keepLast = <A>(atom: Atom.Atom<A | null>): Atom.Atom<A | null> =>
   Atom.make((get): A | null => get(atom) ?? Option.getOrNull(get.self<A | null>()));
 
+/** Every computer of the owner's can read a ticket from Invoyer: who does while its own is off. */
+export const helperOf = (
+  { connected }: Computer,
+  computers: ReadonlyArray<Computer>,
+): Computer | undefined =>
+  connected ? undefined : computers.find((other) => other.connected && other.isOwn === true);
+
 export type TicketPlace =
   | {
       /** `asking`: where the ticket's chat runs is not known yet. */

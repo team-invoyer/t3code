@@ -22,6 +22,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
+import { steady } from "~/lib/steadyPresses";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
@@ -35,6 +36,8 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 
 interface PendingActionState {
+  /** The question it answers, for `steady`. */
+  id: string;
   questionIndex: number;
   isLastQuestion: boolean;
   canAdvance: boolean;
@@ -408,6 +411,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         ) : null}
         {children}
         <button
+          {...steady(pendingAction.id)}
           type="submit"
           className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
           {...pointerFocusProps}

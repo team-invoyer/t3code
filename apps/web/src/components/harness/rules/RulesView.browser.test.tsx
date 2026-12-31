@@ -29,6 +29,16 @@ const REPORT: HarnessRulesReport = {
       count: 1,
       asked: 3,
       letThrough: 2,
+      lastReason: "Not on your list of hosts.",
+      lastAt: AT,
+    },
+    // Without its reason it tells nothing, so it is not listed.
+    {
+      rule: "outside",
+      source: null,
+      count: 2,
+      asked: 0,
+      letThrough: 0,
       lastReason: null,
       lastAt: AT,
     },

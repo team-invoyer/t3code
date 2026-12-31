@@ -17,8 +17,24 @@ import { useControlTheme } from "./useControlTheme";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
 import type { ButtonProps } from "./Button";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
+import { type AnswerPress, useAnswerPress } from "./useAnswerPress";
 
-export function Button(props: ButtonProps) {
+export function Button({ answers, ...props }: ButtonProps) {
+  return answers === undefined ? (
+    <PlainButton {...props} />
+  ) : (
+    <AnswerButton {...props} answers={answers} />
+  );
+}
+
+function AnswerButton({ answers, ...props }: ButtonProps & { readonly answers: string }) {
+  const { press, ...answer } = useAnswerPress(answers, props.onPress);
+  return <PlainButton {...props} onPress={press} answer={answer} />;
+}
+
+function PlainButton(
+  props: Omit<ButtonProps, "answers"> & { readonly answer?: AnswerPress | undefined },
+) {
   const { colors } = useControlTheme();
   const typography = useScaledTextRole("footnote");
   const { scale, mediumIconSize } = useAndroidControlSizing();
@@ -47,6 +63,8 @@ export function Button(props: ButtonProps) {
             : colors["--color-secondary-foreground"];
   return (
     <View
+      ref={props.answer?.ref}
+      onTouchStart={props.answer?.begin}
       accessible
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
@@ -57,6 +75,7 @@ export function Button(props: ButtonProps) {
       }}
       accessibilityActions={[{ name: "activate" }]}
       onAccessibilityAction={() => {
+        props.answer?.forget();
         if (!props.disabled && !props.loading) props.onPress();
       }}
       style={[

@@ -1,12 +1,13 @@
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessTestInput } from "@t3tools/contracts/harnessTests";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { useSingleTap } from "./useSingleTap";
 
 /**
- * The owner's "Don't put it live yet", for a test that waits for another computer. Give it a place
+ * The owner's "Don't put it live yet", for a test that waits for another computer. The first tap
+ * does it: while a dialog asked once more, it could go live. Give it a place
  * that outlives the step: what it says when it fails is mostly about a step that is gone.
  */
 export function useTakeBack(
@@ -22,11 +23,6 @@ export function useTakeBack(
   from: {
     /** The test's computer is connected and lets this phone do it. */
     readonly canSend: boolean;
-    /** Asks once more. */
-    readonly ask: (answer: {
-      readonly onConfirm: () => void;
-      readonly onCancel: () => void;
-    }) => void;
     readonly send: (target: {
       readonly environmentId: EnvironmentId;
       readonly input: HarnessTestInput;
@@ -46,10 +42,8 @@ export function useTakeBack(
   const [taken, setTaken] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   if (said !== null && since !== null && since !== taken) setSaid(null);
-  // Two taps can arrive before the question is on screen.
-  const asking = useRef(false);
 
-  const send = () =>
+  const press = () =>
     run(async () => {
       const result = await from.send({ environmentId, input: test });
       if (result._tag === "Success") {
@@ -59,18 +53,5 @@ export function useTakeBack(
       }
       return result;
     });
-  const press = () => {
-    if (asking.current) return;
-    asking.current = true;
-    from.ask({
-      onCancel: () => {
-        asking.current = false;
-      },
-      onConfirm: () => {
-        asking.current = false;
-        send();
-      },
-    });
-  };
   return { busy, press: busy || !from.canSend || taken === since ? null : press, error, said };
 }

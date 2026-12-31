@@ -1,3 +1,4 @@
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { ownerText } from "@t3tools/shared/ownerText";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
@@ -117,7 +118,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   };
 
   const handleCopyPlan = () => {
-    copyToClipboard(saveContents);
+    copyToClipboard(ownerMarkdown(saveContents));
   };
 
   const openSaveDialog = () => {

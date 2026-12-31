@@ -4,6 +4,7 @@ import { type TestAt, testOfTicket } from "@t3tools/client-runtime/harness/tests
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -22,6 +23,7 @@ import { testingRuns } from "../session/testingRun";
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { environmentIdsAtom } from "../steps/nextSteps";
+import { TicketName, useTicketTitle } from "../TicketName";
 import { runRows } from "./stepRuns";
 import { TestPanel } from "./TestPanel";
 import { testsAtom } from "./testsData";
@@ -40,6 +42,13 @@ const runsOf = (
   list: HarnessQuestionsList,
 ): ReadonlyArray<StepRunAt> =>
   runRows(testingRuns(list.rows, list.truncated)).map((row) => ({ environmentId, ...row }));
+
+function OpenedName({ environmentId, test: { record, ticket } }: TestAt) {
+  const title = useTicketTitle(environmentId, ticket) ?? (ownerText(record?.title ?? "") || null);
+  return (
+    <TicketName code={ticket} title={title} className="text-harness-title text-label-primary" />
+  );
+}
 
 export function TestsPage() {
   const gt = useGT();
@@ -99,7 +108,7 @@ export function TestsPage() {
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
         <HarnessTopBar
-          title={opened === null ? gt`Testing runs` : opened.test.ticket}
+          title={opened === null ? gt`Testing runs` : <OpenedName {...opened} />}
           subtitle={
             opened === null ? null : (
               <Link to="/testing-runs" className="font-medium text-accent-text">

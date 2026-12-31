@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 
 import { HarnessPushSettings } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
@@ -31,6 +32,7 @@ import * as TicketCopies from "./repositories/TicketCopies.ts";
 import { loadPushConfig } from "./push/config.ts";
 import * as PushEvents from "./push/events.ts";
 import * as HarnessPush from "./push/HarnessPush.ts";
+import { phoneSession } from "./push/phoneSession.ts";
 import { macIdleSeconds } from "./push/macIdle.ts";
 import * as PushTransport from "./push/transport.ts";
 import * as ProjectFolders from "./projects/ProjectFolders.ts";
@@ -186,7 +188,10 @@ export const layerPush = Layer.unwrap(
       Effect.flatMap((current) => loadPushConfig(current, env, home)),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
     );
-    return HarnessPush.layer({ config, environmentId: identity.getEnvironmentId }).pipe(
+    const sql = yield* SqlClient.SqlClient;
+    const session = (id: string) =>
+      phoneSession(id).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    return HarnessPush.layer({ config, environmentId: identity.getEnvironmentId, session }).pipe(
       Layer.provide(PushTransport.layer),
     );
   }),
@@ -276,6 +281,9 @@ const layerEnginePort = Layer.effectContext(
       }),
       ticketFolder: Effect.fn("HarnessEngine.ticketFolder")(function* (threadId) {
         return yield* (yield* engine).ticketFolder(threadId);
+      }),
+      mainRepositories: Effect.fn("HarnessEngine.mainRepositories")(function* (threadId) {
+        return yield* (yield* engine).mainRepositories(threadId);
       }),
       projectFolder: Effect.fn("HarnessEngine.projectFolder")(function* (id) {
         return yield* (yield* engine).projectFolder(id);

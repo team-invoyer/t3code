@@ -43,6 +43,8 @@ export interface OutsideChange {
   readonly root?: boolean;
   /** The card's words for a change that is no file. */
   readonly says?: string;
+  /** Not even the owner allows it on a card: what the chat is told instead. */
+  readonly never?: string;
 }
 
 const SENDS_ELSEWHERE = "It changes where git sends this project's code.";
@@ -220,6 +222,15 @@ const RUNS_WORDS = new RegExp(String.raw`${CODE_RUNS}((?:${TAKEN}\s*,\s*)?)\[([^
 const GIT_RULES =
   /\/\.git(?:\/(?:worktrees|modules)\/.+)?\/(?:config(?:\.worktree)?|commondir|hooks(?:\/.*)?)$/i;
 
+/** Where the owner's sign-off gate keeps what was tested and reviewed, for a repository and for all. */
+export const MARKS_FOLDER = "smoke-gate";
+const MARKS = new RegExp(
+  String.raw`/(?:\.git/(?:modules/.+/)?|\.claude/)${MARKS_FOLDER}(?:/|$)`,
+  "i",
+);
+export const SIGN_OFF_MARKS =
+  "Only the owner's own scripts write the marks of the sign-off gate: test_record.py and security_review.py. No command and no file of yours does.";
+
 /** Deletes whose target could not be worked out. */
 interface Deletes {
   unknown: boolean;
@@ -348,14 +359,16 @@ export function fileOutside(
 
 /** `.git` itself counts where it is written: as a file it names another repository. */
 const rulesGit = (where: WorkRoots, path: string, written = true): OutsideChange | undefined =>
-  where.roots.some((root) => within(path, root)) &&
-  (GIT_RULES.test(path) || (written && /\/\.git$/i.test(path)))
-    ? {
-        path: undefined,
-        deletes: false,
-        says: "It changes this repository's git settings or hooks.",
-      }
-    : undefined;
+  MARKS.test(path)
+    ? { path, deletes: false, never: SIGN_OFF_MARKS }
+    : where.roots.some((root) => within(path, root)) &&
+        (GIT_RULES.test(path) || (written && /\/\.git$/i.test(path)))
+      ? {
+          path: undefined,
+          deletes: false,
+          says: "It changes this repository's git settings or hooks.",
+        }
+      : undefined;
 
 function walk(text: string, state: Walk, depth: number): OutsideChange | undefined {
   if (depth > MAX_DEPTH) return undefined;

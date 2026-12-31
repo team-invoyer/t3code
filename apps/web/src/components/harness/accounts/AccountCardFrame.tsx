@@ -23,9 +23,10 @@ export function WindowMeter(props: {
   const gt = useGT();
   const locale = useLocale();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  if (props.window === null) return null;
   const share = windowShare(props.window, props.nowSeconds);
   const tone = share >= 1 ? "destructive" : share >= props.warnAt ? "warning" : "success";
-  const resetsAt = props.window?.resetsAt ?? null;
+  const { resetsAt } = props.window;
   const resets =
     resetsAt !== null && resetsAt > props.nowSeconds
       ? gt` · resets ${{ time: resetLabel(resetsAt, props.nowSeconds, (iso) => formatShortTimestamp(iso, timestampFormat), locale) }}`
@@ -44,11 +45,23 @@ export function WindowMeter(props: {
                 : "text-label-secondary",
           )}
         >
-          {props.window === null ? gt`not measured yet` : `${percent(share)}%${resets}`}
+          {`${percent(share)}%${resets}`}
         </p>
       </div>
       <HarnessMeterBar share={share} tone={tone} label={props.label} />
     </div>
+  );
+}
+
+/** One short line in place of its empty meters. */
+export function NotMeasured({
+  windows,
+}: {
+  readonly windows: ReadonlyArray<Parameters<typeof WindowMeter>[0]["window"]>;
+}) {
+  const gt = useGT();
+  return windows.some((window) => window !== null) ? null : (
+    <p className="text-label-secondary">{gt`Not measured yet`}</p>
   );
 }
 

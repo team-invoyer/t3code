@@ -101,6 +101,7 @@ export const makeStartSession = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositories = yield* ProjectRepositories;
   const ticketCopies = yield* TicketCopies;
+  const threads = yield* ThreadManagementService;
   const path = yield* Path.Path;
   const refused = (error: { readonly message: string }) => invalidRequest(error.message);
   const elsewhere = (what: string) =>
@@ -238,10 +239,14 @@ export const makeStartSession = Effect.gen(function* () {
     if (result.childThreadId === null) {
       return yield* invalidRequest("The session did not start here.");
     }
+    const chat = yield* threads
+      .getThreadShell(result.childThreadId)
+      .pipe(Effect.orElseSucceed(() => null));
     return {
       threadId: result.childThreadId,
       status: result.status,
-      title: title ?? "",
+      // Its chat's: the second one of a name has a number.
+      title: chat?.title ?? title ?? "",
       worktree,
     };
   });

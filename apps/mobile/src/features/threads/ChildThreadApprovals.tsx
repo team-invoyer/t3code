@@ -13,6 +13,7 @@ import { childThreadApprovalsAtom } from "../../state/harness";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSingleTap } from "../harness/useSingleTap";
+import { passOverRequest } from "./overRequest";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { useOpenThread } from "./thread-inspector-navigation";
 
@@ -37,11 +38,13 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         respondingApprovalId={busy ? entry.approval.requestId : null}
         onRespond={async (requestId, decision) => {
           if (!canRespond) return;
-          run(() =>
-            respond({
-              environmentId: entry.thread.environmentId,
-              input: { threadId: entry.thread.threadId, requestId, decision },
-            }),
+          run(async () =>
+            passOverRequest(
+              await respond({
+                environmentId: entry.thread.environmentId,
+                input: { threadId: entry.thread.threadId, requestId, decision },
+              }),
+            ),
           );
         }}
       />

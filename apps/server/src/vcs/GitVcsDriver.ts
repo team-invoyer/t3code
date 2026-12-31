@@ -70,6 +70,7 @@ import {
 } from "./gitIndexStat.ts";
 import * as CheckpointTargetedRestore from "./checkpointTargetedRestore.ts";
 import { releaseIndexLock } from "./gitIndexLock.ts";
+import { EntersNestedRepositories, mayHoldGitlinks } from "./nestedRepositories.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import type { PreparedCheckout } from "./worktreeCheckoutCache.ts";
@@ -1272,6 +1273,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
 
   // $displaypath is relative to cwd, so "../" marks submodules outside a nested workspace.
   const listSubmodules = Effect.fn("GitVcsDriver.listSubmodules")(function* (cwd: string) {
+    if (!(yield* EntersNestedRepositories)) return [];
     const result = yield* execute({
       operation: "GitVcsDriver.checkpoints.listSubmodules",
       cwd,
@@ -1318,6 +1320,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     cwd: string,
     args: ReadonlyArray<string>,
     onLine: (line: string) => void,
+    env: NodeJS.ProcessEnv = { GIT_OPTIONAL_LOCKS: "0" },
   ) => {
     let pending = "";
     return vcsProcess
@@ -1326,7 +1329,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         command: "git",
         cwd,
         args,
-        env: { GIT_OPTIONAL_LOCKS: "0" },
+        env,
         maxOutputBytes: 1,
         outputMode: "truncate",
         onStdoutChunk: (chunk) => {
@@ -2552,6 +2555,52 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           ),
         );
 
+        const readScratchGitlinks = Effect.gen(function* () {
+          // Nearly every index has none, and needs no listing to say so.
+          const mayHaveSome = yield* fileSystem.readFile(tempIndexPath).pipe(
+            Effect.map(mayHoldGitlinks),
+            Effect.catch((cause) => Effect.succeed(cause.reason._tag !== "NotFound")),
+          );
+          if (!mayHaveSome) return [];
+          const found: Array<{ readonly oid: string; readonly quoted: string }> = [];
+          yield* streamLines(
+            operation,
+            input.cwd,
+            [
+              ...indexConfig,
+              "-c",
+              "core.quotePath=true",
+              "ls-files",
+              "--stage",
+              "--full-name",
+              "--",
+              ".",
+            ],
+            (line) => {
+              const link = /^160000 ([0-9a-f]+) 0\t(.*)$/.exec(line);
+              if (link !== null) found.push({ oid: link[1]!, quoted: link[2]! });
+            },
+            commitEnv,
+          );
+          return found;
+        });
+        /** Leaves the time of the scratch index as it was, for Git's racy check. */
+        const writeScratchEntries = Effect.fnUntraced(function* (entries: ReadonlyArray<string>) {
+          if (entries.length === 0) return;
+          const before = yield* fileSystem.stat(tempIndexPath).pipe(Effect.option);
+          const mtime = Option.flatMap(before, (info) => info.mtime);
+          yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: [...indexConfig, "-c", "index.sparse=false", "update-index", "--index-info"],
+            stdin: `${entries.join("\n")}\n`,
+            env: commitEnv,
+          });
+          if (Option.isNone(mtime)) return;
+          const at = Math.floor(mtime.value.getTime() / 1000);
+          yield* fileSystem.utimes(tempIndexPath, at, at).pipe(Effect.ignore);
+        });
+
         let captureIncomplete = false;
         const addFiles = (exclusions: ReadonlyArray<string>, ignoreErrors: boolean) =>
           gitCommand(
@@ -2635,6 +2684,19 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             ? `${lastMove.at} ${headMoves.filter((move) => move.at === lastMove.at).length}`
             : undefined;
 
+        // `git add` asks each repository inside that the index knows for its status, and has no switch
+        // against it. One the index does not know it only adds, by its commit.
+        const gitlinks = (yield* EntersNestedRepositories)
+          ? []
+          : yield* readScratchGitlinks.pipe(
+              Effect.tap((links) =>
+                writeScratchEntries(links.map(({ oid, quoted }) => `0 ${oid}\t${quoted}`)),
+              ),
+              Effect.mapError((error) =>
+                previousTree === undefined ? error : new CheckpointCaptureIndex.StaleCaptureIndex(),
+              ),
+            );
+
         yield* stageFiles([]).pipe(
           Effect.catchTags({
             VcsProcessExitError: (error) =>
@@ -2698,6 +2760,21 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
               ),
           }),
         );
+
+        // Neither a submodule nobody checked out nor an ignored one is anything `git add` adds.
+        if (gitlinks.length > 0) {
+          const added = new Set((yield* readScratchGitlinks).map(({ quoted }) => quoted));
+          const root = topLevel ?? path.resolve(input.cwd, prefix.replace(/[^/]+/g, ".."));
+          const missing = yield* Effect.filter(gitlinks, ({ quoted }) => {
+            if (added.has(quoted)) return Effect.succeed(false);
+            const folder = path.join(root, unquoteGitPatchPath(quoted));
+            return fileSystem.readDirectory(folder).pipe(
+              Effect.map((names) => names.length === 0 || names.includes(".git")),
+              Effect.orElseSucceed(() => false),
+            );
+          });
+          yield* writeScratchEntries(missing.map(({ oid, quoted }) => `160000 ${oid}\t${quoted}`));
+        }
 
         // Files can change while preparing. Only a new capture at a turn boundary may
         // write a tree, a kept index or a ref. LFS runs its own filter again on that capture.

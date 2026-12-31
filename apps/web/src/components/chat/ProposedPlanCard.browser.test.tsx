@@ -47,3 +47,18 @@ it("lays out a right-to-left plan title from the right so truncation keeps its o
 
   await expect.element(screen.getByRole("heading", { level: 3 })).toHaveAttribute("dir", "rtl");
 });
+
+it("copies the plan as it is shown", async () => {
+  using copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await using screen = await render(
+    <ProposedPlanCard
+      planMarkdown={"# Smoke test\n\n- Go on <!-- smoke-pass 111111111111 -->"}
+      environmentId={EnvironmentId.make("environment-local")}
+      cwd="/workspace"
+      workspaceRoot="/workspace"
+    />,
+  );
+  await screen.getByRole("button", { name: "Plan actions" }).click();
+  await screen.getByRole("menuitem", { name: "Copy to clipboard" }).click();
+  expect(copy.mock.calls[0]![0].trim()).toBe("# Test\n\n- Go on <!--  -->");
+});

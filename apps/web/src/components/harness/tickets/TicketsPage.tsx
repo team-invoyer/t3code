@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { refusesTickets } from "@t3tools/client-runtime/harness/ticket-detail";
 import { localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
 import { TicketError, type TicketSummary } from "@t3tools/contracts/tickets";
 import * as Schema from "effect/Schema";
@@ -38,9 +39,10 @@ export function useTicketsToday(date: string, { withOpen = false } = {}) {
   const query = useEnvironmentQuery(
     environmentId === null ? null : ticketsTodayQuery({ environmentId, input }),
   );
-  const kept = useAtomValue(query.data === null ? keptTicketsAtom(input) : NOTHING_KEPT);
-  const tickets = query.data ?? kept?.tickets ?? null;
-  const readAt = kept?.readAt ?? query.dataUpdatedAt;
+  const own = refusesTickets(query.failure) ? null : query.data;
+  const kept = useAtomValue(own === null ? keptTicketsAtom(input) : NOTHING_KEPT);
+  const tickets = own ?? kept?.tickets ?? null;
+  const readAt = kept?.readAt ?? (own === null ? 0 : query.dataUpdatedAt);
   const alsoOpen = useAtomValue(withOpen ? alsoOpenAtom(date) : NO_TICKETS);
   const listed = new Set(tickets?.map(({ code }) => code));
   const elsewhere = alsoOpen.filter(({ code }) => !listed.has(code));

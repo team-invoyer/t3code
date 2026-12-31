@@ -1,4 +1,4 @@
-import { unitNote } from "@t3tools/client-runtime/harness/ticket-detail";
+import { unitNote, unitState } from "@t3tools/client-runtime/harness/ticket-detail";
 import { stepCopy } from "@t3tools/client-runtime/harness/step-copy";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import type { HarnessUnitRow } from "@t3tools/contracts/harnessUnits";
@@ -6,11 +6,12 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
-const PILL: Record<HarnessUnitRow["column"], string> = {
+const PILL: Record<ReturnType<typeof unitState>, string> = {
   merged: "bg-success-subtle text-success",
   working: "bg-accent-subtle text-accent-text",
   parked: "bg-destructive-subtle text-destructive",
   done: "bg-secondary text-label-secondary",
+  stopped: "bg-secondary text-label-secondary",
 };
 
 export function TicketUnitsList(props: {
@@ -20,16 +21,22 @@ export function TicketUnitsList(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const pill = (unit: HarnessUnitRow) =>
-    unit.column === "merged"
-      ? gt`Merged`
-      : unit.column === "working"
-        ? gt({ context: "unit state" })`Coding`
-        : unit.column === "done"
-          ? gt({ context: "unit state" })`Done`
-          : unit.parked.length > 0
-            ? gt`Parked · ${{ count: unit.parked.length }}`
-            : gt({ context: "unit state" })`Parked`;
+  const pill = (unit: HarnessUnitRow) => {
+    switch (unitState(unit)) {
+      case "merged":
+        return gt`Merged`;
+      case "working":
+        return gt({ context: "unit state" })`Coding`;
+      case "stopped":
+        return gt({ context: "state of a session" })`Stopped`;
+      case "done":
+        return gt({ context: "unit state" })`Done`;
+      case "parked":
+        return unit.parked.length > 0
+          ? gt`Parked · ${{ count: unit.parked.length }}`
+          : gt({ context: "unit state" })`Parked`;
+    }
+  };
   if (props.units.length === 0) return null;
   return (
     <section className="flex flex-col gap-2 pt-4" aria-label={gt`Units`}>
@@ -44,12 +51,12 @@ export function TicketUnitsList(props: {
             <li
               key={unit.id}
               className="flex h-9 shrink-0 items-center gap-2.5 border-b border-border last:border-b-0"
-              data-unit-column={unit.column}
+              data-unit-column={unitState(unit)}
             >
               <span
                 className={cn(
                   "flex w-21 shrink-0 justify-center rounded-md text-2xs font-medium",
-                  ask === undefined ? PILL[unit.column] : "bg-warning-subtle text-warning",
+                  ask === undefined ? PILL[unitState(unit)] : "bg-warning-subtle text-warning",
                 )}
               >
                 {ask === undefined ? pill(unit) : gt`Needs you`}

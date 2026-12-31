@@ -1,6 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ASK_TO_GO_LIVE,
+  ASK_WITH_THE_COMMAND,
+  CCD_WRAP_UP_MESSAGE_ID_PREFIX,
+} from "@t3tools/contracts/harnessCcd";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -16,10 +26,12 @@ import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import { ClaudeProviderCapabilities } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { ProviderSessionManagerV2 } from "../../orchestration-v2/ProviderSessionManager.ts";
+import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -32,7 +44,9 @@ import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import * as ProjectRepositoriesModule from "../projects/ProjectRepositories.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
+import { question, seedQuestion } from "../questions/askedQuestions.testkit.ts";
 import { liveThreadId } from "../tests/liveThread.ts";
+import { checksFailed, notLiveNote } from "../tests/notLive.ts";
 import * as HarnessSessionRule from "../tickets/sessionRule.ts";
 import { invoyerIssueLink } from "../tickets/sessionRule.ts";
 import * as OwnerNotices from "../waiting/OwnerNotices.ts";
@@ -1017,6 +1031,11 @@ describe("a ticket of a project with several repositories", () => {
           null,
         ],
       );
+      // Only the one in the project's folder works among the main repositories.
+      assert.deepStrictEqual(
+        yield* Effect.forEach(["root", "ticket", "unit", "gone"], engine.mainRepositories),
+        [["/work/acme/shop/.git", "/work/acme/shop-admin/.git"], [], [], []],
+      );
     }).pipe(Effect.provide(recorded.layer));
   });
 
@@ -1037,7 +1056,7 @@ const withSessionRule = <A, E>(
     readonly folder: string;
     readonly commit: string;
     readonly engine: HarnessEngine["Service"];
-  }) => Effect.Effect<A, E, ThreadManagementService>,
+  }) => Effect.Effect<A, E, ThreadManagementService | ProjectionStoreV2>,
 ) =>
   Effect.gen(function* () {
     const { cloned, run } = yield* makeRepositories;
@@ -1157,7 +1176,7 @@ describe("starts of the server under the session rule", () => {
           });
         // It works already: whoever clicks now looks at an old step.
         const late = yield* Effect.flip(answer(works, 1, "Continue"));
-        assert.include(JSON.stringify(late), "This step was answered already.");
+        assert.strictEqual(userFacingDispatchErrorMessage(late), "This step was answered already.");
         // What the owner writes themself still waits its turn.
         yield* answer(works, 2, "One more thing", false);
         const rests = ThreadId.make("thread:rests");
@@ -1191,6 +1210,64 @@ describe("starts of the server under the session rule", () => {
         assert.isTrue((yield* answer(rests, 3, "Go on")).replayed);
       }),
     ),
+  );
+
+  it.live(
+    "a chat at something else takes “Ask me again” once, and says a plain no to the rest",
+    () =>
+      withSessionRule(({ folder, engine }) =>
+        Effect.gen(function* () {
+          const threads = yield* ThreadManagementService;
+          const threadId = ThreadId.make(
+            yield* engine.startTicketSession({ ...ticket, folder, unattended: false }),
+          );
+          yield* untilStarting(threadId);
+          const press = (n: number, text: string) =>
+            threads.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`press:${n}`),
+              threadId,
+              messageId: MessageId.make(`${CCD_WRAP_UP_MESSAGE_ID_PREFIX}${n}`),
+              text,
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+              dispatchMode: { type: "queue_after_active" },
+            });
+          const refused = Effect.fnUntraced(function* (n: number, text: string) {
+            const error = yield* Effect.flip(press(n, text));
+            // The apps read any other name as "nobody knows whether it arrived".
+            assert.strictEqual(error._tag, "OrchestratorCommandRejectedError");
+            assert.strictEqual(
+              userFacingDispatchErrorMessage(error),
+              "This step was answered already.",
+            );
+          });
+          const queued = Effect.map(threads.getThreadProjection(threadId), ({ messages, runs }) =>
+            runs
+              .filter(({ status }) => status === "queued")
+              .map((run) => messages.find(({ id }) => id === run.userMessageId)?.text),
+          );
+          yield* refused(1, "Continue");
+          yield* refused(2, `${ASK_WITH_THE_COMMAND} Now.`);
+          yield* press(3, ASK_WITH_THE_COMMAND);
+          assert.deepStrictEqual(yield* queued, [ASK_WITH_THE_COMMAND]);
+          // Another window, and the other button that asks for the same question.
+          yield* refused(4, ASK_WITH_THE_COMMAND);
+          yield* refused(5, ASK_TO_GO_LIVE);
+          assert.lengthOf(yield* queued, 1);
+          // With that one gone the very press that was refused goes through, sent again by its window.
+          const { runs } = yield* threads.getThreadProjection(threadId);
+          yield* threads.dispatch({
+            type: "queued-run.cancel",
+            commandId: CommandId.make("cancel"),
+            threadId,
+            runId: runs.find(({ status }) => status === "queued")!.id,
+          });
+          yield* press(5, ASK_TO_GO_LIVE);
+          assert.deepStrictEqual(yield* queued, [ASK_TO_GO_LIVE]);
+        }),
+      ),
   );
 
   it.live("a note that the chat has yet to read is replaced, and one it has read stays", () =>
@@ -1228,6 +1305,67 @@ describe("starts of the server under the session rule", () => {
           [true, false],
         );
         assert.lengthOf((yield* threads.getThreadProjection(ThreadId.make(threadId))).runs, 4);
+      }),
+    ),
+  );
+
+  it.live("an answer given after a restart reads as words, and a note stays the app's", () =>
+    withSessionRule(({ folder, engine }) =>
+      Effect.gen(function* () {
+        const threads = yield* ThreadManagementService;
+        const id = yield* engine.startTicketSession({ ...ticket, folder, unattended: false });
+        yield* untilStarting(id);
+        const threadId = ThreadId.make(id);
+        const COMMANDS = "Commands on the live system:\n  npm run menu -- --live";
+        const note = notLiveNote(checksFailed);
+        const cases = [
+          ["Does it work? (test-ok 0123456789ab)", "Pass", "Does it work?\nPass", "user"],
+          [
+            `Put it live now?\ngo-live origin/main 0123456789ab\n${COMMANDS}`,
+            "Pass",
+            `Put it live now?\n${COMMANDS}\nPass`,
+            "user",
+          ],
+          // What the owner wrote themself stays as it is.
+          ["Which branch?", "go-live origin/main", "Which branch?\ngo-live origin/main", "user"],
+          [
+            "Does it work? test-ok 0123456789ab",
+            note,
+            `${note}\n\nYou asked: Does it work?`,
+            "agent",
+          ],
+        ] as const;
+        const answered = (n: number, text: string) =>
+          threads.dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make(`answer:${n}:${text}`),
+            threadId,
+            requestId: RuntimeRequestId.make(`request:${id}:${n}`),
+            answers: { ok: text },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        for (const [n, [asks, says, reads, by]] of cases.entries()) {
+          yield* seedQuestion(id, n, [question("ok", asks)], { status: "pending" });
+          yield* answered(n, says);
+          const { messages, turnItems } = yield* threads.getThreadProjection(threadId);
+          const message = messages.find((one) => one.id === `async-answer:request:${id}:${n}`);
+          assert.deepInclude(message, { text: reads, createdBy: by });
+          // The chat still has its question as it asked it.
+          const item = turnItems.find((one) => one.id === `item:request:${id}:${n}`);
+          assert.strictEqual(
+            item?.type === "user_input_request" && item.questions[0]?.question,
+            asks,
+          );
+        }
+
+        // Another window was first, or the question is gone.
+        const refusal = (n: number) =>
+          Effect.map(Effect.flip(answered(n, "Feedback")), userFacingDispatchErrorMessage);
+        assert.strictEqual(yield* refusal(0), "This question has already been answered.");
+        yield* seedQuestion(id, 7, [question("ok", "Which colour?")], { status: "expired" });
+        assert.strictEqual(yield* refusal(7), "This question is no longer open.");
+        assert.strictEqual(yield* refusal(8), "This request is no longer open.");
       }),
     ),
   );

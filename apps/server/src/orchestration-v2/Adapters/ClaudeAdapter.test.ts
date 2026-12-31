@@ -13947,6 +13947,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       ownerHome,
       Layer.succeed(HarnessEngine, {
         ticketFolder: () => Effect.succeed(folder),
+        mainRepositories: () => Effect.succeed([]),
         withdrawOwnerNotice: () => Effect.void,
       } as never),
       Layer.succeed(AccountRouter, {

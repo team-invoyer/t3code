@@ -44,6 +44,8 @@ const card = (
     ...proposal,
   },
   seen: `seen ${id}`,
+  startsAt: "row",
+  worksOn: "shop-app",
   ...rest,
 });
 
@@ -127,6 +129,42 @@ describe("suggested sessions in their chat", () => {
     expect(act.mock.calls.map(([, target]) => target)).toEqual([
       { environmentId: MAC_A, input: { id: "s1", action: "accept", seen: "seen s1" } },
     ]);
+  });
+
+  it.each([{ startsAt: "view" as const }, { startsAt: undefined }])(
+    "opens the whole brief first where the row may not start it: $startsAt",
+    async ({ startsAt }) => {
+      using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+      const { startsAt: _, ...other } = card("s1", {}, { worksOn: "other-app" });
+      await using _screen = await render(
+        setup([startsAt === undefined ? other : { ...other, startsAt }]),
+      );
+      await userEvent.click(button("Start"));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("other-app", { exact: true })).toBeVisible();
+      await expect
+        .element(dialog.getByText("Load the list page by page.", { exact: false }))
+        .toBeVisible();
+      expect(act).not.toHaveBeenCalled();
+      await userEvent.click(dialog.getByRole("button", { name: "Start" }));
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(act.mock.calls.map(([, target]) => target)).toEqual([
+        {
+          environmentId: MAC_A,
+          input: { id: "s1", action: "accept", seen: "seen s1", seenBrief: true },
+        },
+      ]);
+    },
+  );
+
+  it("names what a screen would not draw in the brief, and says when there is no repository", async () => {
+    const { worksOn: _, ...without } = card("s1", { prompt: "Load\u200b the list\u202e." });
+    await using _screen = await render(setup([without]));
+    await userEvent.click(button("Speed up the seller list"));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("U+200B")).toBeVisible();
+    await expect.element(dialog.getByText("U+202E")).toBeVisible();
+    await expect.element(dialog.getByText("No repository on this computer")).toBeVisible();
   });
 
   it("puts aside until nine in the morning", async () => {

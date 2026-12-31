@@ -1,9 +1,5 @@
-import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
-import {
-  type HarnessChatStep,
-  type HarnessNextStep,
-  waitsOnOwner,
-} from "@t3tools/contracts/harnessSessions";
+import { isLiveBroken, stepCopy, waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
+import { type HarnessChatStep, type HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { useGT, useLocale, useMessages } from "gt-react";
 
 import { cn } from "~/lib/utils";
@@ -33,7 +29,7 @@ export function TicketStep({
   const gt = useGT();
   const m = useMessages();
   const ownersText = useOwnersStepText();
-  const waits = chat !== null && waitsOnOwner(chat);
+  const waits = chat !== null && waitsForOwner(chat);
   const broken = chat !== null && isLiveBroken(chat.step);
   return (
     <span

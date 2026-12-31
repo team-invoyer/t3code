@@ -13,8 +13,10 @@ import { expect, it } from "vite-plus/test";
 import { useParkedAnswers } from "./useParkedAnswers";
 
 const HOME = EnvironmentId.make("mac-b");
-const question = (text: string, unitTitle: string | null = "Unit"): ParkedQuestion => ({
-  unitTitle,
+const question = (text: string, unit: string | null = "unit-1"): ParkedQuestion => ({
+  unit,
+  // Two units of one ticket can bear the same name.
+  unitTitle: unit === null ? null : "Unit",
   question: text,
 });
 const CSV = question("CSV or XLSX?");
@@ -102,7 +104,7 @@ const batch = (...answers: ReadonlyArray<readonly [ParkedQuestion, string | null
   environmentId: HOME,
   input: {
     ticket: "ABC-160",
-    answers: answers.map(([{ question }, answer]) => ({ question, answer })),
+    answers: answers.map(([{ question, unit }, answer]) => ({ unit, question, answer })),
   },
 });
 
@@ -149,7 +151,6 @@ it("a second quick tap never skips the question nobody has seen", () => {
   expect(sheet.now).toMatchObject({ current: ZERO, position: 2 });
 });
 
-// The server closes all of the ticket's questions with the answers it gets.
 it("asks a question that came meanwhile too, before anything is sent", () => {
   using sheet = setup([CSV, ZERO]);
   sheet.answer("CSV");
@@ -207,6 +208,38 @@ it("still sends the answers it has when the open question goes away", () => {
   expect(sheet.now).toMatchObject({ current: CSV, text: "CSV", position: 1, total: 1, last: true });
   sheet.act(() => sheet.now.answer!());
   expect(sheet.requests).toEqual([batch([CSV, "CSV"])]);
+});
+
+it("answers the same question of two units each by itself", () => {
+  const theirs = question("CSV or XLSX?", "unit-2");
+  using sheet = setup([CSV, theirs]);
+  expect(sheet.now).toMatchObject({ total: 2, last: false });
+  sheet.answer("CSV");
+  sheet.answer("XLSX");
+  expect(sheet.requests).toEqual([batch([CSV, "CSV"], [theirs, "XLSX"])]);
+});
+
+it("says that a question from the handoff belongs to no unit", () => {
+  const handoffs = question("Ship to Latvia?", null);
+  using sheet = setup([handoffs]);
+  sheet.answer("Yes");
+  expect(sheet.requests).toEqual([batch([handoffs, "Yes"])]);
+});
+
+it("shows what was parked while the answers were on their way", async () => {
+  using sheet = setup([CSV]);
+  sheet.answer("CSV");
+  sheet.show({ open: [CSV, LATE] });
+  await sheet.settle(AsyncResult.success({ coordinatorThreadId: "thread-1" }));
+  expect(sheet.requests).toEqual([batch([CSV, "CSV"])]);
+  expect(sheet.now).toMatchObject({ current: LATE, total: 1 });
+});
+
+it("reads the questions again when they are not open any more", async () => {
+  using sheet = setup([CSV]);
+  sheet.answer("CSV");
+  await sheet.settle(refused("invalid"));
+  expect(sheet.told).toEqual({ sent: 0, reread: 1 });
 });
 
 it("sends a question once that two entries repeat", () => {

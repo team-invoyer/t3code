@@ -36,6 +36,13 @@ import { forkParked } from "../../serverActivation.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { baseHold, knownPullRequests } from "../tickets/pullRequestBase.ts";
 import { sessionCodeOf, ticketCodeOf } from "../tickets/sessionRule.ts";
+import {
+  isMergedIn,
+  newestChange,
+  shownStage,
+  type TestedChange,
+  testedChange,
+} from "../tickets/shownStage.ts";
 import { TicketService, type TicketReading } from "../tickets/TicketService.ts";
 import { HeldAnswers } from "../tests/HeldAnswers.ts";
 import {
@@ -46,7 +53,7 @@ import {
   LiveSteps,
 } from "../tests/LiveSteps.ts";
 import { isLiveThread } from "../tests/liveThread.ts";
-import { whyNotLive } from "../tests/notLive.ts";
+import { commandsHere } from "../tests/ownCommands.ts";
 import { answeredTestQuestions, endedNotLive, ownersWord } from "../tests/testQuestions.ts";
 import { TestStore } from "../tests/TestStore.ts";
 import { firstLine } from "../units/board.ts";
@@ -101,7 +108,10 @@ export interface Known {
   /** By ticket: the other computer that does its live step, while that waits or runs. */
   readonly live: ReadonlyMap<string, NonNullable<ChatFacts["live"]>>;
   /** By ticket: how its newest test stands. */
-  readonly tested: ReadonlyMap<string, NonNullable<ChatFacts["test"]>>;
+  readonly tested: ReadonlyMap<
+    string,
+    NonNullable<ChatFacts["test"]> & { readonly change?: TestedChange }
+  >;
   /** By request: the pull request whose checks the owner's answer to it waits for. */
   readonly held: ReadonlyMap<string, number>;
   readonly holds: (shell: Shell) => boolean;
@@ -324,6 +334,19 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     carried.set(chat.id, [...(carried.get(chat.id) ?? []), ...needs].toSorted(byWait));
   }
 
+  const listed = [...shells.values()].filter(({ lineage }) => isListedThreadLineage(lineage));
+  const standings = new Map(
+    [...carriers.keys()].flatMap((code) => {
+      const standing = known.tickets.get(code);
+      if (standing === undefined) return [];
+      const shown = shownStage(
+        standing,
+        newestChange(code, listed, known.tested.get(code)?.change ?? null),
+      );
+      return [[code, shown === standing ? standing : { ...shown, invoyerStage: standing.stage }]];
+    }),
+  );
+
   return new Map(
     chats.map((shell) => {
       const turn = known.turns.get(shell.id) ?? { plan: null, wrapUp: null };
@@ -374,7 +397,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
                 code,
                 carried: carriers.get(code) === shell,
                 failed: known.unreadable.has(code),
-                ...known.tickets.get(code),
+                ...standings.get(code),
               },
         pullRequest:
           link?.snapshot == null || pullRequests.get(pullRequestKey(shell) ?? "") !== shell
@@ -429,7 +452,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       const own = asks.get(shell.id);
       const tasks = tasksOf(turn, isRunning);
       const stage =
-        code !== null && carriers.get(code) === shell ? known.tickets.get(code)?.stage : undefined;
+        code !== null && carriers.get(code) === shell ? standings.get(code)?.stage : undefined;
       return [
         shell.id as string,
         {
@@ -558,6 +581,14 @@ const LATER: ReadonlySet<TicketErrorReason> = new Set([
 
 const sameStep = Schema.toEquivalence(HarnessChatStep);
 
+/** It works, or does so again without the owner, or with their word to one of its requests. */
+const GOES_ON: ReadonlySet<HarnessChatStep["step"]["kind"]> = new Set([
+  "working",
+  "held",
+  "units",
+  "request",
+]);
+
 /** What a subscriber that knows `before` needs to know `after`. */
 function stepChanges(
   before: ReadonlyMap<string, HarnessChatStep> | null,
@@ -581,6 +612,8 @@ export class NextSteps extends Context.Service<
     readonly asksIn: (threadId: string) => Effect.Effect<string>;
     /** The one chat a ticket has now, by the same rule; null without an open one. */
     readonly ticketChat: (code: string) => Effect.Effect<string | null>;
+    /** Whether that chat goes on by itself. As long as its step is unknown nothing says otherwise. */
+    readonly goesOn: (code: string) => Effect.Effect<boolean>;
   }
 >()("t3/harness/steps/NextSteps") {}
 
@@ -607,7 +640,7 @@ const make = Effect.gen(function* () {
     settings: new Set<string>(),
     notices: [] as ReadonlyArray<OwnerNotice>,
     live: new Map<string, NonNullable<ChatFacts["live"]>>(),
-    tested: new Map<string, NonNullable<ChatFacts["test"]>>(),
+    tested: new Map() as Known["tested"],
     held: new Map<string, number>(),
     holds: (shell: Shell) =>
       shell.status === "failed" &&
@@ -806,7 +839,13 @@ const make = Effect.gen(function* () {
       const running = shown.state === "running";
       // Another computer does live work now: nobody comes for this step any more.
       if (!running && computer?.environmentId !== step.computer.environmentId) continue;
-      known.live.set(step.ticket, { computer: shown.computer, running, on: alive(step) });
+      const { commands, computer: name, on } = shown;
+      known.live.set(step.ticket, {
+        computer: name,
+        running,
+        ...(on === undefined ? {} : { on }),
+        ...(commands === undefined ? {} : { commands }),
+      });
     }
   });
 
@@ -821,23 +860,41 @@ const make = Effect.gen(function* () {
     const newest = (yield* tests.newest).filter(({ ticket }) => open.has(ticket));
     const answered = newest.length === 0 ? [] : yield* answeredTestQuestions;
     const steps = yield* liveSteps.all;
+    const chats = [...known.shells.values()];
     known.tested = new Map(
-      newest.map((test) => {
-        const { ticket, run, record } = test;
-        const step = steps.find((entry) => entry.ticket === ticket && entry.run === run);
-        const word = record === null ? null : ownersWord(answered, ticket, record, step ?? null);
-        const live = liveCheckOf(step, record?.live ?? null);
-        const ended = endedNotLive(answered, test);
-        return [
-          ticket,
-          {
-            word: word === "parked" && isLiveChecked(live) ? null : word,
-            liveBad: live?.state === "bad" ? { note: live.note } : null,
-            notLive: ended === null ? null : whyNotLive(ended),
-            commandsWait: commandsWait(step, live),
-          },
-        ] as const;
-      }),
+      yield* Effect.forEach(
+        newest,
+        Effect.fnUntraced(function* (test) {
+          const { ticket, run, record } = test;
+          const step = steps.find((entry) => entry.ticket === ticket && entry.run === run);
+          const word = record === null ? null : ownersWord(answered, ticket, record, steps);
+          const live = liveCheckOf(step, record?.live ?? null);
+          const ended = endedNotLive(answered, test);
+          const isMerged = isMergedIn(ticket, chats, record?.pullRequest?.number ?? null);
+          const commands = yield* commandsHere(test, answered, steps, isMerged).pipe(
+            Effect.provideService(HarnessGate, gate),
+          );
+          return [
+            ticket,
+            {
+              word: word === "parked" && isLiveChecked(live) ? null : word,
+              liveBad: live?.state === "bad" ? { note: live.note } : null,
+              notLive: ended,
+              commandsWait: commands === "wait" || commandsWait(step, live),
+              change: testedChange(test, steps, commands !== null),
+              ...(step?.state === "stopped" && step.stoppedAt !== undefined
+                ? {
+                    stopped: {
+                      computer: step.computer.name,
+                      command: step.stoppedAt.command,
+                      at: step.since,
+                    },
+                  }
+                : {}),
+            },
+          ] as const;
+        }),
+      ),
     );
     testsRead = true;
   });
@@ -864,7 +921,11 @@ const make = Effect.gen(function* () {
       open.add(pending.id);
       if (known.asked.has(pending.id)) continue;
       const asked = yield* source(`question ${pending.id}`, readAsked(shell, pending.id));
-      if (Option.isSome(asked)) known.asked.set(pending.id, asked.value);
+      if (Option.isNone(asked)) continue;
+      known.asked.set(pending.id, asked.value);
+      // Its answers hang on the stage, which the chat can have moved in this very turn.
+      const code = isAboutTest(asked.value) ? ticketCodeOf(shell) : null;
+      if (code !== null) stale.add(code);
     }
     for (const [id, asked] of known.asked) {
       if (open.has(id)) continue;
@@ -946,16 +1007,14 @@ const make = Effect.gen(function* () {
       Stream.runForEach(tickets.readings, (ticket) => Queue.offer(queue, { reading: ticket })),
     );
     yield* Effect.forkScoped(Stream.runForEach(heldAnswers.changes, () => Queue.offer(queue, {})));
-    yield* Effect.forkScoped(
-      Stream.runForEach(
-        Stream.merge(liveSteps.changes, tests.changes.pipe(Stream.as(undefined))),
-        () =>
-          Effect.suspend(() => {
-            testsRead = false;
-            return Queue.offer(queue, {});
-          }),
-      ),
-    );
+    const readTestsAgain = Effect.suspend(() => {
+      testsRead = false;
+      return Queue.offer(queue, {});
+    });
+    const testsChanges = Stream.as(tests.changes, undefined);
+    for (const changes of [liveSteps.changes, testsChanges, gate.commandsChanges]) {
+      yield* Effect.forkScoped(Stream.runForEach(changes, () => readTestsAgain));
+    }
     // A run on hold also ends its wait without a thread event; taking its notice back says so.
     yield* Effect.forkScoped(
       Stream.runForEach(notices.topics, () =>
@@ -998,6 +1057,11 @@ const make = Effect.gen(function* () {
     }),
     ticketChat: Effect.fn("NextSteps.ticketChat")(function* (code) {
       return yield* Effect.sync(() => ticketChats(known.shells).get(code)?.id ?? null);
+    }),
+    goesOn: Effect.fn("NextSteps.goesOn")(function* (code) {
+      const chat = ticketChats(known.shells).get(code)?.id;
+      const step = (yield* SubscriptionRef.get(steps))?.get(chat ?? "")?.step;
+      return step === undefined || GOES_ON.has(step.kind);
     }),
   });
 });

@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatAge } from "../formatAge";
@@ -38,6 +39,8 @@ import { formatAge } from "../formatAge";
 import { useOfflineComputer, usePickComputer } from "../computers";
 import { SuggestionRow } from "../session/SuggestedSessions";
 import { ChatStepRows, ComputerName } from "../steps/ChatStepRows";
+import { useLostComputer } from "../steps/nextSteps";
+import { TicketName, useTicketTitle } from "../TicketName";
 import { PlainText, SettingsDialogBody } from "./SettingsDialogBody";
 import { WaitingIconGlyph } from "./WaitingIcons";
 
@@ -70,6 +73,7 @@ export interface WaitingViewProps {
     card: HarnessOwnerCard,
     action: HarnessCardAction,
     on?: EnvironmentId,
+    seenBrief?: boolean,
   ) => Promise<void>;
   readonly onApproveSettings: (card: HarnessSettingsCard, on?: EnvironmentId) => Promise<void>;
   /** The owner read a notice: it leaves the list. */
@@ -113,6 +117,7 @@ export function WaitingView({
   const [busy, setBusy] = useState<string | null>(null);
   const [asideShown, setAsideShown] = useState(false);
   const pickComputer = usePickComputer();
+  const lost = useLostComputer();
   // A dialog can outlive the connection to its computer.
   const offline = useOfflineComputer(dialog?.environmentId ?? null);
   const age = (since: string | null) => (since === null ? "" : formatAge(since, now, m));
@@ -128,7 +133,8 @@ export function WaitingView({
   };
   const filterLabel: Record<WaitingFilter, string> = {
     all: gt`All`,
-    chats: gt`Chats ${{ count: counts.chats }}`,
+    // The heading counts them.
+    chats: gt`Chats`,
     suggested: gt`Suggested ${{ count: counts.suggested }}`,
     bookkeeping: gt`Bookkeeping ${{ count: counts.bookkeeping }}`,
     setup: gt`Setup ${{ count: counts.setup }}`,
@@ -205,7 +211,7 @@ export function WaitingView({
       <div className="flex min-h-7.5 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2">
         {hasHeading ? (
           <h2 className="shrink-0 text-lg font-semibold text-label-primary">
-            {waitingHeading(chats.length, answer, m)}
+            {waitingHeading(chats.length, answer, m, lost)}
           </h2>
         ) : null}
         <p className="min-w-0 grow basis-40 truncate text-xs text-label-secondary">{note}</p>
@@ -304,6 +310,7 @@ export function WaitingView({
         {dialog?.type === "card" ? (
           <CardDialogBody
             card={dialog.card}
+            where={whereOf(dialog)}
             busy={busy !== null || offline !== null}
             onAct={(action) =>
               run(dialog.card.id, () => onCardAction(dialog.card, action, ...whereOf(dialog)))
@@ -358,6 +365,9 @@ function Band({
   );
 }
 
+/** As wide as in the rows of the chats. */
+const NAME = "w-23 shrink-0 sm:w-40 lg:w-60 xl:w-72";
+
 /** One thing that can wait: a proposal, a notice or a piece of setup. */
 function ItemRow({
   item,
@@ -373,6 +383,7 @@ function ItemRow({
   readonly onDismiss: (noticeId: string) => void;
 }) {
   const gt = useGT();
+  const ticketTitle = useTicketTitle(item.environmentId, item.ticket);
   const setup = item.group === "setup";
   const notice = item.dismissNotice;
   // Nowhere else can a notice be read, so it is never cut. One line of it is as high as any row.
@@ -396,16 +407,11 @@ function ItemRow({
       >
         <WaitingIconGlyph icon={item.icon} />
       </span>
-      <p
-        className={cn(
-          "w-23 shrink-0 font-mono text-xs",
-          setup ? "text-label-tertiary" : "font-medium text-accent-text",
-          line,
-          whole && item.ticket === null && "max-lg:hidden",
-        )}
-      >
-        {item.ticket ?? ""}
-      </p>
+      {item.ticket === null ? (
+        <p className={cn(NAME, whole && "max-lg:hidden")} />
+      ) : (
+        <TicketName code={item.ticket} title={ticketTitle} className={cn(NAME, line)} />
+      )}
       <p
         className={cn(
           "min-w-0 grow text-harness-nav text-label-primary",
@@ -452,23 +458,26 @@ function ItemRow({
 
 function CardDialogBody({
   card,
+  where: [environmentId],
   busy,
   onAct,
 }: {
   readonly card: HarnessOwnerCard;
+  readonly where: ReturnType<typeof whereOf>;
   readonly busy: boolean;
   readonly onAct: (action: HarnessCardAction) => void;
 }) {
   const gt = useGT();
+  const ticketTitle = useTicketTitle(environmentId, card.ticketCode);
   const proposal = card.proposal;
   // `SuggestionRow` has a dialog of its own.
   if (proposal.kind === "session") return null;
   const title =
     proposal.kind === "clientDraft"
-      ? gt`Reply to the client on ${{ code: card.ticketCode }}`
+      ? gt`Reply to the client`
       : proposal.kind === "task"
-        ? gt`New task from ${{ code: card.ticketCode }}`
-        : gt`Time entry on ${{ code: card.ticketCode }}`;
+        ? gt`New task`
+        : gt`Time entry`;
   const accept =
     proposal.kind === "clientDraft"
       ? gt`Approve and post`
@@ -479,6 +488,7 @@ function CardDialogBody({
     <DialogPopup className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
+        <TicketName code={card.ticketCode} title={ticketTitle} />
         <DialogDescription>
           {proposal.kind === "clientDraft"
             ? draftLabel(proposal.label)
@@ -505,7 +515,7 @@ function CardDialogBody({
         <Button variant="outline" disabled={busy} onClick={() => onAct("dismiss")}>
           <T>Dismiss</T>
         </Button>
-        <Button disabled={busy} onClick={() => onAct("accept")}>
+        <Button {...steady(card.seen)} disabled={busy} onClick={() => onAct("accept")}>
           {accept}
         </Button>
       </DialogFooter>

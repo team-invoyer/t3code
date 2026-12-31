@@ -219,6 +219,7 @@ const makeHarness = Effect.fn("makeHarnessToolkit")(function* (
       return { path: "/t/shop", branch: "feature/T-1", base: "origin/main", notes: ["A note."] };
     }),
     list: () => Effect.succeed(null),
+    names: () => Effect.succeed([]),
     tidy: () => Effect.succeed({ removed: false, reasons: [] }),
     ownWorktree: () => Effect.succeed(true),
     archiving: (_threadId, archive) => archive,

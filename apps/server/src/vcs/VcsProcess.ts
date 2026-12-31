@@ -26,6 +26,7 @@ import type { SourceControlProcessInput } from "@t3tools/source-control-core/ser
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { EntersNestedRepositories, withoutNestedWork } from "./nestedRepositories.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -325,7 +326,10 @@ export const make = Effect.gen(function* () {
     const execution = processRunner
       .run({
         command: input.command,
-        args: input.args,
+        args:
+          input.command === "git" && !(yield* EntersNestedRepositories)
+            ? withoutNestedWork(input.args)
+            : input.args,
         ...(input.shell !== undefined ? { shell: input.shell } : {}),
         cwd: input.cwd,
         ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),

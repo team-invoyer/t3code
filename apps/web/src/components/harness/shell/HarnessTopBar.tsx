@@ -30,7 +30,9 @@ export function HarnessTopBar({
   const searchLabel = gt`Ticket, session or branch`;
   return (
     <HarnessTitleBar className="gap-2.5" data-harness-topbar="">
-      <h1 className="shrink-0 text-harness-title font-semibold text-label-primary">{title}</h1>
+      <h1 className="max-w-2/3 min-w-0 shrink-0 text-harness-title font-semibold text-label-primary">
+        {title}
+      </h1>
       <p className="min-w-0 flex-1 truncate text-label-secondary">{subtitle}</p>
       {oneComputer ? <ComputerSwitch /> : null}
       <button

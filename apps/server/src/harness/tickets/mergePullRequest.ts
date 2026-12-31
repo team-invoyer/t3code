@@ -67,14 +67,19 @@ interface Shown {
 interface Tested {
   /** The start of the content's tree, at least 12 characters of it. */
   readonly tree: string;
-  readonly baseBranch: string;
   /** It was the second question, the one a risky change takes. */
   readonly secondOk: boolean;
   /** Commands on the live system belong to it: they run only with the second OK. */
   readonly commands: boolean;
   /** What another computer does of the live step in place of the chat. */
   readonly there: LivePart | null;
+  /**
+   * Asked right before the merge, which then fails with that sentence: `TAKEN_BACK` when the owner
+   * said no to it meanwhile. Null: go on.
+   */
+  readonly stops: Effect.Effect<string | null>;
 }
+export const TAKEN_BACK = "You took it back. Nothing was merged.";
 
 export const mergedNoteBegins = (number: number) => `The owner merged PR #${number} `;
 /** The note about one merge is said once in a chat, whoever says it. */
@@ -105,7 +110,10 @@ export const mergedNote = ({
   const merged = before
     ? `PR #${number} ${commit}was merged already when the owner answered about the test. Their answer approves it`
     : `${mergedNoteBegins(number)}${commit}with ${tested === undefined ? "the Merge button" : "their answer about the test"}. That is the owner's approval of this pull request`;
-  return `${merged}, so don't ask for it again. Walk the ticket through 9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping. The merge can put it live: register it as deployed now, with the note “PR #${number}”${next}`;
+  const stages = commands
+    ? "9 Accepted and 10 Ready for shipping as each one applies, and go on with shipping. 11 Shipped comes only after the last of its commands ran."
+    : "9 Accepted, 10 Ready for shipping and 11 Shipped as each one applies, and go on with shipping.";
+  return `${merged}, so don't ask for it again. Walk the ticket through ${stages} The merge can put it live: register it as deployed now, with the note “PR #${number}”${next}`;
 };
 
 /** The chat's own pull request, when it still is the one the chat showed. */
@@ -131,6 +139,24 @@ const linkedPullRequest = Effect.fn("HarnessTickets.linkedPullRequest")(function
   return { projectId: shell.projectId, host, repository, number };
 });
 type Ref = Effect.Success<ReturnType<typeof linkedPullRequest>>;
+
+/** Which repository a pull request is in: two can have the same number, and the same commit. */
+export type PullRequestPlace = Pick<TicketPullRequestHead, "host" | "repository">;
+/** Where the chat's own pull request is; null when it has another one, or none. */
+export const pullRequestPlace = (input: Shown) =>
+  linkedPullRequest(input).pipe(
+    Effect.map(({ host, repository }): PullRequestPlace => ({ host, repository })),
+    Effect.catch((error) =>
+      error.reason === "unexpected"
+        ? Effect.fail(
+            refuse(
+              "The pull request could not be read. Nothing was done. Try again.",
+              "unexpected",
+            ),
+          )
+        : Effect.succeed(null),
+    ),
+  );
 
 /** It says no, or nobody here may ask it: that does not pass by itself, as a lost connection does. */
 const saidNo = (error: PullRequestError) =>
@@ -216,11 +242,17 @@ const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
   };
 });
 
-/** The commit the owner's Merge would take, for the dialog that asks them. */
+/** What the owner's Merge would do, for the dialog that asks them. */
 export const pullRequestHead = (input: Shown) =>
   linkedPullRequest(input).pipe(
-    Effect.flatMap(readOpen),
-    Effect.map(({ headSha }): TicketPullRequestHead => ({ headSha })),
+    Effect.flatMap((ref) =>
+      Effect.map(readOpen(ref), ({ headSha, baseBranch }): TicketPullRequestHead => ({
+        host: ref.host,
+        repository: ref.repository,
+        baseBranch,
+        headSha,
+      })),
+    ),
   );
 
 /** How it stands on its host now. */
@@ -232,7 +264,10 @@ interface MergeResult extends TicketMergeResult {
   readonly before?: true;
 }
 
-interface MergeInput extends Shown, TicketPullRequestHead {
+/** What the owner approved: it goes from this repository's `headSha` into its `baseBranch`. */
+interface MergeInput extends Shown, Pick<TicketPullRequestHead, "baseBranch" | "headSha"> {
+  /** Null when the chat had no such pull request as the owner answered: then it has none now. */
+  readonly in: PullRequestPlace | null;
   readonly tested?: Tested;
 }
 
@@ -245,16 +280,19 @@ const secondOkFor = (risks: ReadonlyArray<string>, secondOk: boolean) =>
 
 /** The base can have moved since the test: with the same files in it nobody tested the result. */
 const stillAsTested = Effect.fn("HarnessTickets.stillAsTested")(function* (
-  { threadId, headSha, tested, number }: MergeInput,
+  input: MergeInput,
   ref: Ref,
   open: Effect.Success<ReturnType<typeof readOpen>>,
 ) {
+  const { threadId, headSha, tested, number } = input;
   const { baseBranch } = open;
-  if (tested !== undefined && tested.baseBranch !== baseBranch) {
-    return yield* refuseUntil(
-      "other",
-      `Pull request ${number} goes into ${baseBranch} now, not into ${tested.baseBranch}.`,
-    );
+  if (input.baseBranch !== baseBranch) {
+    return yield* tested === undefined
+      ? refuse("The pull request goes to another branch now. Look again.")
+      : refuseUntil(
+          "other",
+          `Pull request ${number} goes into ${baseBranch} now, not into ${input.baseBranch}.`,
+        );
   }
   const { tree, onBoth, risks, isSameSince } = yield* (yield* BaseChanges)
     .compare({
@@ -313,9 +351,9 @@ const answered = Effect.fn("HarnessTickets.answered")(
       `${ticket} has a test: it is merged with your answer to its question.`,
     );
     if (record === null || record.commit !== commit) return yield* notByItsAnswer;
-    const step = yield* (yield* LiveSteps).at(test);
+    const steps = yield* (yield* LiveSteps).all;
     const questions = yield* answeredTestQuestions;
-    if (ownersWord(questions, ticket, record, step) !== "goesLive") return yield* notByItsAnswer;
+    if (ownersWord(questions, ticket, record, steps) !== "goesLive") return yield* notByItsAnswer;
     yield* secondOkFor(risks, wasSecond(questions, ticket, record));
     return true;
   },
@@ -357,6 +395,9 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (input: MergeI
   }
   const { host, repository, number } = ref;
   const pullRequests = yield* PullRequestService;
+  // The last moment for the owner's no: from here on the host may merge it.
+  const stop = tested === undefined ? null : yield* tested.stops;
+  if (stop !== null) return yield* refuse(stop);
   const outcome = yield* pullRequests
     .runAction({
       ...ref,
@@ -442,6 +483,15 @@ export const mergeTicketPullRequest = Effect.fn("HarnessTickets.mergePullRequest
     );
   }
   const ref = yield* linkedPullRequest(input);
+  const { in: shown, tested, number } = input;
+  if (shown?.host !== ref.host || shown.repository !== ref.repository) {
+    return yield* tested === undefined
+      ? refuse("The pull request is in another repository now. Look again.")
+      : refuseUntil(
+          "other",
+          `Pull request ${number} is in ${ref.repository} now, not in ${shown?.repository ?? "the one that was tested"}.`,
+        );
+  }
   if (input.tested !== undefined) {
     // An answer can come again after its merge went through and only the reply got lost.
     const { state, headSha, mergeCommitSha } = yield* readNow(ref);

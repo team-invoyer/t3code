@@ -9,11 +9,7 @@ import {
   subSessionToOpen,
 } from "@t3tools/client-runtime/harness/step-copy";
 import { nextMorning, wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
-import {
-  type AtomCommandResult,
-  atomCommandFailureMessage,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -22,60 +18,37 @@ import type { HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
 import { ownPullRequest } from "@t3tools/contracts/tickets";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useState } from "react";
 
 import { Dialog } from "~/components/ui/dialog";
 import { toastManager } from "~/components/ui/toast";
 import { useThreadActions } from "~/hooks/useThreadActions";
+import { steady } from "~/lib/steadyPresses";
 import { newMessageId } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useQuietThreadShellSelector } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { DEFAULT_INTERACTION_MODE } from "~/types";
 
+import { StoppedCommands } from "../tests/LiveCommands";
 import { TakeBackButton } from "../tests/LiveStepNotice";
 import { takeBackTest, useTestOfTicket } from "../tests/testsData";
 import { useOfflineComputer, usePickComputer } from "../computers";
+import { AllowLiveWork, useNotAllowed } from "../live/AllowLiveWork";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { MergeButton } from "../session/MergeButton";
 import { useThreadMerge } from "../session/sessionData";
 import { settingsCardsQuery, useWaitingWrites } from "../waiting/harnessWaitingData";
 import { useRecordVisit } from "../useRecordVisit";
 import { SettingsDialogBody } from "../waiting/SettingsDialogBody";
+import { useSendToChat } from "./useSendToChat";
+import { useSingleClick } from "./useSingleClick";
+import { useTellChat } from "./useTellChat";
 
 /** Up to here two wrap-up buttons fit a list row; longer ones are answered in the chat. */
 const ROW_LABELS_MAX = 24;
-
-/**
- * One click at a time: a second one while the first is under way, or after it worked, does
- * nothing. The buttons come back with the chat's next step, or with an error.
- */
-function useSingleClick() {
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
-  const run = (title: string, work: () => Promise<AtomCommandResult<unknown, unknown>>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    void work().then((result) => {
-      if (result._tag === "Success") return;
-      inFlight.current = false;
-      setBusy(false);
-      const error = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title,
-        description: error instanceof Error ? error.message : String(error),
-      });
-    });
-  };
-  return { busy, run };
-}
 
 /** The folder that holds a session, its hooks and permissions approved where the chat asks for it. */
 function ReviewFolder({
@@ -123,7 +96,20 @@ function ReviewFolder({
   );
 }
 
-/** In its chat too the owner stops a test that waits for the other computer. */
+/** What the ticket's live step stopped at, in its chat. */
+export function ChatStoppedAt({
+  threadRef,
+  command,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly command: string;
+}) {
+  const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const at = useTestOfTicket(threadRef.environmentId, code)?.test.liveStep?.stoppedAt;
+  return <StoppedCommands {...(at ?? { command, ran: [] })} />;
+}
+
+/** In its chat too the owner stops a test that waits for the other computer, or lets it go there. */
 function ChatTakeBack({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
@@ -135,30 +121,38 @@ function ChatTakeBack({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const mayTakeBack = useAtomValue(takeBackTest.permissionAtom(environmentId));
   const takeBack = useAtomCommand(takeBackTest, { reportFailure: false });
   const offline = useOfflineComputer(environmentId) !== null;
-  const words = test === undefined ? undefined : liveStepOf(test, m)?.takeBack;
-  if (test?.liveStep === undefined || words === undefined) return null;
+  const canTakeBack = test !== undefined && liveStepOf(test, m)?.canTakeBack === true;
+  const notAllowed = useNotAllowed(test?.liveStep?.state === "waiting" ? environmentId : null);
+  if (test?.liveStep === undefined) return null;
   const { ticket, run, liveStep } = test;
+  const hasStopped = liveStep.state === "stopped";
+  const allow =
+    notAllowed === null ? null : <AllowLiveWork computer={notAllowed} className="h-6.5 px-3" />;
+  if (!canTakeBack) return allow;
   return (
-    <TakeBackButton
-      since={liveStep.since}
-      words={words}
-      takeBack={
-        offline || !mayTakeBack ? null : () => takeBack({ environmentId, input: { ticket, run } })
-      }
-      onResult={(result) => {
-        if (result._tag === "Success") {
-          if (result.value.said !== undefined) {
-            toastManager.add({ type: "success", title: result.value.said });
-          }
-          return;
+    <>
+      {allow}
+      <TakeBackButton
+        since={liveStep.since}
+        hasStopped={hasStopped}
+        takeBack={
+          offline || !mayTakeBack ? null : () => takeBack({ environmentId, input: { ticket, run } })
         }
-        toastManager.add({
-          type: "error",
-          title: gt`It could not be taken back`,
-          description: atomCommandFailureMessage(result, m),
-        });
-      }}
-    />
+        onResult={(result) => {
+          if (result._tag === "Success") {
+            if (result.value.said !== undefined) {
+              toastManager.add({ type: "success", title: result.value.said });
+            }
+            return;
+          }
+          toastManager.add({
+            type: "error",
+            title: gt`It could not be taken back`,
+            description: atomCommandFailureMessage(result, m),
+          });
+        }}
+      />
+    </>
   );
 }
 
@@ -198,10 +192,11 @@ export function StepActions({
       if (result._tag === "Success") acted();
       return result;
     });
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const sendToChat = useSendToChat(threadRef);
+  const request = stepRequest(step, m);
+  const { isAsked, tell } = useTellChat(threadRef, acted);
   const { snoozeThread, unsnoozeThread } = useThreadActions();
   const mayOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  const runtimeMode = useQuietThreadShellSelector(threadRef, (shell) => shell?.runtimeMode ?? null);
   const projectId = useQuietThreadShellSelector(threadRef, (shell) => shell?.projectId ?? null);
   const pullRequest = useQuietThreadShellSelector(threadRef, (shell) =>
     shell === null ? null : (ownPullRequest(shell.pullRequests) ?? null),
@@ -214,29 +209,16 @@ export function StepActions({
   const main = primary ? "primary" : "outline";
 
   const send = (label: string) => {
-    if (runtimeMode === null) return;
+    if (sendToChat === null) return;
     run(gt`Could not send the reply.`, () =>
-      startTurn({
-        environmentId: threadRef.environmentId,
-        input: {
-          threadId: threadRef.threadId,
-          message: {
-            messageId: wrapUpReplyMessageId(newMessageId()),
-            role: "user",
-            text: label,
-            attachments: [],
-          },
-          runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
-          dispatchMode: "queue",
-        },
-      }),
+      sendToChat(wrapUpReplyMessageId(newMessageId()), label),
     );
   };
   // What goes to the agent stays English, whatever the button reads.
   const reply = (label: string, tone: "primary" | "outline", text = label) => (
     <HarnessPillButton
       key={label}
+      {...steady(`${threadRef.threadId} ${chat.since} ${label}`)}
       tone={tone}
       className={size}
       disabled={off}
@@ -245,6 +227,24 @@ export function StepActions({
       <span className="max-w-56 truncate">{ownerText(label)}</span>
     </HarnessPillButton>
   );
+  /** Has the chat do something about a step that asks nothing itself. */
+  const requestButton = (tone: "primary" | "outline") => {
+    if (request === null) return null;
+    const label = isAsked
+      ? gt({ context: "state of a button: the chat was asked" })`Asked`
+      : request.label;
+    return (
+      <HarnessPillButton
+        {...steady(`${threadRef.threadId} ${chat.since} ${request.label}`)}
+        tone={tone}
+        className={size}
+        disabled={off || tell === null}
+        onClick={() => tell?.(request.asks, wrapUpReplyMessageId)}
+      >
+        {label}
+      </HarnessPillButton>
+    );
+  };
   // A broken live version is nothing to put off, whatever the chat does about it.
   const later = isLiveBroken(step) ? null : (
     <HarnessPillButton
@@ -280,21 +280,11 @@ export function StepActions({
       </HarnessPillButton>
     );
 
-  if (chat.asideUntil !== null) {
-    return (
-      <HarnessPillButton
-        disabled={off}
-        onClick={() => run(gt`Could not bring the chat back`, () => unsnoozeThread(threadRef))}
-      >
-        {gt`Bring back`}
-      </HarnessPillButton>
-    );
-  }
   const asker = place === "chat" ? subSessionToOpen(step, m) : null;
-  if (asker !== null) {
-    return (
+  const openAsker = (tone: "primary" | "outline") =>
+    asker === null ? null : (
       <HarnessPillButton
-        tone={main}
+        tone={tone}
         className={size}
         onClick={() =>
           void navigate({
@@ -308,10 +298,34 @@ export function StepActions({
         {asker.label}
       </HarnessPillButton>
     );
+  // Stopped on the way live, it is the owner's whatever the chat does: put aside, at work, asking.
+  if (step.liveStopped !== undefined) {
+    if (place === "row") {
+      const label = gt({ context: "verb, opens the second question" })`Look`;
+      return open(label, main, { tab: "testing" });
+    }
+    return (
+      <>
+        {openAsker("outline")}
+        {step.kind === "ask" ? step.actions.map((action) => reply(action, "outline")) : null}
+        <ChatTakeBack threadRef={threadRef} />
+        {requestButton(main)}
+      </>
+    );
   }
-  const request = stepRequest(step, m);
+  if (chat.asideUntil !== null) {
+    return (
+      <HarnessPillButton
+        disabled={off}
+        onClick={() => run(gt`Could not bring the chat back`, () => unsnoozeThread(threadRef))}
+      >
+        {gt`Bring back`}
+      </HarnessPillButton>
+    );
+  }
+  if (asker !== null) return openAsker(main);
   if (request !== null && (place === "chat" || mayOperate)) {
-    return reply(request.label, step.kind === "none" ? "outline" : main, request.asks);
+    return requestButton(step.kind === "none" ? "outline" : main);
   }
   switch (step.kind) {
     case "request":
@@ -320,7 +334,7 @@ export function StepActions({
         const label =
           step.signoff === "test-ok"
             ? gt({ context: "verb, opens a finished test" })`Check it`
-            : gt`Put it live`;
+            : gt({ context: "verb, opens the second question" })`Look`;
         return open(label, main, { tab: "testing" });
       }
       if (step.request !== "settings") {

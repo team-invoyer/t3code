@@ -18,7 +18,6 @@ import type {
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, type ReactNode, useEffect, useRef } from "react";
 import { type ScrollView, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -29,6 +28,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { useScreenSight } from "../../components/ui/useScreenSight";
 import { cn } from "../../lib/cn";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { deviceEnvironment } from "../../state/device";
@@ -46,10 +46,12 @@ import { KeptRemark, writeIntoChat } from "./KeptRemark";
 import { LiveCommands } from "./LiveCommands";
 import { LivePictures } from "./LivePictures";
 import { LiveStepNotice } from "./LiveStepNotice";
+import { AnswerBar, NotLiveYet, useNotLiveYet } from "./NotLiveYet";
 import { About, Checks, OwnersLines, Remarks, Security, TestNotice } from "./TestParts";
 import { TestPictures } from "./TestPictures";
 import { type TestLink, testShown } from "./testRoute";
 import { TONE_TEXT } from "./testTones";
+import { ticketName, useTicketTitle } from "./TicketName";
 import { useCommandsFirst } from "./useCommandsFirst";
 import { useOpenSimulator } from "./useOpenSimulator";
 import { useRecordVisit } from "./useRecordVisit";
@@ -155,10 +157,20 @@ function Test(props: {
   const card = test === null ? null : testCard(test, m);
   const { newer, state, title } = testRow(now, m);
   const onTheWay = card?.checks === null ? card.onTheWay : null;
+  const notLiveYet = useNotLiveYet(environmentId, now);
+  const ticketTitle = useTicketTitle(environmentId, now.ticket);
+  const standing = () => {
+    // Its notice on the page says it, but not that it is merged already.
+    if (now.liveStep !== undefined && question === null) {
+      const { commands, state: step } = now.liveStep;
+      if (step !== "done" && !(step === "waiting" && commands === true)) return undefined;
+    }
+    return [state.text, onTheWay].filter(Boolean).join(" · ");
+  };
   return (
     <Page
-      title={[now.ticket, title].filter(Boolean).join(" ")}
-      subtitle={newer === null ? [state.text, onTheWay].filter(Boolean).join(" · ") : undefined}
+      title={ticketName(now.ticket, ticketTitle ?? title)}
+      subtitle={newer === null ? standing() : undefined}
     >
       <ScreenScrollView
         className="flex-1"
@@ -195,9 +207,13 @@ function Test(props: {
             test={test}
             card={card}
             connected={connected && !props.old}
+            hasField={notLiveYet !== null}
           />
         )}
       </ScreenScrollView>
+      {notLiveYet === null || newer !== null ? null : (
+        <NotLiveYet ticket={now.ticket} chat={notLiveYet} />
+      )}
       {test === null || card === null || question === null ? null : (
         <Answers
           key={question.requestId}
@@ -212,12 +228,20 @@ function Test(props: {
   );
 }
 
+/** Why it can't go live stands at the answers, so here only what that leaves out. */
+const isSaidAtAnswers = (
+  { open, quiet }: NonNullable<TestCard["security"]>,
+  hold: TestCard["securityHold"],
+) => hold !== null && open.length === 0 && quiet === null;
+
 function Result(props: {
   readonly environmentId: EnvironmentId;
   readonly test: HarnessTest;
   readonly card: TestCard;
   /** Its computer is there, and what shows is what it says now. */
   readonly connected: boolean;
+  /** The owner can write about it although it asks nothing. */
+  readonly hasField: boolean;
 }) {
   const gt = useGT();
   const { card, environmentId, test } = props;
@@ -248,10 +272,17 @@ function Result(props: {
             </AppText>
           )
         }
+        {card.about.some((words) => typeof words !== "string" && "saidAt" in words) ? (
+          <View>
+            <AppText className="text-base text-foreground">{card.headline}</AppText>
+            <About about={card.about} />
+          </View>
+        ) : null}
         <KeptRemark
           environmentId={environmentId}
           ticket={test.ticket}
           question={test.question}
+          hasField={props.hasField}
           toChat={
             chat === null
               ? null
@@ -300,11 +331,13 @@ function Result(props: {
             <OwnersLines lines={check.lines} />
           </View>
         )}
-        {card.security === null ? null : <Security security={card.security} />}
+        {card.security === null || isSaidAtAnswers(card.security, card.securityHold) ? null : (
+          <Security security={card.security} />
+        )}
         {card.remarks.map((remarks) => (
           <Remarks key={remarks.title} {...remarks} />
         ))}
-        {card.goesLive === null ? null : (
+        {card.goesLive === null || test.question?.away?.waits === true ? null : (
           <AppText className="text-xs text-foreground-secondary">{card.goesLive}</AppText>
         )}
       </View>
@@ -329,8 +362,8 @@ function Open({
   switch (open.kind) {
     case "page":
       return (
-        <View className="gap-1">
-          <View className="self-end">
+        <View className="max-w-full shrink gap-1">
+          <View className="max-w-full self-end">
             <Button
               size="compact"
               label={open.label}
@@ -446,19 +479,27 @@ function Answers({
   readonly question: HarnessTestQuestion;
   readonly card: Pick<
     TestCard,
-    "answers" | "away" | "commands" | "held" | "refused" | "risky" | "asksAgain" | "runsOn"
+    | "answers"
+    | "away"
+    | "commands"
+    | "held"
+    | "refused"
+    | "risky"
+    | "asksAgain"
+    | "runsOn"
+    | "securityHold"
+    | "goesLive"
   >;
   readonly canAnswer: boolean;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const large = useLargeText();
   const recordVisit = useRecordVisit();
   const mayAnswer = useAtomValue(harnessCommands.answerTest.permissionAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthAccessWriteScope);
-  const { ticket, run } = test;
+  const { ticket, run, revision } = test;
   const { requestId, options } = question;
   const { sending, error, answer } = useTestAnswer(
     { environmentId, ticket, run, requestId, options },
@@ -480,40 +521,43 @@ function Answers({
     navigation.navigate("HarnessTestNotRight", {
       environmentId: String(environmentId),
       ticket,
-      run,
-      requestId: String(requestId),
+      asked: { run, requestId: String(requestId) },
     });
   };
   const { commands } = card;
   const trouble = error ?? card.refused;
-  const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const first = useCommandsFirst(commands.length, {
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const first = useCommandsFirst(commands, {
+    screen: useScreenSight(),
     now: () => Date.now(),
-    toEnd: () => list.current?.scrollToEnd(),
+    scrollTo: (y) => scroller.current?.scrollTo({ y }),
   });
   const others = card.answers.filter(({ main }) => !main);
   const halves = fontScale <= 1.1 && others.every(({ text }) => text.length <= HALF_LABEL_MAX);
-  const button = ({ label, main, needsText, text }: TestAnswer) => (
+  const button = ({ label, main, needsText, runsCommands, text }: TestAnswer) => (
     <Button
       key={label}
       fullWidth
+      answers={`${requestId} ${revision}`}
       tone={main ? "primary" : "secondary"}
       label={text}
       loading={sending === label}
-      disabled={answer === null && sending !== label}
+      disabled={(answer === null && sending !== label) || (runsCommands && !first.isWhole)}
       accessibilityHint={
-        main && !first.open ? gt`Show all ${{ count: commands.length }} commands` : undefined
+        runsCommands && first.more !== null
+          ? gt`Show all ${{ count: commands.length }} commands`
+          : undefined
       }
-      onPress={() =>
-        needsText ? sayWhatIsWrong() : main ? first.press(() => answer?.(label)) : answer?.(label)
-      }
+      onPress={() => {
+        if (needsText) return sayWhatIsWrong();
+        const send = () => answer?.(label);
+        if (runsCommands) first.press(send);
+        else send();
+      }}
     />
   );
   return (
-    <View
-      className="gap-2 border-t border-border bg-screen px-3 pt-3"
-      style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-    >
+    <AnswerBar>
       {large ? null : (
         <Notes environmentId={environmentId} test={test} card={card} connected={canAnswer} />
       )}
@@ -523,9 +567,17 @@ function Answers({
           {gt`This phone may only read. Pair it again with full access.`}
         </AppText>
       ) : null}
-      <LiveCommands commands={commands} first={first} list={list} />
+      <LiveCommands commands={commands} first={first} scroller={scroller} />
       {card.runsOn === null ? null : (
         <AppText className="px-1 text-xs text-foreground-secondary">{card.runsOn}</AppText>
+      )}
+      {card.goesLive === null || question.away?.waits !== true ? null : (
+        <AppText className="px-1 text-sm text-foreground-secondary">{card.goesLive}</AppText>
+      )}
+      {card.securityHold === null ? null : (
+        <AppText className={cn("px-1 text-sm", TONE_TEXT[card.securityHold.tone])}>
+          {card.securityHold.text}
+        </AppText>
       )}
       {card.answers.filter(({ main }) => main).map(button)}
       <View className="flex-row flex-wrap gap-2">
@@ -539,6 +591,6 @@ function Answers({
           </View>
         ))}
       </View>
-    </View>
+    </AnswerBar>
   );
 }

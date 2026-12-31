@@ -243,16 +243,23 @@ export function ownPullRequest(
   return first;
 }
 
-export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
+/** What a merge would do now, all of one read: the dialog shows it and sends it back unchanged. */
+export const TicketPullRequestHead = Schema.Struct({
+  host: Schema.String,
+  /** `owner/name` on that host. */
+  repository: Schema.String,
+  baseBranch: Schema.String,
+  headSha: Schema.String,
+});
 export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
 
 /**
- * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the commit
- * the dialog showed: that is what they approved.
+ * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the
+ * repository, the branch and the commit the dialog showed: that is what they approved.
  */
 export const TicketsMergePullRequestInput = Schema.Struct({
   ...TicketsPullRequestInput.fields,
-  headSha: Schema.String,
+  ...TicketPullRequestHead.fields,
 });
 export const TicketMergeResult = Schema.Struct({
   number: Schema.Number,

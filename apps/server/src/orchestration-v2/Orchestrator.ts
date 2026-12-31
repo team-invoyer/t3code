@@ -15,7 +15,11 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
-import { CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
+import {
+  ASK_TO_GO_LIVE,
+  ASK_WITH_THE_COMMAND,
+  CCD_WRAP_UP_MESSAGE_ID_PREFIX,
+} from "@t3tools/contracts/harnessCcd";
 import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -136,6 +140,7 @@ import { outputRequestProblem } from "./runOutput.ts";
 import { BACKGROUND_WORK_REFUSALS, userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -304,12 +309,14 @@ import {
   isInvoyerLink,
   instanceDriver,
   invoyerIssueLink,
+  isStepAnswered,
   sessionCodeOf,
   sessionTicketCode,
   ticketCodeOf,
   unlinkDropsTicketCode,
 } from "../harness/tickets/sessionRule.ts";
 import { CutRuns } from "../harness/units/CutRuns.ts";
+import { isNote } from "../harness/units/HarnessEngine.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -374,6 +381,11 @@ export class OrchestratorProjectionError extends Schema.TaggedError<Orchestrator
 }
 
 const isOrchestratorProjectionError = Schema.is(OrchestratorProjectionError);
+
+/** Harness: a click that has the chat ask its question about going live. */
+const isAskToGoLive = ({ id, text }: { readonly id: string; readonly text: string }): boolean =>
+  id.startsWith(CCD_WRAP_UP_MESSAGE_ID_PREFIX) &&
+  (text === ASK_WITH_THE_COMMAND || text === ASK_TO_GO_LIVE);
 
 export class OrchestratorDomainEventStreamError extends Schema.TaggedError<OrchestratorDomainEventStreamError>()(
   "OrchestratorDomainEventStreamError",
@@ -5084,7 +5096,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /**
    * Harness: a step's button is there only while the chat rests, so a click on one that works comes
-   * from a window that has yet to hear of the first answer.
+   * from a window that has yet to hear of the first answer. Those that ask for the question about
+   * going live stand beside whatever the chat does: each waits its turn, unless one does already.
    */
   const refuseAnsweredStep = Effect.fn("orchestrationV2.refuseAnsweredStep")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -5095,13 +5108,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runStatuses: ["preparing", "starting", "running", "waiting", "queued"],
       })
       .pipe(mapDispatchError(command));
-    if (runs.length > 0) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "This step was answered already.",
-      });
+    if (runs.length === 0) return;
+    if (isAskToGoLive({ id: command.messageId, text: command.text })) {
+      const { messages } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["messages"], {
+          messageIds: runs.map((run) => run.userMessageId),
+        })
+        .pipe(mapDispatchError(command));
+      if (!messages.some(isAskToGoLive)) return;
     }
+    return yield* harnessRefusal(command, new HarnessSessionRuleError({ reason: "step_answered" }));
   });
 
   /** Harness: a thread that comes into use here must already run under a task code. */
@@ -14008,14 +14024,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Runtime request ${command.requestId} was not found.`,
+          cause: "This request is no longer open.",
         });
       }
       if (runtimeRequest.status !== "pending") {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
+          cause: `This ${runtimeRequest.kind === "user_input" ? "question" : "request"} ${
+            runtimeRequest.status === "resolved" ? "has already been answered" : "is no longer open"
+          }.`,
         });
       }
       if (runtimeRequest.responseCapability.type === "not_resumable") {
@@ -14117,6 +14135,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : ("completed" as const);
       let answerModel: ModelSelection | undefined;
       const replies: string[] = [];
+      // The app can end a question with a note in the owner's place. It goes in as every other note
+      // of the app, never as the owner's words.
+      const byApp = Object.values(answers ?? {}).some(
+        (said) => typeof said === "string" && isNote(said),
+      )
+        ? ({ createdBy: "agent", creationSource: "server" } as const)
+        : undefined;
+      /** Without the sign-off tokens: the chat has them in the question it asked. */
+      const replyTo = (question: { readonly question: string }, said: string) => {
+        const asked = ownerText(question.question);
+        return byApp === undefined ? `${asked}\n${said}` : `${said}\n\nYou asked: ${asked}`;
+      };
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -14172,7 +14202,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Array.isArray(answer) &&
             answer.length === 0
           ) {
-            replies.push(`${question.question}\nNone selected`);
+            replies.push(replyTo(question, "None selected"));
             continue;
           }
           const answered = isMessageQuestionAnswer(answer);
@@ -14186,10 +14216,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             });
           }
           if (!answered) {
-            replies.push(question.question);
+            replies.push(ownerText(question.question));
             continue;
           }
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          replies.push(replyTo(question, formatQuestionReplyText(question, answer)));
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({
@@ -14208,7 +14238,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         for (const question of approvalTurnItem.questions) {
           const answer = answers?.[question.id];
           if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          replies.push(replyTo(question, formatQuestionReplyText(question, answer)));
         }
       }
 
@@ -14241,6 +14271,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: replies.join("\n\n"),
                 createdBy: command.createdBy,
                 creationSource: command.creationSource ?? "server",
+                ...byApp,
               }
             : undefined;
       if (userReply !== undefined) {
@@ -14426,7 +14457,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
           dispatchMode,
         };
-        yield* dispatchMessage(answer, events, effects, {
+        yield* dispatchMessage({ ...answer, ...byApp }, events, effects, {
           preserveQueueHold: true,
           askingProviderThreadId: approvalTurnItem?.providerThreadId ?? undefined,
         });
@@ -20200,12 +20231,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes or an open question the user can change; a recorded rejection
-          // would block the retry.
+          // Refusals depend on modes, an open question or a run that the user can change or that ends;
+          // a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            (cause._tag === "OrchestratorCommandRejectedError" && isStepAnswered(cause.cause))
           ) {
             return yield* cause;
           }

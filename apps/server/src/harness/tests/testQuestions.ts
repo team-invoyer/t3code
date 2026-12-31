@@ -62,7 +62,11 @@ export const answeredTestQuestions = Effect.suspend(() =>
 );
 
 type Content = Pick<HarnessTestRecord, "tree" | "commit">;
-const lastAbout = (answered: ReadonlyArray<TestQuestion>, ticket: string, content: Content) =>
+export const lastAbout = (
+  answered: ReadonlyArray<TestQuestion>,
+  ticket: string,
+  content: Content,
+) =>
   answered.find(({ asked, token }) => asked.ticketCode === ticket && asksAbout(token, content)) ??
   null;
 
@@ -94,18 +98,34 @@ export const wasSecond = (
   record: Content,
 ): boolean => lastAbout(answered, ticket, record)?.token.kind === "go-live";
 
+/** Of a step of another computer's; `byApp`: the app gave it up. */
+interface TakenBack {
+  readonly state: string;
+  readonly requestId: string;
+  readonly byApp?: true;
+}
+/** The step with which the owner took back themselves what they said last, at whichever test. */
+const takenBackIn = <S extends TakenBack>(
+  steps: ReadonlyArray<S>,
+  last: TestQuestion,
+): S | undefined =>
+  steps.find(
+    ({ byApp, requestId, state }) =>
+      state === "takenBack" && byApp !== true && requestId === last.asked.requestId,
+  );
+
 /** Null before the first answer, and after one that is none of the question's. */
 export function ownersWord(
   answered: ReadonlyArray<TestQuestion>,
   ticket: string,
   record: Pick<HarnessTestRecord, "tree" | "commit" | "risky" | "liveJob">,
-  step: { readonly state: string; readonly requestId: string } | null,
+  steps: ReadonlyArray<TakenBack>,
 ): OwnersWord | null {
   const last = lastAbout(answered, ticket, record);
   const label = last?.asked.answers?.[last.question.id];
   if (last === null || label === undefined) return null;
   // Said with a button of its own, which is no answer to a question.
-  if (step?.state === "takenBack" && step.requestId === last.asked.requestId) return "parked";
+  if (takenBackIn(steps, last) !== undefined) return "parked";
   const hasSecond = record.risky || hasCommands({ commands: [] }, record);
   if (answerPutsLive(last.token.kind, label, hasSecond)) return "goesLive";
   if (label === HARNESS_TEST_ANSWERS.notYet || label === HARNESS_TEST_ANSWERS.notLiveYet) {
@@ -143,6 +163,25 @@ export function endedNotLive(...about: Parameters<typeof lastEnd>): HarnessTestN
   if (last === null || ended === null) return null;
   const { reason, text, next } = ended;
   return { reason, text, next, since: last.since };
+}
+
+/** What the owner answered last about this content; null when the app ended that question itself. */
+export function lastSaid(
+  answered: ReadonlyArray<TestQuestion>,
+  { ticket, record }: Pick<HarnessTest, "ticket" | "record">,
+  steps: ReadonlyArray<TakenBack & { readonly since: string }>,
+): NonNullable<HarnessTest["answered"]> | null {
+  const last = record === null ? null : lastAbout(answered, ticket, record);
+  const label = last?.asked.answers?.[last.question.id];
+  if (last === null || label === undefined || notLiveIn(label) !== null) return null;
+  const { answeredAt, askedAt } = last.asked;
+  // Taken back with a button of its own: that is what they said last.
+  const takenBack = takenBackIn(steps, last);
+  if (takenBack !== undefined) {
+    return { label: HARNESS_TEST_ANSWERS.notLiveYet, at: takenBack.since };
+  }
+  const { notRight } = HARNESS_TEST_ANSWERS;
+  return { label: label.startsWith(notRight) ? notRight : label, at: answeredAt ?? askedAt };
 }
 
 /** The owner said so, and its chat may not have written it down yet. */

@@ -138,6 +138,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           .map((option) => (
             <Button
               key={option.decision}
+              answers={props.approval.requestId}
               label={approvalOptionLabel(option, m)}
               tone={
                 option.decision === "accept"
@@ -188,9 +189,11 @@ function ApprovalTextScroll(props: {
 export function ApprovalTextParts(props: {
   readonly parts: ReadonlyArray<ApprovalTextPart>;
   readonly className?: string;
+  readonly selectable?: boolean;
 }) {
   return (
     <Text
+      selectable={props.selectable}
       className={props.className ?? "font-sans text-sm leading-normal text-foreground-secondary"}
     >
       {props.parts.map((part, index) =>

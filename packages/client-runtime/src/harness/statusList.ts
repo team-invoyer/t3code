@@ -21,7 +21,7 @@ import type { EnvironmentThreadShell } from "../state/models.ts";
 import { createEnvironmentRpcQueryAtomFamily } from "../state/runtime.ts";
 import type { Computer } from "./computers.ts";
 import { type ChatSteps, keyOf } from "./nextSteps.ts";
-import { isLiveBroken, stepCopy } from "./stepCopy.ts";
+import { isLiveBroken, liveRank, stepCopy } from "./stepCopy.ts";
 import { ticketCodeOf, titleWithoutCode } from "./ticketCode.ts";
 import { stageParts } from "./ticketDetail.ts";
 import { isSubSession } from "./ticketGroups.ts";
@@ -89,7 +89,8 @@ const oneLine = (text: string): string =>
     .replace(/\s+/gu, " ")
     .replace(/^(?: ?(?:#{1,6}|[-*•>]|\d+[.)]) )+/u, "")
     .trim();
-const plain = (text: string): string => ownerText(oneLine(text));
+/** Its code and commands are told by what `oneLine` takes away, so the words come first. */
+const plain = (text: string): string => oneLine(ownerText(text));
 
 /** The engine's words for a child that left none, which the row's state says better. */
 const NO_REPORT = /^Child task (?:ended with status|completed without)\b/u;
@@ -262,7 +263,9 @@ function ownRow(
   lost: boolean,
 ): StatusRow | null {
   const { step } = chat;
-  const asks = isOwnersStep(step) && !("from" in step && step.from !== undefined);
+  const asks =
+    step.liveStopped !== undefined ||
+    (isOwnersStep(step) && !("from" in step && step.from !== undefined));
   const busy = asks ? step : busyWith(chat);
   if (busy === null) return null;
   return {
@@ -393,8 +396,8 @@ export function ticketStatuses({
     };
     const waits = [own, ...rows].some((row) => row?.state === "needsYou");
     const createdAt = linked?.createdAt ?? "";
-    const isBroken = chat !== undefined && isLiveBroken(chat.step);
-    return { list, isBroken, since: waits ? (chat?.since ?? createdAt) : null, createdAt };
+    const rank = chat === undefined ? 2 : liveRank(chat.step);
+    return { list, rank, since: waits ? (chat?.since ?? createdAt) : null, createdAt };
   };
 
   const lists = [...roots.values()]
@@ -410,7 +413,7 @@ export function ticketStatuses({
   return lists
     .sort(
       (a, b) =>
-        Number(b.isBroken) - Number(a.isBroken) ||
+        a.rank - b.rank ||
         (a.since === null || b.since === null
           ? Number(a.since === null) - Number(b.since === null) ||
             b.createdAt.localeCompare(a.createdAt)

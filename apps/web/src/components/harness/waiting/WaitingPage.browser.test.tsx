@@ -152,6 +152,7 @@ describe("Waiting on you with several computers", () => {
       repository: null,
     },
     seen: `seen ${id}`,
+    startsAt: "row" as const,
     ...rest,
   });
   const ideas = (title: string) => page.getByRole("button", { name: title, exact: true });
@@ -187,6 +188,27 @@ describe("Waiting on you with several computers", () => {
     );
     await userEvent.click(page.getByText("Suggested 2", { exact: true }));
     expect(page.getByText("ABC-1", { exact: true }).query()).toBeNull();
+  });
+
+  it("starts one that needs it only from its whole brief", async () => {
+    using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    await using _screen = await render(
+      setup("backoff", [idea("open", "Speed up the list", { startsAt: "view", worksOn: "shop" })])
+        .ui,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Start" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Look at the query.")).toBeVisible();
+    expect(targets(act)).toEqual([]);
+    await userEvent.click(dialog.getByRole("button", { name: "Start" }));
+    await vi.waitFor(() =>
+      expect(targets(act)).toEqual([
+        {
+          environmentId: MAC_A,
+          input: { id: "open", action: "accept", seen: "seen open", seenBrief: true },
+        },
+      ]),
+    );
   });
 
   it("names a computer that is off in one line at the end, and lists none of its things", async () => {

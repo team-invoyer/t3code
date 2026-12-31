@@ -2,6 +2,7 @@ import { HarnessPushDevice } from "@t3tools/contracts/harnessPush";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -42,7 +43,13 @@ export interface PushConfig {
 const hasKey = (config: PushConfig, device: HarnessPushDevice) =>
   device.platform === "ios" ? config.apns !== null : config.fcm !== null;
 
-const DeviceSchema = Schema.Struct({ device: HarnessPushDevice, registeredAt: Schema.String });
+const DeviceSchema = Schema.Struct({
+  device: HarnessPushDevice,
+  registeredAt: Schema.String,
+  /** The session that registered it. Absent from before it was kept: such a phone does it again. */
+  sessionId: Schema.optionalKey(Schema.String),
+});
+type Registration = typeof DeviceSchema.Type;
 const StateSchema = Schema.Struct({
   devices: Schema.Array(DeviceSchema),
   /** Why alerts do not go out, as the owner was told; also after the notice was dismissed. */
@@ -52,6 +59,8 @@ type State = typeof StateSchema.Type;
 
 /** The owner's phones and tablets; older ones go when more register. */
 const MAX_DEVICES = 20;
+/** Without a sign of a phone for so long it is lost, sold or in a drawer. */
+const SILENT = Duration.toMillis("30 days");
 /** Apple refuses a provider token older than an hour and a new one more often than every 20 minutes. */
 const APNS_JWT_SECONDS = 50 * 60;
 
@@ -100,8 +109,14 @@ export interface Delivery {
 export class HarnessPush extends Context.Service<
   HarnessPush,
   {
-    /** Whether alerts reach it now: false while its platform has no key on this host. */
-    readonly register: (device: HarnessPushDevice) => Effect.Effect<boolean, HarnessStateError>;
+    /**
+     * Whether alerts reach it now: false while its platform has no key on this host. It lasts as
+     * long as that session, which has one phone: what it registered before is replaced.
+     */
+    readonly register: (
+      device: HarnessPushDevice,
+      sessionId: string,
+    ) => Effect.Effect<boolean, HarnessStateError>;
     readonly unregister: (token: string) => Effect.Effect<void, HarnessStateError>;
     /** Sends once to each device, or only to the tokens in `to`. */
     readonly send: (alert: PushAlert, to?: ReadonlyArray<string>) => Effect.Effect<Delivery>;
@@ -114,6 +129,10 @@ export interface PushSources {
   /** Read for every alert, so a key added in settings takes effect without a restart. */
   readonly config: Effect.Effect<PushConfig>;
   readonly environmentId: Effect.Effect<string>;
+  /** When a phone's session was last connected, in epoch milliseconds; null once it is over. */
+  readonly session: (
+    sessionId: string,
+  ) => Effect.Effect<{ readonly lastSeen: number | null } | null, HarnessStateError>;
 }
 
 const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
@@ -294,9 +313,25 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
     Effect.catch((error) => Effect.logWarning("Resolver push hint not updated", { error })),
   );
 
-  const devicesNow = store.read.pipe(
-    Effect.map((state) => state.devices.map((entry) => entry.device)),
-  );
+  const stands = Effect.fnUntraced(function* ({ registeredAt, sessionId }: Registration) {
+    const session = sessionId === undefined ? null : yield* input.session(sessionId);
+    if (session === null) return false;
+    const lastSign = Math.max(Date.parse(registeredAt), session.lastSeen ?? 0);
+    return (yield* Clock.currentTimeMillis) - lastSign < SILENT;
+  });
+  /** The phones that still have a right to alerts. The others are forgotten here. */
+  const devicesNow = store
+    .update((state) =>
+      Effect.map(
+        Effect.filter(state.devices, stands),
+        (devices) =>
+          [
+            devices.map(({ device }) => device),
+            devices.length === state.devices.length ? state : { ...state, devices },
+          ] as const,
+      ),
+    )
+    .pipe(Effect.withSpan("HarnessPush.devices"));
 
   /** What Apple said to this alert, for the owner: its refusal, or that it takes them again. */
   const settle = Effect.fn("HarnessPush.settle")(
@@ -351,7 +386,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
   );
 
   return HarnessPush.of({
-    register: Effect.fn("HarnessPush.register")(function* (device) {
+    register: Effect.fn("HarnessPush.register")(function* (device, sessionId) {
       const registeredAt = DateTime.formatIso(yield* DateTime.now);
       yield* store.update((state) =>
         Effect.succeed([
@@ -359,8 +394,10 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
           {
             ...state,
             devices: [
-              ...state.devices.filter((entry) => entry.device.token !== device.token),
-              { device, registeredAt },
+              ...state.devices.filter(
+                (entry) => entry.device.token !== device.token && entry.sessionId !== sessionId,
+              ),
+              { device, registeredAt, sessionId },
             ].slice(-MAX_DEVICES),
           },
         ] as const),

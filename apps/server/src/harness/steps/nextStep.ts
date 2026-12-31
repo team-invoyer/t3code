@@ -8,13 +8,17 @@ import {
 } from "@t3tools/contracts/tickets";
 
 import type { BaseHold } from "../tickets/pullRequestBase.ts";
+import { whyNotLive } from "../tests/notLive.ts";
 import type { OwnersWord } from "../tests/testQuestions.ts";
 import type { CutReason } from "../units/CutRuns.ts";
 
 type StepOf<K extends HarnessNextStep["kind"]> = Extract<HarnessNextStep, { readonly kind: K }>;
 
 export interface TicketStanding {
+  /** As the owner reads it, see `shownStage`. */
   readonly stage: number;
+  /** Invoyer's own when that is another one: a merge goes by it. */
+  readonly invoyerStage?: number;
   readonly stageLabel: string | null;
   readonly blockedReason: string | null;
 }
@@ -76,9 +80,11 @@ export interface ChatFacts {
     readonly word: OwnersWord | null;
     /** The check of the live version failed, and with what words. */
     readonly liveBad: { readonly note: string | null } | null;
+    /** Its live step stopped at a command the owner did not allow. */
+    readonly stopped?: NonNullable<HarnessNextStep["liveStopped"]> | undefined;
     /** Why their OK put nothing live, and what the chat does about it. */
-    readonly notLive: string | null;
-    /** It is merged, and its commands on the live system were taken back. */
+    readonly notLive: { readonly text: string; readonly next: string } | null;
+    /** It is merged, and its commands on the live system did not all run. */
     readonly commandsWait: boolean;
   } | null;
   /** The pull request whose checks the owner's answer waits for. */
@@ -105,13 +111,18 @@ function planStep({ plan, wrapUp }: ChatFacts): StepOf<"working">["plan"] {
 
 const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/su.exec(text)?.[0] ?? text;
 
+const canMergeAt = (ticket: ChatFacts["ticket"]) => {
+  const stage = ticket?.invoyerStage ?? ticket?.stage;
+  return stage !== undefined && mergeStage(stage);
+};
+
 /** The pull request's own step: merging it, or why it can't be merged yet. */
 function mergeStep({
   pullRequest,
   test,
   ticket,
 }: ChatFacts): StepOf<"merge"> | StepOf<"mergeBlocked"> | null {
-  if (pullRequest === null || ticket?.stage === undefined || !mergeStage(ticket.stage)) return null;
+  if (pullRequest === null || ticket?.stage === undefined || !canMergeAt(ticket)) return null;
   if (pullRequest.state !== "open" || pullRequest.isDraft) return null;
   const { hold } = pullRequest;
   if (hold !== null) return { kind: "mergeBlocked", pullRequest: pullRequest.number, ...hold };
@@ -140,15 +151,14 @@ const runsChecks = ({ pullRequest, ticket }: ChatFacts) =>
   pullRequest?.state === "open" &&
   !pullRequest.isDraft &&
   pullRequest.checksState === "pending" &&
-  ticket?.stage !== undefined &&
-  mergeStage(ticket.stage);
+  canMergeAt(ticket);
 
 const NOT_SHIPPED = "It is merged.";
 
 /** What the test adds to a step that is taken from the ticket's stage. */
 function standingOf(
   { failed, pullRequest, test, ticket }: ChatFacts,
-  notLive: string | null,
+  notLive: NonNullable<ChatFacts["test"]>["notLive"],
 ): Pick<StepOf<"stage">, "merged" | "test" | "why"> {
   if (test === null) return {};
   if (test.liveBad !== null) {
@@ -161,20 +171,30 @@ function standingOf(
     // Why it failed says more.
     return { merged: true, ...(failed ? {} : { why: NOT_SHIPPED }) };
   }
-  return notLive === null ? {} : { why: notLive };
+  // It stopped, so nothing says that it goes on with it.
+  return notLive === null ? {} : { why: notLive.text };
 }
 
-/** The live version of the ticket this chat carries is broken, until it is verified. */
-const brokenOf = ({ test, ticket, unit }: ChatFacts) =>
-  unit === null && ticket?.carried === true && ticket.stage !== TICKET_STAGE_VERIFIED_LIVE
-    ? (test?.liveBad ?? null)
-    : null;
+/**
+ * What stands beside every step of the chat that carries the ticket: its live version is broken,
+ * until it is verified, or its live step stopped on the way.
+ */
+const besides = ({
+  test,
+  ticket,
+  unit,
+}: ChatFacts): Pick<HarnessNextStep, "liveBroken" | "liveStopped"> => {
+  if (test === null || unit !== null || ticket?.carried !== true) return {};
+  if (test.stopped !== undefined) return { liveStopped: test.stopped };
+  return test.liveBad === null || ticket.stage === TICKET_STAGE_VERIFIED_LIVE
+    ? {}
+    : { liveBroken: { why: test.liveBad.note } };
+};
 
-export function nextStepOf(facts: ChatFacts): HarnessNextStep {
-  const step = decide(facts);
-  const broken = brokenOf(facts);
-  return broken === null ? step : { ...step, liveBroken: { why: broken.note } };
-}
+export const nextStepOf = (facts: ChatFacts): HarnessNextStep => ({
+  ...decide(facts),
+  ...besides(facts),
+});
 
 /** The one rule for what comes next in a chat; the first situation that applies wins. */
 function decide(facts: ChatFacts): HarnessNextStep {
@@ -193,7 +213,7 @@ function decide(facts: ChatFacts): HarnessNextStep {
   const notLive = facts.pullRequest?.state === "merged" ? null : (facts.test?.notLive ?? null);
   if (facts.running) {
     const plan = planStep(facts);
-    return { kind: "working", plan, ...(notLive === null ? {} : { why: notLive }) };
+    return { kind: "working", plan, ...(notLive === null ? {} : { why: whyNotLive(notLive) }) };
   }
   if (units.length > 0) return { kind: "units", titles: units };
   // Its report goes to the coordinator, whose own chat asks the owner.
@@ -211,10 +231,11 @@ function decide(facts: ChatFacts): HarnessNextStep {
   }
   if (ticket === null) return resting;
   const isStuck = facts.failed || ticket.stage === TICKET_STAGE_BLOCKED;
-  // They said so themselves, so it is not among what waits on them.
-  if (facts.test?.word === "parked" && !isStuck) {
+  // The owner says when: it is not among what waits on them.
+  const commandsWait = facts.test?.commandsWait === true;
+  if ((facts.test?.word === "parked" || commandsWait) && !isStuck) {
     if (!ticket.carried) return resting;
-    return { ...resting, ...(facts.test.commandsWait ? { commandsWait: true } : { parked: true }) };
+    return { ...resting, ...(commandsWait ? { commandsWait: true } : { parked: true }) };
   }
   // That computer merges it too, and its result comes into the ticket's chat.
   if (facts.live !== null && !isStuck && merge?.kind !== "mergeBlocked") {

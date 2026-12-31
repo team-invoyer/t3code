@@ -14,6 +14,9 @@ const Remarks = Schema.Record(
 /** One each for the last tickets the owner wrote about without sending it. */
 const REMARKS_KEPT = 50;
 
+/** Stands for the question where the owner writes about a test that asks nothing. */
+export const NO_QUESTION = "none";
+
 /** What the owner began to write under "Not right" about a ticket's test. */
 interface Remark {
   readonly text: string;

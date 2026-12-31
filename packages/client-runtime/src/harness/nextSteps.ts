@@ -6,8 +6,6 @@ import {
   type HarnessNextStep,
   type HarnessNextSteps,
   type HarnessSubSessionApproval,
-  isOwnersStep,
-  waitsOnOwner,
 } from "@t3tools/contracts/harnessSessions";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -24,7 +22,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import { threadKey } from "../state/entities.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../state/runtime.ts";
-import { isLiveBroken } from "./stepCopy.ts";
+import { asksAboutStop, isForOwner, isLiveBroken, liveRank, waitsForOwner } from "./stepCopy.ts";
 
 export type ChatSteps = ReadonlyMap<string, HarnessChatStep>;
 const NO_STEPS: ChatSteps = new Map();
@@ -247,31 +245,38 @@ export function ticketsAnswer(steps: ChatSteps): "told" | "partial" | "reading" 
   return failed.length === 0 ? "told" : failed.includes(false) ? "reading" : "partial";
 }
 
-/** The chat draws its own card for these, and that card is the bar. Of a sub-session's, only approvals. */
+/**
+ * The chat draws its own card for these, and that card is the bar. Of a sub-session's, only
+ * approvals. A live step that stopped keeps its bar beside any question but the one about it.
+ */
 export const hasOwnCard = (step: HarnessNextStep) =>
   step.kind === "request" &&
+  (step.liveStopped === undefined || asksAboutStop(step)) &&
   (step.from === undefined
     ? !["settings", "action"].includes(step.request)
     : step.request === "command");
 
 /** The bar says until when the chat is put aside and brings it back: T3's own line would repeat it. */
 export const barShowsAside = (chat: HarnessChatStep | null) =>
-  chat !== null && chat.asideUntil !== null && !hasOwnCard(chat.step);
+  chat !== null &&
+  chat.asideUntil !== null &&
+  chat.step.liveStopped === undefined &&
+  !hasOwnCard(chat.step);
 
 export interface ChatAtStep {
   readonly shell: EnvironmentThreadShell;
   readonly chat: HarnessChatStep;
 }
 
-/** A broken live version, a test or going live, then what the chat itself asks, then any other step. */
+/** What is wrong live, a test or going live, then what the chat itself asks, then any other step. */
 const urgencyOf = (step: HarnessNextStep) =>
   isLiveBroken(step)
-    ? 0
+    ? liveRank(step)
     : step.kind === "request" && step.signoff !== null
-      ? 1
+      ? 2
       : step.kind === "request" || step.kind === "ask"
-        ? 2
-        : 3;
+        ? 3
+        : 4;
 
 /**
  * The chats that wait on the owner, and those put aside: what needs the owner most first, and of
@@ -288,8 +293,8 @@ export function ownersChats(shells: ReadonlyArray<EnvironmentThreadShell>, steps
         urgencyOf(a.chat.step) - urgencyOf(b.chat.step) || a.chat.since.localeCompare(b.chat.since),
     );
   return {
-    waiting: chats.filter(({ chat }) => waitsOnOwner(chat)),
-    aside: chats.filter(({ chat }) => chat.asideUntil !== null && isOwnersStep(chat.step)),
+    waiting: chats.filter(({ chat }) => waitsForOwner(chat)),
+    aside: chats.filter(({ chat }) => isForOwner(chat.step) && !waitsForOwner(chat)),
   };
 }
 

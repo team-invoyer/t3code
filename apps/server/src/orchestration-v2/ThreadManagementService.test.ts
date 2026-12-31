@@ -182,6 +182,28 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("workflowRun");
 });
 
+it("lets no client say that the owner started a delegated task after its parent's turn", () => {
+  const stamped = ThreadManagementService.withCreationProvenance(
+    {
+      type: "delegated_task.request",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("command:thread-management:delegate"),
+      parentThreadId: ThreadId.make("thread:parent"),
+      parentRunId: RunId.make("run:parent"),
+      parentNodeId: NodeId.make("node:parent"),
+      task: "Look around",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      outsideRun: true,
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(stamped).toMatchObject({ createdBy: "user", task: "Look around" });
+  expect(stamped).not.toHaveProperty("outsideRun");
+});
+
 it.effect(
   "refuses continuation dispatch on a project-disabled instance but allows replaying an accepted command",
   () => {

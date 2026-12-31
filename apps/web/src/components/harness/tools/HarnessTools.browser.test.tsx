@@ -84,10 +84,10 @@ describe("Resolver tool screens", () => {
     answer.resolve();
     await expect.element(page.getByText(/^[1-9]\d* not linked$/u)).toBeInTheDocument();
     await expect.element(page.getByText("Reading projects…")).not.toBeInTheDocument();
-    expect(screen.container.textContent).not.toMatch(/planned today/u);
+    expect(screen.container.textContent).not.toMatch(/planned today/iu);
 
     plan.resolve();
-    await expect.element(page.getByText(/planned today$/u)).toBeVisible();
+    await expect.element(page.getByText("Planned today")).toBeVisible();
   });
 
   it("reads again once the connection stands, and says nothing while it is made", async () => {
@@ -404,6 +404,16 @@ describe("Resolver tool screens", () => {
             { ...unit, id: "u1", title: "U1", column: "working", repository: "shop-admin" },
             { ...unit, id: "u2", title: "U2", column: "merged", repository: "shop-site" },
             { ...unit, id: "u3", title: "U3", column: "done" },
+            { ...unit, id: "u4", title: "U4", branch: null, column: "done", end: "interrupted" },
+            {
+              ...unit,
+              id: "u5",
+              title: "U5",
+              branch: null,
+              column: "parked",
+              end: "cancelled",
+              note: "stopped",
+            },
           ],
         } as const,
       ]);
@@ -416,6 +426,14 @@ describe("Resolver tool screens", () => {
       "unit/one",
       "shop-site · unit/one",
     ]);
+    // One that was stopped is not done.
+    const stopped = [...screen.container.querySelectorAll("p")].find(
+      ({ textContent }) => textContent === "Stopped · 2",
+    )!;
+    expect(stopped.parentElement!.querySelectorAll("[data-harness-unit]")).toHaveLength(2);
+    // Nothing of it waits for the owner.
+    expect(stopped.parentElement!.querySelector("a")).toBeNull();
+    expect(screen.container.textContent).toContain("Done · 1U3");
   });
 
   it("groups archived sessions by task, and lists those without one after them", async () => {

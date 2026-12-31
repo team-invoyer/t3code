@@ -29,6 +29,7 @@ export const HarnessSessionRuleReason = Schema.Literals([
   "ticket_code_invalid",
   "provider_not_allowed",
   "owner_only",
+  "step_answered",
 ]);
 export type HarnessSessionRuleReason = typeof HarnessSessionRuleReason.Type;
 
@@ -37,6 +38,7 @@ const MESSAGES: Record<HarnessSessionRuleReason, string> = {
   ticket_code_invalid: "That is not an Invoyer task code, such as INVR-595.",
   provider_not_allowed: "Resolver sessions run on Claude only.",
   owner_only: "Only the owner can do that in Resolver.",
+  step_answered: "This step was answered already.",
 };
 
 /** Why the server refused a Harness session. `reason` is the code clients show copy for. */
@@ -50,6 +52,10 @@ export class HarnessSessionRuleError extends Schema.TaggedError<HarnessSessionRu
 }
 
 const isHarnessSessionRuleError = Schema.is(HarnessSessionRuleError);
+
+/** Refused for what the chat does at this moment: the same click can be right later. */
+export const isStepAnswered = (cause: unknown): boolean =>
+  isHarnessSessionRuleError(cause) && cause.reason === "step_answered";
 
 /** T3's scheduled tasks give no code, so the rule would refuse such a chat at every run. */
 export const SCHEDULED_NEEDS_CHAT =

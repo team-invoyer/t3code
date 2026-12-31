@@ -16,7 +16,9 @@ Gets another Mac ready for Resolver. Run it on the Mac that already works.
   check   (default) says what is there and what is missing. Only reads.
   rules   copies your Claude rules: CLAUDE.md, settings, hooks, skills, commands, agents, plugins,
           docs, rules, output styles, workflows. Deletes nothing; a file it replaces is kept there
-          in ~/Backups/claude-rules. Sign-ins, chats and .bak files are never copied.
+          in ~/Backups/claude-rules. Never copied are sign-ins, chats, .bak and .mcp.json files, and
+          what looks like a key in the env of the settings; it names what it leaves out. Any other
+          file goes as it is, with a key too if you wrote one into it.
   app     copies Resolver itself. The old one is kept there in ~/Backups/resolver-app.
   repos   clones the projects of ~/Code that are missing there, from the same origin. Never
           touches a folder that exists, never copies an .env.
@@ -109,23 +111,152 @@ ask() {
   [ "$answer" = yes ] || fail "Nothing was changed."
 }
 
-# rsync of the rules, by content and never deleting. The names above are all that can go; the three
+# The env of a settings file without what looks like a key. `names` prints the names of those,
+# `without` the file as it is copied, `digest` what both sides must have in common; `keep` gives the
+# file of the other side its own values back. A value is never printed.
+settings_env='
+import hashlib, json, re, sys
+what, path, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+def read(path):
+    settings = json.load(open(path, encoding="utf-8"))
+    env = settings.get("env") if isinstance(settings, dict) else None
+    return settings, env if isinstance(env, dict) else {}
+def is_key(name, value):
+    if not isinstance(value, str) or re.fullmatch(r"[\d.]*|true|false", value):
+        return False
+    if re.search(r"(?i)(key|token|secret|pass(word|wd|phrase)?|credentials?|auth|bearer|cookie)s?$|header|authorization", name):
+        return True
+    if re.search(r"(?i)\bbearer\s|\bsk-", value):
+        return True
+    if re.search(r"://[^/\s]*:[^/\s]*@|^(sk|pk|rk|gh[a-z]|github_pat|glpat|xox[a-z])[-_]|^(AKIA|eyJ)", value):
+        return True
+    return bool(re.fullmatch(r"[\w+=-]{24,}", value) and re.search(r"\d", value) and re.search(r"[A-Za-z]", value))
+if what == "keep":
+    old, names = names[0], names[1:]
+settings, env = read(path)
+if what == "names":
+    print("\n".join(sorted(name for name, value in env.items() if is_key(name, value))))
+    sys.exit()
+for name in names:
+    env.pop(name, None)
+if what == "keep":
+    env.update((name, value) for name, value in read(old)[1].items() if name in names)
+    if env:
+        settings["env"] = env
+if not env and isinstance(settings, dict):
+    settings.pop("env", None)
+if what == "digest":
+    print(hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest())
+else:
+    text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+    if what == "without":
+        print(text, end="")
+    else:
+        open(path, "w", encoding="utf-8").write(text)
+'
+
+env_file() {
+  local what=$1 file=$2
+  shift 2
+  python3 -B -c "$settings_env" "$what" "$file" "$@"
+}
+
+# The settings files that go without a part of their env, and the names of that part.
+held_files=()
+held_names=()
+staged=
+hold_keys() {
+  local file names
+  [ -z "$staged" ] || return 0
+  staged=$(mktemp -d)
+  trap 'rm -rf "$staged"' EXIT
+  for file in settings.json settings.local.json; do
+    [ -f "$here/.claude/$file" ] || continue
+    # Without python3, or as no JSON, nobody can say what is in it.
+    names=$(env_file names "$here/.claude/$file" 2>/dev/null) ||
+      fail "Your ~/.claude/$file can't be read here, so nothing is compared or copied."
+    [ -n "$names" ] || continue
+    names=$(printf '%s' "$names" | tr '\n' ' ')
+    # shellcheck disable=SC2086 # a name in an env has no space
+    env_file without "$here/.claude/$file" $names >"$staged/$file"
+    held_files+=("$file")
+    held_names+=("$names")
+  done
+}
+
+# rsync of the rules, by content and never deleting. The names above are all that can go; the
 # patterns keep a sign-in or an old copy inside them from going along.
 sync_rules() (
-  local item own=()
+  local item held own=()
   cd "$here/.claude" 2>/dev/null || fail "There is no ~/.claude here."
   for item in "${items[@]}"; do
+    # This bash calls an empty list unset.
+    for held in ${held_files[@]+"${held_files[@]}"}; do [ "$item" != "$held" ] || continue 2; done
     if [ -e "$item" ] || [ -L "$item" ]; then own+=("$item"); fi
   done
-  [ ${#own[@]} -gt 0 ] || fail "There are no Claude rules here."
-  exec /usr/bin/rsync --rsync-path=/usr/bin/rsync -rlptc "$@" \
-    --exclude='*credentials*' --exclude='.device-keys*' --exclude='*.bak*' "${own[@]}" "$claude_there"
+  [ ${#own[@]} -gt 0 ] || [ ${#held_files[@]} -gt 0 ] || fail "There are no Claude rules here."
+  [ ${#own[@]} -eq 0 ] || rsync_there "$@" "${own[@]}"
 )
+rsync_there() {
+  /usr/bin/rsync --rsync-path=/usr/bin/rsync -rlptc --exclude='*credentials*' \
+    --exclude='.device-keys*' --exclude='*.bak*' --exclude='.mcp.json' "$@" "$claude_there"
+}
+
+digest_there='[ -f "$HOME/.claude/$2" ] || { echo none; exit 0; }
+  script=$1 file=$HOME/.claude/$2
+  shift 2
+  python3 -B -c "$script" digest "$file" "$@"'
+
+# Names of the held files that are not there or differ in more than what is left out of them.
+different_held() {
+  local at file there_too
+  for ((at = 0; at < ${#held_files[@]}; at++)); do
+    file=${held_files[at]}
+    # shellcheck disable=SC2086
+    there_too=$(over_there "$digest_there" "$settings_env" "$file" ${held_names[at]} </dev/null 2>/dev/null) || there_too=
+    # shellcheck disable=SC2086
+    [ "$there_too" = "$(env_file digest "$here/.claude/$file" ${held_names[at]})" ] || echo "$file"
+  done
+}
 
 # Names of the rule files that are not there or differ. A folder or a time alone is no difference.
 different_rules() {
+  hold_keys
   sync_rules --dry-run --itemize-changes |
-    awk '$1 ~ /^.d/ || $1 ~ /^\.[fL][.t]*$/ { next } NF > 1 { sub(/^[^ ]+ +/, ""); print }'
+    awk '$1 ~ /^.d/ || $1 ~ /^\.[fL][.t]*$/ { next } NF > 1 { sub(/^[^ ]+ +/, ""); print }' ||
+    return 1
+  different_held
+}
+
+keep_there='old=$HOME/Backups/claude-rules/$2/$3
+  [ -f "$old" ] || exit 0
+  script=$1 file=$HOME/.claude/$3
+  shift 3
+  python3 -B -c "$script" keep "$file" "$old" "$@"'
+
+copy_held() {
+  local at file stamp=$1 differ
+  shift
+  differ=$(different_held)
+  for ((at = 0; at < ${#held_files[@]}; at++)); do
+    file=${held_files[at]}
+    printf '%s\n' "$differ" | grep -Fxq -- "$file" || continue
+    (cd "$staged" && rsync_there "$@" "$file")
+    # shellcheck disable=SC2086
+    over_there "$keep_there" "$settings_env" "$stamp" "$file" ${held_names[at]} </dev/null ||
+      echo "The keys $file had there are only in ~/Backups/claude-rules/$stamp now."
+  done
+}
+
+# What is left out, in one line; nothing when that is nothing.
+left_out() {
+  local at name
+  {
+    for ((at = 0; at < ${#held_files[@]}; at++)); do
+      for name in ${held_names[at]}; do echo "$name in ${held_files[at]}"; done
+    done
+    cd "$here/.claude" && find "${items[@]}" -name .mcp.json 2>/dev/null
+  } | joined
 }
 
 joined() { awk 'NR > 1 { printf ", " } { printf "%s", $0 }'; }
@@ -291,14 +422,18 @@ check() {
 }
 
 rules() {
-  local names links stamp
+  local names links stamp left
   owner_only
+  hold_keys
   names=$(different_rules)
+  left=$(left_out)
+  [ -z "$left" ] || echo "Left out, as it can be a key: $left"
   if [ -z "$names" ]; then echo "The rules are the same on both."; else
     printf 'These files are not on %s or differ there:\n%s\n' "$name" "$(printf '%s\n' "$names" | sed 's/^/  /')"
     ask "Copy them to $name? Files they replace go to ~/Backups/claude-rules there."
     stamp=$(date +%Y%m%d-%H%M%S)
     sync_rules --backup "--backup-dir=../Backups/claude-rules/$stamp"
+    copy_held "$stamp" --backup "--backup-dir=../Backups/claude-rules/$stamp"
     names=$(different_rules)
     [ -z "$names" ] || fail "Some files are still different:
 $names"

@@ -156,8 +156,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { isLiveBroken } from "@t3tools/client-runtime/harness/step-copy";
-import { waitsOnOwner } from "@t3tools/contracts/harnessSessions";
+import { isLiveBroken, waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
 import {
@@ -1669,7 +1668,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const stepAtom = chatStepAtom(
     threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
   );
-  const needsOwner = useAtomValue(stepAtom, (chat) => chat !== null && waitsOnOwner(chat));
+  const needsOwner = useAtomValue(stepAtom, (chat) => chat !== null && waitsForOwner(chat));
   const liveBroken = useAtomValue(stepAtom, (chat) => chat !== null && isLiveBroken(chat.step));
   const statusEntry = threadRowStatusLabel(status, {
     needsOwner,

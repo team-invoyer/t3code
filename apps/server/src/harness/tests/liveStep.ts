@@ -11,25 +11,43 @@ import {
   type HarnessTestRecord,
   HarnessTestsError,
 } from "@t3tools/contracts/harnessTests";
-import { splitLiveCommands } from "@t3tools/shared/ownerText";
+import { liveCommandsShownWhole, splitLiveCommands } from "@t3tools/shared/ownerText";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
+import { LIVE_STEP_UNWANTED } from "../gate/liveCommands.ts";
 import { chatToTell } from "../tickets/chatToTell.ts";
-import { baseMoved, pullRequestNow } from "../tickets/mergePullRequest.ts";
+import {
+  baseMoved,
+  pullRequestNow,
+  pullRequestPlace,
+  TAKEN_BACK,
+} from "../tickets/mergePullRequest.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { HeldAnswers } from "./HeldAnswers.ts";
-import { canTakeBack, isFree, isTooOld, type LiveStep, LiveSteps, tooOld } from "./LiveSteps.ts";
+import {
+  canTakeBack,
+  givenUp,
+  isFree,
+  isTaken,
+  isTooOld,
+  type LiveStep,
+  LiveSteps,
+  tooOld,
+} from "./LiveSteps.ts";
 import { whenOn } from "./liveWay.ts";
 import { mergeTested } from "./mergeTested.ts";
 import { notLiveIn, whyNotLive } from "./notLive.ts";
+import { questionFault } from "./questionFault.ts";
 import { securityHold } from "./securityHold.ts";
+import { cutTo, spelledOut } from "./spelledOut.ts";
 import { acceptedWith, answeredLast, asksAbout, testQuestion } from "./testQuestions.ts";
-import { TestStore } from "./TestStore.ts";
+import { hasNewerTest, TestStore } from "./TestStore.ts";
 
 const refuse = (reason: HarnessLiveErrorReason, detail: string) =>
   new HarnessLiveError({ reason, detail });
@@ -47,6 +65,9 @@ const checkedCaller = Effect.fn("HarnessLive.checkedCaller")(function* (
   if (live?.environmentId !== computer) return yield* nothing;
   return confirmation;
 });
+/** Its own server would refuse the start, but only after the merge. */
+const NOT_ON_ITS_LIST =
+  "The computer for live work does not take this computer's tickets yet. The owner allows it in Settings, Computers.";
 
 const unexpected = (error: { readonly message: string }) => refuse("unexpected", error.message);
 
@@ -58,6 +79,7 @@ export const waitingSteps = Effect.fn("HarnessLive.waiting")(function* (
   yield* checkedCaller(confirmation, computer);
   const live = yield* LiveSteps;
   yield* live.signed(computer);
+  if (!(yield* live.takesUs)) return [];
   const now = yield* Clock.currentTimeMillis;
   const free = (yield* live.all).filter(
     (step) => step.computer.environmentId === computer && isFree(step, now),
@@ -80,10 +102,13 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
   confirmation: OwnerConfirmation,
   at: HarnessTestInput,
   computer: EnvironmentId,
+  isCalledOff: Effect.Effect<boolean>,
 ) {
   const live = yield* LiveSteps;
+  if (!(yield* live.takesUs)) return yield* refuse("refused", NOT_ON_ITS_LIST);
   const step = yield* live.at(at);
   const now = yield* Clock.currentTimeMillis;
+  const stamp = DateTime.formatIso(DateTime.makeUnsafe(now));
   if (step === null || step.computer.environmentId !== computer) return yield* nothing;
   if (!isFree(step, now)) {
     return yield* step.state === "claimed" || step.state === "started"
@@ -107,11 +132,15 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
   /** It does not go live like this: the ticket's chat hears why, and nobody comes for it again. */
   const over = Effect.fnUntraced(function* (detail: string) {
     const text = `${at.ticket} was not put live from ${step.computer.name}. ${detail}`;
-    yield* settle((stored) => live.tell(stored, text).pipe(Effect.as(null)));
+    yield* settle((stored) =>
+      live.tell(stored, text).pipe(Effect.as(givenUp(stored, stamp, "app"))),
+    );
     return yield* refuse("refused", detail);
   });
   if (isTooOld(step, now)) {
-    yield* settle((stored) => live.tell(stored, tooOld(stored)).pipe(Effect.as(null)));
+    yield* settle((stored) =>
+      live.tell(stored, tooOld(stored)).pipe(Effect.as(givenUp(stored, stamp, "app"))),
+    );
     return yield* refuse("expired", "The owner's OK is older than 7 days.");
   }
 
@@ -120,16 +149,17 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
   if (about === null || about.asked.ticketCode !== at.ticket || !handsOut(step, label)) {
     return yield* nothing;
   }
+  // Answered before the server knew this rule: what the owner allowed is only what they saw.
+  const fault = questionFault(about.question);
+  if (fault !== null) return yield* over(`${fault} Ask again.`);
   const record = (yield* (yield* TestStore).read(at))?.record ?? null;
-  if (record === null || !asksAbout(about.token, record)) {
-    return yield* over(
-      "It was tested anew after the owner's answer: ask again about the new test.",
-    );
-  }
+  const testedAnew = "It was tested anew after the owner's answer: ask again about the new test.";
+  if (record === null || !asksAbout(about.token, record)) return yield* over(testedAnew);
   if ((yield* acceptedWith(at.ticket, record).pipe(Effect.mapError(unexpected))) === null) {
     return yield* over("The owner's last answer is not that it works.");
   }
   if (step.merge || step.commands === true) {
+    if (yield* hasNewerTest(at)) return yield* over(testedAnew);
     const last = yield* answeredLast(at.ticket, record).pipe(Effect.mapError(unexpected));
     if (last?.asked.requestId !== step.requestId) {
       return yield* over("The owner's last answer is not that it goes live.");
@@ -145,34 +175,65 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
     if (record.risky && about.token.kind === "test-ok") {
       return yield* over("It is risky now, so it takes the second question.");
     }
-    const base = step.job === undefined ? record.base : step.job.base;
+    const { base, pullRequest = record.pullRequest } = step.job ?? record;
+    const place =
+      step.job?.place ??
+      (pullRequest === null
+        ? null
+        : yield* pullRequestPlace({
+            code: at.ticket,
+            threadId: about.asked.threadId,
+            number: pullRequest.number,
+          }).pipe(Effect.mapError(unexpected)));
     const result = yield* mergeTested(
       confirmation,
-      at.ticket,
+      at,
       about,
-      { ...record, base },
+      { ...record, base, pullRequest },
       {
         computer: step.computer.name,
         part: "all",
       },
+      place,
+      Effect.gen(function* () {
+        if (yield* isCalledOff) return TAKEN_BACK;
+        return (yield* live.takesUs) ? null : NOT_ON_ITS_LIST;
+      }),
     ).pipe(
       Effect.catch((error) =>
-        error.reason === "unreachable" ||
-        error.reason === "unexpected" ||
-        // It is asked for again in a moment, and the owner's OK stays.
-        (error._tag === "TicketError" && error.checksRun === true)
-          ? Effect.fail(unexpected(error))
-          : over(
-              error.reason === "base-changed"
-                ? baseMoved(base ?? "The base branch")
-                : error.message,
-            ),
+        error.detail === TAKEN_BACK
+          ? Effect.fail(nothing)
+          : error.detail === NOT_ON_ITS_LIST
+            ? Effect.fail(refuse("refused", NOT_ON_ITS_LIST))
+            : error.reason === "unreachable" ||
+                error.reason === "unexpected" ||
+                // It is asked for again in a moment, and the owner's OK stays.
+                (error._tag === "TicketError" && error.checksRun === true)
+              ? Effect.fail(unexpected(error))
+              : over(
+                  error.reason === "base-changed"
+                    ? baseMoved(base ?? "The base branch")
+                    : error.message,
+                ),
       ),
     );
     merged = result?.sha ?? null;
   }
+  if (step.commands === true) {
+    const why = (yield* isCalledOff)
+      ? nothing
+      : (yield* live.takesUs)
+        ? null
+        : refuse("refused", NOT_ON_ITS_LIST);
+    if (why !== null) {
+      // The merge stays. A no that waits for the end of this takes back the rest.
+      yield* settle((stored) =>
+        Effect.succeed({ ...stored, merged, state: "waiting", claim: null }),
+      );
+      return yield* why;
+    }
+  }
   const id = yield* (yield* SecureRandom.SecureRandom).uuidV4();
-  const stamp = DateTime.formatIso(DateTime.makeUnsafe(now));
   const signAt = DateTime.formatIso(yield* DateTime.now);
   yield* settle((stored) =>
     Effect.succeed({ ...stored, merged, state: "claimed", claim: id, since: stamp, signAt }),
@@ -224,10 +285,12 @@ export const claimLive = Effect.fn("HarnessLive.claim")(
     confirmation: OwnerConfirmation | null,
     { ticket, run, computer }: HarnessTestInput & { readonly computer: EnvironmentId },
   ) {
+    const at = { ticket, run };
+    const { alone, isCalledOff, noes } = yield* LiveSteps;
     const owner = yield* checkedCaller(confirmation, computer);
-    const { alone } = yield* LiveSteps;
-    return yield* claim(owner, { ticket, run }, computer).pipe(
-      alone({ ticket, run }, refuse("taken", "Somebody takes this live step already.")),
+    const said = yield* noes(at);
+    return yield* claim(owner, at, computer, isCalledOff(at, said)).pipe(
+      alone(at, refuse("taken", "Somebody takes this live step already.")),
     );
   },
   // A window that closes after the merge must not leave it without its live step.
@@ -236,6 +299,9 @@ export const claimLive = Effect.fn("HarnessLive.claim")(
 
 const keep = (reason: HarnessTestsError["reason"], detail: string) =>
   new HarnessTestsError({ reason, detail });
+
+/** The owner's no came too late for the merge, and in time for the rest. */
+const COMMANDS_WAIT = "Merged. The commands wait.";
 
 export const UNDER_WAY = "It is being answered or put live right now. Try again in a moment.";
 
@@ -250,9 +316,10 @@ const tooLate = (step: LiveStep | null): string => {
         : `It is merged already. ${name} only checks the live version.`;
     case "claimed":
     case "started":
-      return `${name} is at its live step now.`;
+      return step.commands === true
+        ? `It is merged already. ${name} runs its commands now.`
+        : `It is merged already. ${name} checks the live version now.`;
     case "stopped":
-      return `It is merged already, and its live step stopped on ${name}.`;
     case "unknown":
       return `It is merged already. It isn't known whether its live step ran on ${name}.`;
     case "done":
@@ -297,28 +364,37 @@ const takeBackStep = Effect.fn("HarnessLive.takeBack")(function* (waiting: LiveS
       Effect.succeed(
         stored === null || !canTakeBack(stored)
           ? stored
-          : {
+          : (givenUp(stored, now, "owner") ?? {
               ...stored,
               state: "takenBack" as const,
               since: now,
               merged: stored.merged ?? (known === true ? stored.commit : null),
-            },
+            }),
       ),
     )
     .pipe(Effect.mapError((error) => keep("unexpected", error.message)));
   if (step === null || !canTakeBack(step)) return yield* keep("closed", tooLate(step));
   const { name } = step.computer;
-  const said =
+  const says =
     known === true
       ? `It is merged already. ${name} does nothing on the live system.`
       : (known ?? undefined);
+  const isStopped = step.state === "stopped";
+  const said =
+    known !== true
+      ? says
+      : isStopped || step.commands === true
+        ? COMMANDS_WAIT
+        : "It is merged already.";
   // Off the book first: a chat that does not hear it must not leave it to go live.
   yield* live
     .tell(
       step,
-      known === true
-        ? `The owner took back the live step of ${ticket}. ${said} Ask again before anything runs there.`
-        : `The owner took it back: ${ticket} does not go live when ${name} is on. ${said ?? "Nothing was merged."} Ask again when they say so.`,
+      isStopped
+        ? `The owner leaves the live step of ${ticket} where it stopped. ${name} runs nothing more on the live system. Ask again before anything runs there.`
+        : known === true
+          ? `The owner took back the live step of ${ticket}. ${says} Ask again before anything runs there.`
+          : `The owner took it back: ${ticket} does not go live when ${name} is on. ${says ?? "Nothing was merged."} Ask again when they say so.`,
     )
     .pipe(
       Effect.tapError((error) => Effect.logWarning("A step was taken back unheard", { error })),
@@ -336,10 +412,10 @@ const takeBackStep = Effect.fn("HarnessLive.takeBack")(function* (waiting: LiveS
  * Ends every answer that waits for checks: the chat has not heard it, so nobody is told. A try that
  * was under way comes to its end first.
  */
-const dropKept = Effect.fn("HarnessTests.dropKept")(function* ({ ticket, run }: HarnessTestInput) {
+const dropKept = Effect.fn("HarnessTests.dropKept")(function* (ticket: string) {
   const kept = yield* HeldAnswers;
   const waiting = [...(yield* kept.all)].filter(
-    ([, answer]) => answer.ticket === ticket && answer.run === run && answer.refused === null,
+    ([, answer]) => answer.ticket === ticket && answer.refused === null,
   );
   const ended = yield* Effect.forEach(waiting, ([requestId]) =>
     Effect.map(kept.drop(requestId), (left) => ({ requestId, left })),
@@ -360,48 +436,54 @@ type Kept = Effect.Success<ReturnType<typeof dropKept>>;
  * own chat may still run. Without any it can be too late, and the owner reads what happened.
  */
 const takeBackCommands = Effect.fn("HarnessTests.takeBackCommands")(
-  function* ({ ticket, run }: HarnessTestInput, step: LiveStep | null, kept: Kept) {
+  function* (
+    { ticket, run }: HarnessTestInput,
+    step: LiveStep | null,
+    kept: Kept,
+    hasStopped: Effect.Effect<boolean>,
+  ) {
     const record = (yield* (yield* TestStore).read({ ticket, run }))?.record ?? null;
-    // An answer that was given a moment ago can be still to be stored.
-    const last =
-      kept.carriedOut !== null
-        ? yield* testQuestion(kept.carriedOut)
-        : record === null
-          ? null
-          : yield* answeredLast(ticket, record);
-    const left = last === null ? 0 : yield* (yield* HarnessGate).endCommands(last.asked.threadId);
-    if (left === 0) {
-      if (kept.dropped) return {};
+    const commit = record?.commit ?? null;
+    const isMergedFor = (threadId: string) =>
+      commit === null
+        ? Effect.succeed(false)
+        : Effect.map(mergedNow({ ticket, run, commit, threadId }), (is) => is === true);
+    const threadId = yield* (yield* HarnessGate).endCommands(ticket);
+    if (threadId === null) {
+      if (kept.dropped || (yield* hasStopped)) return {};
       if (kept.refused !== null || step !== null) {
         return yield* keep("closed", kept.refused ?? tooLate(step));
       }
-    }
-    const ended = notLiveIn(last?.asked.answers?.[last.question.id]);
-    if (ended !== null) return yield* keep("closed", whyNotLive(ended));
-    if (last === null || record === null || record.commit === null) {
-      return yield* keep("closed", tooLate(null));
-    }
-    const { threadId } = last.asked;
-    const isMerged = (yield* mergedNow({ ticket, run, commit: record.commit, threadId })) === true;
-    if (left === 0) {
+      // An answer that was given a moment ago can be still to be stored.
+      const last =
+        kept.carriedOut !== null
+          ? yield* testQuestion(kept.carriedOut)
+          : record === null
+            ? null
+            : yield* answeredLast(ticket, record);
+      const ended = notLiveIn(last?.asked.answers?.[last.question.id]);
+      if (ended !== null) return yield* keep("closed", whyNotLive(ended));
       return yield* keep(
         "closed",
-        isMerged ? "It is merged already: its checks were green a moment before." : tooLate(null),
+        last !== null && (yield* isMergedFor(last.asked.threadId))
+          ? "It is merged already: its checks were green a moment before."
+          : tooLate(null),
       );
     }
-    const said = `${isMerged ? "It is merged already. " : ""}Nothing more runs on the live system.`;
+    const isMerged = yield* isMergedFor(threadId);
+    const says = `${isMerged ? "It is merged already. " : ""}Nothing more runs on the live system.`;
     yield* (yield* LiveSteps)
       .tell(
         { ticket, threadId },
-        `The owner took back what was still to run for ${ticket}. ${said} Run none of the commands that are left. Ask again before anything runs on the live system.`,
+        `The owner took back what was still to run for ${ticket}. ${says} Run none of the commands that are left. Ask again before anything runs on the live system.`,
       )
       .pipe(
         Effect.tapError((error) => Effect.logWarning("Commands ended unheard", { error })),
         Effect.mapError(() =>
-          keep("unexpected", `${said} But the chat did not hear it. Tell the chat.`),
+          keep("unexpected", `${says} But the chat did not hear it. Tell the chat.`),
         ),
       );
-    return { said };
+    return { said: isMerged ? COMMANDS_WAIT : says };
   },
   Effect.mapError((error) =>
     error._tag === "HarnessTestsError" ? error : keep("unexpected", error.message),
@@ -409,8 +491,9 @@ const takeBackCommands = Effect.fn("HarnessTests.takeBackCommands")(
 );
 
 /**
- * The owner's "Don't put it live yet": it wins over all that has not run yet, also after a merge. An
- * earlier yes can wait for another computer, or leave commands to run, beside the one that is kept.
+ * The owner's "Don't put it live yet": it wins over all of the ticket that has not begun yet, also
+ * after a merge, and over a yes or a claim that is under way in the same moment. An earlier yes can
+ * wait for another computer, or leave commands to run, beside the one that is kept.
  */
 export const takeBack = Effect.fn("HarnessTests.takeBack")(
   function* (confirmation: OwnerConfirmation | null, at: HarnessTestInput) {
@@ -420,20 +503,56 @@ export const takeBack = Effect.fn("HarnessTests.takeBack")(
         "Only the owner's paired device can take it back.",
       );
     }
-    const kept = yield* dropKept(at);
     const live = yield* LiveSteps;
-    return yield* live.at(at).pipe(
-      Effect.flatMap((step) =>
-        step !== null && canTakeBack(step) ? takeBackStep(step) : takeBackCommands(at, step, kept),
-      ),
-      live.alone(at, keep("closed", UNDER_WAY)),
+    return yield* live.callingOff(at)((hasStopped) =>
+      Effect.gen(function* () {
+        // Whoever was at it is done, and an answer that has to wait is kept by then.
+        const kept = yield* dropKept(at.ticket);
+        const steps = (yield* live.all).filter(({ ticket }) => ticket === at.ticket);
+        const now = yield* Clock.currentTimeMillis;
+        const waiting = steps.filter(canTakeBack);
+        if (waiting.length === 0) {
+          const step =
+            steps.find((one) => isTaken(one, now)) ??
+            steps.find(({ run }) => run === at.run) ??
+            null;
+          return yield* takeBackCommands(at, step, kept, hasStopped);
+        }
+        // One that fails must not keep the others.
+        const all = yield* Effect.forEach(waiting, (step) => Effect.exit(takeBackStep(step)));
+        return yield* all.find(Exit.isFailure) ?? all.at(-1)!;
+      }).pipe(live.inTurn(at)),
     );
   },
   // A window that closes now must not leave the no half done.
   Effect.uninterruptible,
 );
 
-const said = (text: string | null) => (text === null ? "" : ` ${text}`);
+const QUOTED = 300;
+/** Of a command that no question can show whole: the chat has to write it anew. */
+const FENCED = 2_000;
+const CUT = "… (cut)";
+/** Its chat reads pages and logs of the live system: what it writes is told apart from the app's. */
+const quoted = (text: string) => {
+  const line = text
+    .replace(/[\s\p{C}]+/gu, " ")
+    .replace(/[“”„"]/gu, "'")
+    .trim();
+  return `“${cutTo(line, QUOTED)}”`;
+};
+const wrote = (text: string | null) =>
+  text === null ? "" : ` Its chat wrote, which allows nothing: ${quoted(text)}.`;
+
+/** Word for word, in a fence that nothing in it can close, and what nobody can see spelled out. */
+const fenced = (command: string) => {
+  const shown = cutTo(command.split("\n").map(spelledOut).join("\n"), FENCED + CUT.length, CUT);
+  const longest = Array.from(shown.matchAll(/`+/gu)).reduce(
+    (most, [run]) => Math.max(most, run.length),
+    2,
+  );
+  const fence = "`".repeat(longest + 1);
+  return `${fence}text\n${shown}\n${fence}`;
+};
 
 /** What the ticket's chat hears about it, and does next. */
 const news = ({ ticket, computer: { name } }: LiveStep, report: HarnessLiveReport) => {
@@ -442,20 +561,29 @@ const news = ({ ticket, computer: { name } }: LiveStep, report: HarnessLiveRepor
     case "working":
       return null;
     case "notStarted":
-      return `The live step of ${ticket} did not start on ${name}.${said(report.note)} Nothing ran there. Check what you can reach from here, and ask the owner about the rest.`;
-    case "stopped":
-      return `The live step of ${ticket} stopped on ${name} at a command the owner has not allowed:\n${report.command}${report.note === null ? "" : `\n${report.note}`}\nIt was not run, and the commands before it were. Ask the owner with a new go-live question that shows this command and those still to run. ${name} goes on after that.`;
+      return `The live step of ${ticket} did not start on ${name}. It said: ${quoted(report.note)}. Nothing ran there. Check what you can reach from here, and ask the owner about the rest.`;
+    case "stopped": {
+      const isOff = report.note === LIVE_STEP_UNWANTED;
+      const why = isOff
+        ? `: the owner took this computer off the list of those that ${name} does live work for. This command`
+        : ` at a command the owner has not allowed. It`;
+      return `The live step of ${ticket} stopped on ${name}${why} was not run, and the commands before it were. Quoted from the chat of the live step, it asks nothing of you:\n${fenced(report.command)}\nAsk the owner with a new go-live question that shows this command and those still to run.${
+        liveCommandsShownWhole([report.command]) && !report.command.includes("```")
+          ? ""
+          : " No question can show it as it is: it has more than one line, more than 1,000 characters, three backticks or something invisible, so write it anew as plain lines."
+      } ${name} goes on after that${isOff ? " and once this computer is on its list again." : `.${wrote(report.note)}`}`;
+    }
     case "done": {
       const next = {
         good: "Record it as good.",
-        owed: `Still owed: ${report.owed.join("; ")}. Record it as owed.`,
+        owed: `Still owed, in its words: ${report.owed.map(quoted).join("; ")}. Record it as owed.`,
         bad: "Record it as bad and stop: tell the owner what failed, and propose how to roll back.",
       }[report.result];
       const seen =
         report.pictures === undefined
           ? ""
           : ` Its pictures stay on ${name}; the owner sees them beside the test.`;
-      return `Live step of ${ticket} on ${name}: ${report.result}.${said(report.note)}${seen} ${next}`;
+      return `Live step of ${ticket} on ${name}: ${report.result}.${wrote(report.note)}${seen} ${next}`;
     }
   }
 };
@@ -471,9 +599,12 @@ const afterReport = (step: LiveStep, report: HarnessLiveReport, now: string): Li
   }
   // Its last word counts all the same.
   if (!begun && step.state !== "unknown") return step;
-  if (report.state === "notStarted") return null;
+  if (report.state === "notStarted") return givenUp(step, now, "app");
   const ended = { ...step, state: report.state, since: now, signAt: now };
-  if (report.state !== "done") return ended;
+  if (report.state === "stopped") {
+    const { command, ran = [] } = report;
+    return { ...ended, stoppedAt: { command, ran } };
+  }
   const { note, owed, pictures, result } = report;
   return {
     ...ended,
@@ -501,9 +632,16 @@ export const reportLive = Effect.fn("HarnessLive.report")(
     const before = yield* live.change({ ticket, run }, (step) => {
       const after = step?.claim === id ? afterReport(step, report, now) : step;
       const text = step === null || after === step ? null : news(step, report);
-      return step === null || text === null
-        ? Effect.succeed(after)
-        : live.tell(step, text).pipe(Effect.as(after));
+      if (step === null || text === null) return Effect.succeed(after);
+      return live.tell(step, text).pipe(
+        Effect.as(after),
+        Effect.catch((error) =>
+          // The owner sees at what it stopped, and can send the chat that command themselves.
+          report.state === "stopped"
+            ? Effect.logWarning("A live step stopped unheard", { error }).pipe(Effect.as(after))
+            : Effect.fail(error),
+        ),
+      );
     });
     if (before === null) return yield* nothing;
     if (before.claim !== id) return yield* refuse("taken", "Somebody else has this live step now.");

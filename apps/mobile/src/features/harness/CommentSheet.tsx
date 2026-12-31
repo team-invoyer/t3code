@@ -14,6 +14,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { connectedAtom, harnessCommands, harnessQueries } from "../../state/harness";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ticketName, useTicketTitle } from "./TicketName";
 import { useClientComment } from "./useClientComment";
 
 /** Writes to the ticket's client. The server posts nothing else, so there is no switch. */
@@ -48,7 +49,7 @@ export function CommentSheet({
       header={
         <SheetHeader
           title={gt`Comment`}
-          subtitle={code}
+          subtitle={ticketName(code, useTicketTitle(environmentId, code))}
           onClose={() => navigation.goBack()}
           // Closed meanwhile, the sheet could not say that it was not confirmed.
           dismissDisabled={comment.posting}
@@ -58,6 +59,7 @@ export function CommentSheet({
         <Button
           fullWidth
           tone="primary"
+          answers={code}
           label={gt({ context: "verb, posts a comment" })`Post`}
           loading={comment.posting}
           disabled={comment.post === null}

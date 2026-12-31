@@ -85,6 +85,7 @@ const start = Effect.fn("startAlerts")(function* () {
           refresh: Effect.void,
           asksIn: Effect.succeed,
           ticketChat: () => Effect.succeed(null),
+          goesOn: () => Effect.succeed(true),
           changes: Stream.suspend(() =>
             broken.steps ? Stream.die("the steps broke") : Stream.fromQueue(steps),
           ),
@@ -289,6 +290,34 @@ describe("phone alerts", () => {
         [["Live step of JKLM-595", id]],
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a live step that stops alerts once although its chat works, and not for each word",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* start();
+        yield* live.serve();
+        yield* live.step("coord", WORKING);
+        yield* TestClock.adjust("5 minutes");
+        const at = DateTime.formatIso(DateTime.makeUnsafe(START + 5 * 60_000));
+        const liveStopped = { computer: "Mac B", command: "php artisan migrate", at };
+        yield* live.again("coord", { step: { ...WORKING, liveStopped } });
+        yield* TestClock.adjust("3 minutes");
+        assert.deepStrictEqual(bodies(live.sent), ["Stopped on the way live"]);
+        assert.deepStrictEqual(minutes(live.sent), [6]);
+        // That alert stands for the question its chat asks about it, until the owner was there.
+        yield* live.step("coord", { ...QUESTION, signoff: "go-live", liveStopped });
+        yield* TestClock.adjust("1 hour");
+        assert.lengthOf(live.sent, 1);
+        yield* live.opens("coord");
+        yield* live.step("coord", { ...WORKING, liveStopped });
+        yield* TestClock.adjust("1 hour");
+        assert.lengthOf(live.sent, 1, "it works on it, as the owner knows");
+        yield* live.step("coord", { ...QUESTION, signoff: "go-live", liveStopped });
+        yield* TestClock.adjust("1 hour");
+        assert.lengthOf(live.sent, 2);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a wait answered within the minute starts the minute anew when it comes back", () =>

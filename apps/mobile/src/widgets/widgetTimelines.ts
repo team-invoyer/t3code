@@ -15,6 +15,8 @@ import type { MessageResolver } from "../i18n/messages";
 /** What the app knows now; `accounts` is null until every connected computer was asked. */
 export type WidgetNews = Omit<WidgetInput, "toldAt" | "at" | "accounts"> & {
   readonly accounts: WidgetInput["accounts"] | null;
+  /** Whether at least one computer said what waits now. */
+  readonly answered: boolean;
 };
 
 export interface WidgetLinks {

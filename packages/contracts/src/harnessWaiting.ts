@@ -81,6 +81,16 @@ export const HarnessOwnerCard = Schema.Struct({
   started: Schema.optionalKey(
     Schema.Struct({ code: Schema.String, threadId: Schema.NullOr(Schema.String) }),
   ),
+  /**
+   * Where a suggestion can be started: `row` in a list, `view` only where its whole brief and
+   * `worksOn` are shown. Absent, from an older server: `view`.
+   */
+  startsAt: Schema.optionalKey(Schema.Literals(["row", "view"])),
+  /**
+   * The repository a suggestion works on; for a new ticket the folder of its project. Absent: this
+   * computer has none for it.
+   */
+  worksOn: Schema.optionalKey(Schema.String),
   /** Sent back unchanged with the click, so the act names exactly the card the owner saw. */
   seen: Schema.String,
 });
@@ -202,6 +212,8 @@ export const HarnessWaitingRpcs = RpcGroup.make(
       action: HarnessCardAction,
       seen: Schema.String,
       until: Schema.optionalKey(Schema.String),
+      /** Sent by the view with the whole brief: a suggestion that starts at `view` needs it. */
+      seenBrief: Schema.optionalKey(Schema.Boolean),
     }),
     success: Schema.NullOr(TicketWriteResult),
     error: HarnessWaitingError,

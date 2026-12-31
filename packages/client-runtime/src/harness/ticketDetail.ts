@@ -1,4 +1,9 @@
-import type { HarnessTicketUnits, HarnessUnitRow } from "@t3tools/contracts/harnessUnits";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type {
+  HarnessTicketUnits,
+  HarnessUnitColumn,
+  HarnessUnitRow,
+} from "@t3tools/contracts/harnessUnits";
 import {
   TICKET_WS_METHODS,
   TicketError,
@@ -13,11 +18,19 @@ import { type M, msg } from "gt-i18n";
 import { type EnvironmentRpcInput, isLostTransportCause, requestGuarded } from "../rpc/client.ts";
 
 const isTicketError = Schema.is(TicketError);
+const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 /** Whether a merge was refused only because the pull request's checks still run. */
 export function waitsForChecks(cause: Cause.Cause<unknown>): boolean {
   const error = Cause.squash(cause);
   return isTicketError(error) && error.checksRun === true;
 }
+
+/**
+ * Whether a computer refuses its tickets, unlike one that could not answer. What it said before is
+ * not for this device any more.
+ */
+export const refusesTickets = (error: unknown): boolean =>
+  isAuthorizationError(error) || (isTicketError(error) && error.reason === "unauthenticated");
 
 export type StagePartState = "done" | "current" | "blocked" | "future";
 export type StageSegment = "done" | "current" | "blocked" | "empty";
@@ -79,7 +92,8 @@ export function stageParts(
 }
 
 export interface ParkedQuestion {
-  /** The unit that parked it, or null for one from the Invoyer handoff. */
+  /** The unit that parked it, by the id of its row, or null for one from the Invoyer handoff. */
+  readonly unit: string | null;
   readonly unitTitle: string | null;
   readonly question: string;
 }
@@ -98,8 +112,10 @@ export function parkedQueue(
 ): ReadonlyArray<ParkedQuestion> {
   const board = units?.units ?? [];
   return board.some(hasAsked)
-    ? board.flatMap((unit) => unit.parked.map((question) => ({ unitTitle: unit.title, question })))
-    : handoff.parked.map((question) => ({ unitTitle: null, question }));
+    ? board.flatMap(({ id, parked, title }) =>
+        parked.map((question) => ({ unit: id, unitTitle: title, question })),
+      )
+    : handoff.parked.map((question) => ({ unit: null, unitTitle: null, question }));
 }
 
 /** A `Label: value` paragraph of the handoff's CURRENT STATE, e.g. "Authorization". */
@@ -133,7 +149,23 @@ export const postCommentOnce =
       ),
     );
 
+const PARKED = /^Parked: /u;
+type UnitAtWork = Pick<HarnessUnitRow, "column" | "end" | "note">;
+
+/**
+ * Where a unit stands: one that was stopped is not done, and waits for nobody unless it left
+ * questions.
+ */
+export const unitState = ({ column, end, note }: UnitAtWork): HarnessUnitColumn | "stopped" =>
+  (end === "cancelled" || end === "interrupted") &&
+  (column === "done" || (column === "parked" && !PARKED.test(note)))
+    ? "stopped"
+    : column;
+
 /** What a unit's note says beyond the column or label it stands under. */
-export function unitNote({ column, note }: Pick<HarnessUnitRow, "column" | "note">): string | null {
-  return column === "merged" || note === column ? null : note.replace(/^Parked: /u, "");
+export function unitNote(unit: UnitAtWork): string | null {
+  const { column, note } = unit;
+  return column === "merged" || note === column || note === unitState(unit)
+    ? null
+    : note.replace(PARKED, "");
 }

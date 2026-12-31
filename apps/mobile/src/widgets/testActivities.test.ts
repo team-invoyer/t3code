@@ -5,9 +5,15 @@ import { expect, it } from "vite-plus/test";
 import { makeTestActivities, type TestActivityProps } from "./testActivities";
 
 type Followed = ReturnType<typeof followedTests>[number];
-const followed = (key: string, beside = "1 of 2 · 3 min", oldAt = 900_000): Followed => ({
+const [A, B] = [EnvironmentId.make("env-a"), EnvironmentId.make("env-b")];
+const followed = (
+  key: string,
+  beside = "1 of 2 · 3 min",
+  oldAt = 900_000,
+  environmentId = A,
+): Followed => ({
   key,
-  environmentId: EnvironmentId.make("env-a"),
+  environmentId,
   chat: null,
   oldAt,
   facts: {
@@ -45,8 +51,13 @@ function setup(options: { readonly running?: number; readonly refuses?: () => bo
     },
     failed: (error) => failures.push(error),
   });
+  const tell = (
+    tests: ReadonlyArray<Followed> | null,
+    { allowed = true as boolean | null, computers = [A, B] } = {},
+  ) => sync({ allowed, computers, followed: tests }, true, ({ key }) => `app://${key}`);
   return {
-    sync: (...tests: ReadonlyArray<Followed>) => sync(tests, true, ({ key }) => `app://${key}`),
+    tell,
+    sync: (...tests: ReadonlyArray<Followed>) => tell(tests),
     said: () => log.splice(0),
     failures,
   };
@@ -90,4 +101,35 @@ it("does not ask again for one that iOS refused", () => {
   expect(failures).toHaveLength(1);
   sync(followed("ABC-2"));
   expect(said()).toEqual(["start ABC-2 app://ABC-2 until 900000"]);
+});
+
+it("ends those of a removed computer at once, though nobody says what is tested", () => {
+  const { tell, said } = setup();
+  tell([followed("ABC-1"), followed("ABC-2", undefined, undefined, B)]);
+  said();
+  tell(null);
+  expect(said()).toEqual([]);
+  tell(null, { computers: [B] });
+  expect(said()).toEqual(["end ABC-1 immediate"]);
+});
+
+it("ends those of an earlier start when a computer goes: one of them may be its own", () => {
+  const { tell, said } = setup({ running: 1 });
+  tell(null, { computers: [] });
+  tell(null);
+  expect(said()).toEqual([]);
+  tell(null, { computers: [A] });
+  expect(said()).toEqual(["end earlier 0"]);
+});
+
+it("shows none once the owner switched live activities off, and waits until that is known", () => {
+  const { tell, said } = setup({ running: 1 });
+  tell([followed("ABC-1")], { allowed: null });
+  expect(said()).toEqual([]);
+  tell(null, { allowed: false });
+  expect(said()).toEqual(["end earlier 0"]);
+  tell([followed("ABC-1")]);
+  said();
+  tell([followed("ABC-1")], { allowed: false });
+  expect(said()).toEqual(["end ABC-1 immediate"]);
 });

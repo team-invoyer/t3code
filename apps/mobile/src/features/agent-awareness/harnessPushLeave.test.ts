@@ -1,0 +1,103 @@
+import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+
+import { leaveHarnessHost } from "./harnessPushLeave";
+
+const holder = {
+  environmentId: EnvironmentId.make("mac-a"),
+  token: "token-1",
+  addresses: ["http://10.0.0.2:3773", "https://mac-a.example.com"],
+  at: 0,
+};
+type Machine = { readonly id: string; readonly status?: number };
+
+/** What the machines at these addresses were asked, and whether the phone may forget the first. */
+const leave = Effect.fnUntraced(function* (
+  machines: Readonly<Record<string, Machine>>,
+  older?: ReadonlyArray<string>,
+) {
+  const posts: Array<string> = [];
+  const client = HttpClient.make((request, url) => {
+    const machine = machines[url.origin];
+    if (machine === undefined) {
+      return Effect.fail(
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, description: "No route." }),
+        }),
+      );
+    }
+    if (request.method === "GET") {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, Response.json(descriptorOf(machine.id))),
+      );
+    }
+    const body =
+      request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+    posts.push(`${url.href} ${body}`);
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(request, new Response(null, { status: machine.status ?? 204 })),
+    );
+  });
+  const left = yield* leaveHarnessHost({ ...holder, ...(older && { older }) }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+  );
+  return { left, posts };
+});
+
+const descriptorOf = (environmentId: string) => ({
+  environmentId,
+  label: "Mac A",
+  platform: { os: "darwin", arch: "arm64" },
+  serverVersion: "0.1.18",
+  capabilities: { repositoryIdentity: true },
+});
+
+describe("leaving a computer that is gone from the app", () => {
+  it.effect("asks at the first address that answers", () =>
+    Effect.gen(function* () {
+      expect(yield* leave({ "https://mac-a.example.com": { id: "mac-a" } })).toEqual({
+        left: true,
+        posts: [`https://mac-a.example.com/api/harness/push/leave {"token":"token-1"}`],
+      });
+      expect(
+        (yield* leave({
+          "http://10.0.0.2:3773": { id: "mac-a" },
+          "https://mac-a.example.com": { id: "mac-a" },
+        })).posts,
+      ).toHaveLength(1);
+    }),
+  );
+
+  it.effect("names every token the computer may hold", () =>
+    Effect.gen(function* () {
+      const machines = { "https://mac-a.example.com": { id: "mac-a" } };
+      const url = "https://mac-a.example.com/api/harness/push/leave";
+      expect(yield* leave(machines, ["token-0"])).toEqual({
+        left: true,
+        posts: [`${url} {"token":"token-1"}`, `${url} {"token":"token-0"}`],
+      });
+    }),
+  );
+
+  it.effect("tells another machine at an old address nothing", () =>
+    Effect.gen(function* () {
+      expect(yield* leave({ "http://10.0.0.2:3773": { id: "mac-b" } })).toEqual({
+        left: false,
+        posts: [],
+      });
+    }),
+  );
+
+  it.effect("goes on asking while the computer is off, or does not know the question", () =>
+    Effect.gen(function* () {
+      expect((yield* leave({})).left).toBe(false);
+      expect((yield* leave({ "http://10.0.0.2:3773": { id: "mac-a", status: 404 } })).left).toBe(
+        false,
+      );
+    }),
+  );
+});

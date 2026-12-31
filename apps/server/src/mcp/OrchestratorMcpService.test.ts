@@ -103,7 +103,7 @@ import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.t
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { invoyerIssueLink } from "../harness/tickets/sessionRule.ts";
 import { endedUnit } from "../harness/units/delegation.ts";
-import { UnitBoard, type UnitRequest } from "../harness/units/UnitBoard.ts";
+import { UnitBoard, type UnitRecord, type UnitRequest } from "../harness/units/UnitBoard.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -2770,6 +2770,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const commands: Array<OrchestrationV2ServerCommand> = [];
       const requests: Array<UnitRequest> = [];
       let answer: "started" | "queued" | "running" = "queued";
+      let records: ReadonlyArray<UnitRecord> = [];
+      const accepted = new Set<CommandId>();
       const board = Layer.succeed(
         UnitBoard,
         UnitBoard.of({
@@ -2784,7 +2786,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           markMerged: () => Effect.void,
           answerParked: () => Effect.void,
           board: () => Effect.succeed([]),
-          records: () => Effect.succeed([]),
+          records: () => Effect.sync(() => records),
         }),
       );
       const task = makeSubagent({
@@ -2823,17 +2825,43 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           coordinatorThreadId: parentThreadId,
           branch: "feature/parent",
         });
-        const sent = commands[0] as { readonly task: string; readonly title?: string };
-        const ended = endedUnit(
-          subagentUpdatedEvent(2, {
-            ...task,
-            title: sent.title ?? null,
-            prompt: sent.task,
-            status: "completed",
-            result: "done",
-          }).event,
-        );
-        assert.equal(ended?.unitId, requests[0]?.id, "the ended task maps back to its unit");
+        const endOf = (command: OrchestrationV2ServerCommand | undefined) => {
+          const sent = command as { readonly task: string; readonly title?: string };
+          return endedUnit(
+            subagentUpdatedEvent(2, {
+              ...task,
+              title: sent.title ?? null,
+              prompt: sent.task,
+              status: "completed",
+              result: "done",
+            }).event,
+          )?.unitId;
+        };
+        assert.equal(endOf(commands[0]), requests[0]?.id, "the ended task maps back to its unit");
+
+        // A second one of its name is called the same on the board and in its chat.
+        const first = requests[2]!;
+        records = [
+          {
+            ...first,
+            worktree: false,
+            state: "ended",
+            end: "completed",
+            report: "Done.",
+            merged: false,
+            parked: [],
+            parkedSent: false,
+            threadId: childThreadId,
+          },
+        ];
+        answer = "started";
+        accepted.add((commands[0] as { readonly commandId: CommandId }).commandId);
+        yield* service.delegateTask(scope, { ...brief, clientRequestId: "unit-two-again" });
+        assert.lengthOf(requests, 3, "a call that is repeated asks for no second one");
+        yield* service.delegateTask(scope, { ...brief, clientRequestId: "unit-two-anew" });
+        assert.deepInclude(requests[3], { title: "Unit two (2)", askedAs: first.id });
+        assert.deepInclude(commands.at(-1), { title: "Unit two (2)" });
+        assert.equal(endOf(commands.at(-1)), requests[3]?.id);
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -2849,7 +2877,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               wrapThreads: (real) =>
                 ThreadManagementService.ThreadManagementService.of({
                   ...real,
-                  hasReceipt: () => Effect.succeed(false),
+                  hasReceipt: (commandId) => Effect.sync(() => accepted.has(commandId)),
                   getThreadRecords: (threadId) =>
                     Effect.succeed(
                       threadId === parentThreadId

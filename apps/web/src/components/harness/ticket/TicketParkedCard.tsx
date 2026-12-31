@@ -3,6 +3,7 @@ import type { ParkedQuestion } from "@t3tools/client-runtime/harness/ticket-deta
 import type { HarnessParkedAnswer } from "@t3tools/contracts/harnessUnits";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
+import { steady } from "~/lib/steadyPresses";
 
 export type AnswerOutcome =
   | { readonly ok: true }
@@ -46,7 +47,7 @@ export function TicketParkedCard(props: {
   if (current === undefined) return null;
 
   const record = (answer: string | null) => {
-    const next = [...answers, { question: current.question, answer }];
+    const next = [...answers, { unit: current.unit, question: current.question, answer }];
     setDraft("");
     if (next.length < total) {
       setAnswers(next);
@@ -115,6 +116,7 @@ export function TicketParkedCard(props: {
           </p>
           <button
             type="button"
+            {...steady(current.question)}
             className="h-6 cursor-pointer rounded-xl border border-input px-2.5 text-xs font-medium text-label-primary disabled:cursor-default disabled:opacity-55"
             disabled={disabled}
             onClick={() => record(null)}
@@ -123,6 +125,7 @@ export function TicketParkedCard(props: {
           </button>
           <button
             type="button"
+            {...steady(current.question)}
             className="h-6 cursor-pointer rounded-xl bg-primary px-2.5 text-xs font-medium text-card disabled:cursor-default disabled:opacity-55"
             disabled={disabled || draft.trim() === ""}
             onClick={() => record(draft.trim())}

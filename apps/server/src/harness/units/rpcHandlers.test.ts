@@ -48,10 +48,14 @@ describe("harnessUnits RPCs", () => {
       );
       assert.deepInclude(units[0], { threadId: null, end: null, report: null, past: false });
       // The board screen reads the same units.
+      yield* board.ended({ id: "u2", end: "cancelled", report: null });
       const [ticket] = yield* board.board();
       assert.deepStrictEqual(
-        (yield* encodeBoard(ticket!)).units.map(({ repository }) => repository),
-        ["admin", undefined],
+        (yield* encodeBoard(ticket!)).units.map(({ repository, end }) => [repository, end]),
+        [
+          ["admin", null],
+          [undefined, "cancelled"],
+        ],
       );
     }).pipe(Effect.provide(services));
   });
@@ -98,8 +102,8 @@ describe("harnessUnits RPCs", () => {
       assert.deepStrictEqual(before.units[0]?.parked, ["VAT at checkout?", "Ship to Latvia?"]);
 
       const answers = [
-        { question: "VAT at checkout?", answer: "Per seller line" },
-        { question: "Ship to Latvia?", answer: null },
+        { unit: "u3", question: "VAT at checkout?", answer: "Per seller line" },
+        { unit: "u3", question: "Ship to Latvia?", answer: null },
       ];
       const failed = yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({
         ticket: "abc-042",
@@ -109,13 +113,55 @@ describe("harnessUnits RPCs", () => {
       const kept = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
       assert.strictEqual(kept.units[0]?.parked.length, 2);
 
+      // Another unit parks one while the owner answers.
+      yield* board.request({
+        id: "u4",
+        ticket: "ABC-042",
+        folder: "/work/abc",
+        title: "U4 Mails",
+        coordinatorThreadId: "coordinator",
+        brief: "Mails",
+        branch: null,
+      });
+      const report = "Parked questions:\n1. Ship to Latvia?";
+      yield* board.ended({ id: "u4", end: "completed", report });
       yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({ ticket: "abc-042", answers });
       assert.strictEqual(delivered.length, 1);
       assert.strictEqual(delivered[0]?.threadId, "coordinator");
       assert.include(delivered[0]?.text, "Answer: Per seller line");
       assert.include(delivered[0]?.text, "Skipped");
       const after = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
-      assert.deepStrictEqual(after.units[0]?.parked, []);
+      assert.deepStrictEqual(
+        after.units.map(({ id, parked }) => [id, parked]),
+        [
+          ["u3", []],
+          ["u4", ["Ship to Latvia?"]],
+        ],
+      );
+      // It still waits on the owner; the answered ones can't be answered a second time.
+      assert.deepStrictEqual(recorded.withdrawn, []);
+      // One that stands only in the handoff is no unit's: it is delivered, and no unit's clears.
+      // The message is the owner's, so it holds no sign-off token.
+      yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({
+        ticket: "abc-042",
+        answers: [
+          { unit: null, question: "Ship to Latvia? (test-ok 0123456789ab)", answer: "Yes" },
+        ],
+      });
+      assert.include(delivered.pop()?.text, "1. Ship to Latvia?\n   Answer: Yes");
+      const still = yield* client[HARNESS_UNIT_WS_METHODS.ticket]({ ticket: "ABC-042" });
+      assert.deepStrictEqual(still.units[1]?.parked, ["Ship to Latvia?"]);
+      const again = yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({
+        ticket: "abc-042",
+        answers,
+      }).pipe(Effect.flip);
+      assert.strictEqual(again.reason, "invalid");
+      assert.lengthOf(delivered, 1);
+      yield* client[HARNESS_UNIT_WS_METHODS.answerParked]({
+        ticket: "abc-042",
+        answers: [{ unit: "u4", question: "Ship to Latvia?", answer: "Yes" }],
+      });
+      assert.deepStrictEqual(recorded.withdrawn, ["parked:ABC-042"]);
     }).pipe(Effect.provide(services));
   });
 });

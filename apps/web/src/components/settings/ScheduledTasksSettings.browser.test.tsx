@@ -430,7 +430,7 @@ describe("ScheduledTasksSettings", () => {
     expect(await modes()).toEqual(others);
     await screen.unmount();
 
-    // Before the first task the page says so too, and an example opens with the same choice.
+    // Before the first task the page has one line for it, and an example opens with the same choice.
     const tasks = state.tasks;
     state.tasks = [];
     await using first = await render(
@@ -438,7 +438,8 @@ describe("ScheduledTasksSettings", () => {
         <ScheduledTasksSettings />
       </RegistryContext.Provider>,
     );
-    await expect.element(first.getByText("In a chat you choose")).toBeVisible();
+    await expect.element(first.getByText("No scheduled tasks")).toBeVisible();
+    expect(first.container.textContent).not.toMatch(/How a run works/u);
     expect(first.container.textContent).not.toMatch(/worktree|thread/iu);
     await first.getByRole("button", { name: "Use template" }).first().click();
     await expect.element(dialog.getByLabelText("Name", { exact: true })).not.toHaveValue("");

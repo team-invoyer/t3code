@@ -130,10 +130,8 @@ describe("Testing runs", () => {
         ["ABC-071", "Seller import from a file", 6, "Fixing, try 1 of 3", "now", "Watch"],
         ["ABC-280", "Work schedule, new column", 6, "Testing 4 of 6", "now", "Watch"],
       ],
-      [
-        "Not live yet",
-        ["ABC-101", "Warranty term", "5 of 5", "OK, not live yet", "1d", "Put it live"],
-      ],
+      // What the band says already is not said again on its rows.
+      ["Not live yet", ["ABC-101", "Warranty term", "5 of 5", "", "1d", "Look"]],
       [
         "Done",
         [
@@ -182,7 +180,7 @@ describe("Testing runs", () => {
   it("opens a test by its one button, and never answers it", async () => {
     const onOpen = vi.fn();
     await using screen = await render(view(DRAWN, { onOpen }));
-    for (const name of ["Check it ABC-330", "Watch ABC-280", "Put it live ABC-101"]) {
+    for (const name of ["Check it ABC-330", "Watch ABC-280", "Look ABC-101"]) {
       await screen.getByRole("button", { name }).click();
     }
     expect(onOpen.mock.calls.map(([opened]) => opened.test.ticket)).toEqual([
@@ -200,10 +198,11 @@ describe("Testing runs", () => {
     await using screen = await render(view([...DRAWN, bad], { onOpen }));
     const row = screen.container.querySelector("[data-harness-test-row]")!;
     expect(row.getAttribute("data-harness-test-row")).toBe("ABC-404");
-    const red = getComputedStyle(screen.getByText(note).element()).color;
-    const [, title, , state] = row.querySelectorAll("p");
-    expect(state!.textContent).toBe("Live, a check failed");
-    expect([title, state].map((text) => getComputedStyle(text!).color)).toEqual([red, red]);
+    const red = getComputedStyle(screen.getByText(`Mac B: ${note}`).element()).color;
+    const [, title] = row.querySelectorAll("p");
+    expect(getComputedStyle(title!).color).toBe(red);
+    expect(screen.getByRole("heading", { name: "Live, a check failed" }).query()).not.toBeNull();
+    expect(row.textContent).not.toContain("Live, a check failed");
     await screen.getByRole("button", { name: "Open chat ABC-404" }).click();
     expect(onOpen).toHaveBeenCalledWith(bad, "chat");
   });

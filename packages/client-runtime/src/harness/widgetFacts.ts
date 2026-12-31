@@ -170,6 +170,7 @@ function stepWords(step: HarnessNextStep, resolve: M): string {
 
 /** The words that a small widget and a locked phone would cut. */
 function fewWords(step: HarnessNextStep, words: string, resolve: M): string {
+  if (step.liveStopped !== undefined) return resolve(msg`Stopped`);
   if (isLiveBroken(step)) return resolve(msg`Live check failed`);
   if (step.kind === "stage") {
     if (step.test === "notRight") return resolve(msg`Not right`);
@@ -363,7 +364,9 @@ function workRows({ shells, steps, computers, tests }: WidgetInput, resolve: M) 
     const asked = test?.question?.threadId === shell.id ? test : null;
     const broken = isLiveBroken(step);
     const words = broken
-      ? resolve(msg`The live check failed`)
+      ? step.liveStopped === undefined
+        ? resolve(msg`The live check failed`)
+        : resolve(msg`Stopped on the way live`)
       : asked?.question != null
         ? questionWords(asked.question.kind, resolve)
         : stepWords(step, resolve);

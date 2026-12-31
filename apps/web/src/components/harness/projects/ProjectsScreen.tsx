@@ -1,7 +1,7 @@
 import type { HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   AlertDialog,
@@ -65,7 +65,6 @@ export function ProjectsScreen() {
 
   return (
     <HarnessPage
-      bare
       title={gt`Projects`}
       action={
         <TopBarAction
@@ -73,7 +72,7 @@ export function ProjectsScreen() {
         >{gt`New project`}</TopBarAction>
       }
     >
-      <div className="flex min-w-0 grow flex-col gap-4 px-6 py-5 max-xl:grow-0">
+      <div className="flex min-w-0 grow flex-col gap-4">
         <div className="flex items-center gap-2 text-xs">
           <p className="grow text-label-secondary">
             {notLinked === 0 ? null : gt`${{ count: notLinked }} not linked`}
@@ -92,10 +91,10 @@ export function ProjectsScreen() {
         {list.status === "ready" ? (
           <ListBox>
             <div className={HEAD_ROW}>
-              <span className="w-40 shrink-0">{gt`Invoyer project`}</span>
+              <span className="w-40 shrink-0 max-sm:w-20">{gt`Invoyer project`}</span>
               <span className="grow">{gt`Folder`}</span>
-              <span className="w-27.5 shrink-0">{gt`Today`}</span>
-              <span className="w-18 shrink-0 text-right">{gt`Sessions`}</span>
+              <span className="w-27.5 shrink-0 max-sm:w-10">{gt`Today`}</span>
+              <span className="w-18 shrink-0 max-sm:w-13 text-right">{gt`Sessions`}</span>
             </div>
             {projects.map((row) => {
               const isSelected = selected?.invoyerProjectId === row.invoyerProjectId;
@@ -112,7 +111,7 @@ export function ProjectsScreen() {
                   <button
                     type="button"
                     className={cn(
-                      "w-40 shrink-0 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
+                      "w-40 shrink-0 max-sm:w-20 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
                       isSelected
                         ? "font-semibold text-accent-text"
                         : row.linked
@@ -142,17 +141,17 @@ export function ProjectsScreen() {
                       ) : null}
                     </span>
                   )}
-                  <span className="w-27.5 shrink-0 text-xs text-label-secondary">
+                  <span className="w-27.5 shrink-0 max-sm:w-10 text-xs text-label-secondary">
                     {count === 0 ? null : count}
                   </span>
                   {row.linked ? (
-                    <span className="w-18 shrink-0 text-right font-mono text-2xs text-label-secondary">
+                    <span className="w-18 shrink-0 max-sm:w-13 text-right font-mono text-2xs text-label-secondary">
                       {row.runningSessions === 0 ? null : row.runningSessions}
                     </span>
                   ) : (
                     <button
                       type="button"
-                      className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
+                      className="w-18 shrink-0 max-sm:w-13 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
                       disabled={row.choices.length === 0}
                       onClick={() =>
                         setLinkRequest((last) => ({
@@ -169,9 +168,13 @@ export function ProjectsScreen() {
             })}
           </ListBox>
         ) : null}
-        {selected && planned(selected).length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <SectionHeading title={gt`${{ name: selected.name }} · planned today`} />
+        {selected ? (
+          <SelectedProject
+            key={selected.invoyerProjectId}
+            project={selected}
+            hasPlan={planned(selected).length > 0}
+            onUnlinked={reload}
+          >
             <ListBox>
               {planned(selected).map((ticket) => (
                 <div key={ticket.code} className={ROW}>
@@ -224,12 +227,9 @@ export function ProjectsScreen() {
                 </div>
               ))}
             </ListBox>
-          </div>
+          </SelectedProject>
         ) : null}
       </div>
-      {selected?.linked ? (
-        <ProjectRail key={selected.invoyerProjectId} project={selected} onUnlinked={reload} />
-      ) : null}
       <LinkProject
         key={linkRequest?.opened ?? 0}
         project={linking}
@@ -244,34 +244,33 @@ export function ProjectsScreen() {
   );
 }
 
-function ProjectRail(props: {
+/** What belongs to the marked row above it, which has its name. */
+function SelectedProject(props: {
   readonly project: HarnessProjectRow;
+  readonly hasPlan: boolean;
   readonly onUnlinked: () => void;
+  /** The tickets of today's plan. */
+  readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { project } = props;
+  const { hasPlan, project } = props;
   const [sessions] = useHarnessRead(`folderSessions:${project.folder}`, (read) =>
-    read.folderSessions(project.folder),
+    project.linked ? read.folderSessions(project.folder) : Promise.resolve([]),
   );
+  const running = sessions.status === "ready" ? sessions.data : [];
   return (
-    <aside
-      className="flex shrink-0 flex-col gap-3 border-border px-6 py-4 max-xl:border-t xl:w-75 xl:border-l xl:px-4"
-      aria-label={gt`Project`}
-    >
-      <div className="flex flex-col gap-1 text-xs">
-        <p className="pb-1 text-harness-nav font-semibold text-label-primary">{project.name}</p>
-        <div className="flex pt-1">
-          <UnlinkProject
-            project={project}
-            sessions={sessions.status === "ready" ? sessions.data : []}
-            onUnlinked={props.onUnlinked}
-          />
-        </div>
+    <section aria-label={project.name} className="flex flex-col gap-2">
+      <div className="flex items-center">
+        <div className="grow">{hasPlan ? <SectionHeading title={gt`Planned today`} /> : null}</div>
+        {project.linked ? (
+          <UnlinkProject project={project} sessions={running} onUnlinked={props.onUnlinked} />
+        ) : null}
       </div>
-      {sessions.status === "ready" && sessions.data.length > 0 ? (
-        <div className="flex flex-col gap-1 text-xs">
+      {hasPlan ? props.children : null}
+      {running.length > 0 ? (
+        <div className="flex flex-col gap-1 pt-2 text-xs">
           <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
-          {sessions.data.map((session) => (
+          {running.map((session) => (
             <div key={session.threadId} className="flex items-center gap-1.5">
               <Dot tone="primary" />
               <span className="min-w-0 grow wrap-anywhere text-label-primary">{session.title}</span>
@@ -279,7 +278,7 @@ function ProjectRail(props: {
           ))}
         </div>
       ) : null}
-    </aside>
+    </section>
   );
 }
 

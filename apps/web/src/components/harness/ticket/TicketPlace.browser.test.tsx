@@ -84,7 +84,7 @@ function setup(home: TicketHome | null, phaseB: "connected" | "backoff") {
 }
 const onMacB = (connected: boolean): TicketHome => ({
   kind: "on",
-  computer: { environmentId: MAC_B, name: "Mac B", connected },
+  computer: { environmentId: MAC_B, name: "Mac B", connected, isOwn: true },
   threadId: "chat" as ThreadId,
 });
 const post = page.getByRole("button", { name: "Post", exact: true });
@@ -143,8 +143,17 @@ describe("a ticket's page with several computers", () => {
     await using screen = await render(setup(null, "connected"));
     await expect.element(page.getByText("As Mac A reads it").first()).toBeVisible();
     expect(screen.container.querySelector("[data-harness-ticket-away]")).toBeNull();
-    await userEvent.fill(comment, "It is on staging.");
+    await expect.element(comment).toBeDisabled();
     await expect.element(post).toBeDisabled();
+  });
+
+  it("keeps a comment for the computer it was written for", async () => {
+    await using first = await render(setup({ kind: "none" }, "connected"));
+    await userEvent.fill(comment, "Only for this account.");
+    await first[Symbol.asyncDispose]();
+    await using _second = await render(setup(onMacB(true), "connected"));
+    await expect.element(page.getByText("As Mac B read it").first()).toBeVisible();
+    await expect.element(comment).toHaveValue("");
   });
 
   it("a ticket without a chat writes through the computer that reads it", async () => {

@@ -71,6 +71,7 @@ import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirect
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
+import { EntersNestedRepositories } from "./vcs/nestedRepositories.ts";
 import {
   isLinkedWorktree,
   linkedAdminDir,
@@ -1468,6 +1469,17 @@ const make = Effect.gen(function* () {
         paths = populated.stdout.split("\0").filter(Boolean);
       } else if (gitlinks.length === 0) {
         return { force: false, reason: null };
+      }
+      if (!(yield* EntersNestedRepositories)) {
+        const nested = yield* Effect.findFirst(
+          gitlinks.filter(
+            ({ repository, file }) => repository !== cwd || nestedCheckouts?.has(file) !== true,
+          ),
+          ({ repository, file }) => fs.exists(path.join(repository, file, ".git")),
+        );
+        if (paths.length > 0 || Option.isSome(nested)) {
+          return { force: false, reason: "holds a repository of its own" };
+        }
       }
       const pending = [modules];
       for (const submodule of paths) {

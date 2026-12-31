@@ -919,6 +919,34 @@ describe("merged, archived, tidied", () => {
     ),
   );
 
+  it.live("tidying runs nothing of a repository inside a copy, and such a copy stays", () =>
+    withUnit((made) =>
+      Effect.gen(function* () {
+        const { unitCopy, path, run, commit, copies, archive, fileSystem } = made;
+        const watcher = yield* makeWatcher(made);
+        archive(UNIT);
+        const inner = path.join(unitCopy, "lib");
+        yield* fileSystem.makeDirectory(inner);
+        yield* run(inner, "init", "-q");
+        yield* run(inner, "config", "user.email", "test@test.com");
+        yield* run(inner, "config", "user.name", "Test");
+        yield* commit(inner, "work.txt");
+        yield* run(unitCopy, "add", "lib");
+        yield* run(unitCopy, "commit", "-qm", "lib");
+        yield* run(made.copy, "merge", "--ff-only", "unit/one");
+        // It has work that no commit knows, and leaves a mark when git looks for that.
+        yield* fileSystem.writeFileString(path.join(inner, ".gitattributes"), "* filter=x\n");
+        yield* run(inner, "config", "filter.x.clean", `'${watcher.program}' filter`);
+        yield* fileSystem.writeFileString(path.join(inner, "work.txt"), "unsaved");
+        const { removed, reasons } = yield* copies.tidy(UNIT);
+        assert.isFalse(removed);
+        assert.include(reasons, "api holds a repository of its own: lib");
+        assert.isFalse(yield* watcher.ran);
+        assert.isTrue(yield* fileSystem.exists(path.join(inner, "work.txt")));
+      }),
+    ),
+  );
+
   it.live("a sub-session's folder stays while anything lives only there", () =>
     withUnit(({ api, unitFolder, unitCopy, path, commit, run, fileSystem, copies, ...made }) =>
       Effect.gen(function* () {

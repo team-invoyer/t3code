@@ -80,7 +80,14 @@ const waiting = (id: string, ticket: string): ChatAtStep => ({
       environmentId: EnvironmentId.make("env-1"),
       title: id,
     }),
-    issues: [{ tracker: "invoyer", key: ticket, displayKey: ticket } as ThreadIssueLink],
+    issues: [
+      {
+        tracker: "invoyer",
+        key: ticket,
+        displayKey: ticket,
+        title: "Filter by colour",
+      } as ThreadIssueLink,
+    ],
   },
   chat: chatStep(id, {
     kind: "stage",
@@ -164,7 +171,7 @@ describe("Waiting on you", () => {
         ),
       ].map((row) => row.dataset.harnessChatStep ?? row.dataset.harnessWaitingItem);
     expect(order()).toEqual(["coord", "thread", "book", "draft", "packet", "settings"]);
-    await userEvent.click(screen.getByRole("button", { name: "Chats 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Chats" }));
     await vi.waitFor(() => expect(order()).toEqual(["coord"]));
     await userEvent.click(screen.getByRole("button", { name: "Setup 1" }));
     await vi.waitFor(() => expect(order()).toEqual(["settings"]));
@@ -191,7 +198,7 @@ describe("Waiting on you", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Review draft" }));
     const draftDialog = page.getByRole("dialog");
-    await expect.element(draftDialog.getByText("Reply to the client on DEF-2497")).toBeVisible();
+    await expect.element(draftDialog.getByText("DEF-2497")).toBeVisible();
     expect(onCardAction).toHaveBeenCalledTimes(1);
     await userEvent.click(draftDialog.getByRole("button", { name: "Approve and post" }));
     await vi.waitFor(() =>

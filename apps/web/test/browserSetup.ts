@@ -37,5 +37,10 @@ beforeEach(async () => {
   await commands.resetPointer();
 });
 
+// As in the app, but a test presses at once what it has just drawn.
+const { guardPresses, steadyPresses } = await import("../src/lib/steadyPresses");
+steadyPresses.isWaiting = false;
+guardPresses(window);
+
 // The app initializes GT at startup; components using its hooks need the same here.
 await import("../src/i18n/initializeI18n");

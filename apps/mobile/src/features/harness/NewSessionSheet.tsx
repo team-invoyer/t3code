@@ -131,6 +131,7 @@ export function NewSessionSheet({
           <Button
             fullWidth
             tone="primary"
+            answers={`${session.code} ${session.chosen}`}
             label={gt({ context: "verb, starts a session" })`Start`}
             loading={busy}
             disabled={session.start === null}
@@ -193,6 +194,7 @@ export function NewSessionSheet({
       {session.mayHaveIt.length > 0 ? (
         <Button
           fullWidth
+          answers={`${session.code} ${session.chosen}`}
           label={gt`Start here anyway`}
           loading={busy}
           disabled={session.startAnyway === null}

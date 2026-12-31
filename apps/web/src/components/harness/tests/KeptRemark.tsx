@@ -11,7 +11,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { cn } from "~/lib/utils";
 
 import { HarnessPillButton } from "../session/HarnessPillButton";
-import { changeRemark, remarkAtom, saysTooLate, tooLateAtom } from "./remarks";
+import { changeRemark, NO_QUESTION, remarkAtom, saysTooLate, tooLateAtom } from "./remarks";
 import { useTestOfTicket } from "./testsData";
 
 /** Adds it to what the owner already wrote in the chat's message box. */
@@ -31,6 +31,7 @@ export function KeptRemark({
   ticket,
   test,
   toChat,
+  hasField = false,
   className,
 }: {
   readonly environmentId: EnvironmentId;
@@ -39,6 +40,8 @@ export function KeptRemark({
   readonly test: HarnessTestRow | null;
   /** Null without a chat. */
   readonly toChat: ((text: string) => void) | null;
+  /** The owner can write about it although it asks nothing. */
+  readonly hasField?: boolean;
   readonly className?: string;
 }) {
   const gt = useGT();
@@ -52,7 +55,8 @@ export function KeptRemark({
       {late.text}
     </p>
   ) : null;
-  const isOpen = asked !== null && asked === test?.question?.requestId;
+  const isOpen =
+    asked !== null && (asked === test?.question?.requestId || (hasField && asked === NO_QUESTION));
   if (text.trim() === "" || isOpen) return why;
   const drop = () => {
     changeRemark(registry, remark, { text: "", writing: false });

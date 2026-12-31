@@ -45,6 +45,7 @@ import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrac
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 
 import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
+import { HarnessGate } from "../harness/gate/HarnessGate.ts";
 import { LiveSteps } from "../harness/tests/LiveSteps.ts";
 import { TestStore } from "../harness/tests/TestStore.ts";
 import { BaseChanges } from "../harness/tickets/BaseChanges.ts";
@@ -1083,6 +1084,7 @@ it.effect(
             Layer.succeed(BaseChanges, {} as never),
             Layer.succeed(TestStore, {} as never),
             Layer.succeed(LiveSteps, {} as never),
+            Layer.succeed(HarnessGate, {} as never),
             Layer.succeed(SqlClient.SqlClient, {} as never),
           ),
         ),
@@ -1103,6 +1105,9 @@ it.effect(
           code: "JKLM-595",
           threadId: "thread-1",
           number: 1,
+          host: "github.com",
+          repository: "team/app",
+          baseBranch: "main",
           headSha: "abc123",
         }).pipe(Effect.flip),
       ).toMatchObject({
@@ -1185,7 +1190,7 @@ it.effect(
         (client: Client) =>
           client[HARNESS_UNIT_WS_METHODS.answerParked]({
             ticket: "ABC-160",
-            answers: [{ question: "CSV or XLSX?", answer: "CSV" }],
+            answers: [{ unit: "u1", question: "CSV or XLSX?", answer: "CSV" }],
           }).pipe(Effect.asVoid),
       ];
       const everyones: ReadonlyArray<Call> = [

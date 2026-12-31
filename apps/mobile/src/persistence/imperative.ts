@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 
+import type { HarnessPushHolder } from "../features/agent-awareness/harnessPushRegistration.logic";
 import { runtime } from "../lib/runtime";
 import * as MobilePreferences from "./mobile-preferences";
 import * as MobileStorage from "./mobile-storage";
@@ -46,3 +47,7 @@ export const loadRecentThreadShortcuts = () =>
 export const saveRecentThreadShortcuts = (
   threads: ReadonlyArray<MobileStorage.RecentThreadShortcut>,
 ) => runStorage((storage) => storage.saveRecentThreadShortcuts(threads));
+
+export const loadHarnessPushHolders = () => runStorage((storage) => storage.loadHarnessPushHolders);
+export const saveHarnessPushHolders = (holders: ReadonlyArray<HarnessPushHolder>) =>
+  runStorage((storage) => storage.saveHarnessPushHolders(holders));

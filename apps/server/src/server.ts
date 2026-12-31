@@ -83,6 +83,7 @@ import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
 import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
 import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
+import * as HarnessPushLeave from "./harness/push/leaveRoute.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as HarnessLayers from "./harness/serverLayers.ts";
 import * as CouncilStore from "./harness/council/CouncilStore.ts";
@@ -1070,6 +1071,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     LinkThreadHttp.layer,
+    HarnessPushLeave.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,

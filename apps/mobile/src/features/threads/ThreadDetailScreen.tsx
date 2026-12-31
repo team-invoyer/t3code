@@ -267,7 +267,7 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ChatStatusList } from "../harness/ChatStatusList";
 import { ChatKeptRemark } from "../harness/KeptRemark";
-import { NextStepBar, useBarShowsAside } from "../harness/NextStepBar";
+import { NextStepBar, useBarShowsAside, useBarShowsStop } from "../harness/NextStepBar";
 import { TestAskCard, useAsksAboutTest } from "../harness/TestAskCard";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
@@ -280,6 +280,7 @@ import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import { threadOpens } from "../../state/threadOpens";
 import { reviewPrompt } from "../app-store/reviewPrompt";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
+import { withoutOpenQuestion } from "./withoutOpenQuestion";
 
 export interface ThreadDetailScreenProps {
   readonly draftMode?: {
@@ -499,9 +500,10 @@ const selectHasCompactableMessage = (rows: ReadonlyArray<ThreadStructureVisibleT
 function ThreadTimelineFeed(
   props: Omit<ComponentProps<typeof ThreadFeed>, "feed"> & {
     readonly pendingCreationMessage: QueuedThreadMessage | null;
+    readonly questionOnCard: RuntimeRequestId | null;
   },
 ) {
-  const { pendingCreationMessage, ...feedProps } = props;
+  const { pendingCreationMessage, questionOnCard, ...feedProps } = props;
   const resolve = useMessages();
   const locale = useLocale();
   const timelineVisibleTurnItems = useTimelineVisibleTurnItems(feedProps.detailRef);
@@ -524,7 +526,7 @@ function ThreadTimelineFeed(
     !projectedMessages?.some((message) => message.id === pendingCreationMessage.messageId)
       ? [pendingThreadCreationMessage(pendingCreationMessage)]
       : [];
-  const baseFeed = buildThreadFeed(timelineVisibleTurnItems, {
+  const baseFeed = buildThreadFeed(withoutOpenQuestion(timelineVisibleTurnItems, questionOnCard), {
     anchoredMessages: pendingCreation,
     attempts: structure?.projection.attempts,
     nodes: structure?.projection.nodes,
@@ -835,6 +837,7 @@ function ThreadDetailBody(
     threadId: props.selectedThread.id,
   };
   const barShowsAside = useBarShowsAside(nextStepRef);
+  const barShowsStop = useBarShowsStop(nextStepRef);
   // The usage-limit recovery card shows this snooze and its Wake now, the next-step bar the others.
   const lifecycleSnoozed =
     snoozed &&
@@ -1971,6 +1974,7 @@ function ThreadDetailBody(
                     <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
                   ) : (
                     <ThreadTimelineFeed
+                      questionOnCard={activeUserInputRequestId}
                       {...feedProps}
                       pendingCreationMessage={props.pendingCreationMessage ?? null}
                     />
@@ -2117,7 +2121,9 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
-                    <NextStepBar threadRef={nextStepRef} />
+                    {userInputCoverageApplies && !userInputCollapsed ? null : (
+                      <NextStepBar threadRef={nextStepRef} />
+                    )}
                     <ChatKeptRemark threadRef={nextStepRef} />
                     <ChatStatusList
                       threadRef={nextStepRef}
@@ -2282,6 +2288,11 @@ function ThreadDetailBody(
                             canOperateThread={props.canOperateThread}
                             pendingUserInput={props.activePendingUserInput}
                             maxHeight={pendingUserInputMaxHeight}
+                            above={
+                              userInputCoverageApplies && barShowsStop ? (
+                                <NextStepBar inCard threadRef={nextStepRef} />
+                              ) : null
+                            }
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}
                             onStopThread={props.onStopThread}

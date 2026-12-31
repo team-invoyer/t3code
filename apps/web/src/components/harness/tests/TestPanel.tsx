@@ -14,14 +14,13 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { deviceEnvironment, readLoadedDeviceState } from "~/state/device";
 import { useEnvironmentQuery } from "~/state/query";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useComputers } from "../computers";
-import { useChatStep } from "../steps/nextSteps";
-import { StepActions } from "../steps/stepActions";
+import { ticketSessionsAtom } from "../TicketName";
 import { useRecordVisit } from "../useRecordVisit";
 import { writeIntoChat } from "./KeptRemark";
+import { AskAgain, NotLiveYet } from "./NotLiveYet";
 import type { TestPlace } from "./TestPictures";
 import { answerTest, takeBackTest, testQuery, testsAtom } from "./testsData";
 import { TestView } from "./TestView";
@@ -92,12 +91,8 @@ export function TestPanel({
   const takeBack = useAtomCommand(takeBackTest, { reportFailure: false });
   // Answered, the test no longer says which chat asked.
   const ticketsChat = useAtomValue(
-    environmentThreadShells.quietThreadShellsAtom,
-    (shells) =>
-      ticketChat(
-        ticket,
-        shells.filter((shell) => shell.environmentId === environmentId),
-      )?.id ?? null,
+    ticketSessionsAtom(environmentId, ticket),
+    (sessions) => ticketChat(ticket, sessions)?.id ?? null,
   );
   const takeItBack = async () => {
     const result = await takeBack({ environmentId, input: { ticket, run } });
@@ -109,7 +104,11 @@ export function TestPanel({
   const chatId = question?.threadId ?? ticketsChat;
   const chat = chatId === null ? null : scopeThreadRef(environmentId, chatId);
   // In the chat itself the bar over the message box offers it.
-  const chatStep = useChatStep(question === null && place === "page" ? chat : null);
+  const isNotLiveYet =
+    question === null &&
+    place === "page" &&
+    now.liveStep === undefined &&
+    (now.parked === true || now.commandsWait === true);
   const simulator = useSimulatorPanel(
     environmentId,
     question === null ? null : scopeThreadRef(environmentId, question.threadId),
@@ -141,17 +140,20 @@ export function TestPanel({
                 writeIntoChat(chat, text);
                 openChat?.(chat);
               },
+        // In the chat itself the bar over the message box has it.
+        askAgain:
+          chat !== null && place === "page" ? (
+            <AskAgain key={now.liveStep?.since} chat={chat} onTold={() => recordVisit(chat)} />
+          ) : null,
         goOn:
-          chat === null ||
-          chatStep?.step.kind !== "none" ||
-          chatStep.step.parked !== true ? null : (
-            <StepActions
-              key={`${chat.threadId} ${chatStep.since}`}
-              threadRef={chat}
-              chat={chatStep}
-              place="chat"
+          chat !== null && isNotLiveYet ? (
+            <NotLiveYet
+              key={chat.threadId}
+              ticket={ticket}
+              chat={chat}
+              onTold={() => recordVisit(chat)}
             />
-          ),
+          ) : null,
       }}
     />
   );

@@ -1,3 +1,8 @@
+import {
+  AuthAccessWriteScope,
+  type AuthSessionState,
+  sessionGrantsScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   HARNESS_TOOLS_WS_METHODS,
@@ -8,6 +13,7 @@ import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -18,6 +24,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "../state/runtime.ts";
+import { sessionDeniesScope } from "../state/session.ts";
 import { leftOutEnvironmentIds, type WorkspaceEnvironment } from "../state/workspace.ts";
 import { ticketCodeOf } from "./ticketCode.ts";
 
@@ -26,7 +33,63 @@ export interface Computer {
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly connected: boolean;
+  /**
+   * The owner's own: this device holds owner rights there. Only such a computer is told ticket
+   * codes, has a ticket's home or helps to read one. Null while that is not known.
+   */
+  readonly isOwn: boolean | null;
 }
+
+/** What `Computer.isOwn` says, from this device's session on that computer. */
+export const isOwnComputer = (
+  session: AsyncResult.AsyncResult<AuthSessionState, unknown>,
+): boolean | null =>
+  sessionDeniesScope(session, AuthAccessWriteScope)
+    ? false
+    : AsyncResult.isSuccess(session) && sessionGrantsScope(session.value, AuthAccessWriteScope)
+      ? true
+      : null;
+
+/** After this many failed reads in a row the others wait no longer. The first one is asked again. */
+const UNREAD_AFTER = 2;
+
+/**
+ * Whether a connected computer can't say what this device may do there. It counts as not the
+ * owner's own then, until it answers: one that never does would hold up all others.
+ */
+export function createUnreadRightsAtom(from: {
+  readonly connectedAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly sessionStateAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
+}): (environmentId: EnvironmentId) => Atom.Atom<boolean> {
+  interface Failed {
+    readonly times: number;
+    readonly last: Cause.Cause<unknown> | null;
+  }
+  const never: Failed = { times: 0, last: null };
+  const failedAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): Failed => {
+      const session = get(from.sessionStateAtom(environmentId));
+      const isConnected = get(from.connectedAtom(environmentId));
+      const before = Option.getOrElse(get.self<Failed>(), () => never);
+      const last = AsyncResult.isFailure(session) && !session.waiting ? session.cause : null;
+      if (AsyncResult.isSuccess(session)) return never;
+      if (!isConnected) return { times: 0, last };
+      if (last === null || last === before.last || Cause.hasInterruptsOnly(last)) return before;
+      return { times: before.times + 1, last };
+    }).pipe(Atom.withLabel(`harness:failed-rights:${environmentId}`)),
+  );
+  return Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(failedAtom(environmentId)).times >= UNREAD_AFTER).pipe(
+      Atom.withLabel(`harness:unread-rights:${environmentId}`),
+    ),
+  );
+}
+
+/** Never told whose it is, one that is off may still be the owner's. Nothing can reach it either. */
+const mayBeOwn = ({ connected, isOwn }: Computer) =>
+  isOwn === true || (isOwn === null && !connected);
 
 /**
  * The computers whose silence says nothing about the owner's chats: not connected, or often off.
@@ -217,7 +280,7 @@ export function startPlan(state: {
   return { on, mayHaveIt, may: !canStart ? null : mayHaveIt.length > 0 ? "anyway" : "start" };
 }
 
-/** Finds and starts a ticket's chat over all of a client's computers. */
+/** Finds and starts a ticket's chat over all of the owner's computers. */
 export function createComputerAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   from: {
@@ -256,9 +319,10 @@ export function createComputerAtoms<R, ER>(
   /** Null while a connected computer has not answered yet and nobody else has the ticket. */
   const ticketHomeAtom = Atom.family((code: string) =>
     Atom.make((get): TicketHome | null => {
-      const computers = get(from.computersAtom);
+      const all = get(from.computersAtom);
+      const computers = all.filter(mayBeOwn);
       const answered = new Map<EnvironmentId, ReadonlyArray<HarnessTicketCoordinator>>();
-      let asking = false;
+      let asking = all.some(({ connected, isOwn }) => connected && isOwn === null);
       for (const { environmentId, connected } of computers) {
         if (!connected) continue;
         const answer = get(openTickets({ environmentId, input: {} }));
@@ -277,7 +341,7 @@ export function createComputerAtoms<R, ER>(
   const askedChoices = Atom.family((code: string) =>
     runtime
       .atom((get) =>
-        startChoices(get(from.computersAtom), (environmentId) =>
+        startChoices(get(from.computersAtom).filter(mayBeOwn), (environmentId) =>
           sessionPreview.run(get.registry, { environmentId, input: { code } }),
         ),
       )

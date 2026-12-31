@@ -12,6 +12,17 @@ const OF_ANOTHER = "The security review looked at another commit than the tested
 const ANOTHER_BASE =
   "The security review compared it with something else than what it goes into now.";
 
+/** The same in a few words, for the buttons it takes away. */
+export const holdInShort = (
+  hold: string,
+  { security }: Pick<HarnessTestRecord, "security">,
+): string => {
+  if (hold === OF_ANOTHER) return "Security review of another commit";
+  if (hold !== OPEN) return "Security review not finished";
+  const count = Math.max(security?.open.length ?? 0, 1);
+  return `${count} serious finding${count === 1 ? "" : "s"} open`;
+};
+
 const unexpected = Effect.mapError(
   (error: { readonly message: string }) =>
     new HarnessTestsError({ reason: "unexpected", detail: error.message }),

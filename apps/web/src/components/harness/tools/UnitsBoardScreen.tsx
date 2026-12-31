@@ -1,11 +1,7 @@
-import { unitNote } from "@t3tools/client-runtime/harness/ticket-detail";
+import { unitNote, unitState } from "@t3tools/client-runtime/harness/ticket-detail";
 import { askingUnits } from "@t3tools/client-runtime/harness/status-list";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
-import type {
-  HarnessBoardUnit,
-  HarnessTicketBoard,
-  HarnessUnitColumn,
-} from "@t3tools/contracts/harnessTools";
+import type { HarnessBoardUnit, HarnessTicketBoard } from "@t3tools/contracts/harnessTools";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -19,10 +15,12 @@ import { useOwnersStepText } from "../steps/TicketStep";
 import { Dot, ErrorLine, HarnessPage, Muted } from "./HarnessPage";
 import { useHarnessRead } from "./harnessSource";
 
-const COLUMNS: ReadonlyArray<HarnessUnitColumn> = ["working", "parked", "done", "merged"];
+type Column = ReturnType<typeof unitState>;
+const COLUMNS: ReadonlyArray<Column> = ["working", "parked", "stopped", "done", "merged"];
 const COLUMN_DOT = {
   working: "primary",
   parked: "warning",
+  stopped: "muted",
   done: "success",
   merged: "muted",
 } as const;
@@ -90,14 +88,12 @@ export function UnitsBoardScreen() {
               </span>
             </div>
             <div className="flex gap-2.5">
-              {COLUMNS.map((column) => (
-                <BoardColumn
-                  key={column}
-                  column={column}
-                  units={board.units.filter((unit) => unit.column === column)}
-                  asking={asking}
-                />
-              ))}
+              {COLUMNS.map((column) => {
+                const units = board.units.filter((unit) => unitState(unit) === column);
+                // The others are the way a unit goes; most never stop.
+                if (column === "stopped" && units.length === 0) return null;
+                return <BoardColumn key={column} column={column} units={units} asking={asking} />;
+              })}
             </div>
           </section>
         );
@@ -107,7 +103,7 @@ export function UnitsBoardScreen() {
 }
 
 function BoardColumn(props: {
-  readonly column: HarnessUnitColumn;
+  readonly column: Column;
   readonly units: ReadonlyArray<HarnessBoardUnit>;
   /** What a unit's own chat asks the owner, by unit id. */
   readonly asking: ReadonlyMap<string, HarnessNextStep>;
@@ -118,6 +114,7 @@ function BoardColumn(props: {
   const name = {
     working: gt({ context: "unit state" })`Working`,
     parked: gt({ context: "unit state" })`Parked`,
+    stopped: gt({ context: "state of a session" })`Stopped`,
     done: gt({ context: "unit state" })`Done`,
     merged: gt`Merged`,
   }[column];

@@ -26,6 +26,7 @@ import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.t
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { EntersNestedRepositories } from "./nestedRepositories.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import { runVcsDriverContractSuite } from "./testing/VcsDriverContractHarness.ts";
 
@@ -2499,7 +2500,11 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
       const ref = yield* git(cwd, ["for-each-ref", "refs/t3"]);
       assert.strictEqual(ref.stdout, "");
     }
-  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+  }).pipe(
+    Effect.provideService(EntersNestedRepositories, true),
+    Effect.scoped,
+    Effect.provide(layerGitContract),
+  ),
 );
 
 it.effect("copies a checkpoint under another name without making a commit", () =>

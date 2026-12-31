@@ -20,6 +20,8 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
   default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
 
+import "~/index.css";
+
 import { act, fakeTimers, render } from "../../../test/render";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -216,6 +218,9 @@ function PanelProbe(props: ProbeProps) {
   return (
     <>
       <button type="button">Elsewhere</button>
+      <button type="button" onClick={() => state.onAdvanceActivePendingUserInput()}>
+        Send
+      </button>
       <input
         aria-label="Answer"
         value={state.activePendingProgress?.customAnswer ?? ""}
@@ -280,6 +285,115 @@ it("stays on the question when an own answer is typed right after picking an opt
   await act(() => vi.advanceTimersByTime(200));
   await expect.element(screen.getByText("Choose for question 1")).toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("s");
+});
+
+function commandsProjection(commands: ReadonlyArray<string>) {
+  const projection = questionProjection(threadRef.threadId, ["go-live"]);
+  const [asked, ...others] = projection.turnItems[0]!.questions;
+  const question = [
+    "Put it live now? Undo: revert.",
+    "Commands on the live system:",
+    ...commands.map((command) => `  ${command}`),
+  ].join("\n");
+  const options = ["Works", "Put it live", "Not yet"].map((label) => ({ label, description: "" }));
+  return {
+    ...projection,
+    turnItems: [
+      { ...projection.turnItems[0]!, questions: [{ ...asked!, question, options }, ...others] },
+    ],
+  };
+}
+
+it("lets the commands of a question run only once all of them have been on screen", async () => {
+  const commands = Array.from(
+    { length: 20 },
+    (_, line) => `ssh app 'bin/step-${line} go-live a/b 1a2b3c4d ${"x".repeat(90)}'`,
+  );
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("commands-environment")}
+      projection={commandsProjection(commands)}
+    />,
+  );
+  await expect.element(screen.getByText("Put it live now? Undo: revert.")).toBeVisible();
+  const list = screen.getByRole("list", { name: "Commands for the live server" }).element();
+  expect([...list.children].map((command) => command.textContent)).toEqual(commands);
+  expect(list.scrollHeight).toBeGreaterThan(2 * list.clientHeight);
+
+  /** The panel sends a moment after the press, and a further press starts that moment anew. */
+  const pressUntil = (name: RegExp, isDone: () => boolean) =>
+    vi.waitFor(
+      async () => {
+        if (isDone()) return;
+        await userEvent.click(screen.getByRole("button", { name }));
+        throw new Error(`${name} did not lead on`);
+      },
+      { interval: 400, timeout: 14_000 },
+    );
+  const wentOn = () => screen.getByText("Choose for question 2").query() !== null;
+  let furthest = 0;
+  for (const name of [/^Works/u, /^Put it live/u]) {
+    await pressUntil(name, () => list.scrollTop > furthest);
+    // No press leads past what has not been seen.
+    expect(list.scrollTop - furthest).toBeLessThanOrEqual(list.clientHeight);
+    furthest = list.scrollTop;
+  }
+  expect(wentOn()).toBe(false);
+  await pressUntil(/^Put it live/u, wentOn);
+});
+
+it("takes every typed answer for a yes, but not the words of a no", async () => {
+  const commands = Array.from({ length: 20 }, (_, line) => `ssh app bin/step-${line}`);
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("typed-environment")}
+      projection={commandsProjection(commands)}
+    />,
+  );
+  const list = screen.getByRole("list", { name: "Commands for the live server" }).element();
+  await userEvent.fill(screen.getByLabelText("Answer"), "go on, but slowly");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(list.scrollTop).toBeGreaterThan(0);
+  expect(screen.getByText("Choose for question 2").query()).toBeNull();
+  await userEvent.fill(screen.getByLabelText("Answer"), "Not yet");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await expect.element(screen.getByText("Choose for question 2")).toBeVisible();
+});
+
+it("asks for no second press where the commands fit, and for none before a no", async () => {
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("few-commands-environment")}
+      projection={commandsProjection(["ssh app bin/reload", "ssh app bin/warm", "artisan migrate"])}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: /^Put it live/u }));
+  await expect.element(screen.getByText("Choose for question 2")).toBeVisible();
+
+  await using long = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("no-environment")}
+      projection={commandsProjection(Array.from({ length: 20 }, (_, line) => `step ${line}`))}
+    />,
+  );
+  await userEvent.click(long.getByRole("button", { name: /^Not yet/u }));
+  await expect.element(long.getByText("Choose for question 2")).toBeVisible();
+});
+
+it("allows nothing that can't be shown whole", async () => {
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("invisible-environment")}
+      projection={commandsProjection(["ssh app\u200b bin/reload"])}
+    />,
+  );
+  await expect
+    .element(screen.getByText("They can't be shown whole, so they can't be allowed."))
+    .toBeVisible();
+  using _timers = fakeTimers();
+  await userEvent.click(screen.getByRole("button", { name: /^Put it live/u }));
+  await act(() => vi.advanceTimersByTime(5_000));
+  expect(screen.getByText("Choose for question 2").query()).toBeNull();
 });
 
 it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {

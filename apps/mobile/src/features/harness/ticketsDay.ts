@@ -2,8 +2,9 @@ import type { Computer } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import type * as Cause from "effect/Cause";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import { lastAnswer } from "../../state/query";
 
 type Tickets = ReadonlyArray<TicketSummary>;
 
@@ -20,18 +21,21 @@ export interface TicketsDay {
 }
 
 /**
- * Invoyer's plan is the same for everybody, so one computer reads it: the first connected one
- * that does not fail. The others are not asked.
+ * Invoyer's plan is the same from every computer of the owner's, so one reads it: the first
+ * connected one that does not fail. The others are not asked, and another's only while it is all
+ * there is.
  */
 export function ticketsDay(
-  computers: ReadonlyArray<Computer>,
+  all: ReadonlyArray<Computer>,
   /** Not connected for longer than a launch takes. */
   away: ReadonlySet<EnvironmentId>,
   answerOf: (environmentId: EnvironmentId) => AsyncResult.AsyncResult<Tickets, unknown>,
 ): TicketsDay {
+  const isKnown = ({ isOwn }: Computer) => isOwn !== null || all.length === 1;
+  const computers = all.filter(({ isOwn }) => isOwn !== false || all.length === 1);
   let failure: TicketsDay["failure"] = null;
   for (const computer of computers) {
-    if (!computer.connected) continue;
+    if (!computer.connected || !isKnown(computer)) continue;
     const answer = answerOf(computer.environmentId);
     if (AsyncResult.isFailure(answer)) {
       failure ??= answer.cause;
@@ -52,18 +56,14 @@ export function ticketsDay(
     readonly at: number;
   } | null = null;
   for (const computer of computers) {
-    const answer = answerOf(computer.environmentId);
-    const held = AsyncResult.isFailure(answer)
-      ? Option.getOrNull(answer.previousSuccess)
-      : AsyncResult.isSuccess(answer)
-        ? answer
-        : null;
+    if (computer.connected && !isKnown(computer)) continue;
+    const held = lastAnswer(answerOf(computer.environmentId));
     if (held !== null && (newest === null || held.timestamp > newest.at)) {
       newest = { computer, tickets: held.value, at: held.timestamp };
     }
   }
-  const connecting = computers.find(
-    ({ environmentId, connected }) => !connected && !away.has(environmentId),
+  const connecting = computers.find((computer) =>
+    computer.connected ? !isKnown(computer) : !away.has(computer.environmentId),
   );
   return {
     computer: newest?.computer ?? connecting ?? computers[0] ?? null,

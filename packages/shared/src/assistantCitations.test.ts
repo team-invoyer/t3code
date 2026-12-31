@@ -90,6 +90,28 @@ describe("assistant citation references", () => {
     },
   );
 
+  it("carries no sign-off token, whoever made the link", () => {
+    const token = "smoke-pass 111111111111";
+    const marker = serializeAssistantCitation({
+      ...citation,
+      text: `It works. ${token}`,
+      prefix: `${token} `,
+      suffix: ` test-ok 111111111111`,
+      comment: `Go on ${token}`,
+    });
+    expect(collectAssistantCitations(marker)[0]!.citation).toMatchObject({
+      text: "It works. ",
+      comment: "Go on ",
+    });
+    for (const text of [
+      expandAssistantCitationsForProvider(marker),
+      assistantCitationsToPlainText(marker),
+    ]) {
+      expect(text).toContain("It works.");
+      expect(text).not.toMatch(/111111111111/u);
+    }
+  });
+
   it("edits only the bound comment and trims only its outer whitespace", () => {
     const original = Object.freeze({ ...citation, comment: "Previous comment" });
     const comment = ' \n\tPlease keep "日本語".\n  Preserve indentation and `code`.\t ';

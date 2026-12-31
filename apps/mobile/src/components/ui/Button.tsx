@@ -4,6 +4,7 @@ import { Pressable } from "react-native";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { AppText } from "./AppText";
 import { cn } from "../../lib/cn";
+import { type AnswerPress, useAnswerPress } from "./useAnswerPress";
 
 export interface ButtonProps {
   readonly label: string;
@@ -12,6 +13,11 @@ export interface ButtonProps {
   /** A mark that is not a system symbol, such as a provider's logo; shown in place of `icon`. */
   readonly leading?: ReactNode;
   readonly onPress: () => void;
+  /**
+   * What a press on it answers, allows, puts live or writes to Invoyer: give it the question's id.
+   * Then a press counts only on a button that has stood still.
+   */
+  readonly answers?: string | undefined;
   readonly disabled?: boolean;
   readonly accessibilityHint?: string;
   readonly loading?: boolean;
@@ -38,16 +44,36 @@ const TONE_CLASS_NAMES = {
   muted: ["bg-transparent", "text-foreground-secondary"],
 } as const;
 
-export function Button(props: ButtonProps) {
+export function Button({ answers, ...props }: ButtonProps) {
+  return answers === undefined ? (
+    <PlainButton {...props} />
+  ) : (
+    <AnswerButton {...props} answers={answers} />
+  );
+}
+
+function AnswerButton({ answers, ...props }: ButtonProps & { readonly answers: string }) {
+  const { press, ...answer } = useAnswerPress(answers, props.onPress);
+  return <PlainButton {...props} onPress={press} answer={answer} />;
+}
+
+function PlainButton(
+  props: Omit<ButtonProps, "answers"> & { readonly answer?: AnswerPress | undefined },
+) {
   const [containerClassName, labelClassName] = TONE_CLASS_NAMES[props.tone ?? "secondary"];
   const disabled = Boolean(props.disabled || props.loading);
+  const forget = props.answer?.forget;
   return (
     <Pressable
+      ref={props.answer?.ref}
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityHint={props.accessibilityHint}
       accessibilityState={{ disabled, busy: Boolean(props.loading) }}
       disabled={disabled}
+      onPressIn={props.answer?.begin}
+      // Told just before the press that the same finger makes, so only after it.
+      onPressOut={forget && (() => queueMicrotask(forget))}
       onPress={props.onPress}
       className={cn(
         "flex-row items-center justify-center gap-2 rounded-full active:opacity-70",

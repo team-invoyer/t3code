@@ -65,7 +65,7 @@ export function ProposedPlanCard(props: {
         <Text accessibilityRole="header" className="flex-1 font-t3-bold text-base text-foreground">
           {ownerText(proposedPlanTitle(props.markdown) ?? gt`Proposed plan`)}
         </Text>
-        <CopyTextButton accessibilityLabel={gt`Copy plan`} text={contents} />
+        <CopyTextButton accessibilityLabel={gt`Copy plan`} text={contents} byAgent />
       </View>
       {props.renderMarkdown(stripDisplayedPlanMarkdown(props.markdown))}
       <View className="flex-row">

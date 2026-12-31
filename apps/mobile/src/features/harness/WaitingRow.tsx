@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import {
   Platform,
@@ -12,9 +13,13 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { RelativeTime } from "../../components/RelativeTime";
 import { cn } from "../../lib/cn";
+import { useLargeText } from "./CardText";
+import { ticketName, TicketName, useTicketTitle } from "./TicketName";
 
 /** One thing on Waiting: whose it is, what it is, and what a tap on it does. */
 export function WaitingRow(props: {
+  readonly environmentId: EnvironmentId;
+  /** Its code, or the name of a chat without one. */
   readonly ticket: string | null;
   readonly title: string;
   readonly detail: string | null;
@@ -38,28 +43,45 @@ export function WaitingRow(props: {
 }) {
   const ripple = useResolveClassNames("bg-subtle-strong");
   const { ticket, title, detail, since, computer, verb, onPress } = props;
+  // Beside the text a long word would break in the middle.
+  const large = useLargeText();
+  const verbBelow = large && verb !== null;
+  const ticketTitle = useTicketTitle(props.environmentId, ticket);
   return (
     <View className="bg-grouped-card" onTouchStart={props.onTouchStart}>
       <RowPressable
         {...props.accessibility}
         accessibilityRole={onPress === null ? undefined : "button"}
-        accessibilityLabel={[ticket, title, detail, computer, verb].filter(Boolean).join(", ")}
+        accessibilityLabel={[
+          ticket === null ? null : ticketName(ticket, ticketTitle),
+          title,
+          detail,
+          computer,
+          verb,
+        ]
+          .filter(Boolean)
+          .join(", ")}
         disabled={onPress === null}
         onPress={onPress ?? undefined}
         android_ripple={{ color: ripple.backgroundColor }}
         unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
         className="bg-grouped-card"
       >
-        <View className="flex-row items-center gap-3 px-4 py-3">
-          <View className="min-w-0 flex-1 gap-0.5">
+        <View className={cn("px-4 py-3", verbBelow ? "gap-1" : "flex-row items-center gap-3")}>
+          <View className={cn("min-w-0 gap-0.5", !verbBelow && "flex-1")}>
             {ticket === null && computer === null && since === null ? null : (
-              <View className="flex-row flex-wrap items-center gap-x-2">
+              <View className={large ? undefined : "flex-row items-center gap-x-2"}>
                 {ticket === null ? null : (
-                  <AppText numberOfLines={1} className="shrink font-mono text-xs text-primary-text">
-                    {ticket}
-                  </AppText>
+                  <TicketName
+                    code={ticket}
+                    title={ticketTitle}
+                    className={large ? undefined : "flex-1"}
+                  />
                 )}
-                <AppText numberOfLines={1} className="shrink text-xs text-foreground-muted">
+                <AppText
+                  numberOfLines={1}
+                  className={cn("text-xs text-foreground-muted", ticket !== null && "shrink-0")}
+                >
                   {computer}
                   {computer !== null && since !== null ? " · " : null}
                   {since === null ? null : <RelativeTime timestamp={since} />}
@@ -86,7 +108,8 @@ export function WaitingRow(props: {
           {verb !== null ? (
             <AppText
               className={cn(
-                "max-w-[35%] text-right text-sm",
+                "text-sm",
+                !verbBelow && "max-w-[35%] text-right",
                 onPress === null ? "text-foreground-muted" : "font-t3-medium text-primary-text",
               )}
             >

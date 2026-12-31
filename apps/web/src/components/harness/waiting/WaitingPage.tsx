@@ -61,8 +61,8 @@ export function WaitingPage() {
               settings.map((card) => ({ ...card, environmentId })),
             )}
             now={now}
-            onCardAction={(card, action, environmentId) =>
-              on(writes.actOnCard)(environmentId, card, action)
+            onCardAction={(card, action, environmentId, seenBrief) =>
+              on(writes.actOnCard)(environmentId, card, action, seenBrief)
             }
             onApproveSettings={(card, environmentId) =>
               on(writes.approveSettings)(environmentId, card)

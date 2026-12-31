@@ -24,6 +24,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isBandInHeading,
   liveCheckPictures,
+  isAboutLiveList,
   refusedAnswer,
   simulatorFailure,
   startedAgo,
@@ -122,6 +123,17 @@ const NEWER: HarnessTest = { ...test("ready"), record: null };
 const row = (at: HarnessTest) => testRow(at, mSource);
 const card = (at: HarnessTest) => testCard(at, mSource)!;
 
+const STOPPED = "Stopped: a command you didn't allow";
+const step = (
+  state: HarnessTestLiveStep["state"],
+  over: Partial<HarnessTestLiveStep> = {},
+): HarnessTestLiveStep => ({
+  computer: "Mac B",
+  state,
+  since: "2026-12-29T14:05:00Z",
+  ...over,
+});
+
 describe("a row of the list", () => {
   const read = (at: HarnessTest) => {
     const { group, state, verb } = row(at);
@@ -161,10 +173,50 @@ describe("a row of the list", () => {
     ]);
   });
 
+  it("says that the commands wait as long as some have not run, not that it is live", () => {
+    const left = { commands: true as const };
+    const waiting = [test("accepted"), test("liveOwed")].map((of) => {
+      const at = { ...of, liveStep: step("waiting", left) };
+      return [row(at).state.text, card(at).headline];
+    });
+    expect(waiting.flat()).toEqual(waiting.flat().map(() => "Merged, the commands wait"));
+    expect(row({ ...test("liveOwed"), liveStep: step("stopped", left) }).state.text).toBe(STOPPED);
+  });
+
+  it("puts a live step that stopped at a command first, with the command as it is", () => {
+    const stoppedAt = { command: "ssh app 'rm -r old'", ran: ["ssh app 'bin/reload'"] };
+    const halted = {
+      ...test("liveOwed"),
+      liveStep: step("stopped", { stoppedAt, canStopCommands: true }),
+    };
+    const bands = testBands(
+      [test("liveBad"), test("ready", asks()), halted].map((one) => ({
+        environmentId: EnvironmentId.make("env"),
+        test: one,
+      })),
+      0,
+      mSource,
+    );
+    expect(bands.map(({ title, tone }) => [title, tone])).toEqual([
+      [STOPPED, "bad"],
+      ["Live, a check failed", "bad"],
+      ["Waits on you", "warning"],
+    ]);
+    expect(testsHeading(bands, true, mSource)).toBe("1 ticket stopped on the way live");
+    expect(card(halted).headline).toBe(STOPPED);
+    expect(card(halted).liveStep).toMatchObject({
+      detail: "On Mac B",
+      stoppedAt,
+      canTakeBack: true,
+    });
+    // Asked again, the question is what counts.
+    expect(row({ ...halted, question: COMMANDS }).group).toBe("waits");
+  });
+
   it("is done only when it is live and checked, or stopped", () => {
-    const step = (state: HarnessTestLiveStep["state"], of: HarnessTestState) => ({
+    const at = (state: HarnessTestLiveStep["state"], of: HarnessTestState) => ({
       ...test(of),
-      liveStep: { computer: "Mac B", state, since: "2026-12-29T14:05:00Z" },
+      liveStep: step(state),
     });
     const merged = { ...test("accepted"), merged: true as const };
     const shown = (at: HarnessTest) => {
@@ -175,12 +227,12 @@ describe("a row of the list", () => {
       [
         test("live"),
         test("stopped"),
-        step("waiting", "accepted"),
-        step("running", "accepted"),
-        step("waiting", "liveOwed"),
+        at("waiting", "accepted"),
+        at("running", "accepted"),
+        at("waiting", "liveOwed"),
         merged,
-        step("stopped", "accepted"),
-        step("unknown", "accepted"),
+        at("stopped", "accepted"),
+        at("unknown", "accepted"),
         test("liveOwed"),
         test("accepted"),
         test("liveBad"),
@@ -192,10 +244,10 @@ describe("a row of the list", () => {
       ["tested", "Live step on Mac B", "Pictures", "test"],
       ["tested", "Live, partly checked", "Pictures", "test"],
       ["tested", "Merged, no live check yet", "Pictures", "test"],
-      ["waits", "Stopped on Mac B", "Open chat", "chat"],
+      ["halted", STOPPED, "Look", "test"],
       ["waits", "Not known if it is live", "Open chat", "chat"],
       ["waits", "Live, partly checked", "Open chat", "chat"],
-      ["parked", "OK, not live yet", "Pictures", "test"],
+      ["parked", "Not live yet", "Pictures", "test"],
       ["broken", "Live, a check failed", "Open chat", "chat"],
     ]);
   });
@@ -229,11 +281,11 @@ describe("a row of the list", () => {
     const live = { state: "bad" as const, from: "Mac B", note, owed: [], at: null };
     const bad = test("liveBad", null, { live, decided: [], notTested: [] });
     expect(row(bad)).toMatchObject({
-      reason: { text: note, tone: "bad" },
+      reason: { text: `Mac B: ${note}`, tone: "bad" },
       state: { tone: "bad" },
     });
     expect(card(bad)).toMatchObject({
-      reason: { text: note, tone: "bad" },
+      reason: { text: `Mac B: ${note}`, tone: "bad" },
       headline: "Live, a check failed",
       remarks: [],
     });
@@ -251,16 +303,16 @@ describe("a row of the list", () => {
   it("has a parked one by itself, with its one button; a risky one waits for the second OK", () => {
     expect(read(test("accepted", PARKED))).toEqual([
       "parked",
-      "OK, not live yet",
+      "Not live yet",
       "plain",
-      "Put it live",
+      "Look",
       "second",
     ]);
     expect(read(test("accepted", PARKED, { risky: true }))).toEqual([
       "waits",
-      "OK, not live yet",
+      "Not live yet",
       "plain",
-      "Put it live",
+      "Look",
       "main",
     ]);
   });
@@ -268,9 +320,9 @@ describe("a row of the list", () => {
   it("one with commands waits for the second OK, before anything is merged", () => {
     expect(read(test("accepted", COMMANDS))).toEqual([
       "waits",
-      "OK, not live yet",
+      "Not live yet",
       "plain",
-      "Put it live",
+      "Look",
       "main",
     ]);
     expect(card(test("accepted", COMMANDS))).toMatchObject({
@@ -288,7 +340,7 @@ describe("a row of the list", () => {
       "waits",
       "Merged, the commands wait",
       "warning",
-      "Put it live",
+      "Look",
       "main",
     ]);
     // A risky one that somebody merged on its host: no commands wait there.
@@ -296,7 +348,7 @@ describe("a row of the list", () => {
       "waits",
       "Merged, no live check yet",
       "plain",
-      "Put it live",
+      "Look",
       "main",
     ]);
     expect(read({ ...test("accepted"), ...merged })).toEqual([
@@ -308,15 +360,9 @@ describe("a row of the list", () => {
     ]);
   });
 
-  it("one whose commands the owner took back after the merge waits for their word in its chat", () => {
+  it("one whose commands the owner took back after the merge waits for their word on its page", () => {
     const taken = { ...test("accepted"), merged: true as const, commandsWait: true as const };
-    expect(read(taken)).toEqual([
-      "waits",
-      "Merged, the commands wait",
-      "warning",
-      "Open chat",
-      "main",
-    ]);
+    expect(read(taken)).toEqual(["waits", "Merged, the commands wait", "warning", "Look", "main"]);
     expect(card(taken)).toMatchObject({ headline: "Merged, the commands wait", check: null });
   });
 
@@ -420,8 +466,8 @@ describe("the page of a test", () => {
       },
       refused: null,
     });
-    // Each of them still counts.
-    expect(kept.answers.map(({ label }) => label)).toEqual(LIVE);
+    // Each other one still counts.
+    expect(kept.answers.map(({ label }) => label)).toEqual(LIVE.slice(1));
     const refused = "A check of pull request 412 failed.";
     expect(card(test("ready", { ...asks(), refused }))).toMatchObject({
       headline: "Tested, ready for your check",
@@ -463,7 +509,7 @@ describe("the page of a test", () => {
       "I am testing it",
     );
     expect(card(test("ready")).headline).toBe("Tested");
-    expect(card(test("accepted", PARKED)).headline).toBe("OK, not live yet");
+    expect(card(test("accepted", PARKED)).headline).toBe("Not live yet");
     // Half of what would go live is done by then.
     expect(card({ ...test("accepted", COMMANDS), merged: true })).toMatchObject({
       headline: "Merged, the commands wait",
@@ -486,7 +532,7 @@ describe("the page of a test", () => {
       ],
       open: {
         kind: "page",
-        label: "Open test page",
+        label: "Open test page · mac-a.example.ts.net",
         url: "https://mac-a.example.ts.net/",
         account: null,
       },
@@ -576,6 +622,30 @@ describe("the page of a test", () => {
       { title: "Checked live from Mac B", texts: ["The public pages are right."] },
       { title: "Still to check live", texts: ["The order page waits for the Mac A."] },
       { title: "Review remarks I did not follow", texts: ["A lock."] },
+    ]);
+  });
+
+  it("says at the buttons why the server offers no answer that puts it live", () => {
+    const open = { ...RECORD.security!, state: "open" as const };
+    const shown = (question: HarnessTestQuestion, security = RECORD.security) => {
+      const { answers, securityHold } = card(test("ready", question, { security }));
+      return [securityHold, answers.map(({ main, text }) => [text, main])];
+    };
+    const noLive = "Security review not finished";
+    const kept = asks(LIVE.slice(1));
+    const buttons = [
+      ["Works, not live yet", true],
+      ["Not right", false],
+    ];
+    expect(shown({ ...kept, noLive })).toEqual([{ text: noLive, tone: "warning" }, buttons]);
+    expect(shown({ ...kept, noLive: "1 serious finding open" }, open)).toEqual([
+      { text: "1 serious finding open", tone: "bad" },
+      buttons,
+    ]);
+    // Put aside by the owner as no hole, the record still says "open": the server decides.
+    expect(shown(asks(), open)).toEqual([
+      null,
+      [["Works, put it live", true], ...buttons.map(([text]) => [text, false])],
     ]);
   });
 
@@ -677,18 +747,20 @@ describe("the live step on another computer", () => {
         title: "Waits for your Mac A",
         detail: "Goes on once it is on.",
         tone: "warning",
+        canTakeBack: false,
       },
     ]);
     expect(seen(at("running"))).toEqual([
       { text: "Live step on Mac A", tone: "now" },
-      { title: "Mac A puts it live and checks it", detail: null, tone: "now" },
+      { title: "Mac A puts it live and checks it", detail: null, tone: "now", canTakeBack: false },
     ]);
     expect(seen(at("stopped"))).toEqual([
-      { text: "Stopped on Mac A", tone: "warning" },
+      { text: STOPPED, tone: "bad" },
       {
-        title: "Stopped on Mac A",
-        detail: "It came to a command you did not allow. The chat asks you.",
-        tone: "warning",
+        title: STOPPED,
+        detail: "On Mac A",
+        tone: "bad",
+        canTakeBack: false,
       },
     ]);
     expect(seen(at("unknown"))).toEqual([
@@ -697,18 +769,30 @@ describe("the live step on another computer", () => {
         title: "Not known whether it ran on Mac A",
         detail: "It went silent. The chat asks you.",
         tone: "bad",
+        canTakeBack: false,
       },
     ]);
   });
 
+  it("says what the owner answered, until something is asked again", () => {
+    const answered = { label: "Works, live when Mac B is on", at: "2026-12-29T14:05:00Z" };
+    const said = card({ ...test("ready"), answered });
+    expect(said.headline).toBe("You said: Works, live when Mac B is on");
+    expect(said.about[0]).toEqual({ saidAt: answered.at });
+    expect(card({ ...test("ready", asks()), answered }).headline).toBe(
+      "Tested, ready for your check",
+    );
+    expect(card(test("ready")).headline).toBe("Tested");
+    const parked = { ...test("ready"), answered, parked: true as const };
+    expect(card(parked)).toMatchObject({ headline: "Not live yet", group: "parked" });
+  });
+
   it("can be taken back only while the server says so", () => {
-    expect(card(at("waiting", "accepted", { canTakeBack: true })).liveStep?.takeBack).toBe(
-      "Nothing is merged then.",
-    );
-    expect(card(at("waiting", "liveOwed", { canStopCommands: true })).liveStep?.takeBack).toBe(
-      "The merge stays, its commands do not run.",
-    );
-    expect(card(at("waiting")).liveStep).not.toHaveProperty("takeBack");
+    const canTakeBack = (row: HarnessTest) => card(row).liveStep?.canTakeBack;
+    expect(canTakeBack(at("waiting", "accepted", { canTakeBack: true }))).toBe(true);
+    expect(canTakeBack(at("waiting", "liveOwed", { canStopCommands: true }))).toBe(true);
+    expect(canTakeBack(at("waiting"))).toBe(false);
+    expect(canTakeBack(at("running"))).toBe(false);
   });
 
   it("says whether that computer is there", () => {
@@ -845,7 +929,16 @@ describe("the owner's answers", () => {
       "Only your Mac A can reach the live server.",
     );
     const both = ["Put it live", "Not yet"];
-    expect(away(both, second, { waits: true })?.detail).toBe("It goes live once it is on.");
+    expect(away(both, second, { waits: true })).toBeNull();
+    const waiting = {
+      ...PARKED,
+      away: { computer: "Mac A", onlyThere: false, waits: true as const },
+    };
+    // Under the buttons, in place of what the merge does.
+    expect(card(test("accepted", { ...waiting, runsOn: "Mac A" }))).toMatchObject({
+      goesLive: "Goes live when Mac A is on",
+      runsOn: null,
+    });
     expect(away(both, second)?.detail).toBe("Mac B puts it live, Mac A checks the rest later.");
     // A project without a pull request: the chat puts it live itself.
     expect(away(LIVE, { computer: null })?.detail).toBe("It checks the rest later.");
@@ -903,12 +996,11 @@ describe("the owner's answers", () => {
       ),
     );
     expect(second.risky).toBeNull();
-    expect(second.asks).toBe("Undo: revert.");
     expect(second.headline).toBe("Put it live now?");
     expect(second).toMatchObject({ asksBesides: "Undo: revert.", commands: [] });
     // Without a question nothing goes live.
     expect(card(test("live")).goesLive).toBeNull();
-    expect(card(test("ready", asks())).asks).toBeNull();
+    expect(card(test("ready", asks())).asksBesides).toBeNull();
   });
 });
 
@@ -919,7 +1011,6 @@ it("the commands of the second question are told by themselves, as they run", ()
   const token = "go-live origin/main aaaaaaaaaaaa";
   const listed = ["ssh app 'bin/smoke  --all'", "artisan migrate"];
   expect(second(`The smoke test is done.\n${commands}\nUndo: revert.\n${token}`)).toMatchObject({
-    asks: `The test is done.\nUndo: revert.\n${commands}`,
     asksBesides: "The test is done.\nUndo: revert.",
     commands: listed,
   });
@@ -930,7 +1021,6 @@ it("the commands of the second question are told by themselves, as they run", ()
   const full = `ABC-160: put it live now? ${goesLive}\n${risk}\n${link}\n${commands}`;
   expect(second(full)).toMatchObject({
     goesLive,
-    asks: `${risk}\n${commands}`,
     asksBesides: risk,
     commands: listed,
   });
@@ -947,6 +1037,31 @@ it("the commands of the second question are told by themselves, as they run", ()
   // Nothing but its code is left: that says nothing to the owner.
   expect(second(`${commands}\n${token}`)).toMatchObject({ asksBesides: null, commands: listed });
   expect(card(test("ready", asks()))).toMatchObject({ asksBesides: null, commands: [] });
+});
+
+it("every answer that lets commands run says so, and only the one that puts it live is the main one", () => {
+  const answers = (options: ReadonlyArray<string>, text: string) =>
+    card(test("accepted", asks(options, "go-live", text))).answers.map(
+      ({ label, main, runsCommands }) => [label, main, runsCommands],
+    );
+  const commands = "Put it live now?\nCommands on the live system:\n  ssh app bin/reload";
+  expect(answers(["Works", "Put it live", "Not yet"], commands)).toEqual([
+    ["Works", false, true],
+    ["Put it live", true, true],
+    ["Not yet", false, false],
+  ]);
+  expect(answers(["Put it live", "Not yet"], "Put it live now?")).toEqual([
+    ["Put it live", true, false],
+    ["Not yet", false, false],
+  ]);
+});
+
+it.each([
+  ["https://user:key@example.test/login", "example.test"],
+  ["http://127.0.0.1:8123/", "127.0.0.1:8123"],
+])("the test page %s is opened by the name of its host", (url, host) => {
+  const { check } = card(test("ready", asks(), { address: { url, account: null } }));
+  expect(check!.open).toMatchObject({ label: `Open test page · ${host}`, url });
 });
 
 it("an agent's words reach the owner without the old one, and without codes", () => {
@@ -1069,6 +1184,14 @@ it("tells when the test started", () => {
   expect(ago("minutes", 6)).toBe("started 6 min ago");
   expect(ago("hours", 2)).toBe("started 2 h ago");
   expect(ago("days", 3)).toBe("started 3 d ago");
+});
+
+it("knows a refusal that one press takes away from any other", () => {
+  const refusal =
+    "Mac A may not put this computer's work live yet. Allow it in Settings, Computers.";
+  expect(isAboutLiveList(refusal)).toBe(true);
+  expect(isAboutLiveList("Mac A is at its live step now.")).toBe(false);
+  expect(isAboutLiveList(null)).toBe(false);
 });
 
 it("a refused answer says why, a lost one that it can be given again", () => {

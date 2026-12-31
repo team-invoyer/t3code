@@ -4,6 +4,7 @@ import {
   HarnessUnitRpcs,
   type HarnessParkedAnswer,
 } from "@t3tools/contracts/harnessUnits";
+import { ownerText } from "@t3tools/shared/ownerText";
 import * as Effect from "effect/Effect";
 
 import { UnitBoard } from "./UnitBoard.ts";
@@ -20,10 +21,13 @@ export type DeliverOwnerMessage = (input: {
 const MAX_ANSWER = 4000;
 
 function parkedAnswersMessage(ticket: string, answers: ReadonlyArray<HarnessParkedAnswer>): string {
-  const lines = answers.map((entry, index) =>
-    entry.answer === null
-      ? `${index + 1}. ${entry.question}\n   Skipped: decide inside the plan or ask again in Part 3.`
-      : `${index + 1}. ${entry.question}\n   Answer: ${entry.answer.trim()}`,
+  const lines = answers.map(
+    ({ question, answer }, index) =>
+      `${index + 1}. ${ownerText(question)}\n   ${
+        answer === null
+          ? "Skipped: decide inside the plan or ask again in Part 3."
+          : `Answer: ${answer.trim()}`
+      }`,
   );
   return `${ticket}: answers to the parked questions\n\n${lines.join("\n\n")}`;
 }
@@ -73,6 +77,17 @@ export const harnessUnitRpcHandlers = (deliver: DeliverOwnerMessage) =>
                 `${code} has no coordinator yet.`,
               );
             }
+            // One from the handoff is on no board, so nothing here can say that it is answered.
+            const isOpen = ({ unit, question }: HarnessParkedAnswer) =>
+              unit === null ||
+              found.units.some(({ id, parked }) => id === unit && parked.includes(question));
+            if (!answers.some(isOpen)) {
+              return yield* failure(
+                "answerParked",
+                "invalid",
+                "These questions are not open any more. Look again.",
+              );
+            }
             yield* deliver({
               threadId: found.coordinatorThreadId,
               text: parkedAnswersMessage(code, answers),
@@ -81,7 +96,7 @@ export const harnessUnitRpcHandlers = (deliver: DeliverOwnerMessage) =>
             );
             // Only once the coordinator has them: a failed send keeps the questions open.
             yield* board
-              .answerParked(code)
+              .answerParked(code, answers)
               .pipe(
                 Effect.mapError((error) => failure("answerParked", "unexpected", error.message)),
               );

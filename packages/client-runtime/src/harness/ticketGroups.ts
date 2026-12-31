@@ -6,7 +6,6 @@ import {
   type HarnessNextStep,
   isLiveStepChat,
   isSubSession as isDelegated,
-  waitsOnOwner,
 } from "@t3tools/contracts/harnessSessions";
 import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
@@ -17,7 +16,7 @@ import { threadKey } from "../state/entities.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { resolveThreadListStatus, type ThreadListStatus } from "../state/threadStatus.ts";
 import type { ChatSteps } from "./nextSteps.ts";
-import { isLiveBroken } from "./stepCopy.ts";
+import { liveRank, waitsForOwner } from "./stepCopy.ts";
 import { sessionCodeOf, titleWithoutCode } from "./ticketCode.ts";
 
 type Shell = EnvironmentThreadShell;
@@ -91,7 +90,7 @@ export function sidebarSessions(
   const chatOf = (shell: Shell) => steps.get(keyOf(shell)) ?? null;
   const waits = (shell: Shell) => {
     const chat = chatOf(shell);
-    return chat !== null && waitsOnOwner(chat);
+    return chat !== null && waitsForOwner(chat);
   };
 
   const groups = new Map<string, { readonly code: string | null; readonly rows: Array<Shell> }>();
@@ -134,16 +133,18 @@ export function sidebarSessions(
       const since = listed
         .flatMap((shell) => (waits(shell) ? [chatOf(shell)!.since] : []))
         .sort()[0];
-      const isBroken = listed.some((shell) => {
-        const chat = chatOf(shell);
-        return chat !== null && isLiveBroken(chat.step);
-      });
+      const rank = Math.min(
+        ...listed.map((shell) => {
+          const chat = chatOf(shell);
+          return chat === null ? 2 : liveRank(chat.step);
+        }),
+      );
       const group = { ...row(head), ticketCode, children: children.map(row) };
-      return [{ head, since, isBroken, group }];
+      return [{ head, since, rank, group }];
     })
     .sort(
       (a, b) =>
-        Number(b.isBroken) - Number(a.isBroken) ||
+        a.rank - b.rank ||
         (a.since === undefined || b.since === undefined
           ? Number(a.since === undefined) - Number(b.since === undefined) ||
             byCreation(b.head, a.head)

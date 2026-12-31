@@ -1,5 +1,6 @@
 import type { Element, Root } from "hast";
 import { toHtml } from "hast-util-to-html";
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { describe, expect, it } from "vite-plus/test";
 import {
   escapeAsterisksOutsideMath,
@@ -735,5 +736,36 @@ describe("wordsHast", () => {
     // A copied position is told from Words' own by the whole file.
     const copied = `${markdown}\n\n<p data-sourcepos="0-5">x</p>`;
     expect(blocksHtml(copied)).toEqual([toHtml(wordsHast(copied, options)).trim()]);
+  });
+});
+
+describe("a sign-off token in an agent's message", () => {
+  const TOKEN = "test-ok 1a2b3c4d";
+  const inUserRow: Partial<WordsHastOptions> = {
+    breaks: true,
+    escapeHtml: true,
+    questions: false,
+    extensions: { userMessage: true, leadingWhitespace: true, byOthers: false },
+  };
+
+  it.each([
+    [`    ${TOKEN}`, true],
+    [`It works.\n\n    ${TOKEN}`, true],
+    [`- It works.\n\n      ${TOKEN}`, true],
+    [`It works.\n    ${TOKEN}`, false],
+    ["```\n" + TOKEN + "\n```", true],
+    ["```sh " + TOKEN + "\nls\n```", false],
+    ["Run `echo " + TOKEN + "`", true],
+    ["It works. \\`" + TOKEN + "\\`", false],
+    [`It works.\n\n<!-- ${TOKEN} -->`, false],
+    [`It works. test-ok ${TOKEN} 1a2b3c4d`, false],
+    [`It [works](https://example.com "${TOKEN}")`, false],
+    [`Commands on the live system:\n  ssh app ${TOKEN}\n  ls`, true],
+  ])("is copied only where it is drawn: %j", (written, isDrawn) => {
+    for (const options of [ASSISTANT, { ...ASSISTANT, ...inUserRow }]) {
+      const drawn = wordsHtml(written, options).replaceAll(/<[^>]*>/gu, "");
+      expect(/test-ok/u.test(drawn)).toBe(isDrawn);
+    }
+    expect(/test-ok/u.test(ownerMarkdown(written))).toBe(isDrawn);
   });
 });

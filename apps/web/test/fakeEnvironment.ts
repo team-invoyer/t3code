@@ -600,6 +600,11 @@ const waitingSubscribers = new Set<Queue.Queue<number>>();
 let waitingChanges = 0;
 const allSteps = (): HarnessNextSteps => ({ reset: true, steps: chatSteps, gone: [] });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
+/** For the subscription there is: the app keeps one for some seconds, also into the next test. */
+export const updateVcsStatus = (event: VcsStatusStreamEvent) => {
+  if (vcsStatusSubscriber === null) throw new Error("Nobody asked for the status yet.");
+  Queue.offerUnsafe(vcsStatusSubscriber, event);
+};
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
   Stream.unwrap(

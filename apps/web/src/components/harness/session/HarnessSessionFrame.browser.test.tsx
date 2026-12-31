@@ -50,6 +50,7 @@ import {
   type ThreadMerge,
   type SessionPanel,
   type SessionTicket,
+  type SessionTest,
 } from "./sessionData";
 import type { SessionTab } from "./SessionHeader";
 import { SessionQuestionsView, type SessionQuestions } from "./SessionQuestionsTab";
@@ -121,7 +122,7 @@ const frame = (
     readonly answerBox?: boolean;
     readonly startTab?: SessionTab;
     readonly merge?: ThreadMerge | null;
-    readonly testState?: HarnessTestState | null;
+    readonly test?: SessionTest;
     readonly chat?: ReactNode;
     readonly viewKey?: string;
     readonly panel?: SessionPanel;
@@ -142,7 +143,7 @@ const frame = (
     )}
     startTab={options.startTab}
     merge={options.merge ?? null}
-    testState={options.testState}
+    test={options.test ?? { state: undefined, commandsLeft: false }}
     panel={options.panel ?? { open: false, shortcutLabel: null, onToggle: () => {} }}
   >
     {options.chat ?? <div />}
@@ -314,6 +315,10 @@ const OpenPanelRow = () => (
     <div data-chat-column="">The answer box</div>
   </div>
 );
+
+/** What the pull request's host said just now. */
+const headAt = (headSha: string, baseBranch = "main") =>
+  ({ ok: true, host: "github.com", repository: "example/shop", baseBranch, headSha }) as const;
 
 describe("Session frame", () => {
   it("keeps the ticket rail closed until the owner opens it, then as they left it in every chat", async () => {
@@ -1048,8 +1053,9 @@ describe("Session frame", () => {
       ["Any notes?", "empty", "Left empty"],
       ["Which colour?", "given", "Blue"],
       ["Which size?", "none", "Not answered"],
-      ["Which day?", "open", "Waiting for your answer"],
     ]);
+    // Open, it is its card under the list and nothing more.
+    expect(screen.getByText("Which day?").query()).toBeNull();
     await expect.element(screen.getByText("Older questions aren't listed.")).toBeVisible();
     const first = screen.container.querySelector("[data-harness-question] time");
     expect(first?.getAttribute("datetime")).toBe(new Date(2026, 11, 22, 10, 1).toISOString());
@@ -1189,16 +1195,19 @@ describe("Session frame", () => {
       stage: number,
       state: "open" | "merged",
       testState?: HarnessTestState | null,
+      commandsLeft = false,
     ) => {
       await using screen = await render(
         frame({
           session: { ...withPr, pullRequest: { ...withPr.pullRequest!, state } },
           ticket: atStage(stage),
-          ...(testState === undefined ? {} : { testState }),
+          test: { state: testState, commandsLeft },
         }),
         { router: false },
       );
       const list = screen.getByRole("list", { name: "Shipping gates" }).element();
+      // The gates have the stage; the header does not say it again.
+      expect(screen.container.querySelector("[data-harness-delivery-strip]")).toBeNull();
       return [...list.querySelectorAll('[data-done="true"]')].map((gate) =>
         gate.textContent!.replace(/^✓ /u, ""),
       );
@@ -1222,6 +1231,31 @@ describe("Session frame", () => {
       "Deployed",
     ]);
     expect(await gates(9, "open", "notRight")).toEqual([PR]);
+    // Its commands have not all run: merged is not live.
+    expect(await gates(12, "merged", "liveOwed", true)).toEqual([
+      "Testing confirmed",
+      PR,
+      "Merged",
+    ]);
+  });
+
+  it("the header calls nothing live before all of it is, and leaves it to the chat's own words", async () => {
+    const at = (state: "open" | "merged", commandsLeft: boolean, more: object = {}) =>
+      frame({
+        startTab: "testing",
+        session: { ...withPr, pullRequest: { ...withPr.pullRequest!, state } },
+        ticket: atStage(12),
+        test: { state: "liveOwed", commandsLeft },
+        ...more,
+      });
+    await using screen = await render(at("open", false), { router: false });
+    const now = () =>
+      screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent;
+    expect(now()).toBe("Testing");
+    await screen.rerender(at("merged", true));
+    expect(now()).toBe("Testing");
+    await screen.rerender(at("merged", false));
+    expect(now()).toBe("Verified live");
   });
 
   it("says that a merge waits for the checks, and calls nothing a failure", async () => {
@@ -1230,9 +1264,14 @@ describe("Session frame", () => {
     const readHead = vi
       .fn<ThreadMerge["readHead"]>()
       .mockResolvedValueOnce({ ok: false, message, waits: true })
-      .mockResolvedValue({ ok: true, headSha: "3f9a1c0e77" });
+      .mockResolvedValue(headAt("3f9a1c0e77"));
     const merge = async () => ({ ok: false, message, waits: true }) as const;
-    const offered = { pullRequest: withPr.pullRequest!, readHead, merge };
+    const offered = {
+      ticket: { code: "ABC-042", title: "Filter by colour" },
+      pullRequest: withPr.pullRequest!,
+      readHead,
+      merge,
+    };
     await using screen = await render(
       frame({ session: withPr, ticket: atStage(8), merge: offered }),
       { router: false },
@@ -1240,6 +1279,7 @@ describe("Session frame", () => {
     const open = screen.getByRole("button", { name: "Merge" });
     await open.click();
     const dialog = page.getByRole("alertdialog");
+    expect(dialog.element().textContent).toContain("ABC-042 · Filter by colour");
     await expect.element(dialog.getByText(message)).toBeVisible();
     expect(dialog.getByText(message).element().className).not.toContain("destructive");
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -1266,7 +1306,12 @@ describe("Session frame", () => {
     const readHead = vi.fn(
       (_number: number) => new Promise<HeadOutcome>((resolve) => void heads.push(resolve)),
     );
-    const offered = { pullRequest: withPr.pullRequest!, readHead, merge };
+    const offered = {
+      ticket: { code: "ABC-042", title: "Filter by colour" },
+      pullRequest: withPr.pullRequest!,
+      readHead,
+      merge,
+    };
     {
       await using screen = await render(frame({ session: withPr, ticket: atStage(8) }), {
         router: false,
@@ -1293,13 +1338,17 @@ describe("Session frame", () => {
     await open.click();
     heads[1]!({ ok: false, message: "github.com did not answer in time." });
     await expect.element(dialog.getByText("github.com did not answer in time.")).toBeVisible();
-    await act(async () => heads[0]!({ ok: true, headSha: "0ld0ld0ld0" }));
+    await act(async () => heads[0]!(headAt("0ld0ld0ld0")));
     await expect.element(mergeNow).toBeDisabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     await open.click();
-    heads[2]!({ ok: true, headSha: "3f9a1c0e77" });
-    await expect.element(dialog.getByText("Latest commit 3f9a1c0e")).toBeVisible();
+    // Its host has another base branch now than the chat's list: only what was just read counts.
+    expect(dialog.element().textContent).not.toContain(withPr.pullRequest!.baseBranch);
+    heads[2]!(headAt("3f9a1c0e77", "production"));
+    await expect.element(dialog.getByText("example/shop")).toBeVisible();
+    await expect.element(dialog.getByText("production", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("3f9a1c0e", { exact: true })).toBeVisible();
     // The agent links another pull request: the dialog stays with what the owner reads.
     await screen.rerender(
       frame({
@@ -1311,7 +1360,17 @@ describe("Session frame", () => {
     await expect.element(dialog.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
     expect(merge).not.toHaveBeenCalled();
     await mergeNow.dblClick();
-    expect(merge.mock.calls).toEqual([[{ number: 42, headSha: "3f9a1c0e77" }]]);
+    expect(merge.mock.calls).toEqual([
+      [
+        {
+          number: 42,
+          host: "github.com",
+          repository: "example/shop",
+          baseBranch: "production",
+          headSha: "3f9a1c0e77",
+        },
+      ],
+    ]);
 
     // The server refuses: the reason shows, and the button is there to try again.
     answer({ ok: false, message: "PR #42 is closed, not open." });
@@ -1323,7 +1382,7 @@ describe("Session frame", () => {
     await expect.element(open).toBeEnabled();
     await open.click();
     await expect.element(dialog.getByRole("heading", { name: "Merge PR #43?" })).toBeVisible();
-    heads[3]!({ ok: true, headSha: "5a5a5a5a" });
+    heads[3]!(headAt("5a5a5a5a"));
     await mergeNow.click();
     answer({ ok: true, told: false });
     await expect.element(screen.getByRole("button", { name: "Merged" })).toBeDisabled();

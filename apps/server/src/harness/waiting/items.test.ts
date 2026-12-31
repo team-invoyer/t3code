@@ -56,7 +56,10 @@ describe("Waiting items from the unit board", () => {
       ]);
       const [first] = yield* board.records();
       assert.strictEqual(first?.threadId, "thread-u1");
-      yield* board.answerParked("ABC-042");
+      yield* board.answerParked(
+        "ABC-042",
+        first!.parked.map((question) => ({ unit: first!.id, question })),
+      );
       assert.deepStrictEqual(parkedItems(yield* board.records()), []);
     }).pipe(Effect.provide(boardLayer)),
   );
@@ -167,6 +170,7 @@ const leadsTo = (chats: Readonly<Record<string, string>>) =>
     refresh: Effect.void,
     asksIn: (id) => Effect.succeed(chats[id] ?? id),
     ticketChat: () => Effect.succeed(null),
+    goesOn: () => Effect.succeed(true),
   });
 
 describe("Waiting items from owner notices", () => {

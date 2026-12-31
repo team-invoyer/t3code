@@ -57,6 +57,8 @@ const audio = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
 }));
+/** What went to the clipboard or the share sheet. */
+const copied = vi.hoisted((): string[] => []);
 vi.mock("../features/read-aloud/ReadAloudButton", () => ({
   ReadAloudButton: () => null,
   useReadAloudHighlight: () => null,
@@ -96,6 +98,12 @@ vi.mock("react-native", () => ({
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => true,
     addEventListener: () => ({ remove() {} }),
+  },
+  Share: {
+    share: ({ message }: { message: string }) => {
+      copied.push(message);
+      return Promise.resolve();
+    },
   },
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
@@ -339,7 +347,12 @@ vi.mock("./useUniwindTheme", () => ({
   useUniwindTheme: () => new Proxy({}, { get: () => "#000000" }),
 }));
 vi.mock("./composerContextClipboard", () => ({}));
-vi.mock("./copyTextWithHaptic", () => ({}));
+vi.mock("./copyTextWithHaptic", () => ({
+  tryCopyTextWithHaptic: (text: string) => {
+    copied.push(text);
+    return Promise.resolve(true);
+  },
+}));
 vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
@@ -349,7 +362,6 @@ vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare:
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
 vi.mock("../features/threads/worktree-setup-card", () => ({}));
-vi.mock("../features/threads/CopyTextButton", () => ({ CopyTextButton: () => null }));
 vi.mock("../features/threads/thread-work-log", () => ({
   THREAD_DISCLOSURE_TRANSITION_MS: 100,
   ThreadDisclosureChevron: () => null,
@@ -662,6 +674,9 @@ function feedWith(message: Pick<FeedMessage, "role" | "text"> & Partial<FeedMess
   });
 }
 
+const TOLD = "Smoke test: PASS. Run `pnpm smoke`. smoke-pass 111111111111";
+const SHOWN = "Test: PASS. Run `pnpm smoke`.";
+
 describe("ThreadFeed", () => {
   it("opens a tapped workspace image on its own gallery page, in message order", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -681,6 +696,38 @@ describe("ThreadFeed", () => {
       expect(preview?.getAttribute("data-gallery")).toBe(
         JSON.stringify(["/repo/./red.png", "/repo/./blue.png"]),
       );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each<[string, Parameters<typeof feedWith>[0], ReadonlyArray<string>, string]>([
+    [
+      "an agent's reply",
+      { role: "assistant", text: TOLD },
+      ["Copy message", "Share response"],
+      SHOWN,
+    ],
+    [
+      "a note of the app",
+      { role: "user", createdBy: "agent", creationSource: "server", text: TOLD },
+      ["Copy message"],
+      SHOWN,
+    ],
+    ["the owner's own words", { role: "user", text: TOLD }, ["Copy message"], TOLD],
+  ])("copies %s as it is shown", async (_, message, buttons, out) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    copied.length = 0;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(feedWith(message)));
+      for (const label of buttons) {
+        await act(async () =>
+          container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click(),
+        );
+      }
+      expect(copied.map((text) => text.trim())).toEqual(buttons.map(() => out));
     } finally {
       await act(async () => root.unmount());
     }

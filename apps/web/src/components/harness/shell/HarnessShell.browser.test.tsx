@@ -278,7 +278,7 @@ describe("Resolver shell", () => {
         </div>
       </RegistryContext>,
     );
-    await expect.element(page.getByText("11 wait on you")).toBeVisible();
+    await expect.element(page.getByText("Open sessions")).toBeVisible();
     const list = screen.container.querySelector("[data-harness-sidebar-sessions]")!;
     const bottom = list.getBoundingClientRect().bottom;
     const inSight = sessionRows(screen.container).filter(

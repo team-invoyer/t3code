@@ -9,6 +9,7 @@ import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferenc
 import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { pressCounts } from "../../lib/steadyPresses";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
@@ -2489,6 +2490,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   const pendingPrimaryAction = activePendingProgress
     ? {
+        id: `${activePendingUserInput?.requestId} ${activePendingProgress.activeQuestion?.id}`,
         questionIndex: activePendingProgress.questionIndex,
         isLastQuestion: activePendingProgress.isLastQuestion,
         canAdvance:
@@ -3182,6 +3184,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     return true;
   };
+  /** Enter in the message box is a press on its button, which answers a question that is open. */
+  const enterCounts = (event: KeyboardEvent) => {
+    const form = composerFormRef.current;
+    // In a narrow window there are two, and one of them is out of sight.
+    const buttons = [...(form?.querySelectorAll("[type=submit][data-steady]") ?? [])];
+    return buttons.length === 0 || buttons.some((button) => pressCounts(button, event));
+  };
   const submitComposerStable = useStableCallback(submitComposer);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed submission handler to the asynchronous dictation completion
   useLayoutEffect(() => {
@@ -3206,6 +3215,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!intent) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (!enterCounts(event)) return;
       submitComposer(
         undefined,
         resolveComposerDispatchMode({
@@ -3386,6 +3396,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readComposerSnapshot,
       applyPromptReplacement,
       submitComposer: (submitEvent, mode, intent) =>
+        enterCounts(event) &&
         submitComposer(submitEvent, mode, intent, {
           fromShortcut: true,
           ctrlEnter:

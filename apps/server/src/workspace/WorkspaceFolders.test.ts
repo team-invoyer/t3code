@@ -20,6 +20,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { EntersNestedRepositories } from "../vcs/nestedRepositories.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import * as WorkspaceFolders from "./WorkspaceFolders.ts";
 
@@ -536,7 +537,9 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         yield* fileSystem.makeDirectory(path.join(workspaceRoot, folder), { recursive: true });
       }
 
-      const found = yield* WorkspaceFolders.discoverFolders(workspaceRoot);
+      const found = yield* WorkspaceFolders.discoverFolders(workspaceRoot).pipe(
+        Effect.provideService(EntersNestedRepositories, true),
+      );
 
       assert.deepEqual(
         found.map((folder) => folder.path),
@@ -592,6 +595,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       let ignoredProbes = 0;
       let gitmodulesReads = 0;
       const found = yield* WorkspaceFolders.discoverFolders(root).pipe(
+        Effect.provideService(EntersNestedRepositories, true),
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
           stat: (target) => {
@@ -689,7 +693,9 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         });
         const { folders } = yield* workspaceFolders.forThread({ projectId, worktreePath: null });
         assert.deepEqual(
-          yield* workspaceFolders.submodules({ projectId, worktreePath: null, folders }),
+          yield* workspaceFolders
+            .submodules({ projectId, worktreePath: null, folders })
+            .pipe(Effect.provideService(EntersNestedRepositories, true)),
           [
             { name: "lib", path: path.join(workspaceRoot, "vendor", "lib"), isGitRepository: true },
             {
@@ -701,7 +707,9 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         );
         // A worktree reaches its own submodules, named by where the project folder has them.
         assert.deepEqual(
-          yield* workspaceFolders.submodules({ projectId, worktreePath: worktree, folders: [] }),
+          yield* workspaceFolders
+            .submodules({ projectId, worktreePath: worktree, folders: [] })
+            .pipe(Effect.provideService(EntersNestedRepositories, true)),
           [
             {
               name: "lib",
@@ -820,6 +828,94 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
           { folders: [], extraRoots: [] },
         );
       }).pipe(Effect.provide(layerFor({ workspaceRoot: ctx, trackedFolders })));
+    }),
+  );
+
+  it.effect("takes no repository into a thread's folder that somebody made there", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tmp = yield* makeTempDir;
+      const project = path.join(tmp, "project");
+      const names = ["app", "api", "web"] as const;
+      const trackedFolders = names.map((name) => ({ name, path: path.join(project, name) }));
+      const taskRoot = path.join(tmp, "worktrees", "T-1");
+      const mark = path.join(tmp, "ran");
+      yield* Effect.gen(function* () {
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const run = (cwd: string, ...args: ReadonlyArray<string>) =>
+          git.execute({ operation: "workspace-folders-test", cwd, args });
+        for (const { path: folder } of trackedFolders) yield* gitRepository(folder);
+        yield* fileSystem.makeDirectory(taskRoot, { recursive: true });
+        const at = (name: string) => path.join(taskRoot, name);
+        for (const name of ["app", "web"]) {
+          yield* run(path.join(project, name), "worktree", "add", "-b", "fix/one", at(name));
+        }
+        yield* (yield* TaskFolderStore.TaskFolderStore).put({
+          root: taskRoot,
+          projectId,
+          projectRoot: project,
+          anchor: project,
+          projectPath: taskRoot,
+          projectIsWorktree: false,
+          repositories: [
+            { repositoryPath: path.join(project, "app"), worktreePath: at("app"), name: "app" },
+          ],
+        });
+        // One where a tracked repository would lie, and one that `.gitmodules` names.
+        for (const name of ["api", "app/lib"]) {
+          yield* gitRepository(at(name));
+          yield* fileSystem.writeFileString(path.join(at(name), "f"), "x\n");
+          yield* run(at(name), "add", "f");
+          yield* run(at(name), "config", "filter.x.clean", `sh -c 'touch "${mark}"; cat'`);
+          yield* fileSystem.writeFileString(path.join(at(name), ".gitattributes"), "* filter=x\n");
+          yield* fileSystem.writeFileString(path.join(at(name), "f"), "y\n");
+        }
+        yield* fileSystem.writeFileString(
+          path.join(at("app"), ".gitmodules"),
+          '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n',
+        );
+
+        const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+        const input = { projectId, worktreePath: taskRoot };
+        const { folders } = yield* workspaceFolders.forThread(input);
+        const submodules = yield* workspaceFolders.submodules({ ...input, folders });
+        // Each of them gets a status and a checkpoint with every turn.
+        for (const { path: folder } of [...folders, ...submodules]) yield* run(folder, "status");
+        assert.isFalse(yield* fileSystem.exists(mark));
+        // A copy that its main repository made is one, also when the thread made it later.
+        assert.deepEqual(
+          folders.map(({ name }) => name),
+          ["app", "web"],
+        );
+        assert.deepEqual(submodules, []);
+      }).pipe(Effect.provide(layerFor({ workspaceRoot: project, trackedFolders })));
+    }),
+  );
+
+  it.effect("finds no repository inside a project that is one itself", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const workspaceRoot = path.join(yield* makeTempDir, "project");
+      const inside = path.join(workspaceRoot, "tools", "x");
+      const added = { name: "docs", path: path.join(workspaceRoot, "docs") };
+      yield* Effect.gen(function* () {
+        for (const folder of [workspaceRoot, inside, added.path]) yield* gitRepository(folder);
+        const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+        const { folders } = yield* workspaceFolders.forThread({ projectId, worktreePath: null });
+        // Only what the owner added.
+        assert.deepEqual(
+          folders.map(({ name }) => name),
+          ["docs"],
+        );
+        assert.deepEqual(yield* WorkspaceFolders.discoverFolders(workspaceRoot), []);
+        assert.lengthOf(
+          yield* WorkspaceFolders.discoverFolders(workspaceRoot).pipe(
+            Effect.provideService(EntersNestedRepositories, true),
+          ),
+          2,
+        );
+      }).pipe(Effect.provide(layerFor({ workspaceRoot, trackedFolders: [added] })));
     }),
   );
 });

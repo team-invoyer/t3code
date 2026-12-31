@@ -1,4 +1,4 @@
-import { refusedAnswer } from "@t3tools/client-runtime/harness/test-card";
+import { refusedAnswer, wasAnsweredElsewhere } from "@t3tools/client-runtime/harness/test-card";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -37,6 +37,8 @@ export function useTestAnswer(
       readonly input: HarnessTestAnswerInput;
     }) => Promise<AtomCommandResult<HarnessTestAnswerResult, unknown>>;
     readonly onAnswered: (label: string) => void;
+    /** Another window or device was first. */
+    readonly onAnsweredElsewhere?: () => void;
   },
 ): {
   /** The answer on its way. */
@@ -62,6 +64,13 @@ export function useTestAnswer(
         busy.current = result.value.held !== true;
         setState(result.value.held === true ? { kind: "open", error: null } : { kind: "answered" });
         from.onAnswered(label);
+        return;
+      }
+      if (wasAnsweredElsewhere(result)) {
+        // Its answer may still be refused: until the question goes, this one can be given again.
+        busy.current = false;
+        setState({ kind: "open", error: null });
+        from.onAnsweredElsewhere?.();
         return;
       }
       busy.current = false;

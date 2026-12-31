@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { TestCard } from "@t3tools/client-runtime/harness/test-card";
 import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -8,17 +9,21 @@ import { View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { harnessCommands } from "../../state/harness";
+import { cn } from "../../lib/cn";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AskChat } from "./NotLiveYet";
+import { StoppedCommands } from "./StoppedCommands";
 import { TestNotice } from "./TestParts";
+import { TONE_TEXT } from "./testTones";
 import { useRecordVisit } from "./useRecordVisit";
 import { useTakeBack } from "./useTakeBack";
 import { useTicketChat } from "./useTicketChat";
 
 /**
  * How the live step on another computer stands, and the owner's way to stop one that still waits.
+ * One that stopped at a command shows that command, and can be left as it is or asked about again.
  * It stays drawn without a step: what the server says of it is mostly about one that has gone.
  */
 export function LiveStepNotice({
@@ -26,14 +31,20 @@ export function LiveStepNotice({
   test,
   step,
   connected,
+  isTitled = false,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly test: Pick<HarnessTestRow, "liveStep" | "question" | "record" | "run" | "ticket">;
+  readonly test: Pick<
+    HarnessTestRow,
+    "liveStep" | "question" | "record" | "run" | "ticket" | "commandsWait"
+  >;
   readonly step: TestCard["liveStep"];
   readonly connected: boolean;
+  /** What stands over it says already how the step stands. */
+  readonly isTitled?: boolean;
 }) {
   const gt = useGT();
-  const { liveStep, question, record, run, ticket } = test;
+  const { commandsWait, liveStep, question, record, run, ticket } = test;
   const mayTakeBack = useAtomValue(harnessCommands.takeBackTest.permissionAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthAccessWriteScope);
   // Answered, the test no longer says which chat asked.
@@ -43,15 +54,6 @@ export function LiveStepNotice({
     { environmentId, ticket, run, since: liveStep?.since ?? null },
     {
       canSend: connected && mayTakeBack,
-      ask: (answer) =>
-        void Dialog.confirm({
-          title: gt`Don't put it live yet?`,
-          message: step?.takeBack ?? "",
-          confirmText: gt`Don't put it live`,
-          // "Cancel" could be read as cancelling the live step.
-          cancelText: gt`Let it go live`,
-          ...answer,
-        }),
       send: useAtomCommand(harnessCommands.takeBackTest, { reportFailure: false }),
       recordVisit: () => {
         if (chat !== null) recordVisit({ environmentId, threadId: chat });
@@ -60,27 +62,52 @@ export function LiveStepNotice({
   );
   // Asked again, or live, there is nothing left of it to say.
   const refusal = question === null && record?.live == null ? error : null;
-  const word = question === null && step === null ? said : null;
+  // Merged, with commands that wait: the page says so itself.
+  const word = question === null && step === null && commandsWait !== true ? said : null;
   if (step === null && refusal === null && word === null) return null;
+  const hasStopped = liveStep?.state === "stopped";
+  const takeBack = step?.canTakeBack ? (
+    <Button
+      size="compact"
+      label={hasStopped ? gt`Leave it` : gt`Don't put it live yet`}
+      loading={busy}
+      disabled={press === null && !busy}
+      onPress={() => press?.()}
+    />
+  ) : null;
   return (
     <View className="gap-1.5">
-      {step === null ? null : (
+      {step === null ? null : hasStopped && question?.kind === "go-live" ? (
+        step.stoppedAt === undefined ? null : (
+          <StoppedCommands ran={step.stoppedAt.ran} command={null} />
+        )
+      ) : hasStopped ? (
+        <View className="gap-2.5">
+          {isTitled ? null : (
+            <View className="gap-0.5">
+              <AppText className={cn("text-base font-t3-bold", TONE_TEXT.bad)}>
+                {step.title}
+              </AppText>
+              {step.detail === null ? null : (
+                <AppText className="text-sm text-foreground-secondary">{step.detail}</AppText>
+              )}
+            </View>
+          )}
+          {step.stoppedAt === undefined ? null : <StoppedCommands {...step.stoppedAt} />}
+          <View className="flex-row flex-wrap justify-end gap-2">
+            {takeBack}
+            {chat === null ? null : <AskChat again chat={scopeThreadRef(environmentId, chat)} />}
+          </View>
+        </View>
+      ) : (
         <View className="flex-row flex-wrap items-center gap-2">
           <View className="min-w-[45%] shrink grow">
             <TestNotice {...step} />
           </View>
-          {step.takeBack !== undefined ? (
-            <Button
-              size="compact"
-              label={gt`Don't put it live yet`}
-              loading={busy}
-              disabled={press === null && !busy}
-              onPress={() => press?.()}
-            />
-          ) : null}
+          {takeBack}
         </View>
       )}
-      {step?.takeBack !== undefined && connected && denied ? (
+      {step?.canTakeBack === true && connected && denied ? (
         <AppText className="px-1 text-xs text-foreground-secondary">
           {gt`This phone may only read. Pair it again with full access.`}
         </AppText>

@@ -106,7 +106,10 @@ function HostGroup(props: {
   const client = useHarnessGateClient();
   const statusText = useStatusText();
   const allows = props.snapshot.allows.filter((allow) => allow.host === props.host);
-  const title = (threadId: string) => client.sessionTitle(threadId) ?? threadId;
+  const gt = useGT();
+  // Its server names it, also once it is archived; an older one does not.
+  const title = (row: { readonly threadId: string; readonly title?: string }) =>
+    row.title ?? client.sessionTitle(row.threadId) ?? gt`Deleted chat`;
   return (
     <section className="flex flex-col gap-2">
       <h2 className="font-mono text-harness-nav font-semibold text-label-primary">{props.host}</h2>
@@ -119,7 +122,7 @@ function HostGroup(props: {
             <T>Allowed for</T>
           </span>
           <span className="font-mono text-label-secondary">{allow.tool}</span>
-          <span className="grow truncate text-label-primary">{title(allow.threadId)}</span>
+          <span className="grow truncate text-label-primary">{title(allow)}</span>
           <Button
             size="xs-pill"
             variant="destructive-outline"
@@ -138,9 +141,7 @@ function HostGroup(props: {
             <span className="min-w-0 grow truncate font-mono text-label-secondary">
               {row.command}
             </span>
-            <span className="w-60 shrink-0 truncate text-label-secondary">
-              {title(row.threadId)}
-            </span>
+            <span className="w-60 shrink-0 truncate text-label-secondary">{title(row)}</span>
             <span
               className={cn(
                 "w-32 shrink-0 text-right",

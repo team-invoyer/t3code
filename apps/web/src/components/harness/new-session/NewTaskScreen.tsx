@@ -1,5 +1,6 @@
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import type { TicketDetail, TicketWriteResult } from "@t3tools/contracts/tickets";
+import { steady } from "~/lib/steadyPresses";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -184,7 +185,14 @@ export function NewTaskScreen() {
             </p>
           ) : null}
         </Field>
-        <PillButton tone="primary" tall type="submit" className="self-start" disabled={sending}>
+        <PillButton
+          {...steady("new task")}
+          tone="primary"
+          tall
+          type="submit"
+          className="self-start"
+          disabled={sending}
+        >
           {gt`Create in Invoyer`}
         </PillButton>
         {error ? <ErrorLine>{error}</ErrorLine> : null}

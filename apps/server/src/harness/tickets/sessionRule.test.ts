@@ -382,7 +382,7 @@ describe("thread.create under the Resolver session rule", () => {
       assert.isTrue(Exit.isFailure(owner));
       const error = Cause.squash((owner as Exit.Failure<unknown, unknown>).cause);
       assert.strictEqual((error as { _tag: string })._tag, "OrchestratorDispatchError");
-      assert.include(String((error as { cause: unknown }).cause), "was not found");
+      assert.include(String((error as { cause: unknown }).cause), "is no longer open");
     }).pipe(Effect.provide(layerWith("session-rule-answer", true))),
   );
 

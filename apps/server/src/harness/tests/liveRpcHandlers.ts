@@ -54,9 +54,10 @@ export const harnessLiveRpcHandlers = (currentSession: {
             )
           : Effect.void,
       );
-      const kept = Effect.mapError(
-        (error: HarnessStateError) =>
-          new HarnessLiveError({ reason: "unexpected", detail: error.message }),
+      const kept = Effect.mapError((error: HarnessStateError | HarnessLiveError) =>
+        error._tag === "HarnessLiveError"
+          ? error
+          : new HarnessLiveError({ reason: "unexpected", detail: error.message }),
       );
       return HarnessLiveRpcs.of({
         [L.waiting]: ({ computer }) =>

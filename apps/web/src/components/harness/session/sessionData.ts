@@ -3,6 +3,7 @@ import { isSubSession } from "@t3tools/client-runtime/harness/ticket-groups";
 import {
   codeInTitle,
   ticketCodeOf,
+  ticketTitleIn,
   titleWithoutCode,
 } from "@t3tools/client-runtime/harness/ticket-code";
 import { testOfTicket } from "@t3tools/client-runtime/harness/tests";
@@ -14,7 +15,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessTestState } from "@t3tools/contracts/harnessTests";
 import type { PullRequestState } from "@t3tools/contracts/pullRequest";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { ownPullRequest, type TicketComment } from "@t3tools/contracts/tickets";
+import {
+  type TicketPullRequestHead,
+  ownPullRequest,
+  type TicketComment,
+} from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -274,15 +279,26 @@ export function useSessionPanel(threadRef: ScopedThreadRef | null): SessionPanel
   };
 }
 
-/** The newest test of a session's ticket; undefined without one. */
-export function useTestState(
-  session: HarnessSessionInfo | null,
-): HarnessTestState | null | undefined {
-  return useAtomValue(testsAtom, ({ tests }) =>
+/** What the ticket's newest test says about shipping. */
+export interface SessionTest {
+  /** Undefined without a test, and then the stage says whether it passed. */
+  readonly state: HarnessTestState | null | undefined;
+  /** Commands of the owner's OK have not all run, whatever the stage says. */
+  readonly commandsLeft: boolean;
+}
+
+export function useTestState(session: HarnessSessionInfo | null): SessionTest {
+  const state = useAtomValue(testsAtom, ({ tests }) =>
     session === null
       ? undefined
       : testOfTicket(tests, session.environmentId, session.ticketCode)?.test.state,
   );
+  const commandsLeft = useAtomValue(testsAtom, ({ tests }) => {
+    if (session === null) return false;
+    const test = testOfTicket(tests, session.environmentId, session.ticketCode)?.test;
+    return test?.commandsWait === true || test?.liveStep?.commands === true;
+  });
+  return { state, commandsLeft };
 }
 
 interface Refused {
@@ -296,19 +312,19 @@ const refusedBy = (cause: Cause.Cause<unknown>): Refused => ({
   message: causeMessage(cause),
   ...(waitsForChecks(cause) && { waits: true }),
 });
-export type HeadOutcome = { readonly ok: true; readonly headSha: string } | Refused;
+export type HeadOutcome = ({ readonly ok: true } & TicketPullRequestHead) | Refused;
 /** `told` is whether the chat got its note, without which it does not go on by itself. */
 export type MergeOutcome = { readonly ok: true; readonly told: boolean } | Refused;
 
 export interface ThreadMerge {
+  readonly ticket: { readonly code: string; readonly title: string | null };
   readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
-  /** The commit this pull request stands at now. */
+  /** What a merge of this pull request would do now, in one read from its host. */
   readonly readHead: (number: number) => Promise<HeadOutcome>;
   /** Merges what the owner was shown; the server refuses anything else. */
-  readonly merge: (shown: {
-    readonly number: number;
-    readonly headSha: string;
-  }) => Promise<MergeOutcome>;
+  readonly merge: (
+    shown: { readonly number: number } & TicketPullRequestHead,
+  ) => Promise<MergeOutcome>;
 }
 
 /**
@@ -322,6 +338,9 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
   const readHead = useAtomCommand(ticketPullRequestHead, { reportFailure: false });
   const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const title = useQuietThreadShellSelector(threadRef, (shell) =>
+    shell === null || code === null ? null : ticketTitleIn([shell], code),
+  );
   const links = useQuietThreadShellSelector(
     threadRef,
     (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
@@ -330,12 +349,11 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
   if (!allowed || code === null || pullRequest === null || threadRef === null) return null;
   const { environmentId, threadId } = threadRef;
   return {
+    ticket: { code, title },
     pullRequest,
     readHead: async (number) => {
       const result = await readHead({ environmentId, input: { code, threadId, number } });
-      return result._tag === "Success"
-        ? { ok: true, headSha: result.value.headSha }
-        : refusedBy(result.cause);
+      return result._tag === "Success" ? { ok: true, ...result.value } : refusedBy(result.cause);
     },
     merge: async (shown) => {
       const result = await merge({ environmentId, input: { code, threadId, ...shown } });

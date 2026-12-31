@@ -244,7 +244,7 @@ export const HarnessTestQuestion = Schema.Struct({
    * Set while the computer for live work is off. `onlyThere`: nobody else has access to the live
    * server, so the answer that puts it live from here is not offered. `waits`, on the second
    * question: "Put it live" waits for that computer, as the owner chose before. Without it, it goes
-   * live from here at once.
+   * live from here at once. A server that has just started says nothing about it yet.
    */
   away: Schema.optionalKey(
     Schema.Struct({
@@ -268,6 +268,11 @@ export const HarnessTestQuestion = Schema.Struct({
   refused: Schema.optionalKey(Schema.String),
   /** On a second question with commands: the computer that runs them, the ticket's own included. */
   runsOn: Schema.optionalKey(Schema.String),
+  /**
+   * Why no answer can put it live now, such as "Security review not finished". `options` has none
+   * that would.
+   */
+  noLive: Schema.optionalKey(Schema.String),
 });
 export type HarnessTestQuestion = typeof HarnessTestQuestion.Type;
 
@@ -278,7 +283,7 @@ export const HarnessTestLiveStep = Schema.Struct({
     /** The owner's OK is there; it goes on by itself as soon as that computer takes it. */
     "waiting",
     "running",
-    /** It came to a command nobody allowed: the ticket's chat asks. */
+    /** It came to a command nobody allowed, see `stoppedAt`: the ticket's chat asks. */
     "stopped",
     /** It began and went silent: nobody knows whether it ran, and nobody starts it again. */
     "unknown",
@@ -288,14 +293,22 @@ export const HarnessTestLiveStep = Schema.Struct({
   since: Schema.String,
   /**
    * Whether that computer gives signs of life. While it waits: it takes the step in a moment, or as
-   * soon as it is on. While it runs: how it went shows once it is back. Absent: an older server.
+   * soon as it is on. While it runs: how it went shows once it is back. Absent: an older server, or
+   * one that started moments ago and can't know it yet.
    */
   on: Schema.optionalKey(Schema.Boolean),
+  /** It is merged, and commands of the owner's OK have not all run: "Merged, the commands wait". */
+  commands: Schema.optionalKey(Schema.Literal(true)),
+  /** With `stopped`: the command nobody allowed, whole, and the allowed ones that ran before it. */
+  stoppedAt: Schema.optionalKey(
+    Schema.Struct({ command: Schema.String, ran: Schema.Array(Schema.String) }),
+  ),
   /** Nothing is merged for it yet, so `harnessTests.takeBack` still keeps it from going live. */
   canTakeBack: Schema.optionalKey(Schema.Literal(true)),
   /**
-   * It is merged and its commands still wait: `harnessTests.takeBack` keeps them from running. Apart
-   * from `canTakeBack`, for which an older app says that nothing is merged.
+   * It is merged and its commands still wait, or it stopped among them: `harnessTests.takeBack`
+   * keeps the rest from running. Apart from `canTakeBack`, for which an older app says that nothing
+   * is merged.
    */
   canStopCommands: Schema.optionalKey(Schema.Literal(true)),
   /**
@@ -317,7 +330,7 @@ export const HarnessTestNotLive = Schema.Struct({
   reason: Schema.Literals(["checks", "commit", "security", "base", "other"]),
   /** One sentence for the owner, such as "Its checks failed." */
   text: Schema.String,
-  /** What the chat does about it, such as "The chat asks again." */
+  /** What the chat does about it, such as "The chat asks again." Empty while its chat has stopped. */
   next: Schema.String,
   since: Schema.String,
 });
@@ -334,10 +347,20 @@ const Standing = {
   question: Schema.NullOr(HarnessTestQuestion),
   /** Its pull request is merged; told only while the test is not live. */
   merged: Schema.optionalKey(Schema.Literal(true)),
-  /** It is merged, and the owner took its commands on the live system back: nothing runs them. */
+  /**
+   * It is merged, and commands on the live system are left that its own chat was to run, or that
+   * nobody runs any more. Those run only once the owner answers another question about going live.
+   */
   commandsWait: Schema.optionalKey(Schema.Literal(true)),
   /** Until the ticket's next question about a test, or its next test. */
   notLive: Schema.optionalKey(HarnessTestNotLive),
+  /**
+   * The owner said that it works but does not go live yet, or took their yes back: "Put it live"
+   * has the chat ask again. `state` can still be `ready`: that is the chat's word.
+   */
+  parked: Schema.optionalKey(Schema.Literal(true)),
+  /** The owner's last answer about exactly this content, until the next question. */
+  answered: Schema.optionalKey(Schema.Struct({ label: Schema.String, at: Schema.String })),
   /** Absent: nothing waits for another computer, and it left no pictures there. */
   liveStep: Schema.optionalKey(HarnessTestLiveStep),
 };

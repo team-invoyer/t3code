@@ -18,9 +18,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { steadyPresses } from "~/lib/steadyPresses";
 
 import { MAC_B } from "../../../../test/computers";
-import { act, render } from "../../../../test/render";
+import { act, fakeTimers, render } from "../../../../test/render";
 import {
   harnessTest,
   liveCheckRegistry,
@@ -29,6 +30,7 @@ import {
   testPictureRegistry,
   testQuestion,
 } from "../../../../test/tests";
+import { afterCommands, LiveCommands } from "./LiveCommands";
 import type { TestPlace } from "./TestPictures";
 import type { TestActions } from "./TestResult";
 import { TestView } from "./TestView";
@@ -61,6 +63,7 @@ const NO_ACTIONS: TestActions = {
   openChat: null,
   toChat: null,
   goOn: null,
+  askAgain: null,
 };
 const view = (
   now: HarnessTest,
@@ -152,7 +155,7 @@ describe("a test that is ready", () => {
       "3Open the Lithuanian shopKokkur is still there",
     ]);
     await expect
-      .element(screen.getByRole("link", { name: "Open test page" }))
+      .element(screen.getByRole("link", { name: "Open test page · mac-a.example.ts.net" }))
       .toHaveAttribute("href", "https://mac-a.example.ts.net/lv/");
     expect(container.textContent).toContain(
       "I decidedOld links to its products open their category.",
@@ -161,6 +164,19 @@ describe("a test that is ready", () => {
     expect(buttons(container)).toEqual(["Works, put it live", "Works, not live yet", "Not right"]);
     expect(container.textContent).toContain("Merges pull request 412. The shop updates itself.");
     expect(container.textContent).not.toMatch(/smoke|test-ok/i);
+  });
+
+  it("names the whole host of the test page, however long it is", async () => {
+    const host = `${"account.".repeat(12)}example.test`;
+    const test = harnessTest("ready", {
+      question: testQuestion(),
+      record: { address: { url: `https://${host}/sign-in`, account: "sam" } },
+    });
+    await using screen = await render(view(test));
+    const link = screen.getByRole("link", { name: `Open test page · ${host}` });
+    await expect.element(link).toBeVisible();
+    const { clientWidth, scrollWidth } = link.element();
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 
   it("opens a picture large, and the next one from there", async () => {
@@ -173,13 +189,16 @@ describe("a test that is ready", () => {
     await expect.element(dialog.getByRole("img", { name: "Search finds nothing" })).toBeVisible();
   });
 
-  it("lists what the security review left open on a click, and keeps the buttons", async () => {
+  it("lists what the security review left open on a click, and offers nothing that puts it live", async () => {
     const open = [{ severity: "high", title: "An order opens without sign-in" }];
     const { send } = heldAnswers();
     await using screen = await render(
       view(
         harnessTest("ready", {
-          question: testQuestion(),
+          question: testQuestion({
+            options: ["Works, not live yet", "Not right"],
+            noLive: "1 serious finding open",
+          }),
           record: {
             security: {
               state: "open",
@@ -201,7 +220,9 @@ describe("a test that is ready", () => {
     await screen.getByRole("button", { name: "Security: 1 serious finding open" }).click();
     await expect.element(title).toBeVisible();
     await expect.element(page.getByText("high", { exact: true })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Works, put it live" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Works, not live yet" })).toBeEnabled();
+    await expect.element(page.getByText("1 serious finding open", { exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Works, put it live" }).query()).toBeNull();
   });
 
   it("says why there is no picture, and where else to look when there is no address", async () => {
@@ -302,7 +323,8 @@ describe("the owner's answer", () => {
     await screen.rerender(at({ held }));
     await expect.element(screen.getByText("You said: Works, put it live")).toBeVisible();
     await expect.element(screen.getByRole("heading", { name: "Waits for checks" })).toBeVisible();
-    await expect.element(works).toBeEnabled();
+    await expect.element(works).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Works, not live yet" })).toBeEnabled();
     await screen.rerender(at({ refused: "A check of pull request 412 failed." }));
     await expect
       .element(screen.getByRole("alert"))
@@ -417,7 +439,7 @@ describe("the owner's answer", () => {
     const live = { state: "bad" as const, from: "Mac B", note, owed: [], at: null };
     await screen.rerender(at(harnessTest("liveBad", { record: { live } })));
     await expect.element(heading("Live, a check failed")).toHaveClass("text-destructive");
-    await expect.element(screen.getByText(note)).toBeVisible();
+    await expect.element(screen.getByText(`Mac B: ${note}`)).toBeVisible();
   });
 
   it("keeps what is not right as a draft, whatever happens to the question", async () => {
@@ -697,7 +719,7 @@ describe("the owner's answer", () => {
     const bad = harnessTest("liveBad", { record: { live } });
     await using screen = await render(view(bad, { actions: { openChat } }));
     const heading = screen.getByRole("heading", { name: "Live, a check failed" }).element();
-    const reason = screen.getByText(note).element();
+    const reason = screen.getByText(`Mac B: ${note}`).element();
     expect(getComputedStyle(heading).color).toBe(getComputedStyle(reason).color);
     expect(getComputedStyle(reason).color).not.toBe(getComputedStyle(document.body).color);
     await screen.getByRole("button", { name: "Open chat" }).click();
@@ -725,23 +747,96 @@ describe("the owner's answer", () => {
   });
 });
 
+const LIST = "Commands for the live server";
+
 it("shows the commands of the second question as they run, to the last space", async () => {
-  const commands = "Commands on the live system:\n  ssh app 'bin/smoke  --all'\n  artisan  migrate";
+  const commands = ["ssh app 'bin/smoke  --all'", "artisan  migrate"];
+  const send = vi.fn<NonNullable<TestActions["send"]>>(() => new Promise(() => {}));
   await using screen = await render(
     view(
       harnessTest("accepted", {
         question: testQuestion({
           kind: "go-live",
-          text: `Put it live?\n${commands}\ngo-live origin/main aaaaaaaaaaaa`,
+          text: `Put it live? Undo: revert.\nCommands on the live system:\n  ${commands.join("\n  ")}\ngo-live origin/main aaaaaaaaaaaa`,
           options: ["Put it live", "Not yet"],
         }),
       }),
+      { actions: { send } },
     ),
   );
-  const asks = screen.getByText(/Commands on the live system:/).element() as HTMLElement;
+  await expect.element(screen.getByText("Put it live? Undo: revert.")).toBeVisible();
+  const list = screen.getByRole("list", { name: LIST }).element();
   // As drawn, not as in the markup.
-  expect(asks.innerText).toBe(`Put it live?\n${commands}`);
+  expect([...list.children].map((command) => (command as HTMLElement).innerText)).toEqual(commands);
+  // They stand there whole, so one press is enough.
+  await screen.getByRole("button", { name: "Put it live" }).click();
+  expect(send).toHaveBeenCalledOnce();
 });
+
+it("shows a long gap in a command as a gap, and it still can be allowed", async () => {
+  const send = vi.fn<NonNullable<TestActions["send"]>>(() => new Promise(() => {}));
+  const command = `ls${" ".repeat(240)}/tmp  ${"y".repeat(33)}  end`;
+  await using screen = await render(
+    view(
+      harnessTest("accepted", {
+        question: testQuestion({
+          kind: "go-live",
+          text: `Put it live?\nCommands on the live system:\n  ${command}`,
+          options: ["Put it live", "Not yet"],
+        }),
+      }),
+      { actions: { send } },
+    ),
+  );
+  const row = screen.getByRole("list", { name: LIST }).element().children[0]!;
+  const range = document.createRange();
+  range.selectNodeContents(row);
+  // The gap fills lines of its own.
+  expect(range.getClientRects().length).toBeGreaterThanOrEqual(5);
+  await screen.getByRole("button", { name: "Put it live" }).click();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it.each(["page", "chat"] as const)(
+  "lets no answer allow commands that were not all on screen, whatever its button (%s)",
+  async (place) => {
+    const send = vi.fn<NonNullable<TestActions["send"]>>(() => new Promise(() => {}));
+    const commands = Array.from(
+      { length: 20 },
+      (_, line) => `ssh app 'bin/step-${line} ${"x".repeat(60)}'`,
+    );
+    await using screen = await render(
+      view(
+        harnessTest("accepted", {
+          question: testQuestion({
+            kind: "go-live",
+            text: `Put it live?\nCommands on the live system:\n  ${commands.join("\n  ")}`,
+            options: ["Works", "Put it live", "Not yet"],
+          }),
+        }),
+        { place, actions: { send } },
+      ),
+    );
+    const list = screen.getByRole("list", { name: LIST }).element();
+    for (const name of ["Works", "Put it live"]) {
+      const before = list.scrollTop;
+      // What has just come into view is not read yet, so a press right after leads nowhere.
+      await vi.waitFor(async () => {
+        await screen.getByRole("button", { name, exact: true }).click();
+        expect(list.scrollTop).toBeGreaterThan(before);
+      }, 5_000);
+      expect(list.scrollTop - before).toBeLessThanOrEqual(list.clientHeight);
+    }
+    // At the end at once, the middle is still missing.
+    list.scrollTop = list.scrollHeight;
+    await screen.getByRole("button", { name: "Put it live", exact: true }).click();
+    expect(send).not.toHaveBeenCalled();
+    await vi.waitFor(async () => {
+      await screen.getByRole("button", { name: "Put it live", exact: true }).click();
+      expect(send).toHaveBeenCalledOnce();
+    }, 15_000);
+  },
+);
 
 it.each([
   ["page", 730],
@@ -756,16 +851,20 @@ it.each([
     await page.viewport(width, 700);
     const second = testQuestion({
       kind: "go-live",
-      text: "Commands on the live system:\n  ssh app migrate",
+      text: "Undo: revert.\nCommands on the live system:\n  ssh app migrate",
       options: ["Put it live", "Not yet"],
     });
     await using screen = await render(
       view(harnessTest("accepted", { question: second }), { place }),
     );
-    const asks = screen.getByText(/^Commands on the live system:/).element();
-    const top = asks.getBoundingClientRect().top;
-    // "Put it live" is always in reach there, so what it allows has to be seen without scrolling.
-    expect(top).toBeLessThan(screen.container.querySelector("figure")!.getBoundingClientRect().top);
+    // "Put it live" is always in reach there, so what it does and allows is seen without scrolling.
+    const asks = screen.getByText("Undo: revert.").element().getBoundingClientRect();
+    expect(asks.top).toBeLessThan(
+      screen.container.querySelector("figure")!.getBoundingClientRect().top,
+    );
+    const list = screen.getByRole("list", { name: LIST }).element().getBoundingClientRect();
+    expect(list.top).toBeGreaterThan(0);
+    expect(list.bottom).toBeLessThan(700);
   },
 );
 
@@ -797,7 +896,8 @@ describe("the live step on another computer", () => {
     });
     await using screen = await render(view(waits));
     await expect.element(screen.getByRole("heading", { name: "Waits for Mac B" })).toBeVisible();
-    await expect.element(screen.getByText("Waits for your Mac B")).toBeVisible();
+    // The heading says it, so nothing says it again.
+    expect(screen.getByText("Waits for your Mac B").query()).toBeNull();
     await expect.element(screen.getByText("Goes on once it is on.")).toBeVisible();
     expect(buttons(screen.container)).toEqual([]);
   });
@@ -818,38 +918,25 @@ describe("the live step on another computer", () => {
     const read = step();
     const { canTakeBack: _, ...running } = step({ state: "running" }).liveStep!;
     await using screen = await render(view({ ...read, liveStep: running }, { read }));
-    await expect
-      .element(screen.getByText("Mac B puts it live and checks it").first())
-      .toBeVisible();
-    expect(screen.getByText("Waits for your Mac B").query()).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Live step on Mac B" });
+    await expect.element(heading).toBeVisible();
+    expect(screen.getByText("Goes on once it is on.").query()).toBeNull();
     await screen.rerender(view(gone, { read }));
-    await expect
-      .element(screen.getByText("Mac B puts it live and checks it").first())
-      .not.toBeInTheDocument();
+    await expect.element(heading).not.toBeInTheDocument();
   });
 
-  it("is taken back by the owner's second word only, once, while it waits", async () => {
+  it("is taken back by the first press, once, while it waits", async () => {
     const calls: Array<(result: AsyncResult.AsyncResult<object, HarnessTestsError>) => void> = [];
     const takeBack: NonNullable<TestActions["takeBack"]> = () =>
       new Promise((resolve) => calls.push(resolve as never));
     const actions = { takeBack };
     await using screen = await render(view(step(), { actions }));
     const button = screen.getByRole("button", { name: "Don't put it live yet" });
-    const dialog = screen.getByRole("alertdialog", { name: "Don't put it live yet?" });
-    await button.click();
-    await expect.element(dialog.getByText("Nothing is merged then.")).toBeVisible();
-    // "Cancel" could be read as cancelling the live step.
-    expect(dialog.getByRole("button").elements()).toHaveLength(2);
-    await dialog.getByRole("button", { name: "Let it go live" }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
-    expect(calls).toHaveLength(0);
-
-    await button.click();
-    await userEvent.dblClick(dialog.getByRole("button", { name: "Don't put it live" }));
-    await expect.element(dialog).not.toBeInTheDocument();
-    await expect.element(button).toBeDisabled();
+    await userEvent.dblClick(button);
     expect(calls).toHaveLength(1);
-    const late = "Too late: Mac B is putting it live already.";
+    expect(screen.getByRole("alertdialog").query()).toBeNull();
+    await expect.element(button).toBeDisabled();
+    const late = "Merged. The commands wait.";
     await act(() =>
       calls[0]!(
         AsyncResult.failure(Cause.fail(new HarnessTestsError({ reason: "closed", detail: late }))),
@@ -860,7 +947,6 @@ describe("the live step on another computer", () => {
 
     // Taken back: the button stays off until the step is gone, and what was refused goes with it.
     await button.click();
-    await dialog.getByRole("button", { name: "Don't put it live" }).click();
     await act(() => calls[1]!(AsyncResult.success({})));
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
     await expect.element(button).toBeDisabled();
@@ -871,17 +957,53 @@ describe("the live step on another computer", () => {
     await expect.element(button).toBeEnabled();
   });
 
-  it("says that the merge stays, before and after its commands are taken back", async () => {
+  it("shows the command it stopped at as it is, with what ran before, and can be left so", async () => {
+    const stoppedAt = { command: "ssh app 'rm -r  old'", ran: ["rsync -a public/ app:/srv/"] };
+    const { canTakeBack: _, ...merged } = step({
+      state: "stopped",
+      stoppedAt,
+      canStopCommands: true,
+      commands: true,
+    }).liveStep!;
+    const takeBack = vi.fn(() => Promise.resolve(AsyncResult.success({})));
+    const actions = { takeBack, askAgain: <button type="button">Ask me again</button> };
+    const stopped = { ...harnessTest("liveOwed"), liveStep: merged };
+    await using screen = await render(view(stopped, { actions }));
+    const title = "Stopped: a command you didn't allow";
+    await expect.element(screen.getByRole("heading", { name: title })).toBeVisible();
+    expect(screen.getByText(title).elements()).toHaveLength(1);
+    expect(screen.getByRole("list", { name: "Not allowed" }).element().textContent).toBe(
+      stoppedAt.command,
+    );
+    expect(screen.getByRole("list", { name: "Ran before it" }).element().textContent).toBe(
+      stoppedAt.ran[0],
+    );
+    await expect.element(screen.getByRole("button", { name: "Ask me again" })).toBeVisible();
+    await screen.getByRole("button", { name: "Leave it" }).click();
+    expect(takeBack).toHaveBeenCalledOnce();
+    // Asked again, the question has the command and the answers.
+    await screen.rerender(view({ ...stopped, question: testQuestion() }, { actions }));
+    await expect
+      .element(screen.getByRole("button", { name: "Ask me again" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("says what the owner answered in place of that nothing is asked", async () => {
+    const answered = { label: "Works, live when Mac B is on", at: "2026-12-29T14:05:00Z" };
+    await using screen = await render(view({ ...harnessTest("ready"), answered }));
+    await expect
+      .element(screen.getByRole("heading", { name: "You said: Works, live when Mac B is on" }))
+      .toBeVisible();
+    expect(screen.container.querySelector("header")!.textContent).toMatch(/\d:05/u);
+    expect(screen.getByText("Nothing is asked about it now.").query()).toBeNull();
+  });
+
+  it("says that the merge stays once its commands are taken back", async () => {
     const { canTakeBack: _, ...merged } = step({ canStopCommands: true }).liveStep!;
     const said = "It is merged already. Mac B does nothing on the live system.";
     const actions = { takeBack: () => Promise.resolve(AsyncResult.success({ said })) };
     await using screen = await render(view({ ...step(), liveStep: merged }, { actions }));
     await screen.getByRole("button", { name: "Don't put it live yet" }).click();
-    const dialog = screen.getByRole("alertdialog");
-    await expect
-      .element(dialog.getByText("The merge stays, its commands do not run."))
-      .toBeVisible();
-    await dialog.getByRole("button", { name: "Don't put it live" }).click();
     await screen.rerender(view(gone, { actions }));
     await expect.element(screen.getByText(said)).toBeVisible();
     // Another step came and went: the word was about the one before it.
@@ -892,23 +1014,6 @@ describe("the live step on another computer", () => {
     expect(screen.getByText(said).query()).toBeNull();
   });
 
-  it("asks about the step it was asked for, and about no later one", async () => {
-    const takeBack = vi.fn(() => Promise.resolve(AsyncResult.success({})));
-    await using screen = await render(view(step(), { actions: { takeBack } }));
-    await screen.getByRole("button", { name: "Don't put it live yet" }).click();
-    const dialog = screen.getByRole("alertdialog");
-    await expect.element(dialog).toBeVisible();
-    // The connection is lost meanwhile.
-    await screen.rerender(view(step()));
-    await expect.element(dialog.getByRole("button", { name: "Don't put it live" })).toBeDisabled();
-    await screen.rerender(view(gone, { actions: { takeBack } }));
-    await expect.element(dialog).not.toBeInTheDocument();
-    await screen.rerender(view(step({ since: "2026-12-29T16:00:00Z" }), { actions: { takeBack } }));
-    await expect.element(screen.getByText("Waits for your Mac B")).toBeVisible();
-    expect(dialog.query()).toBeNull();
-    expect(takeBack).not.toHaveBeenCalled();
-  });
-
   it("says that the chat did not hear it, also once the step is gone", async () => {
     const detail = "Mac B leaves it alone now, but the chat did not hear it. Tell the chat.";
     const refused = AsyncResult.failure<never, HarnessTestsError>(
@@ -917,13 +1022,124 @@ describe("the live step on another computer", () => {
     const actions = { takeBack: () => Promise.resolve(refused) };
     await using screen = await render(view(step(), { actions }));
     await screen.getByRole("button", { name: "Don't put it live yet" }).click();
-    await screen.getByRole("button", { name: "Don't put it live", exact: true }).click();
     await screen.rerender(view(gone, { actions }));
     await expect.element(screen.getByRole("alert")).toHaveTextContent(detail);
     // It says nothing about the test of another ticket.
     await screen.rerender(view({ ...gone, ticket: "ABC-901" }, { actions }));
     await expect.element(screen.getByText("How soon Google drops the pages.")).toBeVisible();
     expect(screen.getByRole("alert").query()).toBeNull();
+  });
+
+  it("shows the command it stopped at once, where the open question asks about it", async () => {
+    const stoppedAt = { command: "ssh app 'artisan migrate'", ran: ["ssh app 'bin/reload'"] };
+    const stopped = (commands: ReadonlyArray<string>) =>
+      view(
+        harnessTest("accepted", {
+          merged: true,
+          question: testQuestion({
+            kind: "go-live",
+            text: ["Put it live now?", "Commands on the live system:", ...commands].join("\n  "),
+            options: ["Put it live", "Not yet"],
+          }),
+          liveStep: {
+            computer: "Mac B",
+            state: "stopped",
+            since: "2026-12-29T14:10:00Z",
+            canStopCommands: true,
+            stoppedAt,
+          },
+        }),
+        { actions: { takeBack: vi.fn() } },
+      );
+    await using screen = await render(stopped([stoppedAt.command, "ssh app 'artisan up'"]));
+    const heading = screen.getByRole("heading", { name: "Stopped: a command you didn't allow" });
+    await expect.element(heading).toHaveClass("text-destructive");
+    const shown = () => screen.container.textContent!.split(stoppedAt.command).length - 1;
+    expect(shown()).toBe(1);
+    await expect
+      .element(screen.getByRole("list", { name: "Commands for the live server" }))
+      .toHaveTextContent(`${stoppedAt.command}ssh app 'artisan up'`);
+    await expect
+      .element(screen.getByRole("list", { name: "Ran before it" }))
+      .toHaveTextContent(stoppedAt.ran[0]!);
+    expect(screen.getByText("On Mac B").query()).toBeNull();
+    await expect.element(screen.getByRole("button", { name: "Leave it" })).toBeEnabled();
+    // Asked about something else, the owner still sees what was not allowed.
+    await screen.rerender(stopped(["ssh app 'artisan up'"]));
+    await expect
+      .element(screen.getByRole("list", { name: "Not allowed" }))
+      .toHaveTextContent(stoppedAt.command);
+    await expect.element(screen.getByText("On Mac B")).toBeVisible();
+  });
+
+  it("looks at its commands until all were seen, and again when they are others", async () => {
+    using _timers = fakeTimers();
+    using looks = vi.spyOn(Range.prototype, "getClientRects");
+    const requestId = RuntimeRequestId.make("many-commands");
+    const list = (name: string) => (
+      <LiveCommands
+        requestId={requestId}
+        commands={Array.from({ length: 15 }, (_, line) => `${name} ${line}`)}
+      />
+    );
+    const looksIn = (ms: number) => {
+      const before = looks.mock.calls.length;
+      vi.advanceTimersByTime(ms);
+      return looks.mock.calls.length - before;
+    };
+    const runs = vi.fn();
+    await using screen = await render(list("step"));
+    const box = page.getByRole("list", { name: "Commands for the live server" });
+    expect(looksIn(1_000)).toBeGreaterThan(0);
+    for (let step = 0; step < 6; step += 1) {
+      box.element().scrollTop += 100;
+      vi.advanceTimersByTime(1_000);
+    }
+    expect(looksIn(10_000)).toBe(0);
+    afterCommands(requestId, runs);
+    expect(runs).toHaveBeenCalledOnce();
+
+    await screen.rerender(list("task"));
+    await expect.element(page.getByText("task 0")).toBeVisible();
+    afterCommands(requestId, runs);
+    expect(runs).toHaveBeenCalledOnce();
+    expect(looksIn(1_000)).toBeGreaterThan(0);
+  });
+
+  it("sends what is not right only by a press that was meant for it", async () => {
+    using _steady = {
+      [Symbol.dispose]: () => Object.assign(steadyPresses, { isWaiting: false }),
+    };
+    const { calls, send } = heldAnswers();
+    await using screen = await render(view(asked, { actions: { send } }));
+    await screen.getByRole("button", { name: "Not right" }).click();
+    await userEvent.fill(screen.getByRole("textbox", { name: "What is not right" }), "It is empty");
+    steadyPresses.isWaiting = true;
+    await screen.getByRole("button", { name: "Send" }).click();
+    expect(calls).toHaveLength(0);
+    steadyPresses.isWaiting = false;
+    await screen.getByRole("button", { name: "Send" }).click();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("calls it no fault when another window answered first", async () => {
+    const send = vi.fn(async () =>
+      AsyncResult.failure<never, HarnessTestsError>(
+        Cause.fail(new HarnessTestsError({ reason: "closed", detail: "It is closed." })),
+      ),
+    );
+    const asked = harnessTest("ready", { question: testQuestion() });
+    await using screen = await render(view(asked, { actions: { send } }));
+    const works = screen.getByRole("button", { name: "Works, not live yet" });
+    await works.click();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    // The server says the same while an answer is on its way, and then the question can stay open.
+    await expect.element(works).toBeEnabled();
+    expect(screen.getByRole("alert").query()).toBeNull();
+    expect(screen.getByText("It is closed.").query()).toBeNull();
+    const answered = { label: "Works, put it live", at: "2026-12-29T14:05:00Z" };
+    await screen.rerender(view({ ...asked, question: null, answered }, { actions: { send } }));
+    await expect.element(screen.getByText("You said: Works, put it live")).toBeVisible();
   });
 
   it("forgets a refusal once the test is asked about again", async () => {
@@ -933,7 +1149,6 @@ describe("the live step on another computer", () => {
     const actions = { takeBack: () => Promise.resolve(refused) };
     await using screen = await render(view(step(), { actions }));
     await screen.getByRole("button", { name: "Don't put it live yet" }).click();
-    await screen.getByRole("button", { name: "Don't put it live", exact: true }).click();
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Nothing waits.");
     await screen.rerender(view({ ...gone, question: testQuestion() }, { actions }));
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
@@ -946,7 +1161,7 @@ describe("the live step on another computer", () => {
       view({ ...step(), liveStep: late }, { actions: { takeBack } }),
     );
     const button = screen.getByRole("button", { name: "Don't put it live yet" });
-    await expect.element(screen.getByText("Waits for your Mac B")).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Waits for Mac B" })).toBeVisible();
     expect(button.query()).toBeNull();
     const off = "This window may only read. Pair it again with full access.";
     await screen.rerender(view(step(), { actions: { off } }));

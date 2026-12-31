@@ -9,7 +9,9 @@ import type { WidgetNews, WidgetTimelines } from "./widgetTimelines";
 
 const START = Date.parse("2026-12-29T14:02:00.000Z");
 const HOME = EnvironmentId.make("env-a");
+const OTHER = EnvironmentId.make("env-b");
 const news = (answer: "told" | "off" = "told"): WidgetNews => ({
+  answered: true,
   shells: [],
   steps: new Map(),
   computers: [{ environmentId: HOME, name: "Mac A", answer }],
@@ -32,6 +34,7 @@ function setup(start: Partial<Input>) {
   const published: WidgetTimelines[] = [];
   let input: Input = {
     news: news(),
+    computers: [HOME],
     active: true,
     links: { waiting: "w", accounts: "a", chat: () => "c", test: () => "t" },
     formatTime,
@@ -53,6 +56,7 @@ function setup(start: Partial<Input>) {
     render,
     unmount: () => act(() => root.unmount()),
     wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+    usage: () => published.splice(0).map(({ ClaudeUsage }) => ClaudeUsage?.[0]?.props),
     /** Of each time the widgets were told: when, and the count they got. */
     told: () =>
       published
@@ -83,6 +87,28 @@ it("keeps what is shown while nobody answers, and empties it when no computer is
   expect(told()).toEqual([]);
   render({ news: "noComputers" });
   expect(told()).toEqual([[WIDGET_RENEW_MS, null]]);
+  unmount();
+});
+
+it("clears a removed computer's lines at once, though no other computer answers", () => {
+  const silent: WidgetNews = { ...news("off"), answered: false };
+  const { render, told, unmount } = setup({ news: silent, computers: [HOME, OTHER] });
+  expect(told()).toEqual([]);
+  render({ news: null, computers: [HOME] });
+  expect(told()).toEqual([[0, null]]);
+  render({ news: silent });
+  expect(told()).toEqual([[0, "Mac A is off, may be more"]]);
+  render({ news: { ...silent } });
+  expect(told()).toEqual([]);
+  unmount();
+});
+
+it("shows no usage of a removed computer while the others are asked for theirs", () => {
+  const asking: WidgetNews = { ...news(), accounts: null };
+  const { render, usage, unmount } = setup({ news: asking, computers: [HOME, OTHER] });
+  expect(usage()).toEqual([undefined]);
+  render({ computers: [HOME] });
+  expect(usage()).toEqual([{}]);
   unmount();
 });
 

@@ -2,6 +2,7 @@ import { useMessages, useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { CheckIcon, CopyIcon, type LucideIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   ANCHORED_COPY_TOAST_TIMEOUT_MS,
@@ -11,6 +12,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const MessageCopyButton = memo(function MessageCopyButton({
   text,
+  byAgent,
   label: labelProp,
   icon: Icon = CopyIcon,
   extraFlavors,
@@ -19,6 +21,8 @@ export const MessageCopyButton = memo(function MessageCopyButton({
   className,
 }: {
   text: string;
+  /** An agent wrote it, so the copy holds what is shown of it. */
+  byAgent: boolean;
   label?: string;
   icon?: LucideIcon;
   extraFlavors?: Readonly<Record<string, string>>;
@@ -42,7 +46,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
       render={
         <Button
           aria-label={label}
-          onClick={() => copyToClipboard(text)}
+          onClick={() => copyToClipboard(ownerMarkdown(text, !byAgent))}
           ref={ref}
           type="button"
           size={size}

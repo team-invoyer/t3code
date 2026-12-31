@@ -10,16 +10,19 @@ import { StatusRow } from "./StatusRow";
 export function StatusRows({
   rows: all,
   cardsBelow = false,
+  showsMerged = false,
   onPress,
 }: {
   readonly rows: ReadonlyArray<Row>;
   /** The card of what a row asks stands right below, with its reason. */
   readonly cardsBelow?: boolean;
+  /** Its heading counts them, so no line of its own does. */
+  readonly showsMerged?: boolean;
   readonly onPress: (row: Row) => void;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState({ all: false, merged: false });
-  const { rows, more, merged } = shownRows(all, open);
+  const { rows, more, merged } = shownRows(all, { ...open, merged: open.merged || showsMerged });
   const toggle = (label: string, expanded: boolean, change: Partial<typeof open>) => (
     <Pressable
       accessibilityRole="button"
@@ -47,14 +50,14 @@ export function StatusRows({
           />
         </Fragment>
       ))}
-      {more > 0 || merged > 0 ? (
+      {more > 0 || (merged > 0 && !showsMerged) ? (
         <View className="flex-row flex-wrap gap-x-6 px-3.5">
           {more > 0
             ? toggle(open.all ? gt`Show fewer` : gt`Show ${{ count: more }} more`, open.all, {
                 all: !open.all,
               })
             : null}
-          {merged > 0
+          {merged > 0 && !showsMerged
             ? toggle(gt`${{ count: merged }} merged`, open.merged, { merged: !open.merged })
             : null}
         </View>

@@ -51,6 +51,7 @@ function DeliveryStrip({ stage }: { readonly stage: DeliveryStage | null }) {
 export function SessionHeader({
   session,
   stage,
+  stageShown,
   tab,
   onTabChange,
   railShown,
@@ -61,6 +62,8 @@ export function SessionHeader({
   readonly session: HarnessSessionInfo;
   /** Null while the ticket loads or when it is blocked. */
   readonly stage: DeliveryStage | null;
+  /** Not while the chat itself says it: in the bar of its gates, or in its next step. */
+  readonly stageShown: boolean;
   readonly tab: SessionTab;
   readonly onTabChange: (tab: SessionTab) => void;
   readonly railShown: boolean;
@@ -88,7 +91,11 @@ export function SessionHeader({
       </div>
       {/* Gives way before the title does. */}
       <div
-        className="flex min-w-0 shrink-99 grow items-center gap-2 overflow-hidden"
+        className={cn(
+          "flex min-w-0 shrink-99 grow items-center gap-2 overflow-hidden",
+          // The card beside the chat has both, with what can be done about them.
+          tab === "chat" && "group-has-[[data-thread-details-panel=inline]]/session:*:hidden",
+        )}
         data-harness-git-strip=""
       >
         {session.branch === null ? null : (
@@ -104,7 +111,7 @@ export function SessionHeader({
           </span>
         ) : null}
       </div>
-      <DeliveryStrip stage={stage} />
+      {stageShown ? <DeliveryStrip stage={stage} /> : null}
       <div
         role="tablist"
         aria-label={gt`Session view`}

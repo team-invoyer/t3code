@@ -3,7 +3,9 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { steady } from "~/lib/steadyPresses";
 
+import { useChosenComputerId, useComputers } from "../computers";
 import {
   ErrorLine,
   HarnessPage,
@@ -37,10 +39,19 @@ export function ClientDraftsScreen() {
     reload();
   };
 
+  const chosen = useChosenComputerId();
+  const others = useComputers()
+    .filter(({ environmentId }) => environmentId !== chosen)
+    .map(({ name }) => name);
+
   return (
     <HarnessPage title={gt`Client drafts`}>
       {drafts.status === "failed" ? <ErrorLine>{drafts.error.message}</ErrorLine> : null}
-      {drafts.status === "ready" && pending.length === 0 ? <Muted>{gt`No drafts`}</Muted> : null}
+      {others.length > 0 ? (
+        <Muted>{gt`${{ computers: others.join(", ") }} not shown`}</Muted>
+      ) : drafts.status === "ready" && pending.length === 0 ? (
+        <Muted>{gt`No drafts`}</Muted>
+      ) : null}
       {pending.map((draft) => (
         <DraftCard key={draft.id} draft={draft} onDecided={onDecided} />
       ))}
@@ -142,7 +153,6 @@ function DraftCard(props: {
         </span>
       </div>
       <div className="flex flex-col gap-1 rounded-lg bg-muted px-2.5 py-2">
-        <p className="text-2xs leading-3.5 text-label-tertiary">{gt`Not checked by the app`}</p>
         {editing ? (
           <textarea
             ref={writeOn}
@@ -164,7 +174,12 @@ function DraftCard(props: {
       )}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <div className="flex items-center gap-2">
-        <PillButton tone="primary" disabled={busy || text.trim() === ""} onClick={approve}>
+        <PillButton
+          {...steady(draft.id)}
+          tone="primary"
+          disabled={busy || text.trim() === ""}
+          onClick={approve}
+        >
           {gt`Approve and post`}
         </PillButton>
         <PillButton disabled={busy} onClick={() => setEditing((value) => !value)}>

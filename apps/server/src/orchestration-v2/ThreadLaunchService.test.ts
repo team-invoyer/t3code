@@ -25,6 +25,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { EntersNestedRepositories } from "../vcs/nestedRepositories.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   approveLayoutCommands,
@@ -795,7 +796,9 @@ const launchInExistingTaskFolder = <E>(
       yield* Effect.gen(function* () {
         const folders = yield* TaskFolders.TaskFolders;
         const branch = "t3/aaaa1111";
-        const plan = yield* folders.plan({ projectId });
+        const plan = yield* folders
+          .plan({ projectId })
+          .pipe(Effect.provideService(EntersNestedRepositories, true));
         assert(plan !== null);
         const { taskFolder } = yield* folders.create({
           plan,

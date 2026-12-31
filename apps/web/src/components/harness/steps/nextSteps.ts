@@ -45,7 +45,7 @@ const { chatStepsAtom, stepsAnswerAtom, chatStepAtom, carriedAtom } = createNext
   connectionAtomRuntime,
   { environmentIdsAtom, awayAtom, shellsLoadedAtom: allEnvironmentShellsBootstrappedAtom },
 );
-export { chatStepsAtom };
+export { chatStepAtom, chatStepsAtom };
 
 /** The approval cards a chat shows for others: its children, and its ticket's sub-sessions. */
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
@@ -59,6 +59,14 @@ export const awayComputersAtom = Atom.make((get): ReadonlyArray<string> =>
 ).pipe(Atom.withLabel("environment-data:harness-sessions:away-computers"));
 
 export const useStepsAnswer = (): StepsAnswer => useAtomValue(stepsAnswerAtom);
+
+const lostComputersAtom = Atom.make((get): string | null => {
+  const names = get(computersAtom).flatMap(({ connected, name }) => (connected ? [] : [name]));
+  return names.length === 0 ? null : names.join(", ");
+}).pipe(Atom.withLabel("environment-data:harness-sessions:lost-computers"));
+
+/** For the answer "lost": whose connection it is. Null with one computer, which has no name. */
+export const useLostComputer = (): string | null => useAtomValue(lostComputersAtom);
 
 /** The names of the computers whose chats may wait unseen. */
 export const useAwayComputers = (): ReadonlyArray<string> => useAtomValue(awayComputersAtom);

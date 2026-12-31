@@ -180,6 +180,8 @@ export function useWaitingWrites() {
       environmentId: EnvironmentId,
       card: HarnessOwnerCard,
       action: HarnessCardAction,
+      /** The owner has the whole brief before them. */
+      seenBrief = false,
     ) => {
       const result = await actOnCard({
         environmentId,
@@ -188,6 +190,7 @@ export function useWaitingWrites() {
           action,
           seen: card.seen,
           ...(action === "later" ? { until: nextMorning(new Date()) } : {}),
+          ...(seenBrief ? { seenBrief } : {}),
         },
       });
       registry.refresh(cardsOf(environmentId));

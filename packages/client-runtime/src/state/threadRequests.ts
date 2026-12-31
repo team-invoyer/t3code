@@ -380,6 +380,17 @@ export interface ThreadPendingUserInput {
   readonly dismissible: boolean;
 }
 
+const REQUEST_IS_OVER =
+  /\bThis (?:question|request) (?:has already been answered|is no longer open)\./u;
+
+/**
+ * Another window or device answered first, or the chat ended it: the card goes by itself and shows
+ * what counted. Nothing went wrong here, so there is no fault to show.
+ */
+export function isRequestOver(error: unknown): boolean {
+  return error instanceof Error && REQUEST_IS_OVER.test(error.message);
+}
+
 export function questionAnswerModel(
   request: ThreadPendingUserInput,
   saved: ModelSelection | undefined,

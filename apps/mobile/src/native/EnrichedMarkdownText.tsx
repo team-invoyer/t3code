@@ -1,8 +1,6 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import * as Clipboard from "expo-clipboard";
 import { nativeMarkdown } from "../lib/nativeMarkdownStream";
-import { writtenSelection } from "../lib/assistantCitationSelection";
-import { ownerMarkdown } from "../lib/ownerMarkdown";
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -379,10 +377,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         contextClipboardFragment,
         attachComposerContextClipboard,
       );
-      return;
     }
-    const written = asWritten ? null : writtenSelection(props.markdown, event.text, byOthers);
-    if (written !== null) void Clipboard.setStringAsync(written);
   };
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {

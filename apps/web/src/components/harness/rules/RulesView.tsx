@@ -80,6 +80,9 @@ export function RulesView({
 }) {
   const gt = useGT();
   const copy = useRuleCopy();
+  // One that no longer knows its reason tells the owner nothing.
+  const rows = report?.rows.filter(({ lastReason }) => lastReason?.trim()) ?? [];
+  const refusals = rows.reduce((sum, { count }) => sum + count, 0);
   return (
     <HarnessPage
       title={gt`Rules & gates`}
@@ -89,16 +92,16 @@ export function RulesView({
         <HarnessNotice>{error ?? <T>Reading what was refused…</T>}</HarnessNotice>
       ) : (
         <>
-          {report.rows.length === 0 ? (
+          {rows.length === 0 ? (
             <HarnessNotice>
               <T>Nothing refused</T>
             </HarnessNotice>
           ) : (
             <>
               <h2 className="pb-3 text-lg/6 font-semibold text-label-primary">
-                {report.refusals === 0
+                {refusals === 0
                   ? gt`No refusals`
-                  : gt`${plural({ count: report.refusals }, { one: part`${{ count: report.refusals }} refusal`, other: part`${{ count: report.refusals }} refusals` })}`}
+                  : gt`${plural({ count: refusals }, { one: part`${{ count: refusals }} refusal`, other: part`${{ count: refusals }} refusals` })}`}
               </h2>
               <div className="overflow-x-auto rounded-harness-card border border-border">
                 <table className="w-full min-w-270 table-fixed text-left">
@@ -125,7 +128,7 @@ export function RulesView({
                     </tr>
                   </thead>
                   <tbody>
-                    {report.rows.map((row) => {
+                    {rows.map((row) => {
                       const { name, help } = copy[row.rule];
                       return (
                         <tr

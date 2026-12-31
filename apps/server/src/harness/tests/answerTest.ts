@@ -3,11 +3,9 @@ import {
   HARNESS_TEST_ANSWERS as A,
   type HarnessTestAnswerInput,
   type HarnessTestAnswerResult,
-  type HarnessTestQuestionKind,
   type HarnessTestRecord,
   HarnessTestsError,
   HarnessTestsErrorReason,
-  waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
 import { splitLiveCommands } from "@t3tools/shared/ownerText";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -21,15 +19,23 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { chatToTell } from "../tickets/chatToTell.ts";
-import { mergedNote, mergedNoteBegins, mergedOnce } from "../tickets/mergePullRequest.ts";
+import {
+  mergedNote,
+  mergedNoteBegins,
+  mergedOnce,
+  TAKEN_BACK,
+} from "../tickets/mergePullRequest.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { type GoesInto, goesInto, otherThan } from "./goesInto.ts";
 import { HeldAnswers } from "./HeldAnswers.ts";
 import { UNDER_WAY } from "./liveStep.ts";
-import { canTakeBack, isTaken, type LiveStep, LiveSteps } from "./LiveSteps.ts";
+import { canTakeBack, givenUp, isTaken, type LiveStep, LiveSteps } from "./LiveSteps.ts";
 import {
   type Asked,
+  hangsOnIt,
   hasCommands,
+  leadsLive,
   leftTo,
   type LiveComputer,
   liveWay,
@@ -49,19 +55,13 @@ import {
   otherwise,
   whyNotLive,
 } from "./notLive.ts";
+import { isAnswer, questionFault } from "./questionFault.ts";
 import { OPEN, securityHold } from "./securityHold.ts";
 import { acceptedWith, answeredLast, asksAbout, testQuestion } from "./testQuestions.ts";
-import { TestStore } from "./TestStore.ts";
+import { hasNewerTest, TestStore } from "./TestStore.ts";
 
 const refuse = (reason: HarnessTestsErrorReason, detail: string) =>
   new HarnessTestsError({ reason, detail });
-
-/** A label from another question of an agent's would tell the owner something that does not happen. */
-const isAnswer = (kind: HarnessTestQuestionKind, label: string): boolean =>
-  kind === "go-live"
-    ? label === A.goLive || label === A.notYet
-    : waitsForComputer(label) !== null ||
-      [A.putLive, A.works, A.notLiveYet, A.urgent, A.notRight].some((known) => known === label);
 
 /** What the chat gets, when the owner may give this answer to this question. */
 const checkedAnswer = Effect.fn("HarnessTests.checkedAnswer")(function* (
@@ -73,6 +73,12 @@ const checkedAnswer = Effect.fn("HarnessTests.checkedAnswer")(function* (
   const { kind } = asked;
   if (computer !== null && label === A.goLive && mustBeOn(asked, record, computer)) {
     return yield* refuse("invalid", `${computer.name} is off, and only it can put this live.`);
+  }
+  if (hangsOnIt(asked, label, record, computer)) {
+    return yield* refuse(
+      "merge-refused",
+      `It isn't known yet whether ${computer?.name} is on. Try again in a minute.`,
+    );
   }
   // It can come or go between the look at the buttons and the click.
   const options = [true, false].flatMap((on) =>
@@ -119,6 +125,37 @@ class Ended extends Schema.TaggedError<Ended>()("Ended", {
   detail: Schema.String,
 }) {}
 
+/** The owner said no before its merge began: nothing happened, and the question is still open. */
+class CalledOff extends Schema.TaggedError<CalledOff>()("CalledOff", {}) {}
+
+/** The owner's click, which a kept answer can be hours after. */
+interface Click {
+  readonly at: number;
+  /** The owner said no after it. */
+  readonly isCalledOff: Effect.Effect<boolean>;
+  /** Where it was to go then: an agent can write another record while the answer waits. */
+  readonly into: GoesInto;
+}
+
+const clickOn = Effect.fn("HarnessTests.clickOn")(
+  function* (
+    { ticket, run, requestId }: HarnessTestAnswerInput,
+    isCalledOff: Click["isCalledOff"],
+  ) {
+    const at = yield* Clock.currentTimeMillis;
+    const record = (yield* (yield* TestStore).read({ ticket, run }))?.record ?? null;
+    if (record === null) return null;
+    const about = yield* testQuestion(requestId);
+    const { base, pullRequest, commit, repo } = record;
+    const into =
+      about === null
+        ? { base, pullRequest, commit, place: null, repository: repo }
+        : yield* goesInto(ticket, about.asked.threadId, record);
+    return { at, isCalledOff, into } satisfies Click;
+  },
+  Effect.mapError(({ message }) => refuse("unexpected", message)),
+);
+
 /**
  * One that puts it live merges first, at the tested commit, and the chat gets the answer only then:
  * after a refused merge the question is still open.
@@ -127,8 +164,7 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
   function* (
     confirmation: OwnerConfirmation | null,
     input: HarnessTestAnswerInput,
-    /** When the owner clicked, which a kept answer can be hours after. */
-    saidAt: number,
+    click: Click | null,
   ) {
     if (!isOwnerConfirmation(confirmation)) {
       return yield* refuse(
@@ -139,10 +175,11 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     const { ticket, run, requestId, label } = input;
     const test = yield* (yield* TestStore).read({ ticket, run });
     if (test === null) return yield* refuse("not-found", "There is no such test any more.");
-    const { record } = test;
-    if (record === null) {
+    if (test.record === null || click === null) {
       return yield* refuse("not-found", "This test was written by a newer version.");
     }
+    const { place, base, pullRequest, commit } = click.into;
+    const record = { ...test.record, base, pullRequest, commit };
     const about = yield* testQuestion(requestId);
     if (about === null || about.asked.ticketCode !== ticket || !asksAbout(about.token, record)) {
       return yield* refuse("not-this-test", "The question is not about this test.");
@@ -190,15 +227,22 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     const accepted = token.kind === "go-live" ? yield* acceptedWith(ticket, record) : null;
     const seen: Asked = { kind: token.kind, options: question.options, commands, accepted };
     const answer = yield* checkedAnswer(input, seen, record, computer);
+    // The gate lets no such question through: this one was open before it did, or came another way.
+    const fault = label === A.notRight || label === A.notYet ? null : questionFault(question);
+    if (fault !== null) return yield* end("invalid", otherwise(fault));
     const { now, there } = liveWay(seen, label, record, computer);
     // Also for an answer that only waits: a hold found later costs the owner the whole wait.
-    const goesOn =
-      now ||
-      there !== null ||
-      label === A.putLive ||
-      (label === A.works && !record.risky && hasCommands(seen, record)) ||
-      waitsForComputer(label) !== null;
-    if (goesOn) {
+    const leads = leadsLive(seen, label, record, computer);
+    if (leads) {
+      if (yield* hasNewerTest(input)) {
+        return yield* refuse("merge-refused", "A newer test of this ticket exists. Look again.");
+      }
+      const { shown } = yield* HeldAnswers;
+      const other = otherThan(shown.get(requestId) ?? click.into, click.into);
+      if (other !== null) {
+        shown.set(requestId, click.into);
+        return yield* refuse("merge-refused", `${other} Look again.`);
+      }
       const held = yield* securityHold(ticket, asked.threadId, record);
       if (held !== null) return yield* notCleared(held);
     }
@@ -212,69 +256,91 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
 
     const before = yield* live.at({ ticket, run });
     const at = yield* Clock.currentTimeMillis;
-    if (before !== null && isTaken(before, at)) {
-      return yield* refuse("merge-refused", `${before.computer.name} is at its live step now.`);
+    const steps = (yield* live.all).filter((one) => one.ticket === ticket);
+    const taken = steps.find((one) => isTaken(one, at) && (leads || one.run === run));
+    if (taken !== undefined) {
+      return yield* refuse("merge-refused", `${taken.computer.name} is at its live step now.`);
     }
+
+    /** Merged here, its commands would have nobody to run them. */
+    const isUnwanted = Effect.map(
+      live.takesUs,
+      (takesUs) => all && commands.length > 0 && !takesUs,
+    );
+    const unwanted = `${computer?.name} may not put this computer's work live yet. Allow it in Settings, Computers.`;
+    if (now && (yield* isUnwanted)) return yield* refuse("merge-refused", unwanted);
 
     const merge = !now
       ? null
       : yield* mergeTested(
           confirmation,
-          ticket,
+          { ticket },
           about,
           record,
           there === null || computer === null
             ? null
             : { computer: computer.name, part: there.part },
-        ).pipe(
-          Effect.catch((error): Effect.Effect<never, HarnessTestsError | NotYet | Ended> => {
-            const { message, reason } = error;
-            if (error._tag === "HarnessTestsError") {
-              return reason === "needs-security"
-                ? notCleared(message)
-                : reason === "needs-test-ok" || reason === "merge-refused"
-                  ? end(reason, otherwise(message))
-                  : Effect.fail(error);
-            }
-            if (error.checksRun === true) return Effect.fail(new NotYet({ detail: null }));
-            switch (error.ends) {
-              case "checks":
-                return end("merge-refused", checksFailed);
-              case "commit":
-                return end("merge-refused", otherCommit(record.pullRequest?.number ?? 0));
-              case "security":
-                return notCleared(message);
-              case "other":
-                return end("merge-refused", otherwise(message));
-            }
-            switch (reason) {
-              case "unreachable":
-                return Effect.fail(new NotYet({ detail: message }));
-              case "base-changed":
-                return end(
-                  reason,
-                  baseChanged(
-                    (token.kind === "go-live" ? token.branch : record.base) ?? "Its base",
-                  ),
-                );
-              case "needs-go-live":
-                return Effect.fail(
-                  refuse(
-                    reason,
-                    `${message} Answer “${A.notLiveYet}” and tell the chat to ask for it.`,
-                  ),
-                );
-              default:
-                return Effect.fail(refuse("merge-refused", message));
-            }
+          place,
+          Effect.gen(function* () {
+            if (yield* click.isCalledOff) return TAKEN_BACK;
+            return (yield* isUnwanted) ? unwanted : null;
           }),
+        ).pipe(
+          Effect.catch(
+            (error): Effect.Effect<never, HarnessTestsError | NotYet | Ended | CalledOff> => {
+              const { message, reason } = error;
+              if (message === TAKEN_BACK) return Effect.fail(new CalledOff());
+              if (error._tag === "HarnessTestsError") {
+                return reason === "needs-security"
+                  ? notCleared(message)
+                  : reason === "needs-test-ok" || reason === "merge-refused"
+                    ? end(reason, otherwise(message))
+                    : Effect.fail(error);
+              }
+              if (error.checksRun === true) return Effect.fail(new NotYet({ detail: null }));
+              switch (error.ends) {
+                case "checks":
+                  return end("merge-refused", checksFailed);
+                case "commit":
+                  return end("merge-refused", otherCommit(record.pullRequest?.number ?? 0));
+                case "security":
+                  return notCleared(message);
+                case "other":
+                  return end("merge-refused", otherwise(message));
+              }
+              switch (reason) {
+                case "unreachable":
+                  return Effect.fail(new NotYet({ detail: message }));
+                case "base-changed":
+                  return end(
+                    reason,
+                    baseChanged(
+                      (token.kind === "go-live" ? token.branch : record.base) ?? "Its base",
+                    ),
+                  );
+                case "needs-go-live":
+                  return Effect.fail(
+                    refuse(
+                      reason,
+                      `${message} Answer “${A.notLiveYet}” and tell the chat to ask for it.`,
+                    ),
+                  );
+                default:
+                  return Effect.fail(refuse("merge-refused", message));
+              }
+            },
+          ),
         );
+    // Without a merge nobody asked yet, and it goes live all the same.
+    if (merge === null && (now || there !== null) && (yield* click.isCalledOff)) {
+      return yield* new CalledOff();
+    }
     const merged: HarnessTestAnswerResult["merged"] =
       merge === null ? null : { number: merge.number, sha: merge.sha };
     let step: LiveStep | null = null;
     if (there !== null && computer !== null) {
       const stamp = DateTime.formatIso(yield* DateTime.now);
-      const { commit, title, repo, base, goesLive, liveJob } = record;
+      const { title, repo, goesLive, liveJob } = record;
       if (commit === null) {
         return yield* refuse("merge-refused", "The test does not say which commit it is about.");
       }
@@ -293,6 +359,8 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
           title,
           repo,
           base,
+          pullRequest,
+          place,
           goesLive,
           checks: liveJob?.checks ?? [],
           needs: liveJob?.needs ?? [],
@@ -303,9 +371,14 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
         since: stamp,
         signAt: stamp,
       };
-    } else if (before !== null && !canTakeBack(before)) {
-      // It is merged and has no commands: whatever the owner says now, its computer still looks.
-      step = before;
+    } else if (before !== null) {
+      // Without commands its computer only looks, whatever the owner says now.
+      const isOver = now || label === A.notRight;
+      step = !canTakeBack(before)
+        ? before
+        : isOver
+          ? null
+          : givenUp(before, DateTime.formatIso(yield* DateTime.now), "owner");
     }
     /** Whoever had lapsed can have begun meanwhile, with this very content: then it goes on. */
     const keep = (kept: LiveStep | null) =>
@@ -318,10 +391,13 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     // Before the chat hears it, or its first command would come too early.
     yield* token.kind === "go-live" && now && !all && commands.length > 0
       ? gate.allowCommands({
+          ticket,
           threadId: asked.threadId,
+          requestId,
           commands,
-          saidAt,
+          saidAt: click.at,
           isOver: Effect.gen(function* () {
+            if (yield* click.isCalledOff) return true;
             const at = (yield* (yield* TestStore).read({ ticket, run }))?.record?.live?.at ?? null;
             const last = yield* answeredLast(ticket, record);
             // The chat runs them after its answer, which the server may have yet to store.
@@ -333,11 +409,11 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
             Effect.provideContext(yield* Effect.context<TestStore | SqlClient.SqlClient>()),
           ),
         })
-      : gate.endCommands(asked.threadId);
+      : gate.endCommands(ticket);
     yield* closeWith(answer).pipe(
       Effect.tapError((error) => Effect.logWarning("An answer about a test failed", { error })),
       // The owner answers again, maybe otherwise: nothing may wait for what the chat never heard.
-      Effect.tapError(() => gate.endCommands(asked.threadId)),
+      Effect.tapError(() => gate.endCommands(ticket)),
       Effect.tapError(() => keep(before).pipe(Effect.ignore({ log: "Warn" }))),
       Effect.mapError(() =>
         refuse(
@@ -347,6 +423,20 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
             : `Pull request ${merged.number} is merged, but the chat did not get your answer. Send it again.`,
         ),
       ),
+    );
+    // What still waited since an earlier test of the ticket was allowed for that one.
+    yield* Effect.forEach(steps, (earlier) =>
+      earlier.run === run
+        ? Effect.void
+        : live
+            .change(earlier, (stored) =>
+              Effect.map(DateTime.now, (now) =>
+                stored === null || isTaken(stored, at) || !canTakeBack(stored)
+                  ? stored
+                  : givenUp(stored, DateTime.formatIso(now), "owner"),
+              ),
+            )
+            .pipe(Effect.ignore({ log: "Warn" })),
     );
     const part = there === null || computer === null ? null : { computer: computer.name, ...there };
     // An earlier OK merged it, and its note is there or can still be made whole. Or somebody did on
@@ -396,12 +486,13 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     }
     return { merged } satisfies HarnessTestAnswerResult;
   },
-  (answer, _confirmation, at) =>
-    Effect.flatMap(LiveSteps, ({ alone }) => alone(at, refuse("merge-refused", UNDER_WAY))(answer)),
   // A window that closes between the merge and the answer must not leave the question open.
   Effect.uninterruptible,
   Effect.mapError((error) =>
-    error._tag === "HarnessTestsError" || error._tag === "NotYet" || error._tag === "Ended"
+    error._tag === "HarnessTestsError" ||
+    error._tag === "NotYet" ||
+    error._tag === "Ended" ||
+    error._tag === "CalledOff"
       ? error
       : refuse("unexpected", error.message),
   ),
@@ -414,31 +505,48 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
 export const answerTest = Effect.fn("HarnessTests.answer")(
   function* (confirmation: OwnerConfirmation | null, input: HarnessTestAnswerInput) {
     const { ticket, run, requestId, label } = input;
+    const at = { ticket, run };
+    const { alone, isCalledOff, noes } = yield* LiveSteps;
+    const said = yield* noes(at);
     const held = yield* HeldAnswers;
     if (isOwnerConfirmation(confirmation)) yield* held.drop(requestId);
     const context = yield* Effect.context<Effect.Services<ReturnType<typeof answerNow>>>();
-    const saidAt = yield* Clock.currentTimeMillis;
-    const keep = Effect.gen(function* () {
-      const record = (yield* (yield* TestStore).read({ ticket, run }))?.record;
+    const keep = Effect.fnUntraced(function* (click: Click | null) {
       yield* held.hold(
         requestId,
-        { ticket, run, label, number: record?.pullRequest?.number ?? 0 },
-        answerNow(confirmation, input, saidAt).pipe(
+        { ticket, run, label, number: click?.into.pullRequest?.number ?? 0 },
+        answerNow(confirmation, input, click).pipe(
+          // Somebody else is at it: this one waits on.
+          alone(at, new NotYet({ detail: null })),
           Effect.as(null),
           Effect.catchTags({
             NotYet: ({ detail }) => Effect.succeed({ why: detail }),
             Ended: () => Effect.succeed(null),
+            // The no that called it off ends the wait too.
+            CalledOff: () => Effect.succeed({ why: null }),
           }),
           Effect.provideContext(context),
         ),
       );
       return { merged: null, held: true } satisfies HarnessTestAnswerResult;
     });
-    return yield* answerNow(confirmation, input, saidAt).pipe(
+    return yield* clickOn(input, isCalledOff(at, said)).pipe(
+      Effect.flatMap((click) =>
+        answerNow(confirmation, input, click).pipe(
+          Effect.catchTags({
+            NotYet: Effect.fnUntraced(function* ({ detail }) {
+              if (click !== null && (yield* click.isCalledOff)) return yield* new CalledOff();
+              if (detail !== null) return yield* refuse("merge-refused", detail);
+              return yield* keep(click);
+            }),
+          }),
+        ),
+      ),
+      // What it leaves to wait is kept in the same turn, so the owner's no finds it.
+      alone(at, refuse("merge-refused", UNDER_WAY)),
       Effect.catchTags({
-        NotYet: ({ detail }): typeof keep | Effect.Effect<never, HarnessTestsError> =>
-          detail === null ? keep : Effect.fail(refuse("merge-refused", detail)),
         Ended: ({ reason, detail }) => Effect.fail(refuse(reason, detail)),
+        CalledOff: () => Effect.fail(refuse("closed", TAKEN_BACK)),
       }),
     );
   },

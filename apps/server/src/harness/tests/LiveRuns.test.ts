@@ -9,12 +9,16 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessLiveJob, HarnessLiveRun } from "@t3tools/contracts/harnessLive";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
@@ -27,6 +31,7 @@ import { TestStore } from "./TestStore.ts";
 import { isLiveThread, liveThreadHasChrome } from "./liveThread.ts";
 
 const FROM = EnvironmentId.make("mac-a");
+const HERE = EnvironmentId.make("mac-b");
 const UPLOAD = "rsync -az public/ deploy@app.example.com:/srv/app/public/";
 const COMMIT = "b".repeat(40);
 const MERGED = "d".repeat(40);
@@ -51,6 +56,8 @@ const setup = Effect.fnUntraced(function* (
     readonly folder?: string | null;
     readonly settings?: boolean;
     readonly approved?: boolean;
+    /** The owner's setting for live work on this computer. */
+    readonly chosen?: HarnessLiveComputer | null;
   } = {},
 ) {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "live-"));
@@ -69,6 +76,8 @@ const setup = Effect.fnUntraced(function* (
   const state = {
     launches: true,
     fetches: true,
+    /** This computer's own settings can be read. */
+    settings: true,
     /** Goes before every look at a chat, and at a recorded test. */
     looks: Effect.void as Effect.Effect<void>,
     reads: Effect.void as Effect.Effect<void>,
@@ -117,6 +126,29 @@ const setup = Effect.fnUntraced(function* (
           ? Effect.sync(() => (fetched.push(asked), { commitSha: MERGED }))
           : Effect.fail({ message: "no route to host" }),
     } as never),
+    Layer.succeed(ServerEnvironment, { getEnvironmentId: Effect.succeed(HERE) } as never),
+    Layer.effect(
+      ServerSettingsService,
+      Effect.map(ServerSettingsService, (own) => ({
+        ...own,
+        getSettings: Effect.suspend(() =>
+          state.settings ? own.getSettings : Effect.fail({ message: "locked" } as never),
+        ),
+      })),
+    ).pipe(
+      Layer.provide(
+        ServerSettingsService.layerTest({
+          harnessLiveComputer:
+            input.chosen === undefined
+              ? {
+                  environmentId: HERE,
+                  name: "Mac B",
+                  takesFrom: [{ environmentId: FROM, name: "Mac A" }],
+                }
+              : input.chosen,
+        }),
+      ),
+    ),
   );
   const start = Effect.fnUntraced(function* () {
     const context = yield* Layer.build(
@@ -141,9 +173,10 @@ const setup = Effect.fnUntraced(function* (
     return {
       live: yield* LiveRuns.LiveRuns.pipe(Effect.provide(running)),
       gate: yield* HarnessGate.pipe(Effect.provide(running)),
+      settings: yield* ServerSettingsService.pipe(Effect.provide(running)),
     };
   });
-  const { live, gate } = yield* start();
+  const { live, gate, settings } = yield* start();
   if (input.approved === true) {
     yield* Effect.flip(gate.holdSettings("somebody", project));
     const [card] = yield* gate.settingsCards();
@@ -161,6 +194,7 @@ const setup = Effect.fnUntraced(function* (
     ...engine,
     live,
     gate,
+    settings,
     start,
     command,
     shells,
@@ -210,6 +244,30 @@ describe("live steps on this computer", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
+  const taking = (environmentId: EnvironmentId, takesFrom = [FROM]) => ({
+    environmentId,
+    name: "Mac B",
+    takesFrom: takesFrom.map((id) => ({ environmentId: id, name: "Mac A" })),
+  });
+  it.effect.each([
+    { of: "a computer on the list", chosen: taking(HERE), from: FROM, starts: true },
+    { of: "one that is not on it", chosen: taking(HERE, []), from: FROM, starts: false },
+    { of: "the list of another computer", chosen: taking(FROM), from: FROM, starts: false },
+    { of: "no computer for live work", chosen: null, from: FROM, starts: false },
+    { of: "this computer itself", chosen: null, from: HERE, starts: true },
+  ])("start only as the owner's setting here says: $of", ({ chosen, from, starts }) =>
+    Effect.gen(function* () {
+      const { live, liveSteps } = yield* setup({ chosen });
+      const tried = yield* Effect.exit(live.start({ from, job: job() }));
+      assert.lengthOf(liveSteps, starts ? 1 : 0);
+      assert.lengthOf(yield* now(live), starts ? 1 : 0);
+      if (starts) return assert.isTrue(Exit.isSuccess(tried));
+      const refused = yield* Effect.flip(tried);
+      assert.include(refused, { _tag: "HarnessLiveError", reason: "refused" });
+      assert.include(refused.message, "The owner allows it in Settings, Computers.");
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
   it.effect("with commands work on exactly what went live, and stop at any other command", () =>
     Effect.gen(function* () {
       const { live, liveSteps, fetched, project, command, gate } = yield* setup();
@@ -230,6 +288,7 @@ describe("live steps on this computer", () => {
         state: "stopped",
         command: other,
         note: null,
+        ran: [UPLOAD],
       });
       // What the chat says afterwards does not change what the owner is asked.
       yield* live.finish(threadId, { result: "good", note: null, owed: [] });
@@ -238,6 +297,48 @@ describe("live steps on this computer", () => {
       assert.deepStrictEqual(yield* now(live), []);
       assert.isNull(yield* gate.liveFile(threadId));
       assert.strictEqual((yield* command(threadId, UPLOAD))?.behavior, "deny");
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("run no further command once the owner takes the ticket's computer off the list", () =>
+    Effect.gen(function* () {
+      const { live, command, settings } = yield* setup();
+      const reload = "ssh deploy@app.example.com 'systemctl reload app'";
+      const run = yield* live.start({ from: FROM, job: job({ steps: [UPLOAD, reload] }) });
+      const threadId = threadOf(run);
+      assert.deepStrictEqual(yield* command(threadId, UPLOAD), { behavior: "allow" });
+      yield* settings.updateSettings({
+        harnessLiveComputer: { environmentId: HERE, name: "Mac B", takesFrom: [] },
+      });
+      const denied = yield* command(threadId, reload);
+      assert(denied?.behavior === "deny");
+      assert.include(denied.reason, "off the list of those this one does live work for");
+      assert.notInclude(denied.reason, "not one of them");
+      assert.deepStrictEqual((yield* now(live))[0]!.report, {
+        state: "stopped",
+        command: reload,
+        note: "The owner took the ticket's computer off the list of those this one does live work for.",
+        ran: [UPLOAD],
+      });
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("wait with a command while this computer's settings can't be read", () =>
+    Effect.gen(function* () {
+      const { live, command, state } = yield* setup();
+      const started = { from: FROM, job: job({ steps: [UPLOAD] }) };
+      state.settings = false;
+      const refused = yield* Effect.flip(live.start(started));
+      assert.include(refused.message, "could not be read");
+      state.settings = true;
+      const threadId = threadOf(yield* live.start(started));
+      state.settings = false;
+      const denied = yield* command(threadId, UPLOAD);
+      assert(denied?.behavior === "deny");
+      assert.include(denied.reason, "could not be read");
+      assert.deepStrictEqual((yield* now(live))[0]!.report, { state: "started" });
+      state.settings = true;
+      assert.deepStrictEqual(yield* command(threadId, UPLOAD), { behavior: "allow" });
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 

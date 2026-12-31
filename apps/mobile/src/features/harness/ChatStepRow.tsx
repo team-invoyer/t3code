@@ -71,6 +71,7 @@ export function ChatStepRow({
 
   const row = (accessibility?: ThreadSwipeAccessibility) => (
     <WaitingRow
+      environmentId={shell.environmentId}
       ticket={ticket ?? shell.title}
       title={copy.title}
       broken={isLiveBroken(step)}
@@ -88,9 +89,10 @@ export function ChatStepRow({
       since={chat.since}
       computer={computer}
       verb={
+        // It only opens, so it does not sound like the answer.
         merges
-          ? gt({ context: "verb, merge a pull request" })`Merge`
-          : connected && test?.test.question?.kind === "test-ok"
+          ? gt({ context: "verb, opens the merge of a pull request" })`Look`
+          : connected && test?.test.question != null
             ? (testRow(test.test, m).verb?.label ?? null)
             : step.kind === "request" && step.request === "settings"
               ? gt`Needs the Mac`

@@ -7,7 +7,9 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import type { TicketSummary } from "@t3tools/contracts/tickets";
+import { TicketError, type TicketSummary } from "@t3tools/contracts/tickets";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -26,8 +28,8 @@ import { TicketsPage } from "./TicketsPage";
 import { ticketsTodayQuery } from "./ticketsQuery";
 
 const CODE = "ABC-160";
-const macA = { environmentId: MAC_A, name: "Mac A", connected: true };
-const macB = { environmentId: MAC_B, name: "Mac B", connected: true };
+const macA = { environmentId: MAC_A, name: "Mac A", connected: true, isOwn: true };
+const macB = { environmentId: MAC_B, name: "Mac B", connected: true, isOwn: true };
 const ready = (computer: typeof macA): StartChoice => ({
   kind: "ready",
   computer,
@@ -145,6 +147,25 @@ it("keeps asking on Tickets when this computer's connection drops", async () => 
   );
   expect(dialog.elements()).toHaveLength(1);
   await expect.element(page.getByText("As Mac B reads it")).toBeInTheDocument();
+
+  // One that refuses shows no list from before.
+  const refusal = new TicketError({
+    operation: "today",
+    reason: "unauthenticated",
+    detail: "No token here.",
+  });
+  await screen.rerender(
+    tickets(
+      knownComputers({ a: "connected" }, [
+        [
+          plan(MAC_A),
+          AsyncResult.failureWithPrevious(Cause.fail(refusal), { previous: Option.some(read) }),
+        ],
+      ]),
+    ),
+  );
+  await expect.element(page.getByText("No token here.", { exact: false })).toBeVisible();
+  expect(page.getByText(listed.title).query()).toBeNull();
 });
 
 describe("starting a ticket with several computers", () => {

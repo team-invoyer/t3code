@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { steady } from "~/lib/steadyPresses";
 
 import { ErrorLine, HarnessPage, HEAD_ROW, ListBox, Muted, Pill, PillButton } from "./HarnessPage";
 import { useHarnessRead, useHarnessSource } from "./harnessSource";
@@ -217,7 +218,12 @@ function ScheduledTaskRow(props: {
                   />
                 </div>
               ) : null}
-              <PillButton tone="primary" disabled={busy} onClick={approve}>
+              <PillButton
+                {...steady(row.seen ?? row.taskId)}
+                tone="primary"
+                disabled={busy}
+                onClick={approve}
+              >
                 {gt`Approve and switch on`}
               </PillButton>
               {error ? <ErrorLine>{error}</ErrorLine> : null}

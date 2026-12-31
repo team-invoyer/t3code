@@ -380,6 +380,7 @@ import type { LiveSteps } from "./harness/tests/LiveSteps.ts";
 import { harnessTestsRpcHandlers } from "./harness/tests/rpcHandlers.ts";
 import { TestStore } from "./harness/tests/TestStore.ts";
 import { layerHarnessUnitRpcs } from "./harness/units/ownerMessage.ts";
+import type { TicketCopies } from "./harness/repositories/TicketCopies.ts";
 import { harnessWaitingRpcHandlers } from "./harness/waiting/rpcHandlers.ts";
 import type { ProjectFolders } from "./harness/projects/ProjectFolders.ts";
 import type { NightQueue } from "./harness/scheduled/NightQueue.ts";
@@ -3530,7 +3531,7 @@ const layerWsRpc = (
     harnessGateRpcHandlers,
     harnessToolsRpcHandlers(currentSession),
     harnessChromeRpcHandlers,
-    harnessPushRpcHandlers,
+    harnessPushRpcHandlers(currentSession),
     harnessArchiveRpcHandlers,
     harnessCouncilRpcHandlers,
     harnessQuestionsRpcHandlers,
@@ -5391,6 +5392,7 @@ export const layer = Layer.unwrap(
       | LiveRuns
       | AccountLogins
       | SubSessions
+      | TicketCopies
       | OpenAiAccount
     >();
     return makeWsRoute((connection) =>

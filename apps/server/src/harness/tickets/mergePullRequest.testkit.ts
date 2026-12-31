@@ -1,15 +1,22 @@
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { PullRequestActionInput } from "@t3tools/contracts/pullRequest";
-import { TICKET_WS_METHODS as M, TicketRpcs } from "@t3tools/contracts/tickets";
+import {
+  TICKET_WS_METHODS as M,
+  type TicketPullRequestHead,
+  TicketRpcs,
+} from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { type PullRequestError, PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { HarnessGate } from "../gate/HarnessGate.ts";
 import { LiveSteps } from "../tests/LiveSteps.ts";
 import { TestStore } from "../tests/TestStore.ts";
 import { HarnessEngine, HarnessEngineError } from "../units/HarnessEngine.ts";
@@ -19,7 +26,7 @@ import { mergeTicketPullRequest } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
 import { ticketRpcHandlers } from "./rpcHandlers.ts";
 import * as HarnessSessionRule from "./sessionRule.ts";
-import { TicketService } from "./TicketService.ts";
+import { type TicketReading, TicketService } from "./TicketService.ts";
 
 const shell = (pullRequests: ReadonlyArray<unknown>) => ({
   id: "thread-coord",
@@ -42,6 +49,14 @@ export const link = {
   number: 42,
   source: "agent",
   snapshot: null as object | null,
+};
+
+/** What the dialog shows of it. */
+export const SHOWN: TicketPullRequestHead = {
+  host: link.host,
+  repository: link.repository,
+  baseBranch: "main",
+  headSha: "abc123",
 };
 
 export const TREE = "aaaaaaaaaaaa1111111111111111111111111111";
@@ -68,8 +83,11 @@ export const mergeSetup = (input: {
   const synced: Array<unknown> = [];
   /** What went to the chat as an answer, and how many merges came before it. */
   const answered: Array<{ readonly command: unknown; readonly merges: number }> = [];
+  const shippedChanges = Effect.runSync(Queue.unbounded<void>());
   const live = {
     state: input.state ?? "open",
+    /** The chat refuses this many notes. */
+    deaf: input.deaf ?? 0,
     headSha: "abc123",
     links: input.links ?? [link],
     /** What the other chats have. */
@@ -92,13 +110,20 @@ export const mergeSetup = (input: {
     comparesForever: false,
     stack: null as object | null,
     chat: {} as object | null,
+    /** The server can't read its own chat this many times. */
+    chatUnread: 0,
     /** This many answers do not reach the chat. */
     unheard: 0,
     /** What else happens with an answer, once the chat has it. */
     onAnswer: () => Effect.void as Effect.Effect<void>,
+    /** The server reads its own chat. */
+    chats: Effect.void as Effect.Effect<void>,
+    /** Where Invoyer has the ticket when it was live before. */
+    shipped: null as TicketReading | null,
     reads: Effect.void as Effect.Effect<void, PullRequestError>,
+    /** The host has the merge, and has not answered yet. */
+    merging: Effect.void as Effect.Effect<void>,
   };
-  let deaf = input.deaf ?? 0;
   const compared: Array<unknown> = [];
   const reviewed: Array<unknown> = [];
   const services = Layer.mergeAll(
@@ -108,7 +133,7 @@ export const mergeSetup = (input: {
       ...recorded.engine,
       sendMessage: (message) =>
         Effect.suspend(() =>
-          deaf-- > 0
+          live.deaf-- > 0
             ? Effect.fail(new HarnessEngineError({ operation: "send", detail: "busy" }))
             : recorded.engine.sendMessage(message),
         ),
@@ -116,13 +141,25 @@ export const mergeSetup = (input: {
         Effect.succeed([{ code: "JKLM-595", threadId: "thread-newer", state: "idle" }]),
     }),
     Layer.succeed(TicketService, {
-      get: (code: string) => Effect.succeed({ code, stage: input.stage }),
+      get: (code: string) =>
+        Effect.sync(() => ({ code, stage: live.shipped?.stage ?? input.stage })),
+      shipped: () => Effect.sync(() => live.shipped),
+      shippedChanges: Stream.fromEffectRepeat(Queue.take(shippedChanges)),
     } as never),
     Layer.succeed(PullRequestSyncReactor, {
       requestSync: (key: unknown) => Effect.sync(() => void synced.push(key)),
     } as never),
     Layer.succeed(ThreadManagementService, {
-      getThreadShell: () => Effect.sync(() => live.chat && { ...shell(live.links), ...live.chat }),
+      getThreadShell: () =>
+        Effect.suspend(() => live.chats).pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              live.chatUnread-- > 0
+                ? Effect.fail(new HarnessEngineError({ operation: "read", detail: "locked" }))
+                : Effect.succeed(live.chat && { ...shell(live.links), ...live.chat }),
+            ),
+          ),
+        ),
       getShellSnapshot: () =>
         Effect.sync(() => ({ threads: [shell(live.links), shell(live.elsewhere)] })),
       dispatch: (command: unknown) =>
@@ -158,7 +195,7 @@ export const mergeSetup = (input: {
             Effect.suspend(() => {
               actions.push(action);
               const merged = Effect.sync(() => void (live.state = "merged"));
-              return input.github?.(merged, action.number) ?? merged;
+              return Effect.andThen(live.merging, input.github?.(merged, action.number) ?? merged);
             }),
         } as never),
     ),
@@ -190,33 +227,39 @@ export const mergeSetup = (input: {
   const servicesOfButton = Layer.mergeAll(
     services,
     Layer.succeed(TestStore, { refresh: Effect.sync(() => live.tests) } as never),
-    Layer.succeed(LiveSteps, { at: () => Effect.succeed(null) } as never),
+    Layer.succeed(LiveSteps, { all: Effect.succeed([]) } as never),
+    Layer.succeed(HarnessGate, {} as never),
     Layer.succeed(SqlClient.SqlClient, {} as never),
   );
   const handlers = ticketRpcHandlers(session).pipe(Layer.provide(servicesOfButton));
   const chat = { code: "JKLM-595", threadId: "thread-coord" };
   const client = RpcTest.makeClient(TicketRpcs);
-  const mergeShown = (number: number, headSha = "abc123") =>
+  /** The Merge click on what a dialog showed. */
+  const mergeShown = (number: number, shown: Partial<TicketPullRequestHead> = {}) =>
     client.pipe(
-      Effect.flatMap((rpc) => rpc[M.ticketsMergePullRequest]({ ...chat, number, headSha })),
+      Effect.flatMap((rpc) =>
+        rpc[M.ticketsMergePullRequest]({ ...chat, number, ...SHOWN, ...shown }),
+      ),
       Effect.provide(handlers),
     );
   const head = client.pipe(
     Effect.flatMap((rpc) => rpc[M.ticketsPullRequestHead]({ ...chat, number: 42 })),
     Effect.provide(handlers),
   );
-  const mergeAt = (headSha: string) => mergeShown(42, headSha);
+  const mergeAt = (headSha: string) => mergeShown(42, { headSha });
   /** The owner's OK for a tested content, in place of the button. */
   const mergeTested = (tested: { tree?: string; baseBranch?: string; headSha?: string } = {}) =>
     mergeTicketPullRequest(mintOwnerConfirmation(session)!, {
       ...chat,
       number: 42,
       headSha: tested.headSha ?? "abc123",
+      baseBranch: tested.baseBranch ?? "main",
+      in: SHOWN,
       tested: {
         tree: tested.tree ?? TREE,
-        baseBranch: tested.baseBranch ?? "main",
         secondOk: false,
         commands: false,
+        stops: Effect.succeed(null),
         there: null,
       },
     }).pipe(Effect.provide(servicesOfButton));
@@ -226,6 +269,12 @@ export const mergeSetup = (input: {
     actions,
     synced,
     live,
+    /** Invoyer has another stage now. */
+    ships: (shipped: TicketReading | null) =>
+      Effect.andThen(
+        Effect.sync(() => void (live.shipped = shipped)),
+        Queue.offer(shippedChanges, undefined),
+      ),
     compared,
     reviewed,
     merge,

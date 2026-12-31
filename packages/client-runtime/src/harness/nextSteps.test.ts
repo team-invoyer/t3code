@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   HARNESS_SESSIONS_WS_METHODS,
+  type HarnessChatStep,
   type HarnessNextStep,
   HarnessNextSteps,
 } from "@t3tools/contracts/harnessSessions";
@@ -29,10 +30,12 @@ import { chatShell, chatStep, chatStepMap } from "./fixtures.ts";
 import {
   createNextStepAtoms,
   followSteps,
+  barShowsAside,
   hasOwnCard,
   ownersChats,
   type StepsAnswer,
 } from "./nextSteps.ts";
+import { isForOwner, waitsForOwner } from "./stepCopy.ts";
 
 describe("the steps a client holds", () => {
   it.effect("are worth what the connection makes of them", () =>
@@ -295,6 +298,28 @@ it("a sub-session's approval has a card in its ticket's chat, a secret it needs 
       [false, false],
     ],
   );
+});
+
+it("a stopped live step has its bar beside a question of its chat, but the question about it", () => {
+  const liveStopped = { computer: "Mac B", command: "ssh app 'rm -r old'" };
+  const asks = { kind: "request", request: "questions", questions: 1, liveStopped } as const;
+  assert.isFalse(hasOwnCard({ ...asks, signoff: null }));
+  assert.isTrue(hasOwnCard({ ...asks, signoff: "go-live" }));
+  const aside = (step: HarnessNextStep): HarnessChatStep => ({
+    threadId: "a",
+    since: "2026-12-31T09:00:00.000Z",
+    asideUntil: "2027-01-01T09:00:00.000Z",
+    step,
+  });
+  const none = { kind: "none", recap: null, reportsTo: null } as const;
+  // It is the owner's whatever the chat does, also while that is put aside.
+  assert.isFalse(waitsForOwner(aside(none)));
+  assert.isTrue(waitsForOwner(aside({ ...none, liveStopped })));
+  assert.isTrue(isForOwner({ kind: "working", plan: null, liveStopped }));
+  assert.isFalse(isForOwner({ kind: "working", plan: null }));
+  assert.isTrue(barShowsAside(aside(none)));
+  // Then the bar is about what stopped.
+  assert.isFalse(barShowsAside(aside({ ...none, liveStopped })));
 });
 
 it("lists the owner's chats by what needs them most: a broken live version, tests, questions, then the rest", () => {

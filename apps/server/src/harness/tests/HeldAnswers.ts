@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { jsonState } from "../units/jsonState.ts";
+import type { GoesInto } from "./goesInto.ts";
 
 // The owner's answers that wait for the checks of a pull request. The question itself stays open
 // meanwhile. Which answer waited is kept in this process only, so nothing on disk can give one; the
@@ -62,6 +63,11 @@ export class HeldAnswers extends Context.Service<
      */
     readonly drop: (requestId: RuntimeRequestId) => Effect.Effect<HeldAnswer | null>;
     readonly changes: Stream.Stream<void>;
+    /**
+     * What the owner was shown for each question when they first got it. An agent can write another
+     * record any time after that, and the app draws it without a word.
+     */
+    readonly shown: Pick<Map<RuntimeRequestId, GoesInto>, "get" | "has" | "set">;
   }
 >()("t3/harness/tests/HeldAnswers") {}
 
@@ -114,6 +120,7 @@ const make = Effect.gen(function* () {
   });
 
   return HeldAnswers.of({
+    shown: new Map(),
     all: SubscriptionRef.get(book),
     // Neither is left half done by a window that closes: the owner would read what is not so.
     hold: Effect.fn("HeldAnswers.hold")(function* (requestId, answer, carryOut) {

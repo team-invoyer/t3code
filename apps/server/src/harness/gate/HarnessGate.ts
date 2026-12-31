@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import type * as Stream from "effect/Stream";
 
 import type { HarnessRule, HarnessRulesReport } from "@t3tools/contracts/harnessGate";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,6 +18,7 @@ import { ServerConfig } from "../../config.ts";
 
 import * as Keychain from "../accounts/keychain.ts";
 import { ownerHookRefusal, rulesReport, signsOffPushes } from "../rules/rulesReport.ts";
+import { whyNotAsked } from "../tests/questionFault.ts";
 import type { TicketFolder } from "../units/HarnessEngine.ts";
 import { openGateLog, type GateLogEntry, type GateLogRow } from "./gateLog.ts";
 import {
@@ -31,10 +33,13 @@ import {
   UNDERMINES,
   type Repository,
 } from "./gitPush.ts";
-import { type AllowedCommands, makeAllowedCommands } from "./allowedCommands.ts";
+import { type AllowedCommands, type CommandsLeft, makeAllowedCommands } from "./allowedCommands.ts";
 import { changesOutside, fileOutside, type OutsideChange } from "./outside.ts";
 import {
   LIVE_STEP_CHANGED,
+  LIVE_STEP_ENDS,
+  LIVE_STEP_UNREAD,
+  LIVE_STEP_UNWANTED,
   LIVE_STEP_OVER,
   LIVE_STEP_WRITES,
   type LiveCommands,
@@ -47,7 +52,13 @@ import {
   secretFilePath,
   unsandboxedSecretRefusal,
 } from "./ownerSecrets.ts";
-import { scan, settingsDigest, userSettings, type SettingsSource } from "./projectSettings.ts";
+import {
+  isUnread,
+  scan,
+  settingsDigest,
+  userSettings,
+  type SettingsSource,
+} from "./projectSettings.ts";
 import { runFolder } from "../runFolder.ts";
 import type { WorkRoots } from "./shellText.ts";
 import * as SshConfig from "./sshConfig.ts";
@@ -62,6 +73,7 @@ const PULL_REQUEST_MERGE_TOOL = "mcp__t3-code__pull_request_merge";
 export const OWNER_MERGE_ONLY =
   "Only the owner merges, with the Merge button in the session. Tell the owner the pull request is ready to merge.";
 const WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+const ASK_TOOL = "AskUserQuestion";
 /** The tools that read or write a file by path; none may touch the owner's secrets. */
 const FILE_TOOLS = ["Read", ...WRITE_TOOLS, "Grep", "Glob"];
 export const HOOK_MATCHER = [
@@ -70,6 +82,7 @@ export const HOOK_MATCHER = [
   "Agent",
   "Task",
   "EnterWorktree",
+  ASK_TOOL,
   WORKTREE_HANDOFF_TOOL,
   PULL_REQUEST_MERGE_TOOL,
   ...FILE_TOOLS,
@@ -251,8 +264,12 @@ export class HarnessGate extends Context.Service<
      * each as often as it stands there, for 30 minutes at most. All others are asked as before.
      */
     readonly allowCommands: (input: AllowedCommands) => Effect.Effect<void>;
-    /** Answers how many of them had not run yet. */
-    readonly endCommands: (threadId: string) => Effect.Effect<number>;
+    /** Ends those of a ticket. Answers the chat that has not run all of them, else null. */
+    readonly endCommands: (ticket: string) => Effect.Effect<string | null>;
+    /** Of the ticket's OK that allowed any last. Null when this server knows of none. */
+    readonly commandsLeft: (ticket: string) => Effect.Effect<CommandsLeft | null>;
+    /** Commands were allowed, one of them runs, or they may not run any more. */
+    readonly commandsChanges: Stream.Stream<void>;
     /** Where the owner's own hooks read what the chat may put live; null when it may nothing. */
     readonly liveFile: (threadId: string) => Effect.Effect<string | null>;
     readonly settingsCards: () => Effect.Effect<ReadonlyArray<SettingsCard>>;
@@ -359,7 +376,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   const live = yield* makeLiveCommands(
     input.runDir === undefined ? undefined : path.join(input.runDir, "live"),
   );
-  const justAllowed = makeAllowedCommands();
+  const justAllowed = yield* makeAllowedCommands;
   const stamp = () => SshConfig.stamp(input.sshUser, input.sshSystem);
 
   const record = (row: GateLogEntry & { readonly rule: HarnessRule }) => log.append(row);
@@ -555,6 +572,13 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     if (!(yield* live.intact(threadId))) {
       return yield* stopLive(threadId, command, LIVE_STEP_CHANGED);
     }
+    if (live.owns(threadId, command)) {
+      const isWanted = yield* live.isWanted(threadId);
+      if (isWanted === null) {
+        return yield* refuseTool(threadId, toolName, "servers", LIVE_STEP_UNREAD);
+      }
+      if (!isWanted) return yield* stopLive(threadId, command, LIVE_STEP_UNWANTED);
+    }
     if (live.take(threadId, command)) return yield* runsLive("allowed in the ticket's chat");
     if (live.owns(threadId, command)) return yield* stopLive(threadId, command);
     if (yield* justAllowed.take(threadId, command)) {
@@ -577,6 +601,9 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         rule: "worktree",
       });
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
+    }
+    if (outside?.never !== undefined) {
+      return yield* refuseTool(threadId, toolName, "signOff", outside.never);
     }
     if (outside !== undefined)
       return yield* askOwner(threadId, command, hits, repository, outside, ask);
@@ -608,16 +635,17 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     command: string,
     note: string | null = null,
   ) {
+    const reason = note === null ? LIVE_STEP_OVER : `${note} ${LIVE_STEP_ENDS}`;
     yield* record({
       threadId,
       command,
       hosts: yield* serversOf(command, undefined, undefined),
       status: "refused",
-      reason: LIVE_STEP_OVER,
+      reason,
       rule: "servers",
     });
     yield* live.stop(threadId, command, note);
-    return { behavior: "deny", reason: LIVE_STEP_OVER } satisfies GateVerdict;
+    return { behavior: "deny", reason } satisfies GateVerdict;
   });
 
   const askOwner = Effect.fn("HarnessGate.askOwner")(function* (
@@ -726,6 +754,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       if (toolName === PULL_REQUEST_MERGE_TOOL) {
         return yield* refuseTool(threadId, toolName, "merge", OWNER_MERGE_ONLY);
       }
+      if (toolName === ASK_TOOL) {
+        const why = whyNotAsked(toolInput);
+        return why === null ? undefined : yield* refuseTool(threadId, toolName, "signOff", why);
+      }
       if (toolName === "Agent" || toolName === "Task") {
         const isolation =
           toolInput !== null && typeof toolInput === "object"
@@ -753,6 +785,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             { file, change: UNREAD },
           );
           if (written === undefined) return undefined;
+          const { never } = written.change;
+          if (never !== undefined) return yield* refuseTool(threadId, toolName, "signOff", never);
           if (live.has(threadId)) {
             return yield* refuseTool(threadId, toolName, "outside", LIVE_STEP_WRITES);
           }
@@ -859,6 +893,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     closeLive: Effect.fn("HarnessGate.closeLive")((threadId: string) => live.close(threadId)),
     allowCommands: justAllowed.allow,
     endCommands: justAllowed.end,
+    commandsLeft: justAllowed.left,
+    commandsChanges: justAllowed.changes,
     liveFile: Effect.fn("HarnessGate.liveFile")((threadId: string) =>
       Effect.sync(() => live.file(threadId)),
     ),
@@ -869,6 +905,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       const digest = settingsDigest(folder, sources);
       if (sources.length > 0) {
         if (digest !== seen) return "stale" as const;
+        const unread = sources.filter(isUnread).map((source) => source.path);
+        if (unread.length > 0) {
+          return yield* new HarnessGateError({
+            detail: `This can't be approved: nobody can say what is in ${unread.join(", ")}. Take it away first.`,
+          });
+        }
         yield* updateLedger(SETTINGS, (approved) => {
           approved[folder] = digest;
         });

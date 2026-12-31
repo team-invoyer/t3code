@@ -70,7 +70,11 @@ function AccountMeters({
       <p className="text-harness-nav font-semibold wrap-anywhere text-label-primary">
         {account.label}
       </p>
+      {rows.every(({ window }) => window === null) ? (
+        <p className="text-xs text-label-secondary">{gt`Not measured yet`}</p>
+      ) : null}
       {rows.map((row) => {
+        if (row.window === null) return null;
         const share = windowShare(row.window, nowSeconds);
         const tone = share >= 0.98 ? "destructive" : share >= 0.85 ? "warning" : "success";
         return (
@@ -87,7 +91,7 @@ function AccountMeters({
                       : "text-label-secondary",
                 )}
               >
-                {row.window === null ? "" : `${percent(share)}%`}
+                {`${percent(share)}%`}
               </span>
             </div>
             <HarnessMeterBar share={share} tone={tone} label={`${account.label} ${row.label}`} />

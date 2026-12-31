@@ -3,7 +3,15 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { StepsAnswer } from "./nextSteps.ts";
-import { answerNote, stepCopy, stepRequest, subSessionToOpen, waitingHeading } from "./stepCopy.ts";
+import {
+  answerNote,
+  isLiveBroken,
+  liveRank,
+  stepCopy,
+  stepRequest,
+  subSessionToOpen,
+  waitingHeading,
+} from "./stepCopy.ts";
 
 const ANSWERS: ReadonlyArray<StepsAnswer> = ["told", "partial", "reading", "silent", "lost"];
 
@@ -16,6 +24,10 @@ describe("the heading over what waits", () => {
       "No answer about your chats",
       "Connection lost",
     ]);
+  });
+
+  it("names the computer whose connection is lost, where there are several", () => {
+    expect(waitingHeading(0, "lost", mSource, "Mac A")).toBe("Connection to Mac A lost");
   });
 
   it("names the computers that are not connected, beside what the others' answer leaves open", () => {
@@ -143,8 +155,8 @@ describe("a ticket's test in the next step", () => {
 
   it("says what the owner said last, and what runs without them", () => {
     expect(read({ ...none, parked: true })).toEqual({
-      title: "OK, not live yet",
-      short: "OK, not live yet",
+      title: "Not live yet",
+      short: "Not live yet",
       detail: null,
     });
     expect(read({ ...none, waitsForChecks: 42 })).toEqual({
@@ -178,15 +190,39 @@ describe("a ticket's test in the next step", () => {
       "No price.",
     );
     const taken: HarnessNextStep = { ...none, commandsWait: true };
-    // The question about them is refused once it is merged, so there is nothing to click.
-    expect(read(taken)).toMatchObject({
-      title: "Merged, the commands wait",
-      detail: "Write in the chat when they should run.",
-    });
-    expect(stepRequest(taken, mSource)).toBeNull();
+    expect(read(taken)).toMatchObject({ title: "Merged, the commands wait", detail: null });
+    expect(stepRequest(taken, mSource)?.label).toBe("Put it live");
     const waitsFor = { computer: "Mac B", running: false };
     expect(read({ ...none, waitsFor: { ...waitsFor, on: true } }).detail).toBeNull();
     expect(read({ ...none, waitsFor }).detail).toBe("Goes on once it is on.");
+  });
+
+  it("says first that the live step stopped, and has the chat ask with the command in it", () => {
+    const liveStopped = { computer: "Mac B", command: "ssh app 'rm -r old'" };
+    const stopped: HarnessNextStep = { ...stage, stage: 11, liveStopped };
+    expect(read(stopped)).toEqual({
+      title: "Stopped: a command you didn't allow",
+      short: "Stopped on the way live",
+      detail: "On Mac B",
+    });
+    expect(isLiveBroken(stopped)).toBe(true);
+    expect(liveRank(stopped)).toBeLessThan(
+      liveRank({ ...stage, stage: 11, liveBroken: { why: null } }),
+    );
+    expect(stepRequest(stopped, mSource)?.label).toBe("Ask me again");
+    // Whatever its chat does, unless that is the question itself.
+    const working: HarnessNextStep = { kind: "working", plan: null, liveStopped };
+    expect(read(working).detail).toBe("On Mac B · Working");
+    const asks = { kind: "request", request: "questions", questions: 1, liveStopped } as const;
+    const label = (step: HarnessNextStep) => stepRequest(step, mSource)?.label ?? null;
+    expect(label(working)).toBe("Ask me again");
+    expect(label({ ...asks, signoff: null })).toBe("Ask me again");
+    expect(label({ ...asks, signoff: "go-live" })).toBeNull();
+    const waitsFor = { computer: "Mac B", running: false, commands: true as const };
+    expect(read({ ...none, waitsFor })).toMatchObject({
+      title: "Merged, the commands wait",
+      detail: "Waits for Mac B",
+    });
   });
 
   it("has the chat do what the button says, and offers it only where it can", () => {

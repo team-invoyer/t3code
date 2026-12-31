@@ -5,7 +5,7 @@ import type {
   SidebarSession,
 } from "@t3tools/client-runtime/harness/ticket-groups";
 import { Link, useLocation } from "@tanstack/react-router";
-import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -215,7 +215,9 @@ function SessionRow({
   });
   // A sub-session's name is all that tells it apart, so only its own wait replaces it.
   const text = broken
-    ? gt`Live check failed`
+    ? step.liveStopped === undefined
+      ? gt`Live check failed`
+      : gt({ context: "state of a session" })`Stopped`
     : copy !== null && (waiting || (working && !nested))
       ? // "Fixing, try 1 of 3" says more than that the chat works.
         test?.group === "tested" && !isAway
@@ -360,22 +362,10 @@ function SessionGroup({ sessions }: { readonly sessions: ReadonlyArray<SidebarCo
     rows.findLastIndex((session) => session.waiting) + 1,
   );
   const label = gt`Open sessions`;
-  const waiting = sessions.reduce(
-    (sum, { waiting: own, children }) =>
-      sum + Number(own) + children.filter((child) => child.waiting).length,
-    0,
-  );
   return (
     // Its parts are the menu's own flex items, so the list alone gives way when height is short.
     <div className="contents" role="group" aria-label={label}>
-      <p className="flex shrink-0 gap-2 px-2 pt-2.5 text-2xs font-medium text-label-secondary">
-        <span className="grow">{label}</span>
-        {waiting === 0 ? null : (
-          <span className="text-warning">
-            {gt`${plural({ count: waiting }, { one: part`${{ count: waiting }} waits on you`, other: part`${{ count: waiting }} wait on you` })}`}
-          </span>
-        )}
-      </p>
+      <p className="shrink-0 px-2 pt-2.5 text-2xs font-medium text-label-secondary">{label}</p>
       <ul
         ref={watch}
         className="flex flex-col overflow-y-auto"

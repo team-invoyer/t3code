@@ -12,12 +12,11 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 type Question = HarnessAskedQuestions["questions"][number];
 
 const answerState = (row: HarnessAskedQuestions, question: Question) => {
-  if (row.status === "pending") return "open";
   const answer = row.answers?.[question.id];
   return answer === undefined ? "none" : answer.trim() === "" ? "empty" : "given";
 };
 
-/** The session's Interview tab: everything it asked, oldest first. An open question is answered below. */
+/** The session's Interview tab: everything it asked, oldest first. An open question is its card below. */
 export function SessionInterview({ list }: { readonly list: HarnessQuestionsList }) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -33,6 +32,7 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
       </p>
     );
   }
+  const over = list.rows.filter(({ status }) => status !== "pending");
   return (
     <div className="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-6 py-5">
       {list.truncated ? (
@@ -41,7 +41,7 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
         </p>
       ) : null}
       <ol aria-label={gt`Questions`} className="flex w-full max-w-xl flex-col gap-3">
-        {list.rows.toReversed().flatMap((row) =>
+        {over.toReversed().flatMap((row) =>
           row.questions.map((question) => {
             const state = answerState(row, question);
             return (
@@ -64,7 +64,6 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
                     className={cn(
                       "min-w-0 grow break-words whitespace-pre-wrap",
                       state === "given" && "font-medium text-label-primary",
-                      state === "open" && "font-medium text-accent-text",
                       (state === "none" || state === "empty") && "text-label-tertiary",
                     )}
                     data-answer={state}
@@ -74,11 +73,9 @@ export function SessionInterview({ list }: { readonly list: HarnessQuestionsList
                         question.options.includes(row.answers![question.id]!)
                         ? ownerText(row.answers![question.id]!)
                         : row.answers![question.id]
-                      : state === "open"
-                        ? gt`Waiting for your answer`
-                        : state === "empty"
-                          ? gt`Left empty`
-                          : gt`Not answered`}
+                      : state === "empty"
+                        ? gt`Left empty`
+                        : gt`Not answered`}
                   </p>
                   {state !== "given" || row.answeredAt === null ? null : at(row.answeredAt)}
                 </div>

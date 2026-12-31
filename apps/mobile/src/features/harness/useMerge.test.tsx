@@ -87,17 +87,23 @@ async function setup(input: { readonly connected?: boolean } = {}) {
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
-const head = (headSha: string) => AsyncResult.success({ headSha });
+const headOf = (headSha: string, baseBranch = "main") => ({
+  host: "github.com",
+  repository: "example/shop",
+  baseBranch,
+  headSha,
+});
+const head = (...args: Parameters<typeof headOf>) => AsyncResult.success(headOf(...args));
 const lost = AsyncResult.failure<never>(Cause.interrupt());
 const done = (told: boolean) => AsyncResult.success({ number: 48, sha: "merge-sha", told });
 
-it("merges the commit it showed", async () => {
+it("merges the commit it showed, into the branch and the repository it showed", async () => {
   await using sheet = await setup();
   expect(sheet.reads).toEqual([{ environmentId, input: shown }]);
   await sheet.head(head(COMMIT));
-  expect(sheet.state()).toEqual({ kind: "ready", headSha: COMMIT });
+  expect(sheet.state()).toEqual({ kind: "ready", head: headOf(COMMIT) });
   sheet.tapMerge(2);
-  expect(sheet.merges).toEqual([{ environmentId, input: { ...shown, headSha: COMMIT } }]);
+  expect(sheet.merges).toEqual([{ environmentId, input: { ...shown, ...headOf(COMMIT) } }]);
   await sheet.merged(done(true));
   expect(sheet.finished()).toBe(1);
   expect(sheet.visits()).toBe(1);
@@ -153,11 +159,11 @@ it("asks for the new commit after a refusal, and merges only that one", async ()
   expect(sheet.visits()).toBe(0);
   sheet.readAgain();
   expect(sheet.canMerge()).toBe(false);
-  await sheet.head(head("fedcba9876543210"));
+  await sheet.head(head("fedcba9876543210", "staging"));
   sheet.tapMerge();
   expect(sheet.merges.at(-1)).toEqual({
     environmentId,
-    input: { ...shown, headSha: "fedcba9876543210" },
+    input: { ...shown, ...headOf("fedcba9876543210", "staging") },
   });
 });
 
@@ -188,5 +194,5 @@ it("keeps the commit on screen when a second read answers late", async () => {
   await sheet.head(head(COMMIT));
   sheet.tapMerge();
   await sheet.head(head("fedcba9876543210"));
-  expect(sheet.state()).toEqual({ kind: "merging", headSha: COMMIT });
+  expect(sheet.state()).toEqual({ kind: "merging", head: headOf(COMMIT) });
 });

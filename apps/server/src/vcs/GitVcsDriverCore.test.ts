@@ -55,6 +55,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { EntersNestedRepositories } from "./nestedRepositories.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { removeWorktreeContents } from "./worktreeContentsWorker.ts";
 
@@ -2021,7 +2022,7 @@ describe("pullCurrentBranch", () => {
           "--ignore-submodules=none",
         ],
       ]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provideService(EntersNestedRepositories, true), Effect.provide(layerTest)),
   );
 
   it.effect("branch refresh leaves hidden work in a nested submodule in place", () =>
@@ -2058,7 +2059,11 @@ describe("pullCurrentBranch", () => {
       assert.isFalse((yield* driver.refreshCheckedOutBranch({ cwd, targetCommit })).moved);
       yield* fs.remove(NodePath.join(nested, "draft.txt"));
       assert.isTrue((yield* driver.refreshCheckedOutBranch({ cwd, targetCommit })).moved);
-    }).pipe(withGitFileProtocol, Effect.provide(layerTest)),
+    }).pipe(
+      withGitFileProtocol,
+      Effect.provideService(EntersNestedRepositories, true),
+      Effect.provide(layerTest),
+    ),
   );
 
   // A slow smudge filter (LFS) can hold the checkout past 30 seconds; killing it there leaves a
@@ -2546,7 +2551,13 @@ it.effect.each([
         if (!ChildProcess.isStandardCommand(command))
           return yield* Effect.die("expected Git command");
         if (command.args[0] !== "fetch") return makeNonRepositoryHandle();
-        assert.deepEqual(command.args, ["fetch", "--quiet", "--", "origin"]);
+        assert.deepEqual(command.args, [
+          "fetch",
+          "--no-recurse-submodules",
+          "--quiet",
+          "--",
+          "origin",
+        ]);
         assert.equal(command.options.env?.LANGUAGE, "C");
         assert.equal(command.options.env?.GIT_TERMINAL_PROMPT, "0");
         yield* Ref.update(attempts, (count) => count + 1);
@@ -9307,8 +9318,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             Effect.gen(function* () {
               if (
                 ChildProcess.isStandardCommand(command) &&
-                command.args[0] === "submodule" &&
-                command.args[1] === "update"
+                command.args[command.args.indexOf("submodule") + 1] === "update"
               ) {
                 yield* Deferred.succeed(updateStarted, undefined);
                 yield* Deferred.await(releaseUpdate);
@@ -10401,7 +10411,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           const range = yield* driver.readRangeContext(cwd, "HEAD~1");
           assert.include(range.diffSummary, "lib");
           assert.include(range.diffPatch, `+Subproject commit ${updated}`);
-        }),
+        }).pipe(Effect.provideService(EntersNestedRepositories, true)),
       ),
     );
 

@@ -16,6 +16,7 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import { EntersNestedRepositories } from "../../vcs/nestedRepositories.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 
 // A thread's git work moves from the laptop's checkout to the box's clone of
@@ -24,6 +25,7 @@ import * as HandoffGit from "./HandoffGit.ts";
 
 const layer = HandoffGit.layer.pipe(
   Layer.provideMerge(VcsProcess.layer),
+  Layer.provideMerge(Layer.succeed(EntersNestedRepositories, true)),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -170,6 +172,28 @@ const makeHttpSubmodule = (
   });
 
 it.layer(layer)("handing a thread's git work to another checkout", (it) => {
+  it.effect("takes no repository along that lies inside the folder, and runs nothing of it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const handoff = yield* HandoffGit.HandoffGit;
+      const { laptop, outDir } = yield* repos;
+      const inner = path.join(laptop, "lib");
+      const mark = path.join(yield* fileSystem.makeTempDirectoryScoped(), "ran");
+      yield* sh(laptop, ["init", "--quiet", "lib"]);
+      yield* fileSystem.writeFileString(path.join(inner, "f"), "x");
+      yield* sh(inner, ["add", "f"]);
+      yield* sh(inner, ["commit", "--quiet", "-m", "x"]);
+      yield* sh(laptop, ["add", "lib"]);
+      yield* fileSystem.writeFileString(path.join(inner, ".gitattributes"), "* filter=x");
+      yield* sh(inner, ["config", "filter.x.clean", `sh -c 'touch "${mark}"; cat'`]);
+      yield* fileSystem.writeFileString(path.join(inner, "f"), "y");
+      const refused = yield* Effect.flip(handoff.pack({ cwd: laptop, handoffId: "x", outDir }));
+      assert.include(refused.message, "lib is a repository inside this one");
+      assert.isFalse(yield* fileSystem.exists(mark));
+    }).pipe(Effect.scoped, Effect.provideService(EntersNestedRepositories, false)),
+  );
+
   it.effect("moves a sparse checkout containing orphaned gitlinks without .gitmodules", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -24,6 +24,7 @@ export type HarnessUnitColumn = typeof HarnessUnitColumn.Type;
 
 export const HarnessUnitRow = Schema.Struct({
   id: Schema.String,
+  /** The second one of the same name in its ticket has its number behind it: "Part two (2)". */
   title: Schema.String,
   branch: Schema.NullOr(Schema.String),
   /** The repository it works in, in a project with several. */
@@ -34,11 +35,14 @@ export const HarnessUnitRow = Schema.Struct({
   parked: Schema.Array(Schema.String),
   /** Its own chat, known once it has ended for the first time. */
   threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /** How its last run ended: a column alone does not tell a failed one from one that is done. */
+  /**
+   * How its last run ended: a column alone does not tell a failed one from one that is done.
+   * `cancelled` and `interrupted`: it was stopped, whatever its column.
+   */
   end: Schema.optionalKey(
     Schema.NullOr(Schema.Literals(["completed", "failed", "cancelled", "interrupted"])),
   ),
-  /** The first line of its report, in the agent's words: plain text. */
+  /** The first line of its report, in the agent's words: plain text. Null when it wrote none. */
   report: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Its ticket has started others since this one ended. */
   past: Schema.optionalKey(Schema.Boolean),
@@ -53,8 +57,13 @@ export const HarnessTicketUnits = Schema.Struct({
 });
 export type HarnessTicketUnits = typeof HarnessTicketUnits.Type;
 
-/** `answer` null: the owner skipped it, and the coordinator decides or asks again. */
+/**
+ * One open question of a unit: `unit` is its row's `id`, `question` word for word one of its
+ * `parked`. `unit` null: it stands only in the ticket's handoff, and nothing on the board clears.
+ * `answer` null: the owner skipped it, and the coordinator decides or asks again.
+ */
 export const HarnessParkedAnswer = Schema.Struct({
+  unit: Schema.NullOr(Schema.String),
   question: Schema.String,
   answer: Schema.NullOr(Schema.String),
 });
@@ -86,7 +95,10 @@ export const HarnessUnitRpcs = RpcGroup.make(
     success: HarnessTicketUnits,
     error: HarnessUnitError,
   }),
-  /** One message with every answer and skip; the ticket's open questions clear once it is sent. */
+  /**
+   * One message with every answer and skip. Once it is sent the questions it names clear; one that
+   * was parked meanwhile stays open.
+   */
   Rpc.make(HARNESS_UNIT_WS_METHODS.answerParked, {
     payload: Schema.Struct({
       ticket: Schema.String,

@@ -1,4 +1,8 @@
-import type { ChatAtStep, StepsAnswer } from "@t3tools/client-runtime/harness/next-steps";
+import {
+  type ChatAtStep,
+  keyOf,
+  type StepsAnswer,
+} from "@t3tools/client-runtime/harness/next-steps";
 import {
   answerNote,
   isLiveBroken,
@@ -10,6 +14,8 @@ import {
   type TicketPart,
   type TodaySession,
 } from "@t3tools/client-runtime/harness/ticket-groups";
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { Link } from "@tanstack/react-router";
@@ -18,11 +24,13 @@ import { T, useGT, useMessages } from "gt-react";
 import { RelativeTime } from "~/components/RelativeTime";
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { ChatStepRows } from "../steps/ChatStepRows";
+import { useLostComputer } from "../steps/nextSteps";
 import { TicketStep } from "../steps/TicketStep";
 import { StagePill } from "../tickets/StagePill";
 import {
@@ -64,13 +72,17 @@ export function TodayView(props: TodayViewProps) {
   const gt = useGT();
   const m = useMessages();
   const state = todayState(props);
+  const lost = useLostComputer();
   const count = props.chats.length;
   const note = answerNote(props.answer, count, props.away ?? [], m);
+  // What waits stands in the top list, and nowhere below it.
+  const waiting = new Set(props.chats.map(({ shell }) => ticketCodeOf(shell)));
+  const asking = new Set<string>(props.chats.map(({ shell }) => keyOf(shell)));
+  const tickets = (props.tickets ?? []).filter(({ code }) => !waiting.has(code));
+  const sessions = props.sessions.filter((session) => !asking.has(threadKey(session)));
   // The two trade places as chats start and stop to wait; without keys an open window would close.
-  const ticketsSection = (
-    <TicketsByPart key="tickets" tickets={props.tickets ?? []} steps={props.steps} />
-  );
-  const sessionsSection = <LiveSessions key="sessions" sessions={props.sessions} />;
+  const ticketsSection = <TicketsByPart key="tickets" tickets={tickets} steps={props.steps} />;
+  const sessionsSection = <LiveSessions key="sessions" sessions={sessions} />;
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
@@ -83,7 +95,7 @@ export function TodayView(props: TodayViewProps) {
           ) : null}
           <div className="flex flex-col gap-0.5 pb-3">
             <h2 className="text-lg leading-6 font-semibold text-label-primary">
-              {waitingHeading(count, props.answer, m)}
+              {waitingHeading(count, props.answer, m, lost)}
             </h2>
             {note === null ? null : <p className="text-xs text-label-secondary">{note}</p>}
           </div>
@@ -277,15 +289,22 @@ function DoingNow({ step }: Pick<TodaySession, "step">) {
   const title = step === null ? gt`Working` : stepCopy(step, m).title;
   const words = broken ? [title, why].filter(Boolean).join(" · ") : (why ?? title);
   return (
-    <span
-      className={cn(
-        "shrink-0 truncate text-xs max-lg:hidden",
-        broken ? "text-destructive" : "text-label-primary",
-        why == null ? "w-46" : "w-92",
-      )}
-    >
-      {words}
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className={cn(
+              "shrink-0 truncate text-xs max-lg:hidden",
+              broken ? "text-destructive" : "text-label-primary",
+              why == null ? "w-46" : "w-92",
+            )}
+          />
+        }
+      >
+        {words}
+      </TooltipTrigger>
+      <TooltipPopup className="max-w-100 whitespace-normal">{words}</TooltipPopup>
+    </Tooltip>
   );
 }
 

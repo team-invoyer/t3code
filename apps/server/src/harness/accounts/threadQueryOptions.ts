@@ -104,6 +104,23 @@ export const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(functi
     );
 });
 
+/** The same for the main repositories a chat works among, in the project's own folder. */
+const mainRepositoriesOf = Effect.fn("HarnessAccounts.mainRepositoriesOf")(function* (
+  threadId: string,
+) {
+  const engine = yield* Effect.serviceOption(HarnessEngine);
+  if (Option.isNone(engine)) return [];
+  return yield* engine.value
+    .mainRepositories(threadId)
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Resolver: a project's repositories could not be read", { error }).pipe(
+          Effect.as([]),
+        ),
+      ),
+    );
+});
+
 /** What a live step's chat may put live, for the owner's own hooks; the gate knows it. */
 const liveFileOf = Effect.fn("HarnessAccounts.liveFileOf")(function* (threadId: string) {
   const gate = yield* Effect.serviceOption(HarnessGate);
@@ -143,6 +160,7 @@ export const harnessThreadQueryOptions = Effect.fn("HarnessAccounts.threadQueryO
     login: placement.login,
     mainEmail,
     ticketFolder: yield* ticketFolderOf(thread.id),
+    mainRepositories: yield* mainRepositoriesOf(thread.id),
     branch: thread.branch,
     liveStep: isLiveThread(thread) ? { file: yield* liveFileOf(thread.id) } : null,
   });

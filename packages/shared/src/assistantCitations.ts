@@ -8,6 +8,8 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { withoutTokens } from "./ownerText.ts";
+
 const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
 // Percent encoding needs up to nine characters per UTF-16 code unit; 1k covers keys and offsets.
@@ -85,18 +87,20 @@ export function parseAssistantCitationHref(href: string): AssistantCitation | nu
     const start = url.searchParams.get("start") ?? "";
     const end = url.searchParams.get("end") ?? "";
     if (!/^\d{1,16}$/.test(start) || !/^\d{1,16}$/.test(end)) return null;
+    // An agent can write such a link too, and the owner sends it on with words of its choice.
+    const shown = (key: string) => withoutTokens(url.searchParams.get(key)!);
     return Option.getOrNull(
       decodeCitation({
         version: 1,
         environmentId: decodeURIComponent(parts[0]!),
         threadId: decodeURIComponent(parts[1]!),
         messageId: decodeURIComponent(parts[2]!),
-        text: url.searchParams.get("text"),
+        text: shown("text"),
         start: Number(start),
         end: Number(end),
-        prefix: url.searchParams.get("prefix"),
-        suffix: url.searchParams.get("suffix"),
-        ...(comment === null ? {} : { comment }),
+        prefix: shown("prefix"),
+        suffix: shown("suffix"),
+        ...(comment === null ? {} : { comment: shown("comment") }),
       }),
     );
   } catch {

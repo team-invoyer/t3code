@@ -5,14 +5,15 @@ import {
   type HarnessTestLive,
   HarnessTestLiveNeed,
   HarnessTestLiveResult,
-  type HarnessTestLiveStep,
-  type HarnessTestRecord,
+  HarnessTestLiveStep,
+  HarnessTestRecord,
   HarnessTestRun,
 } from "@t3tools/contracts/harnessTests";
-import { HarnessLiveComputer } from "@t3tools/contracts/settings";
+import { HarnessNamedComputer } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,7 +40,7 @@ export const LiveStep = Schema.Struct({
   /** The answer that hands it out. */
   requestId: RuntimeRequestId,
   answeredAt: Schema.String,
-  computer: HarnessLiveComputer,
+  computer: HarnessNamedComputer,
   part: Schema.Literals(["all", "owed"]),
   /** The tested commit is merged when the computer takes the step. */
   merge: Schema.Boolean,
@@ -56,6 +57,11 @@ export const LiveStep = Schema.Struct({
       repo: Schema.NullOr(Schema.String),
       /** The branch it goes into. */
       base: Schema.NullOr(Schema.String),
+      /** Which one it is, and where. Absent in a step from before these were kept. */
+      pullRequest: Schema.optionalKey(HarnessTestRecord.fields.pullRequest),
+      place: Schema.optionalKey(
+        Schema.NullOr(Schema.Struct({ host: Schema.String, repository: Schema.String })),
+      ),
       goesLive: Schema.NullOr(Schema.String),
       checks: Schema.Array(Schema.String),
       needs: Schema.Array(HarnessTestLiveNeed),
@@ -72,9 +78,16 @@ export const LiveStep = Schema.Struct({
     "stopped",
     "unknown",
     "done",
-    /** The owner said no to it before anybody took it. Kept: it is their last word on the test. */
+    /**
+     * Nobody runs it: the owner said no to it, or it could not go on. Kept: it is their last word on
+     * the test, or its commands still wait.
+     */
     "takenBack",
   ]),
+  /** With `takenBack`: the app gave it up, the owner never said so. */
+  byApp: Schema.optionalKey(Schema.Literal(true)),
+  /** The command nobody allowed that it came to, and its own ones that ran before. */
+  stoppedAt: Schema.optionalKey(HarnessTestLiveStep.fields.stoppedAt.schema),
   /** How it went by its computer's own word; the record says so only once its chat wrote it. */
   result: Schema.optionalKey(
     Schema.Struct({
@@ -93,17 +106,29 @@ export type LiveStep = typeof LiveStep.Type;
 const SIGN_LOST = Duration.toMillis(Duration.seconds(3 * HARNESS_LIVE_SIGN_SECONDS));
 /** A claim that nobody started, and a step that began, both without a word for this long. */
 const SILENT = Duration.toMillis("10 minutes");
+/** How long a server that has just started says nothing about the computer for live work. */
+export const FIRST_SIGN_WITHIN = Context.Reference<Duration.Input>(
+  "t3/harness/tests/LiveSteps/FIRST_SIGN_WITHIN",
+  { defaultValue: () => "90 seconds" },
+);
 const OK_LASTS = Duration.toMillis("7 days");
 const FORGOTTEN = Duration.toMillis("90 days");
 const LOOK_AGAIN = "15 seconds";
+
+type OfTicket = Pick<HarnessTestInput, "ticket">;
 
 export class LiveSteps extends Context.Service<
   LiveSteps,
   {
     /** The computer for live work; null when it is this one, or none is set. */
     readonly computer: Effect.Effect<LiveComputer | null>;
-    /** The computers that give signs of life, by themselves or at a step of theirs. */
-    readonly alive: Effect.Effect<(step: LiveStep) => boolean>;
+    /** Whether that computer takes this one's tickets, by the owner's list. */
+    readonly takesUs: Effect.Effect<boolean>;
+    /**
+     * The computers that give signs of life, by themselves or at a step of theirs. Undefined as
+     * long as one that gave none had no time for it yet.
+     */
+    readonly alive: Effect.Effect<(step: LiveStep) => boolean | undefined>;
     /** Its app called. */
     readonly signed: (computer: EnvironmentId) => Effect.Effect<void>;
     readonly at: (test: HarnessTestInput) => Effect.Effect<LiveStep | null>;
@@ -117,11 +142,32 @@ export class LiveSteps extends Context.Service<
       test: HarnessTestInput,
       edit: (step: LiveStep | null) => Effect.Effect<LiveStep | null, E, R>,
     ) => Effect.Effect<LiveStep | null, E | HarnessStateError, R>;
-    /** Handing a step out, taking it back and answering exclude each other: `busy` for the later. */
+    /** For one ticket, handing a step out and answering exclude each other: `busy` for the later. */
     readonly alone: <B>(
-      test: HarnessTestInput,
+      test: OfTicket,
       busy: B,
     ) => <A, E, R>(act: Effect.Effect<A, E, R>) => Effect.Effect<A, E | B, R>;
+    /** The same for the owner's no, which is never refused: it waits until whoever is at it is done. */
+    readonly inTurn: (
+      test: OfTicket,
+    ) => <A, E, R>(act: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    /** How many noes there were: a yes or a claim remembers it before it does anything. */
+    readonly noes: (test: OfTicket) => Effect.Effect<number>;
+    /**
+     * The owner's no, which `act` carries out: whatever began before it is over begins no merge and
+     * no command. It is about the ticket, for an agent can write another test of it any time. `act`
+     * hears whether that stopped somebody.
+     */
+    readonly callingOff: (
+      test: OfTicket,
+    ) => <A, E, R>(
+      act: (hasStopped: Effect.Effect<boolean>) => Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
+    /**
+     * Whether a no came since `noes`. Asked right before a merge, before commands are handed out and
+     * before an answer is kept; who hears yes stops there.
+     */
+    readonly isCalledOff: (test: OfTicket, noes: number) => Effect.Effect<boolean>;
     /** Says something about a step in the ticket's chat, as the app. */
     readonly tell: (
       step: Pick<LiveStep, "ticket" | "threadId">,
@@ -134,7 +180,6 @@ export class LiveSteps extends Context.Service<
 
 const sameTest = (left: HarnessTestInput, right: HarnessTestInput) =>
   left.ticket === right.ticket && left.run === right.run;
-const keyOf = ({ ticket, run }: HarnessTestInput) => `${ticket}/${run}`;
 const ago = (now: number, at: string) => now - Date.parse(at);
 const isSilent = (step: LiveStep, now: number) =>
   step.state === "started" && ago(now, step.signAt) > SILENT;
@@ -154,11 +199,32 @@ export const isTooOld = (step: LiveStep, now: number) =>
 const waitsToMerge = ({ merge, merged }: LiveStep) => merge && merged === null;
 
 /**
- * Whether the owner can still say no to it: nobody has it, and something of it would change the
- * live system. Without a merge and commands its computer only looks.
+ * Whether the owner can still say no to it: something of it would change the live system, and it has
+ * not begun there. A computer that took it says so before it runs anything. Without a merge and
+ * commands its computer only looks.
  */
 export const canTakeBack = (step: LiveStep) =>
-  step.state === "waiting" && (waitsToMerge(step) || step.commands === true);
+  step.state === "waiting"
+    ? waitsToMerge(step) || step.commands === true
+    : step.state === "stopped" || (step.state === "claimed" && step.commands === true);
+
+/** It is merged, and commands of the owner's OK have not all run, as far as anybody knows. */
+const hasCommandsLeft = ({ commands, merged, state }: LiveStep) =>
+  merged !== null &&
+  (state === "stopped" || (commands === true && state !== "done" && state !== "takenBack"));
+
+/** How a step is kept once nobody goes on with it; null when nothing of it is left to do. */
+export const givenUp = (step: LiveStep, since: string, by: "app" | "owner"): LiveStep | null =>
+  hasCommandsLeft(step)
+    ? {
+        ...step,
+        state: "takenBack",
+        ...(by === "app" ? { byApp: true } : {}),
+        commands: true,
+        since,
+        signAt: since,
+      }
+    : null;
 
 export const tooOld = ({ ticket, computer, merge, merged }: LiveStep) =>
   merge && merged === null
@@ -169,7 +235,7 @@ export const tooOld = ({ ticket, computer, merge, merged }: LiveStep) =>
 export function liveStepShown(
   step: LiveStep | undefined,
   record: Pick<HarnessTestRecord, "live"> | null,
-  alive: (step: LiveStep) => boolean,
+  alive: (step: LiveStep) => boolean | undefined,
 ): HarnessTestLiveStep | undefined {
   if (step === undefined || step.state === "takenBack") return undefined;
   const { computer, state, since, ticket, pictures: run } = step;
@@ -181,11 +247,14 @@ export function liveStepShown(
   if (step.part === "owed" && step.state === "waiting" && record?.live?.state !== "owed") {
     return undefined;
   }
+  const on = alive(step);
   return {
     computer: computer.name,
     state: state === "claimed" || state === "started" ? "running" : state,
     since,
-    on: alive(step),
+    ...(on === undefined ? {} : { on }),
+    ...(hasCommandsLeft(step) ? { commands: true } : {}),
+    ...(state === "stopped" && step.stoppedAt !== undefined ? { stoppedAt: step.stoppedAt } : {}),
     ...(!canTakeBack(step)
       ? {}
       : waitsToMerge(step)
@@ -199,7 +268,7 @@ export const isLiveChecked = (live: HarnessTestLive | null): boolean =>
   live?.state === "good" || live?.state === "bad";
 
 /**
- * It is merged, and the owner took its commands on the live system back: until somebody ran them
+ * It is merged, and nobody goes on with its commands on the live system: until somebody ran them
  * after all, nothing more of it is live than the merge.
  */
 export const commandsWait = (step: LiveStep | undefined, live: HarnessTestLive | null): boolean =>
@@ -207,6 +276,10 @@ export const commandsWait = (step: LiveStep | undefined, live: HarnessTestLive |
   step.commands === true &&
   step.merged !== null &&
   !isLiveChecked(live);
+
+/** The same while another computer still has them to run: only the merge is live. */
+export const onlyMerged = (step: LiveStep | undefined, live: HarnessTestLive | null): boolean =>
+  commandsWait(step, live) || (step !== undefined && hasCommandsLeft(step) && !isLiveChecked(live));
 
 /** How the live version was checked last, by the record or by the other computer's own word. */
 export const liveCheckOf = (
@@ -237,6 +310,10 @@ const make = Effect.gen(function* () {
     null,
   );
 
+  /** The server has just started: that nobody gave a sign means nothing yet. */
+  const listens = yield* SubscriptionRef.make(true);
+  const firstSignWithin = yield* FIRST_SIGN_WITHIN;
+
   /** The book follows the file in the order of the writes. */
   const one = yield* Semaphore.make(1);
   const change = <E, R>(
@@ -260,17 +337,49 @@ const make = Effect.gen(function* () {
       return before;
     }).pipe(Effect.uninterruptible, one.withPermits(1), Effect.withSpan("LiveSteps.change"));
 
-  const taken = new Set<string>();
+  /** Who is at a ticket, and hears when it is done. */
+  const taken = new Map<string, Deferred.Deferred<void>>();
+  const take = <A, E, R>(ticket: string, act: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const done = Deferred.makeUnsafe<void>();
+      taken.set(ticket, done);
+      return Effect.ensuring(
+        act,
+        Effect.suspend(() => {
+          taken.delete(ticket);
+          return Deferred.succeed(done, undefined);
+        }),
+      );
+    });
   const alone =
-    <B>(test: HarnessTestInput, busy: B) =>
+    <B>({ ticket }: OfTicket, busy: B) =>
     <A, E, R>(act: Effect.Effect<A, E, R>) =>
-      Effect.suspend((): Effect.Effect<A, E | B, R> => {
-        const key = keyOf(test);
-        if (taken.has(key)) return Effect.fail(busy);
-        taken.add(key);
+      Effect.suspend((): Effect.Effect<A, E | B, R> =>
+        taken.has(ticket) ? Effect.fail(busy) : take(ticket, act),
+      );
+  const inTurn =
+    ({ ticket }: OfTicket) =>
+    <A, E, R>(act: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      Effect.suspend(() => {
+        const other = taken.get(ticket);
+        return other === undefined
+          ? take(ticket, act)
+          : Effect.andThen(Deferred.await(other), inTurn({ ticket })(act));
+      });
+
+  /** `open`: two windows can say no at once. `stopped`: the last no that somebody stopped at. */
+  const off = new Map<string, { noes: number; open: number; stopped: number }>();
+  const callingOff =
+    ({ ticket }: OfTicket) =>
+    <A, E, R>(act: (hasStopped: Effect.Effect<boolean>) => Effect.Effect<A, E, R>) =>
+      Effect.suspend(() => {
+        const at = off.get(ticket) ?? { noes: 0, open: 0, stopped: 0 };
+        off.set(ticket, at);
+        const own = ++at.noes;
+        at.open += 1;
         return Effect.ensuring(
-          act,
-          Effect.sync(() => void taken.delete(key)),
+          act(Effect.sync(() => at.stopped >= own)),
+          Effect.sync(() => void (at.open -= 1)),
         );
       });
 
@@ -288,11 +397,13 @@ const make = Effect.gen(function* () {
   const look = Effect.fn("LiveSteps.look")(function* (step: LiveStep) {
     const now = yield* Clock.currentTimeMillis;
     const isDue = (stored: LiveStep) => isTooOld(stored, now) || isSilent(stored, now);
-    if (!isDue(step) || taken.has(keyOf(step))) return;
+    if (!isDue(step) || taken.has(step.ticket)) return;
     yield* change(step, (stored): Effect.Effect<LiveStep | null, HarnessEngineError> => {
       if (stored === null || !isDue(stored)) return Effect.succeed(stored);
-      if (isTooOld(stored, now)) return tell(stored, tooOld(stored)).pipe(Effect.as(null));
       const since = DateTime.formatIso(DateTime.makeUnsafe(now));
+      if (isTooOld(stored, now)) {
+        return tell(stored, tooOld(stored)).pipe(Effect.as(givenUp(stored, since, "app")));
+      }
       return tell(
         stored,
         `The live step of ${stored.ticket} began on ${stored.computer.name} and went silent: it is not known whether it ran. Nobody starts it again. Look at the live version from here, record it as bad with that reason, and ask the owner how to go on.`,
@@ -300,6 +411,7 @@ const make = Effect.gen(function* () {
     });
   });
 
+  yield* forkParked(SubscriptionRef.set(listens, false).pipe(Effect.delay(firstSignWithin)));
   yield* forkParked(
     Effect.gen(function* () {
       yield* Effect.sleep(LOOK_AGAIN);
@@ -314,27 +426,36 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.forever),
   );
 
+  const chosen = settings.getSettings.pipe(
+    Effect.map(({ harnessLiveComputer }) => harnessLiveComputer),
+    Effect.catch((error) =>
+      Effect.logWarning("The computer for live work is unread", { error }).pipe(Effect.as(null)),
+    ),
+  );
   return LiveSteps.of({
-    computer: settings.getSettings.pipe(
-      Effect.map(({ harnessLiveComputer }) => harnessLiveComputer),
-      Effect.catch((error) =>
-        Effect.logWarning("The computer for live work is unread", { error }).pipe(Effect.as(null)),
-      ),
+    takesUs: Effect.map(
+      chosen,
+      (computer) => computer?.takesFrom.some(({ environmentId }) => environmentId === own) === true,
+    ),
+    computer: chosen.pipe(
       Effect.flatMap((computer) =>
         computer === null || computer.environmentId === own
           ? Effect.succeed(null)
-          : Effect.map(SubscriptionRef.get(sign), (last) => ({
-              ...computer,
-              on: last?.from === computer.environmentId,
-            })),
+          : Effect.gen(function* () {
+              const last = yield* SubscriptionRef.get(sign);
+              const isSilent = (yield* SubscriptionRef.get(listens)) ? undefined : false;
+              return { ...computer, on: last?.from === computer.environmentId || isSilent };
+            }),
       ),
     ),
     alive: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const last = yield* SubscriptionRef.get(sign);
+      const isSilent = (yield* SubscriptionRef.get(listens)) ? undefined : false;
       return (step: LiveStep) =>
         last?.from === step.computer.environmentId ||
-        (isTaken(step, now) && ago(now, step.signAt) < SIGN_LOST);
+        (isTaken(step, now) && ago(now, step.signAt) < SIGN_LOST) ||
+        isSilent;
     }),
     signed: Effect.fnUntraced(function* (computer) {
       yield* SubscriptionRef.set(sign, {
@@ -350,9 +471,20 @@ const make = Effect.gen(function* () {
     all: SubscriptionRef.get(book),
     change,
     alone,
+    inTurn,
+    callingOff,
+    noes: ({ ticket }) => Effect.sync(() => off.get(ticket)?.noes ?? 0),
+    isCalledOff: ({ ticket }, noes) =>
+      Effect.sync(() => {
+        const at = off.get(ticket);
+        if (at === undefined || (at.open === 0 && at.noes === noes)) return false;
+        at.stopped = at.noes;
+        return true;
+      }),
     tell,
     changes: Stream.mergeAll(
       [
+        SubscriptionRef.changes(listens).pipe(Stream.drop(1), Stream.as(undefined)),
         SubscriptionRef.changes(book).pipe(Stream.drop(1), Stream.as(undefined)),
         SubscriptionRef.changes(sign).pipe(
           Stream.map((last) => last?.from ?? null),
@@ -362,7 +494,13 @@ const make = Effect.gen(function* () {
         ),
         settings.streamChanges.pipe(
           Stream.map(({ harnessLiveComputer: computer }) =>
-            computer === null ? "" : `${computer.environmentId}\n${computer.name}`,
+            computer === null
+              ? ""
+              : [
+                  computer.environmentId,
+                  computer.name,
+                  ...computer.takesFrom.map(({ environmentId }) => environmentId),
+                ].join("\n"),
           ),
           Stream.changes,
           Stream.as(undefined),
