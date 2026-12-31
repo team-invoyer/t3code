@@ -36,18 +36,16 @@ export interface TestActions {
 }
 
 function OpenSimulator({
-  threadId,
   simulator,
   label,
   panel,
 }: {
-  readonly threadId: ThreadId;
   readonly simulator: HarnessTestSimulator;
   readonly label: string;
   readonly panel: SimulatorPanel;
 }) {
   const gt = useGT();
-  const { busy, error, press } = useOpenSimulator(threadId, simulator, panel);
+  const { busy, error, press } = useOpenSimulator(simulator, panel);
   return (
     <>
       <HarnessPillButton className="h-6.5 px-3" disabled={busy} aria-busy={busy} onClick={press}>
@@ -104,12 +102,7 @@ function Open({
     case "simulator":
       // It opens beside the chat that asks.
       return threadId === null || panel === null ? null : (
-        <OpenSimulator
-          threadId={threadId}
-          simulator={open.simulator}
-          label={open.label}
-          panel={panel}
-        />
+        <OpenSimulator simulator={open.simulator} label={open.label} panel={panel} />
       );
     case "installer":
       return (

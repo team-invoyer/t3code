@@ -231,6 +231,29 @@ describe("the OpenAI card", () => {
     opened.mockRestore();
   });
 
+  it.each(["browser", "deviceCode"] as const)(
+    "names an address that is not OpenAI's, whole, and does not open it (%s)",
+    async (type) => {
+      const url = `https://auth.openai.com.${"account.".repeat(20)}example.test/\u202Eoauth`;
+      const server = codexServer(nobody("signedOut"));
+      server.tell({
+        phase: "waiting",
+        flowId: "flow-1",
+        interaction:
+          type === "browser"
+            ? { type, id: type, url, requiresConsent: false, acceptsCallback: false }
+            : { type, id: type, url, userCode: "ABCD-1234" },
+      });
+      await using _screen = await render(<Page account={server.answer} signIn={server.signIn} />);
+      await userEvent.click(button("Sign in"));
+      await expect.element(inDialog("Cancel sign-in")).toBeVisible();
+      const shown = document.querySelector('[role="dialog"]')!;
+      expect(shown.textContent).toContain(url.replace("\u202E", "U+202E"));
+      expect(shown.textContent).not.toMatch(/OpenAI's page|ABCD-1234|Copy link/);
+      expect(shown.querySelector("input")).toBeNull();
+    },
+  );
+
   it("shows the code for a computer elsewhere, and picks the sign-in up again after closing", async () => {
     const server = codexServer(nobody("signedOut"));
     server.tell({

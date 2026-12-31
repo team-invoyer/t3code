@@ -5,7 +5,7 @@ import {
   DeviceOperationError,
   type DeviceSession,
 } from "@t3tools/contracts/device";
-import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type HarnessTest,
   type HarnessTestAnswerInput,
@@ -73,12 +73,13 @@ const view = (
     readonly place?: TestPlace;
     readonly actions?: Partial<TestActions>;
     readonly registry?: AtomRegistry.AtomRegistry;
+    readonly on?: EnvironmentId;
   } = {},
 ) => {
   const shown = (
     <div className="flex h-dvh flex-col bg-card">
       <TestView
-        environmentId={TEST_COMPUTER}
+        environmentId={options.on ?? TEST_COMPUTER}
         now={now}
         read={options.read === undefined ? now : options.read}
         error={options.error ?? null}
@@ -1092,10 +1093,13 @@ describe("the live step on another computer", () => {
   it("looks at its commands until all were seen, and again when they are others", async () => {
     using _timers = fakeTimers();
     using looks = vi.spyOn(Range.prototype, "getClientRects");
-    const requestId = RuntimeRequestId.make("many-commands");
+    const question = {
+      environmentId: TEST_COMPUTER,
+      requestId: RuntimeRequestId.make("many-commands"),
+    };
     const list = (name: string) => (
       <LiveCommands
-        requestId={requestId}
+        {...question}
         commands={Array.from({ length: 15 }, (_, line) => `${name} ${line}`)}
       />
     );
@@ -1113,14 +1117,47 @@ describe("the live step on another computer", () => {
       vi.advanceTimersByTime(1_000);
     }
     expect(looksIn(10_000)).toBe(0);
-    afterCommands(requestId, runs);
+    afterCommands(question, runs);
     expect(runs).toHaveBeenCalledOnce();
 
     await screen.rerender(list("task"));
     await expect.element(page.getByText("task 0")).toBeVisible();
-    afterCommands(requestId, runs);
+    afterCommands(question, runs);
     expect(runs).toHaveBeenCalledOnce();
     expect(looksIn(1_000)).toBeGreaterThan(0);
+  });
+
+  it("lets nothing run for the commands that another computer lists under the same id", async () => {
+    using _timers = fakeTimers();
+    const requestId = RuntimeRequestId.make("same-id");
+    const here = { environmentId: TEST_COMPUTER, requestId };
+    const there = { environmentId: MAC_B, requestId };
+    const runs = vi.fn();
+    await using _screen = await render(
+      <>
+        <LiveCommands {...here} commands={["one step"]} />
+        <LiveCommands {...there} commands={Array.from({ length: 15 }, (_, line) => `${line}`)} />
+      </>,
+    );
+    await expect.element(page.getByText("one step")).toBeVisible();
+    vi.advanceTimersByTime(3_000);
+    afterCommands(there, runs);
+    expect(runs).not.toHaveBeenCalled();
+    afterCommands(here, runs);
+    expect(runs).toHaveBeenCalledOnce();
+  });
+
+  it("still takes an answer for a question that has the same id on another computer", async () => {
+    const { calls, send } = heldAnswers();
+    await using screen = await render(view(asked, { actions: { send } }));
+    const yes = screen.getByRole("button", { name: "Works, put it live" });
+    await yes.click();
+    await calls[0]!.settle("merged");
+    await expect.element(yes).toBeDisabled();
+    await screen.rerender(view(asked, { actions: { send }, on: MAC_B }));
+    await expect.element(yes).toBeEnabled();
+    await screen.rerender(view(asked, { actions: { send } }));
+    await expect.element(yes).toBeDisabled();
   });
 
   it("sends what is not right only by a press that was meant for it", async () => {
@@ -1317,6 +1354,7 @@ describe("a test of a phone app", () => {
   const devicePanel = (over: Partial<SimulatorPanel> = {}) => {
     const done: string[] = [];
     const panel: SimulatorPanel = {
+      chat: { environmentId: TEST_COMPUTER, threadId: ThreadId.make("thread-test") },
       setUpFirst: () => false,
       open: (input) => {
         const only = input.virtualOnly === true ? "virtual " : "";

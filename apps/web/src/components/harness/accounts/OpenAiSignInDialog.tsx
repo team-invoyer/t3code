@@ -1,4 +1,5 @@
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { isPageOf } from "@t3tools/shared/url";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
@@ -17,7 +18,7 @@ import { ensureLocalApi } from "~/localApi";
 
 import { useOtherComputer } from "../computers";
 import type { HarnessOpenAiSignIn } from "./harnessAccountsClient";
-import { CopyLink, isRunning, textOf } from "./LoginSteps";
+import { CopyLink, ForeignPage, isRunning, textOf } from "./LoginSteps";
 
 interface StepsProps {
   readonly signIn: HarnessOpenAiSignIn;
@@ -61,6 +62,7 @@ function Steps({ signIn, replaces, onSignedIn, onClose }: StepsProps) {
     auth?.interaction?.type === "browser" || auth?.interaction?.type === "deviceCode"
       ? auth.interaction
       : null;
+  const isOpenAis = interaction !== null && isPageOf("openai", interaction.url);
 
   let body: ReactNode;
   let actions: ReactNode = (
@@ -92,6 +94,8 @@ function Steps({ signIn, replaces, onSignedIn, onClose }: StepsProps) {
         <p role="status" className="text-label-primary">
           <T>One moment…</T>
         </p>
+      ) : !isOpenAis ? (
+        <ForeignPage url={interaction.url} />
       ) : (
         <>
           {interaction.type === "deviceCode" ? (
@@ -124,7 +128,7 @@ function Steps({ signIn, replaces, onSignedIn, onClose }: StepsProps) {
         >
           <T>Cancel sign-in</T>
         </Button>
-        {interaction === null ? null : (
+        {interaction === null || !isOpenAis ? null : (
           <DialogAction
             size="xs-pill"
             onClick={() => void run(ensureLocalApi().shell.openExternal(interaction.url))}

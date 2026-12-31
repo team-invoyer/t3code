@@ -24,6 +24,7 @@ import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
 import { chatStep } from "../../../../test/chatSteps";
+import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
@@ -260,28 +261,34 @@ describe("Waiting on you", () => {
     const chat = waiting("coord", "ABC-042");
     const from = { threadId: "unit", title: "Shelves unit" };
     const onApproveSettings = vi.fn(async () => {});
-    const own = { ...settingsCard, threadIds: ["coord"], seen: "seen-own" };
-    const unit = { ...settingsCard, threadIds: ["unit"], seen: "seen-unit" };
+    const environmentId = MAC_A;
+    const own = { ...settingsCard, environmentId, threadIds: ["coord"], seen: "seen-own" };
+    const unit = { ...settingsCard, environmentId, threadIds: ["unit"], seen: "seen-unit" };
+    // Another computer names the ids of its chats itself.
+    const other = { ...unit, environmentId: MAC_B, seen: "seen-other" };
+    const registry = knownComputers({ a: "connected", b: "connected" });
     await using screen = await render(
-      <WaitingView
-        answer="told"
-        chats={[
-          {
-            ...chat,
-            chat: {
-              ...chat.chat,
-              step: { kind: "request", request: "settings", questions: 0, signoff: null, from },
+      <RegistryContext value={registry}>
+        <WaitingView
+          answer="told"
+          chats={[
+            {
+              shell: { ...chat.shell, environmentId },
+              chat: {
+                ...chat.chat,
+                step: { kind: "request", request: "settings", questions: 0, signoff: null, from },
+              },
             },
-          },
-        ]}
-        aside={[]}
-        settings={[own, unit]}
-        items={[]}
-        now={NOW}
-        onCardAction={async () => {}}
-        onApproveSettings={onApproveSettings}
-        onDismissNotice={async () => {}}
-      />,
+          ]}
+          aside={[]}
+          settings={[other, own, unit]}
+          items={[]}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={onApproveSettings}
+          onDismissNotice={async () => {}}
+        />
+      </RegistryContext>,
       { router: "/waiting" },
     );
     await expect.element(screen.getByText(/Asked by Shelves unit/)).toBeVisible();
@@ -289,7 +296,7 @@ describe("Waiting on you", () => {
     await userEvent.click(
       page.getByRole("dialog").getByRole("button", { name: "Approve settings" }),
     );
-    await vi.waitFor(() => expect(onApproveSettings).toHaveBeenCalledWith(unit));
+    await vi.waitFor(() => expect(onApproveSettings).toHaveBeenCalledWith(unit, environmentId));
   });
 
   it("renders card text as plain text", async () => {

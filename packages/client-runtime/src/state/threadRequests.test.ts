@@ -30,6 +30,7 @@ import {
   createChildThreadApprovalsAtom,
   type PendingThreadRequests,
   derivePendingThreadRequests,
+  isRequestOver,
   approvalOptionLabel,
   approvalTextParts,
   declinePendingApprovals,
@@ -178,6 +179,46 @@ describe("returning unsent answers", () => {
     expect(appendUnsentAnswers("my draft\n", ["Deep teal", "Large"])).toBe(
       "my draft\n\nDeep teal\n\nLarge",
     );
+  });
+});
+
+describe("a long text", () => {
+  const all = Number.POSITIVE_INFINITY;
+  const whole = { length: all, namedRuns: all, tailLength: 0, tailNamedRuns: 0 };
+  const answer = (customAnswer: string) => ({ customAnswer });
+  it.each([
+    ["approvalTextParts", (text: string) => approvalTextParts(text)],
+    ["approvalTextParts, whole", (text: string) => approvalTextParts(text, whole)],
+    ["isRequestOver", (text: string) => isRequestOver(new Error(text))],
+    ["displacedCustomAnswer", (text: string) => displacedCustomAnswer(answer(text), answer(""))],
+    ["appendUnsentAnswers", (text: string) => appendUnsentAnswers(text, [text])],
+  ] as const)("is read by %s in a time that grows with its length", (_, read) => {
+    const runs = [
+      " ",
+      "\t",
+      "\r",
+      "-",
+      ".",
+      "a",
+      "[",
+      "\u202E",
+      "🙂\u200D",
+      "This question ",
+      "This ",
+    ];
+    const slow = runs.flatMap((run) => {
+      const text = `x${run.repeat(200_000 / run.length)}x`;
+      let best = Infinity;
+      for (let round = 0; round < 3 && best > 200; round += 1) {
+        // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- the time itself is what is tested
+        const start = performance.now();
+        read(text);
+        // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- the time itself is what is tested
+        best = Math.min(best, performance.now() - start);
+      }
+      return best > 200 ? [`${JSON.stringify(run)}: ${Math.round(best)} ms`] : [];
+    });
+    expect(slow).toEqual([]);
   });
 });
 

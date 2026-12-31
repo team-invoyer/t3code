@@ -535,9 +535,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
     const isReadonly = annotations !== undefined && Context.get(annotations, Tool.Readonly);
     handlers[name] = (params: unknown) =>
       McpInvocationContext.McpInvocationContext.pipe(
-        Effect.flatMap(({ thread }) =>
-          refuseTool({ name, isReadonly }, params, thread?.threadId ?? null),
-        ),
+        Effect.flatMap((scope) => refuseTool({ name, isReadonly }, params, scope)),
         Effect.andThen(
           (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
             params,

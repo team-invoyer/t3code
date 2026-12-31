@@ -35,11 +35,12 @@ import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-r
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useFinishedToast } from "../../hooks/useFinishedToast";
-import { isWebUrl } from "@t3tools/shared/url";
+import { isSignInPageOf, isWebUrl } from "@t3tools/shared/url";
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { textDirection } from "../../textDirection";
+import { NamedText } from "../harness/NamedText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -178,10 +179,12 @@ export function ProviderAuthenticationSection({
   const disabled = readOnly || pending !== null || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
-  const url =
+  const given =
     interaction?.type === "browser" || interaction?.type === "deviceCode"
       ? interaction.url
       : auth?.authorizationUrl;
+  const foreign = given && !isSignInPageOf(provider.driver, given) ? given : null;
+  const url = foreign === null ? given : null;
 
   async function run(
     action: AccountAction,
@@ -300,6 +303,10 @@ export function ProviderAuthenticationSection({
         problem ? (
           <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
             {problem}
+          </p>
+        ) : active && foreign !== null ? (
+          <p className="[overflow-wrap:anywhere]">
+            <NamedText text={foreign} />
           </p>
         ) : undefined
       }
@@ -424,10 +431,10 @@ export function ProviderAuthenticationSection({
       {interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
       interaction?.type === "plaintextStorage" ||
-      interaction?.type === "deviceCode" ||
+      (interaction?.type === "deviceCode" && url) ||
       (url && (interaction?.type === "browser" ? interaction.acceptsCallback : !interaction)) ? (
         <>
-          {interaction?.type === "deviceCode" ? (
+          {interaction?.type === "deviceCode" && url ? (
             <p className="py-2 text-sm text-muted-foreground">
               <T>
                 Enter code{" "}

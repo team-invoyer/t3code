@@ -5,6 +5,7 @@ import {
   notRightMessage,
 } from "@t3tools/client-runtime/harness/step-copy";
 import { wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { use } from "react";
@@ -29,7 +30,7 @@ function AskAgainButton({ chat, onTold }: Told) {
   const { isAsked, tell } = useTellChat(chat, onTold);
   return (
     <HarnessPillButton
-      {...steady(`${chat.threadId} ask again`)}
+      {...steady(`${threadKey(chat)} ask again`)}
       tone="primary"
       className="h-6.5 px-3"
       disabled={tell === null}
@@ -71,7 +72,7 @@ function Remark({ ticket, chat, onTold }: Told & { readonly ticket: string }) {
   return (
     <div className="flex w-full flex-col gap-2">
       <RemarkField
-        about={`${ticket} not right`}
+        about={`${threadKey(chat)} ${ticket} not right`}
         text={text}
         sending={busy}
         onChange={(next) => changeRemark(registry, remark, { text: next })}
@@ -102,7 +103,7 @@ function Answers({ ticket, chat, onTold }: Told & { readonly ticket: string }) {
         {gt`Not right`}
       </HarnessPillButton>
       <HarnessPillButton
-        {...steady(`${ticket} put it live`)}
+        {...steady(`${threadKey(chat)} ${ticket} put it live`)}
         tone="primary"
         className={button}
         disabled={tell === null}

@@ -58,6 +58,8 @@ import {
   useSignInPlace,
 } from "./ProviderAuthenticationSection";
 import { DownloadProgress } from "./ProviderSetupSection";
+import { NamedText } from "../harness/NamedText";
+import { isPageOf } from "@t3tools/shared/url";
 import { SettingsRow } from "./settingsLayout";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 import {
@@ -196,7 +198,10 @@ function ManagedCodexSetup({
   )?.accountEmail;
   const signInHint = chatGptSignInHint(auth, requestedMethodId);
   const hasSavedAccount = savedChatGptAccounts(auth?.methods).length > 0;
-  const url = auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
+  const given =
+    auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
+  const foreign = given && !isPageOf("openai", given) ? given : null;
+  const url = foreign === null ? given : null;
   const installation = installQuery.data;
   const local = isLocalConnection(Option.getOrNull(usePreparedConnection(environmentId)));
   const options = { reportFailure: false, reportDefect: false };
@@ -566,7 +571,9 @@ function ManagedCodexSetup({
     }
   };
 
-  const signInPageUrl = authActive && !finishingSignIn && auth?.phase === "waiting" ? url : null;
+  const awaitsPage = authActive && !finishingSignIn && auth?.phase === "waiting";
+  const signInPageUrl = awaitsPage ? url : null;
+  const foreignPage = awaitsPage ? foreign : null;
   const handedOffProfile =
     handoffQuery.data?.phase === "finished" ? handoffQuery.data.profile : null;
   const email = provider?.auth.email?.trim();
@@ -750,7 +757,7 @@ function ManagedCodexSetup({
         title={gt`ChatGPT account`}
         description={accountDescription}
         status={
-          downloadPercent !== null || installNote || logoutWarning || problem ? (
+          downloadPercent !== null || installNote || logoutWarning || problem || foreignPage ? (
             <div className="space-y-1">
               {downloadPercent !== null ? (
                 <DownloadProgress
@@ -765,6 +772,11 @@ function ManagedCodexSetup({
                   {problem}
                 </p>
               ) : null}
+              {foreignPage === null ? null : (
+                <p className="[overflow-wrap:anywhere]">
+                  <NamedText text={foreignPage} />
+                </p>
+              )}
             </div>
           ) : undefined
         }

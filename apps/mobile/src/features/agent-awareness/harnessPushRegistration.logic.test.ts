@@ -115,8 +115,8 @@ const makePhone = (hosts: ReadonlyArray<EnvironmentId>, storage = makeStorage())
       };
     },
     key: () => `key-${++phone.keys}`,
-    leave: ({ environmentId, leaveKey, addresses }) => {
-      phone.calls.push(`leave ${environmentId} ${leaveKey} ${addresses.join()}`);
+    leave: ({ environmentId, leaveKeys, addresses }) => {
+      phone.calls.push(`leave ${environmentId} ${leaveKeys.join("+")} ${addresses.join()}`);
       return Promise.resolve(phone.answering.has(environmentId));
     },
     permission: () => Promise.resolve({ ...phone.permission }),
@@ -295,7 +295,8 @@ describe("harness push registration", () => {
     await phone.newToken("token-3");
     phone.heard();
     await phone.remove(macA);
-    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
+    // Nor is it known which of its registrations arrived.
+    expect(phone.heard()).toEqual([`leave ${macA} key-3+key-2+key-1 http://${macA}`]);
   });
 
   it("forgets the old tokens once the computer has the new one and let them go", async () => {
@@ -308,8 +309,15 @@ describe("harness push registration", () => {
     phone.heard();
     await phone.comesBack();
     expect(phone.heard()).toEqual([`register ${macA} token-2`, `unregister ${macA} token-1`]);
-    expect(storage.holders).toMatchObject([{ token: "token-2" }]);
+    expect(storage.holders).toMatchObject([{ token: "token-2", leaveKey: "key-3" }]);
     expect(storage.holders[0]).not.toHaveProperty("older");
+    // The registration that was cut off may still arrive, and takes the place of the last one then.
+    expect(storage.holders).toMatchObject([{ olderKeys: ["key-2", "key-1"] }]);
+    phone.now += 60_000;
+    await phone.connect();
+    await phone.connect(macA);
+    expect(storage.holders).toMatchObject([{ token: "token-2", leaveKey: "key-4" }]);
+    expect(storage.holders[0]).not.toHaveProperty("olderKeys");
   });
 
   it("tells a removed computer to end its alerts until it answers, also after a restart", async () => {
@@ -364,7 +372,7 @@ describe("harness push registration", () => {
     expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
   });
 
-  it("gives a computer one key of its own, also for a new token and after a restart", async () => {
+  it("makes a new key for each registration, so that one it told ends nothing later", async () => {
     const storage = makeStorage();
     const phone = makePhone([macA, macB], storage);
     (await phone.start())();
@@ -373,7 +381,15 @@ describe("harness push registration", () => {
     later.keys = 7;
     await later.start();
     await later.newToken("token-2");
-    expect(later.given).toEqual([`${macA} key-1`, `${macA} key-1`]);
+    expect(later.given).toEqual([`${macA} key-8`, `${macA} key-9`]);
+    later.answering.clear();
+    await later.remove(macA);
+    later.heard();
+    later.saved = new Set([macA]);
+    await later.connect(macA);
+    expect(later.given.at(-1)).toBe(`${macA} key-10`);
+    await later.remove(macA);
+    expect(later.heard()).toContain(`leave ${macA} key-10 http://${macA}`);
   });
 
   it("asks nothing of a computer that got no key: it drops the phone by itself", async () => {

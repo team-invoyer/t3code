@@ -1,6 +1,7 @@
 import { canConfirm, isLogin, replacedEmail } from "@t3tools/client-runtime/harness/accounts";
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { HarnessAccountView } from "@t3tools/contracts/harnessAccounts";
+import { isPageOf } from "@t3tools/shared/url";
 import { T, useGT, Var } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -21,6 +22,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { formatShortTimestamp } from "~/timestampFormat";
 
 import { useOtherComputer } from "../computers";
+import { NamedText } from "../NamedText";
 import type { HarnessLoginsClient } from "./harnessAccountsClient";
 
 /** Offered to copy, never as a link: a link opens in the default Chrome profile, not this one. */
@@ -67,6 +69,13 @@ export function CopyLink({ url }: { readonly url: string }) {
     </div>
   );
 }
+
+/** An address that the account's computer gave for the sign-in, and that is not that service's. */
+export const ForeignPage = ({ url }: { readonly url: string }) => (
+  <p className="wrap-anywhere text-label-primary">
+    <NamedText text={url} />
+  </p>
+);
 
 function CodeForm(props: {
   readonly disabled: boolean;
@@ -292,7 +301,9 @@ function Steps(props: LoginStepsProps & { readonly onReadAgain: () => void }) {
     );
   } else if (auth !== null && flowId !== null) {
     body =
-      auth.phase === "waiting" && interaction !== null ? (
+      auth.phase === "waiting" && interaction !== null && !isPageOf("claude", interaction.url) ? (
+        <ForeignPage url={interaction.url} />
+      ) : auth.phase === "waiting" && interaction !== null ? (
         <>
           <p className="font-semibold text-label-primary">
             <T>Paste this link into the Chrome window of this account.</T>

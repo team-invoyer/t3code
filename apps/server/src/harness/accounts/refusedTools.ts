@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
@@ -7,7 +7,9 @@ import * as Option from "effect/Option";
 
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import { isLiveThread } from "../tests/liveThread.ts";
 import { HarnessSessionRule } from "../tickets/sessionRule.ts";
 
@@ -121,36 +123,66 @@ interface Placed {
   readonly target?: { readonly projectId?: unknown };
   readonly threads?: ReadonlyArray<Placed>;
 }
+interface Named extends Placed {
+  readonly environmentId?: unknown;
+  readonly threadId?: unknown;
+  readonly targetThreadId?: unknown;
+  readonly scheduledTaskId?: unknown;
+  readonly taskId?: unknown;
+}
 /** Every project that a call names, `null` for the scratch folder. */
 const placesOf = ({ projectId, scratch, target, threads = [] }: Placed): ReadonlyArray<unknown> => [
   ...[projectId, target?.projectId].filter((id) => id !== undefined),
   ...(scratch === true ? [null] : []),
   ...threads.flatMap(placesOf),
 ];
+/**
+ * Tools that write and may name a chat or project of any kind: the other computer's server moves a
+ * chat here on the owner's word there, and a read marks only the reader's own tasks as seen.
+ */
+const ANY_PROJECT: ReadonlySet<string> = new Set(["t3_thread_import", "t3_thread_read"]);
 
-/** Refuses a tool the calling chat does not get in Resolver; `caller` is null for no chat. */
+/** Refuses a tool the calling chat does not get in Resolver. */
 export const refuseTool = Effect.fn("HarnessAccounts.refuseTool")(function* (
   { name, isReadonly }: { readonly name: string; readonly isReadonly: boolean },
   params: unknown,
-  caller: ThreadId | null,
+  { thread, environmentId }: Pick<McpInvocationScope, "thread" | "environmentId">,
 ) {
   if (Option.isNone(yield* Effect.serviceOption(HarnessSessionRule))) return;
   const refuse = (message: string) =>
     Effect.fail(new OrchestratorMcpFailure({ code: "capability_denied", message }));
   const never = DISALLOWED.get(name);
   if (never !== undefined) return yield* refuse(never);
-  // The other computer's server moves a chat here with it, on the owner's word there.
-  const places =
-    isReadonly || name === "t3_thread_import" ? [] : placesOf((params ?? {}) as Placed);
+  const named = isReadonly || ANY_PROJECT.has(name) ? {} : ((params ?? {}) as Named);
+  const places = placesOf(named);
+  const chats = [named.threadId, named.targetThreadId].filter((id) => id !== undefined);
+  const schedule = name === "run_scheduled_task_now" ? named.taskId : named.scheduledTaskId;
+  const reaches = places.length > 0 || chats.length > 0 || schedule !== undefined;
+  // An id of another computer says nothing about a chat or a task here.
+  const isAway = named.environmentId !== undefined && named.environmentId !== environmentId;
   const asks = OF_SUB.has(name) || waitsForOwner(name, params);
-  if (caller === null) return yield* places.length > 0 ? refuse(OWN_PROJECT) : Effect.void;
-  if (!(places.length > 0 || asks || OF_MAIN.has(name) || OF_LIVE.has(name))) return;
+  if (thread === undefined) return yield* reaches ? refuse(OWN_PROJECT) : Effect.void;
+  if (!(reaches || asks || OF_MAIN.has(name) || OF_LIVE.has(name))) return;
   const threads = yield* Effect.serviceOption(ThreadManagementService);
-  const chat = Option.isNone(threads)
-    ? null
-    : yield* threads.value.getThreadShell(caller).pipe(Effect.orElseSucceed(() => null));
+  const read = (id: ThreadId) =>
+    Option.isNone(threads)
+      ? Effect.succeed(null)
+      : threads.value.getThreadShell(id).pipe(Effect.orElseSucceed(() => null));
+  const chat = yield* read(thread.threadId);
   if (chat === null) return yield* refuse("Resolver could not read this chat. Try again.");
   if (places.some((id) => id !== chat.projectId)) return yield* refuse(OWN_PROJECT);
+  for (const id of chats)
+    if (isAway || (yield* read(id as ThreadId))?.projectId !== chat.projectId)
+      return yield* refuse(OWN_PROJECT);
+  if (schedule !== undefined) {
+    const scheduler = yield* Effect.serviceOption(ScheduledTaskService);
+    const task = Option.isNone(scheduler)
+      ? null
+      : yield* scheduler.value
+          .find(schedule as ScheduledTaskId)
+          .pipe(Effect.orElseSucceed(() => null));
+    if (isAway || task?.projectId !== chat.projectId) return yield* refuse(OWN_PROJECT);
+  }
   if (asks && isDelegated(chat)) return yield* refuse(PARK_IT);
   if (OF_MAIN.has(name) && isMainSession(chat))
     return yield* refuse("Test in the background with headless Playwright.");

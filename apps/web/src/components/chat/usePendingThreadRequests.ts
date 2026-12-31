@@ -752,7 +752,8 @@ export function usePendingThreadRequests(input: {
     const letsRun =
       splitLiveCommands(activeQuestion?.question ?? "").commands.length > 0 &&
       [resolvedAnswer ?? []].flat().some(letsCommandsRun);
-    if (letsRun) afterCommands(activePendingUserInput.requestId, goOn);
+    if (letsRun)
+      afterCommands({ environmentId, requestId: activePendingUserInput.requestId }, goOn);
     else goOn();
   };
   const onAdvanceActivePendingUserInputStable = useStableCallback(onAdvanceActivePendingUserInput);

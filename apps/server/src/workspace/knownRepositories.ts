@@ -1,14 +1,21 @@
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 /** The name of a project's folder that is a repository itself. */
 export const ITSELF = ".";
 
+export type FolderGivenBy = "owner" | "ownersClone" | "other";
+
 export interface KnownRepositories {
   /** Of the repositories in the project at `root`, by their names in it, those that count. */
   readonly in: (root: string) => ReadonlySet<string>;
-  /** Makes the project's list of what its folder holds now, when it has none yet. */
-  readonly begin: (folder: string) => Effect.Effect<void>;
+  /**
+   * Makes the project's list, when it has none yet: of what its folder holds when the owner gives
+   * it that folder, and an empty one when anyone else does. The repository that the server cloned
+   * into the folder for the owner joins an older list, too.
+   */
+  readonly begin: (folder: string, by: FolderGivenBy) => Effect.Effect<void>;
 }
 
 /**
@@ -22,9 +29,14 @@ let current: KnownRepositories | null = null;
 export const knownAmong = (root: string, found: ReadonlyArray<string>): ReadonlySet<string> =>
   current?.in(root) ?? new Set(found);
 
-/** Only for what the owner does themself: they make a project, or give it another folder. */
+/** Who gives a project its folder. Whoever does not say is someone else than the owner. */
+export const GivenBy = Context.Reference<FolderGivenBy>("t3/workspace/knownRepositories/GivenBy", {
+  defaultValue: () => "other",
+});
+
+/** For every folder a project gets, at once: no later look or start makes a list of what is there by then. */
 export const beginList = (folder: string): Effect.Effect<void> =>
-  Effect.suspend(() => current?.begin(folder) ?? Effect.void);
+  Effect.flatMap(GivenBy, (by) => current?.begin(folder, by) ?? Effect.void);
 
 export const layerKnown = (known: KnownRepositories) =>
   Layer.effectDiscard(

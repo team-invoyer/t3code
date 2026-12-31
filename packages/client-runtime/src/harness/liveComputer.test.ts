@@ -160,6 +160,71 @@ describe("the computer for live work", () => {
     expect(app.has(A)).toEqual(both);
   });
 
+  const onList = (app: ReturnType<typeof setup>, id: EnvironmentId = A) =>
+    app.has(id)?.takesFrom.map(({ name }) => name);
+  const TAKES_ALL = { ...LIVE, takesFrom: [LIVE, OTHER, { environmentId: C, name: "Mac C" }] };
+
+  it("takes no work from a computer that is not paired when the app starts", async () => {
+    using app = setup([C]);
+    for (const id of [A, B, C]) app.set(id, TAKES_ALL);
+    await settled();
+    // Not read yet, which is not the same as none.
+    expect(app.saved).toEqual([]);
+    app.paired(C);
+    await settled();
+    // One that is off stays, and so does its own.
+    expect(onList(app)).toEqual(["Mac A", "Mac C"]);
+    expect(app.owed()).toEqual([C]);
+    app.away([]);
+    await settled();
+    expect([onList(app, B), onList(app, C)]).toEqual([onList(app), onList(app)]);
+    app.paired(A, B, C);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac C"]);
+  });
+
+  it("takes no work from one that is paired before the list is known", async () => {
+    using app = setup();
+    app.set(A, undefined);
+    app.paired(A, C);
+    app.paired(A, B, C);
+    app.set(A, TAKES_ALL);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac C"]);
+    // The owner's own word counts, from another computer's app too.
+    app.set(A, TAKES_ALL);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac B", "Mac C"]);
+  });
+
+  it("keeps one that was paired while another computer had the live work, until it is removed", async () => {
+    using app = setup();
+    app.set(A, OTHER);
+    app.paired(A, B);
+    app.paired(A, B, C);
+    app.set(A, TAKES_ALL);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac B", "Mac C"]);
+    app.paired(A, B);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac B"]);
+  });
+
+  it("tries once more to take one off when its own server is back", async () => {
+    const refuses = [A];
+    using app = setup([], refuses);
+    app.set(A, TAKES_ALL);
+    app.paired(A, C);
+    app.away([A]);
+    app.paired(A, B, C);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac B", "Mac C"]);
+    refuses.pop();
+    app.away([]);
+    await settled();
+    expect(onList(app)).toEqual(["Mac A", "Mac C"]);
+  });
+
   it("leaves the list to the app of the computer for live work", async () => {
     using app = setup();
     const onB = { ...OTHER, takesFrom: [{ environmentId: C, name: "Mac C" }] };

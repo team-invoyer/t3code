@@ -4,10 +4,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { GateHit } from "./matcher.ts";
+import { gateHits, isWrapper, type GateHit } from "./matcher.ts";
 import { readPlain } from "./projectSettings.ts";
 import {
   place,
+  plain,
   read,
   split,
   within,
@@ -40,10 +41,60 @@ const MOVES_GIT = /(?:^|[\s/'"=(])\.git(?![\w-])|gitconfig|\bGIT_[A-Z]|--git-/;
 const MOVING_NAMES = /^(?:HOME|PATH|CDPATH|XDG_CONFIG_HOME|SSH_\w+|\w+_proxy)$/i;
 /** The shell's own, and the shortcuts that shell setups add for `cd`. */
 const MOVING_PROGRAMS =
-  /^(?:pushd|popd|chdir|eval|source|\.|alias|hash|take|mkcd|zi?|ji?|\.{2,}|-|[1-9])$/;
+  /^(?:pushd|popd|chdir|eval|source|\.|trap|alias|hash|take|mkcd|zi?|ji?|\.{2,}|-|[1-9])$/;
 /** They run what follows them as the shell itself, or set the variables they are given. */
 const WRAPPERS = /^(?:builtin|command|noglob|nocorrect)$/;
-const SETTERS = /^(?:for|select|read|printf)$/;
+const SETTERS =
+  /^(?:for|select|read|printf|print|getopts|set|let|integer|float|vared|mapfile|readarray|zstyle|zparseopts)$/;
+/** They set each name they are given, also one that only the run says. */
+const SETS_ALL = /^(?:read|getopts|let|integer|float|vared|mapfile|readarray)$/;
+/** They print or read what they are given, and set nothing: `git add PATH`, `grep HOME= x`. */
+const SETS_NOTHING = /^(?:git|echo|cd|grep|rg|ls|cat)$/;
+/** Their words can be arithmetic, which assigns: `let 'a=1,HOME=5'`. */
+const COUNTS = /^(?:let|integer|float|\[\[|printf|print)$/;
+const NAMES = String.raw`(?:HOME|PATH|CDPATH|XDG_CONFIG_HOME|SSH_\w+|(?:https?|all|no)_proxy|(?:HTTPS?|ALL|NO)_PROXY)`;
+/** zsh keeps `PATH` in `path` too. */
+const TIED = `(?:${NAMES}|path|cdpath)`;
+/** An assignment behind a name: `=`, `+=`, `:=`, `::=`, also to a part of it. */
+const ASSIGNS = String.raw`(?!\w)(?:\[[^\]]*\])?\s*(?::{0,2}|\+)=(?!=)`;
+const ALONE = String.raw`(?<![\w$./\u0002\u0003-])`;
+/** A word that is one of the names, or starts with it and assigns: `-vHOME`, `{HOME,x}=/tmp`, `HOME[1,-1]=/tmp`. */
+const NAMING_WORD = new RegExp(
+  String.raw`^(?:-[A-Za-z]+)?${NAMES}(?:$|${ASSIGNS})|^\{(?:[^{}\s]*,)?${NAMES}[,}]|^\w+\[.*${ALONE}${NAMES}${ASSIGNS}`,
+  "s",
+);
+const NAME = new RegExp(`^${NAMES}$`);
+const COUNTED = new RegExp(`${ALONE}${NAMES}${ASSIGNS}`);
+/** An expansion that assigns: `${HOME::=/tmp}`, `$[HOME=5]`, and `${(P)name::=/tmp}` to a name that only the run says. */
+const EXPANDED = new RegExp(
+  String.raw`[$\u0003](?:\{[^}]*?|\[[^\]]*?)${ALONE}${TIED}${ASSIGNS}|[$\u0003]\{\([^)]*P[^)]*\)\w+:{0,2}=`,
+  "s",
+);
+/** The same in `((…))` and `$((…))`, which the shell's words do not show. */
+const ARITHMETIC = new RegExp(`${ALONE}${TIED}${ASSIGNS}`);
+const counts = (command: string) => {
+  const at = command.indexOf("((");
+  return at >= 0 && ARITHMETIC.test(command.slice(at).replace(/['"\\]/g, ""));
+};
+/** `read HOME`, and `read "$name"` or `printf -v "$name"`, where only the run says which it sets. */
+const setsMoving = (words: ReadonlyArray<string>) => {
+  const [setter = "", ...args] = words.slice(words.findIndex((word) => !WRAPPERS.test(word)));
+  // `print -r -v name`
+  const option = args.findIndex((arg) => !/^-[A-Za-uw-z]+$/.test(arg));
+  const [first = "", second = ""] = args.slice(Math.max(option, 0));
+  const names = SETS_ALL.test(setter)
+    ? args.map((arg) => arg.split("=")[0]!)
+    : /^-\w*v/.test(first)
+      ? [first, second]
+      : [];
+  return (
+    (SETTERS.test(setter) &&
+      (args.some((arg) => MOVING_NAMES.test(arg.replace(/^(?:-v|\w*\+?:=)/, ""))) ||
+        names.some((name) => /[$\u0000\u0003]/.test(name)))) ||
+    (!SETS_NOTHING.test(setter) && [setter, ...args].some((word) => NAMING_WORD.test(word))) ||
+    (COUNTS.test(setter) && args.some((arg) => COUNTED.test(arg)))
+  );
+};
 /** A folder's Claude settings that switch the owner's hooks off or change how its commands run git. */
 export const UNDERMINES = /disableAllHooks|\bGIT_[A-Z]|"(?:HOME|PATH|CDPATH|XDG_CONFIG_HOME)"/;
 
@@ -219,23 +270,40 @@ export function headAt(folder: string) {
   }
 }
 
+/** The settings of these files and of the home folder, or `undefined` when one is not plain. */
+function settingsOf(
+  files: ReadonlyArray<string>,
+  home: string,
+): ReadonlyArray<Setting> | undefined {
+  const all: Array<Setting> = [];
+  for (const file of [
+    ...files,
+    NodePath.join(home, ".gitconfig"),
+    NodePath.join(home, ".config/git/config"),
+  ]) {
+    const some = settings(file);
+    if (some === undefined) return undefined;
+    all.push(...some);
+  }
+  return all;
+}
+
+/** The settings of the repository that holds `folder`. Throws when unclear. */
+function inEffect(folder: string, home: string): ReadonlyArray<Setting> | undefined {
+  const git = gitFolders(folder);
+  if (git === undefined) return undefined;
+  return settingsOf(
+    [NodePath.join(git.common, "config"), NodePath.join(git.own, "config.worktree")],
+    home,
+  );
+}
+
 /** The repository git works on when it stands in `folder`, or `undefined` when that is not plain. */
 export function repositoryAt(folder: string, home: string): Repository | undefined {
   try {
-    const git = gitFolders(folder);
-    if (git === undefined) return undefined;
-    const { own, common } = git;
-    const all: Array<Setting> = [];
-    for (const file of [
-      NodePath.join(common, "config"),
-      NodePath.join(own, "config.worktree"),
-      NodePath.join(home, ".gitconfig"),
-      NodePath.join(home, ".config/git/config"),
-    ]) {
-      const some = settings(file);
-      if (some === undefined) return undefined;
-      all.push(...some);
-    }
+    const common = gitFolders(folder)?.common;
+    const all = inEffect(folder, home);
+    if (common === undefined || all === undefined) return undefined;
     const remotes = new Map<string, string>();
     if (!all.some(({ section, name }) => REDIRECTS.test(`${section}.${name}`)))
       for (const section of new Set(all.map((setting) => setting.section))) {
@@ -262,34 +330,141 @@ export function repositoryAt(folder: string, home: string): Repository | undefin
 }
 
 const NAMED =
-  /^(?:(?:https?|ssh):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*([\w.~+@%/-]+?)(?:\.git)?\/*(?:[?#].*)?$/s;
+  /^(?:(?:https?|ssh|git):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*([\w.~+@%/-]+?)(?:\.git)?\/*(?:[?#].*)?$/s;
 /** An address as the owner reads it: `github.com/team/shop`, without its sign-in, port and ending. */
 function repositoryName(address: string): string | undefined {
   const [, byUrl, byShell, path] = NAMED.exec(address) ?? [];
   return path === undefined ? undefined : `${(byUrl ?? byShell)!.toLowerCase()}/${path}`;
 }
 
-/** Text that may lead a remote's name elsewhere than git's files say before the command runs. */
+/** Whether the text or what the shell makes of it says so: quotes may split a word in the text. */
+const says = (rule: RegExp, command: string, { commands }: Script) =>
+  rule.test(command) || commands.some(({ words }) => rule.test(words.map(plain).join(" ")));
+
+/** What the text says of git's own folder, settings or home, wherever it stands. */
+const saysMoved = (command: string, script: Script) =>
+  says(MOVES_GIT, command, script) || counts(command);
+
+/** Whether a command may change where git stands or what it reads, other than by a plain `cd`. */
+function moves(simple: Simple): boolean {
+  const { assigned, command: words } = split(simple.words);
+  const [program = "", ...args] = words;
+  return (
+    simple.later ||
+    /[$\u0000-\u0003]/.test(program) ||
+    MOVING_PROGRAMS.test(program) ||
+    // `builtin cd x`
+    args.includes("cd") ||
+    (WRAPPERS.test(program) && args.some((arg) => MOVING_PROGRAMS.test(arg))) ||
+    setsMoving(words) ||
+    // `typeset -n x=HOME` makes `x` another name for it
+    assigned.some(({ name, value }) => MOVING_NAMES.test(name) || NAME.test(value)) ||
+    [...simple.words, ...simple.redirects.map(({ target }) => target), ...simple.bodies].some(
+      (text) => EXPANDED.test(text),
+    )
+  );
+}
+
+/** Where a command's own git stands in its words, behind what the matcher unwraps too: `nohup git push`. */
+const gitAt = (command: ReadonlyArray<string>) =>
+  command[0] === "git" ? 0 : isWrapper(command[0] ?? "") ? command.indexOf("git") : -1;
+/** A wrapper with options of its own may lead its git to another folder: `env -C x git push`. */
+const isLed = ({ words }: Simple) => {
+  const { command } = split(words);
+  return command.slice(0, Math.max(gitAt(command), 0)).some((word) => word.startsWith("-"));
+};
+
+/** What a command can say that leads a remote's name or an address elsewhere than it reads. */
 const LEADS_AWAY =
-  /\b(?:remote|url|branch|include(?:if)?)\.|pushdefault|\bgit\b[^;&|\n]*\s(?:remote|config)\s/i;
+  /\b(?:remote|url|branch|http|include(?:if)?)\.|\bcore\.(?:sshcommand|gitproxy)|pushdefault|templatedir|--(?:template|exec-path|work-tree)|\bgit\b[^;&|\n]*\s(?:remote|config)\s/i;
+/** Another program sets one of git's own variables for it: `env HOME=x git push`. */
+const hands = (word: string) => word.includes("=") && MOVING_NAMES.test(word.split("=")[0]!);
+const REACHES = /^(?:push|fetch|pull|clone|ls-remote)$/;
+const LOOPS = /^(?:for|while|until|select)$/;
+
+/** Every git that reaches a server stands in the text as a command of its own, and nothing there leads it away. */
+function isPlain(command: string): boolean {
+  const [script, ...lines] = read(command);
+  return (
+    script !== undefined &&
+    lines.length === 0 &&
+    !says(LEADS_AWAY, command, script) &&
+    !script.commands.some(({ words }) => split(words).command.some(hands)) &&
+    // what is left is in another command's text, such as `sh -c '…'`
+    !gateHits(command, ({ words }) => gitAt(split(words).command) >= 0).some(
+      ({ tool }) => tool === "git",
+    )
+  );
+}
+
+/** Whether git, in every folder it may stand in, takes this address as it is written. */
+function takes(address: string, command: string, where: WorkRoots): boolean {
+  const [script] = read(command);
+  if (script === undefined || saysMoved(command, script)) return false;
+  const { commands, subs } = script;
+  const reaches = commands.findLastIndex(
+    ({ words }) => words.includes("git") && words.some((word) => REACHES.test(word)),
+  );
+  // what follows the last one is too late, unless it comes round again
+  const isLoop = commands.some(({ words }) => words.some((word) => LOOPS.test(word)));
+  const folders = [where.cwd];
+  for (const simple of isLoop ? commands : commands.slice(0, reaches + 1)) {
+    const [program, ...args] = split(simple.words).command;
+    if (moves(simple) || (args.includes("-C") && simple.words.includes("git"))) return false;
+    if (isLed(simple) && args.some((arg) => REACHES.test(arg))) return false;
+    if (program !== "cd") continue;
+    const cwd = simple.sure && folders.length === 1 ? where.cwd : undefined;
+    const target =
+      args.length > 1 ? undefined : place(args[0] ?? "~", subs, { where, cwd, vars: new Map() });
+    if (target === undefined) return false;
+    folders.push(target);
+  }
+  return folders.every((folder) => {
+    try {
+      const all =
+        topOf(folder) === null ? settingsOf([], where.home) : inEffect(folder, where.home);
+      return (
+        all?.every(
+          ({ section, name }) =>
+            !REDIRECTS.test(`${section}.${name}`) && section !== `remote.${address}`,
+        ) === true
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
- * The server and the repository a `git` hit goes to, for the owner; no server when that is not
- * certain, as a remote's short name says nothing.
+ * Names the server and the repository a `git` hit of this command goes to, for the owner; no server
+ * when that is not certain, as neither a remote's short name nor an address says it alone.
  */
-export function ledTo(hit: GateHit, command: string, repository: Repository | undefined): GateHit {
-  if (hit.tool !== "git" || hit.host === null) return hit;
-  if (hit.address !== undefined) return { ...hit, host: repositoryName(hit.address) ?? hit.host };
-  const address = repository?.remotes.get(hit.host);
-  const name = address === undefined ? undefined : repositoryName(address);
-  const certain =
-    !LEADS_AWAY.test(command) && (hit.byDefault !== true || repository?.originByDefault === true);
-  return { ...hit, host: certain && name !== undefined ? `${name} (${hit.host})` : null };
+export function ledTo(
+  command: string,
+  repository: Repository | undefined,
+  where: WorkRoots | undefined,
+): (hit: GateHit) => GateHit {
+  const plainly = isPlain(command);
+  return (hit) => {
+    if (hit.tool !== "git" || hit.host === null) return hit;
+    if (hit.address !== undefined) {
+      const certain = plainly && where !== undefined && takes(hit.address, command, where);
+      return { ...hit, host: certain ? (repositoryName(hit.address) ?? hit.host) : null };
+    }
+    const address = repository?.remotes.get(hit.host);
+    const name = address === undefined ? undefined : repositoryName(address);
+    const certain = plainly && (hit.byDefault !== true || repository?.originByDefault === true);
+    return { ...hit, host: certain && name !== undefined ? `${name} (${hit.host})` : null };
+  };
 }
 
 /** The folder `git -C <folder> push` names: `null` when it names none, `undefined` when that is unclear. */
-const pushFolder = ({ words }: Simple) =>
-  !words.includes("-C") ? null : words[1] === "-C" && words[3] === "push" ? words[2] : undefined;
-const isPush = ({ words }: Simple) => words[0] === "git" && words.includes("push");
+const pushFolder = (simple: Simple) => {
+  const { words } = simple;
+  if (!words.includes("-C")) return isLed(simple) ? undefined : null;
+  return words[0] === "git" && words[1] === "-C" && words[3] === "push" ? words[2] : undefined;
+};
+const isPush = ({ words }: Simple) => gitAt(split(words).command) >= 0 && words.includes("push");
 
 /**
  * The one copy a command pushes from: `cd <copy> && … && git push`, where no push runs unless the
@@ -327,7 +502,7 @@ export function repositoryOf(
   folder: string,
 ): Repository | undefined {
   const [script, ...lines] = read(command);
-  if (script === undefined || lines.length > 0 || MOVES_GIT.test(command)) return undefined;
+  if (script === undefined || lines.length > 0 || saysMoved(command, script)) return undefined;
   const real = realFolder(folder);
   const copy =
     real !== undefined && topOf(real) === null ? namedCopy(script, where.cwd) : undefined;
@@ -335,19 +510,8 @@ export function repositoryOf(
   if (repository === undefined) return undefined;
   let moved = false;
   for (const simple of script.commands) {
-    const { assigned, command: words } = split(simple.words);
-    const [program = "", ...args] = words;
-    if (
-      simple.later ||
-      /[$\u0000-\u0003]/.test(program) ||
-      MOVING_PROGRAMS.test(program) ||
-      // `builtin cd x`
-      args.includes("cd") ||
-      (WRAPPERS.test(program) && args.some((arg) => MOVING_PROGRAMS.test(arg))) ||
-      (SETTERS.test(program) && args.some((arg) => MOVING_NAMES.test(arg))) ||
-      assigned.some(({ name }) => MOVING_NAMES.test(name))
-    )
-      return undefined;
+    if (moves(simple)) return undefined;
+    const [program = "", ...args] = split(simple.words).command;
     if (copy !== undefined) {
       if (program === "cd" && simple !== script.commands[0]) return undefined;
       continue;

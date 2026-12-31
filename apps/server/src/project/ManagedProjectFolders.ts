@@ -24,6 +24,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { GivenBy } from "../workspace/knownRepositories.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
@@ -442,7 +443,8 @@ const make = Effect.gen(function* () {
       }
       return { projectId: bootstrapped.project.id };
     },
-  );
+    // Chats fill this folder, whoever asks for it.
+  ).pipe(Effect.provideService(GivenBy, "other"));
 
   const isScratchRoot = (projectId: ProjectId, root: string) =>
     projects.getById(projectId).pipe(

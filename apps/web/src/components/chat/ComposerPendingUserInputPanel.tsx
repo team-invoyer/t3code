@@ -64,7 +64,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
 
   return (
     <ComposerPendingUserInputCard
-      key={activePrompt.requestId}
+      key={`${threadRef.environmentId} ${activePrompt.requestId}`}
       prompt={activePrompt}
       cwd={cwd}
       threadRef={threadRef}
@@ -347,6 +347,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               <div className="pt-1.5">
                 <LiveCommands
                   key={commands.join("\n")}
+                  environmentId={threadRef.environmentId}
                   requestId={prompt.requestId}
                   commands={commands}
                   // The options below stay in sight.
@@ -410,7 +411,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   <div key={`${activeQuestion.id}:${optionValue}`}>
                     <button
                       type="button"
-                      {...steady(`${prompt.requestId} ${activeQuestion.id}`)}
+                      {...steady(
+                        `${threadRef.environmentId} ${prompt.requestId} ${activeQuestion.id}`,
+                      )}
                       aria-pressed={isSelected}
                       disabled={disabled || isResponding}
                       onClick={() => {

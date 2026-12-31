@@ -3,6 +3,8 @@ import type { WaitingIcon } from "@t3tools/client-runtime/harness/waiting-items"
 import { type ChatAtStep, keyOf } from "@t3tools/client-runtime/harness/next-steps";
 import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { Link } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
@@ -57,7 +59,7 @@ export function ChatStepRows({
   readonly chats: ReadonlyArray<ChatAtStep>;
   /** What else waits in a chat, by `keyOf`. */
   readonly notes?: ReadonlyMap<string, string> | undefined;
-  readonly onReviewSettings?: ((threadId: string) => void) | undefined;
+  readonly onReviewSettings?: ((held: ScopedThreadRef) => void) | undefined;
 }) {
   const m = useMessages();
   const computers = useComputers();
@@ -80,7 +82,8 @@ export function ChatStepRows({
     const code = ticketCodeOf(shell);
     const name = code === null ? null : ticketTitleIn([shell], code);
     // The folder whose settings wait can be a sub-session's.
-    const held = (step.kind === "request" && step.from?.threadId) || shell.id;
+    const from = step.kind === "request" ? step.from?.threadId : undefined;
+    const held = from === undefined ? threadRef : { ...threadRef, threadId: from as ThreadId };
     const computer =
       computers.length > 1
         ? computers.find(({ environmentId }) => environmentId === shell.environmentId)

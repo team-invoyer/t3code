@@ -38,6 +38,7 @@ function useSimulatorPanel(
   const act = useAtomCommand(deviceEnvironment.action, { reportFailure: false });
   if (chat === null) return null;
   return {
+    chat,
     setUpFirst: () => {
       const settings = registry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
       const needed = needsDeviceSetup(readLoadedDeviceState(environmentId), settings ?? null);

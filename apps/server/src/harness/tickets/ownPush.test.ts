@@ -90,12 +90,23 @@ const startServer = Effect.fn("startServer")(function* (root: string) {
       }),
   );
   yield* listens(child);
-  const token = NodeChildProcess.execFileSync(
-    process.execPath,
-    [BIN, "auth", "session", "issue", "--token-only", "--base-dir", data],
-    { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-  ).trim();
-  return { origin, token };
+  /** Without scopes it is the owner's. */
+  const tokenFor = (...scopes: ReadonlyArray<string>) =>
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        BIN,
+        "auth",
+        "session",
+        "issue",
+        "--token-only",
+        "--base-dir",
+        data,
+        ...scopes.flatMap((scope) => ["--scope", scope]),
+      ],
+      { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  return { origin, token: tokenFor(), tokenFor };
 });
 
 const connect = Effect.fn("connect")(function* (server: { origin: string; token: string }) {
@@ -132,25 +143,56 @@ const makeRoot = Effect.gen(function* () {
   return root;
 });
 
-it.live("a project that the owner makes in the running app counts with what it holds", () =>
+it.live("only a project that the owner makes in the running app counts with what it holds", () =>
   Effect.gen(function* () {
     const root = yield* makeRoot;
-    const shop = NodePath.join(root, "shop");
-    git(shop, "init", "-q", "api");
-    const client = yield* connect(yield* startServer(root));
-    yield* client[WS_METHODS.projectsMutate]({
-      type: "project.create",
-      commandId: CommandId.make("make-shop"),
-      projectId: ProjectId.make("project-shop"),
-      title: "Shop",
-      workspaceRoot: shop,
-    });
     const data = NodePath.join(root, "data");
+    const at = (name: string) => NodePath.join(root, name);
+    for (const folder of ["theirs", "data/scratch"])
+      NodeFS.mkdirSync(at(folder), { recursive: true });
+    for (const folder of ["shop", "theirs", "data/scratch"]) git(at(folder), "init", "-q", "api");
+    git(root, "init", "-q", "source");
+    git(at("source"), "commit", "-q", "--allow-empty", "-m", "one");
+    const server = yield* startServer(root);
+    const owner = yield* connect(server);
+    const other = yield* connect({
+      ...server,
+      token: server.tokenFor("orchestration:read", "orchestration:operate"),
+    });
+    for (const [client, name] of [
+      [owner, "shop"],
+      [other, "theirs"],
+    ] as const)
+      yield* client[WS_METHODS.projectsMutate]({
+        type: "project.create",
+        commandId: CommandId.make(`make-${name}`),
+        projectId: ProjectId.make(`project-${name}`),
+        title: name,
+        workspaceRoot: at(name),
+      });
+    // Chats work in it, whoever asks for it.
+    yield* owner[WS_METHODS.projectsEnsureScratch]({});
+    yield* owner[WS_METHODS.projectCloneStart]({
+      projectId: ProjectId.make("project-clone"),
+      title: "clone",
+      remoteUrl: `file://${at("source")}`,
+      destinationPath: at("clone"),
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    yield* owner[WS_METHODS.subscribeProjectClones]({}).pipe(
+      Stream.takeUntil((clones) => clones.some(({ phase }) => phase !== "running")),
+      Stream.runDrain,
+    );
     const file = NodeFS.readdirSync(data, { recursive: true, encoding: "utf8" }).find((name) =>
       name.endsWith("harness-known-repositories.json"),
     );
     const lists: unknown = JSON.parse(NodeFS.readFileSync(NodePath.join(data, file!), "utf8"));
-    assert.deepStrictEqual(lists, [{ root: shop, names: ["api"] }]);
+    assert.sameDeepMembers(lists as Array<unknown>, [
+      { root: at("shop"), names: ["api"] },
+      { root: at("theirs"), names: [] },
+      { root: at("data/scratch"), names: [] },
+      { root: at("clone"), names: ["."] },
+    ]);
   }).pipe(Effect.scoped),
 );
 

@@ -6,6 +6,8 @@ export interface HtmlTextBlock {
 const MAX_INPUT = 300_000;
 const MAX_BLOCKS = 600;
 const MAX_BLOCK_CHARS = 2_000;
+/** What comes after so much of a block is cut off, so nothing is looked up in it any more. */
+const MAX_READ_BLOCK = 10 * MAX_BLOCK_CHARS;
 
 const SKIPPED = new Set(["script", "style", "template", "iframe", "object"]);
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -90,7 +92,9 @@ export function htmlTextBlocks(html: string): ReadonlyArray<HtmlTextBlock> {
       const url = attribute(tag, "href");
       href = url !== null && /^https?:\/\//u.test(url) ? url : null;
     } else if (closing && name === "a") {
-      if (href !== null && !text.includes(href)) text += ` (${href})`;
+      if (href !== null && (text.length > MAX_READ_BLOCK || !text.includes(href))) {
+        text += ` (${href})`;
+      }
       href = null;
     } else if (!closing && HEADINGS.has(name)) {
       flush();

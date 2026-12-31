@@ -1,5 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- lists the toolkits' folders, so that none is missing here.
+import * as NodeFS from "node:fs";
+
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LIVE_STEP_THREAD } from "@t3tools/contracts/harnessSessions";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -16,22 +19,108 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
-import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
-import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
-import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
-import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
-import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
-import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
-import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
-import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
-import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
-import { CcdSessionToolkit, CcdTurnToolkit } from "../ccd/tools.ts";
-import { HarnessToolkit } from "../mcp/tools.ts";
+import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as HarnessSessionRule from "../tickets/sessionRule.ts";
 import { disallowedTools } from "./refusedTools.ts";
+
+/** Every tool of the server, read from the folders, so that a new toolkit is looked at too. */
+const TOOLKITS = new URL("../../mcp/toolkits/", import.meta.url);
+const files = [
+  ...NodeFS.readdirSync(TOOLKITS, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => `./${name}/tools.ts`),
+  "../../harness/ccd/tools.ts",
+  "../../harness/mcp/tools.ts",
+];
+const modules = await Promise.all(
+  files.map((file): Promise<object> => import(new URL(file, TOOLKITS).href)),
+);
+const tools: Readonly<Record<string, Tool.Any>> = Object.assign(
+  {},
+  ...modules
+    .flatMap((module): ReadonlyArray<unknown> => Object.values(module))
+    .flatMap((made) => (Predicate.hasProperty(made, "tools") ? [made.tools] : [])),
+);
+
+/** Fields of the tools that write by which they reach a chat or a scheduled task. */
+const OWN_PROJECT_ONLY = [
+  "delete_scheduled_task scheduledTaskId",
+  "link_issue threadId",
+  "link_pull_request threadId",
+  "link_pull_requests threadId",
+  "run_scheduled_task_now taskId",
+  "schedule_task scheduledTaskId",
+  "t3_pending_request threadId",
+  "t3_queue threadId",
+  "t3_thread_configure threadId",
+  "t3_thread_force_stop threadId",
+  "t3_thread_group threadId",
+  "t3_thread_interrupt threadId",
+  "t3_thread_organize threadId",
+  "t3_thread_send threadId",
+  "t3_thread_send_attachments threadId",
+  "t3_thread_transfer targetThreadId",
+  "t3_thread_transfer threadId",
+  "t3_thread_update threadId",
+  "t3_workflow_stop threadId",
+  "unlink_issue threadId",
+  "unlink_pull_request threadId",
+  "unlink_pull_requests threadId",
+  "unwatch_pull_request threadId",
+  "watch_pull_request threadId",
+];
+const REACH_NOTHING_ELSEWHERE = [
+  // A read, though it marks what the reader's own tasks reported.
+  "t3_thread_read threadId",
+  // A chat on the other computer, by the word of its server.
+  "t3_thread_import source.threadId",
+  "t3_thread_launch delegatedFrom.threadId",
+  // Their handlers know the caller's family, its own suggestions and its own tasks only.
+  "archive_session session",
+  "archive_session session_id",
+  "dismiss_task task_id",
+  "send_message session_id",
+  "task_cancel taskId",
+  "task_status taskId",
+  // The owner's press runs it.
+  "t3_widget_set elements.action.scheduledTaskId",
+  "t3_widget_set elements.items.action.scheduledTaskId",
+  // No chat and no task by its id.
+  "create_threads threads",
+  "delegate_task task",
+  "pull_request_respond reviewThreadId",
+  "schedule_task bindToCurrentThread",
+  "schedule_task freshSession",
+  "t3_environment_preferences_update defaultThreadEnvMode",
+  "t3_project_update defaultThreadEnvMode",
+];
+const READS_OF_ANY_CHAT = [
+  "get_session session_id",
+  "list_events session_id",
+  "list_scheduled_tasks scheduledTaskId",
+  "list_thread_issues threadId",
+  "list_thread_pull_requests threadId",
+  "t3_background_wait taskIds",
+  "t3_thread_wait threadId",
+  "t3_worktree_list threadId",
+];
+
+/** The path of every field in a tool's schema. */
+const fieldsOf = (schema: unknown, at = ""): ReadonlyArray<string> => {
+  if (Array.isArray(schema)) return schema.flatMap((one) => fieldsOf(one, at));
+  if (!Predicate.isObject(schema)) return [];
+  return Object.entries(schema).flatMap(([key, value]) =>
+    key === "properties" && Predicate.isObject(value)
+      ? Object.entries(value).flatMap(([name, inner]) => [
+          `${at}${name}`,
+          ...fieldsOf(inner, `${at}${name}.`),
+        ])
+      : /^(?:anyOf|oneOf|allOf|items|prefixItems|\$defs)$/.test(key)
+        ? fieldsOf(key === "$defs" ? Object.values(value as object) : value, at)
+        : [],
+  );
+};
 
 const EVERY = disallowedTools({ mainSession: true, subSession: true, liveStep: true }).filter(
   (name) => name.startsWith("mcp__"),
@@ -51,6 +140,9 @@ const names = [
     "get_ticket",
     "create_issue",
     "t3_project_read",
+    "t3_thread_read",
+    "t3_thread_import",
+    ...OWN_PROJECT_ONLY.map((field) => field.split(" ")[0]!),
   ]),
 ];
 const Tools = Toolkit.make(
@@ -87,6 +179,7 @@ const threads = Layer.succeed(ThreadManagementService, {
       ? Effect.succeed(null)
       : Effect.succeed({
           ...liveThreadShell(id),
+          ...(id === "thread:foreign" ? { projectId: ProjectId.make("project:made") } : {}),
           ...(id === MAIN
             ? {}
             : {
@@ -97,6 +190,15 @@ const threads = Layer.succeed(ThreadManagementService, {
                 },
               }),
         }),
+} as never);
+
+const schedules = Layer.succeed(ScheduledTaskService, {
+  find: (id: string) =>
+    Effect.succeed(
+      id === "thread:gone"
+        ? null
+        : { projectId: id === "thread:foreign" ? "project:made" : "project:mcp-test" },
+    ),
 } as never);
 
 /** What `caller` gets when it calls `name` past every hook of the CLI: "ran", or the refusal. */
@@ -112,7 +214,7 @@ const call = (
       .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
     return typeof result === "string" ? result : (result as OrchestratorMcpFailure).message;
   }).pipe(
-    Effect.provide(Layer.merge(layerTools, threads)),
+    Effect.provide(Layer.mergeAll(layerTools, threads, schedules)),
     Effect.provideService(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),
       requestNamespace: "test",
@@ -207,6 +309,39 @@ describe("the tools a chat does not get", () => {
     }).pipe(Effect.provide(HarnessSessionRule.layer)),
   );
 
+  it.effect("a chat acts on chats and scheduled tasks of its own project only", () =>
+    Effect.gen(function* () {
+      const REFUSED = "A chat in Resolver starts work in its own project only.";
+      for (const [name = "", field = ""] of OWN_PROJECT_ONLY.map((one) => one.split(" "))) {
+        for (const caller of [MAIN, UNIT]) {
+          for (const id of ["thread:foreign", "thread:gone"])
+            assert.strictEqual(yield* call(name, caller, { [field]: id }), REFUSED, name);
+          // The coordinator, a sub-session and the chat itself are in its project.
+          for (const id of [MAIN, UNIT])
+            assert.strictEqual(yield* call(name, caller, { [field]: id }), "ran", name);
+          const here = { [field]: MAIN, environmentId: "environment" };
+          assert.strictEqual(yield* call(name, caller, here), "ran", name);
+          const there = { [field]: MAIN, environmentId: "there" };
+          assert.strictEqual(yield* call(name, caller, there), REFUSED, name);
+          assert.strictEqual(yield* call(name, caller), "ran", name);
+        }
+        assert.strictEqual(yield* call(name, null, { [field]: MAIN }), REFUSED, name);
+      }
+      const both = { threadId: MAIN, targetThreadId: "thread:foreign" };
+      assert.strictEqual(yield* call("t3_thread_transfer", MAIN, both), REFUSED);
+      for (const caller of [MAIN, null]) {
+        assert.strictEqual(
+          yield* call("t3_thread_read", caller, { threadId: "thread:foreign" }),
+          "ran",
+        );
+        assert.strictEqual(
+          yield* call("t3_thread_import", caller, { projectId: "project:made" }),
+          "ran",
+        );
+      }
+    }).pipe(Effect.provide(HarnessSessionRule.layer)),
+  );
+
   it.effect("T3 without Resolver refuses none of them", () =>
     Effect.gen(function* () {
       for (const name of names) assert.strictEqual(yield* call(name, UNIT), "ran");
@@ -214,25 +349,6 @@ describe("the tools a chat does not get", () => {
   );
 
   it("are tools the server has, and each can say the refusal", () => {
-    const tools: Readonly<Record<string, Tool.Any>> = Object.assign(
-      {},
-      ...[
-        CcdSessionToolkit,
-        CcdTurnToolkit,
-        EnvironmentToolkit,
-        FeedbackToolkit,
-        HarnessToolkit,
-        IssuesToolkit,
-        MessageToolkit,
-        OrchestratorToolkit,
-        PreviewControlsToolkit,
-        PreviewToolkit,
-        ProjectToolkit,
-        PullRequestsToolkit,
-        ThreadToolkit,
-        WorktreeToolkit,
-      ].map((toolkit) => toolkit.tools),
-    );
     const refusal = new OrchestratorMcpFailure({ code: "capability_denied", message: "No." });
     // Of the others that take a project none may start or change something in a foreign one.
     const takes = Object.values(tools).filter(
@@ -244,6 +360,17 @@ describe("the tools a chat does not get", () => {
       takes.flatMap((tool) => (Context.get(tool.annotations, Tool.Readonly) ? [tool.name] : [])),
       READS_OF_ANY_PROJECT,
     );
+    // Whoever adds a field that may name a chat or a task decides here what it reaches.
+    const naming = (isReadonly: boolean) =>
+      Object.values(tools)
+        .filter((tool) => Context.get(tool.annotations, Tool.Readonly) === isReadonly)
+        .flatMap((tool) =>
+          [...new Set(fieldsOf(Tool.getJsonSchema(tool)))]
+            .filter((path) => /thread|session|chat|task/i.test(path.split(".").at(-1)!))
+            .map((path) => `${tool.name} ${path}`),
+        );
+    assert.sameMembers(naming(false), [...OWN_PROJECT_ONLY, ...REACH_NOTHING_ELSEWHERE]);
+    assert.sameMembers(naming(true), READS_OF_ANY_CHAT);
     for (const name of names) {
       assert.isDefined(tools[name], name);
       // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool has its own

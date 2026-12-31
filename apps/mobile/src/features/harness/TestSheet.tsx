@@ -99,7 +99,8 @@ export function TestSheet({ route }: StaticScreenProps<TestLink>) {
     </Page>
   ) : (
     <Test
-      key={now.run}
+      // The page stays when a link leads to another test, also to one of another computer.
+      key={`${environmentId} ${ticket} ${now.run}`}
       environmentId={environmentId}
       now={now}
       connected={computer?.connected === true}

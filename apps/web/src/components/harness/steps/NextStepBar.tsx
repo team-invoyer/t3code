@@ -10,6 +10,7 @@ import { testOfChat } from "@t3tools/client-runtime/harness/tests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -81,7 +82,7 @@ export function NextStepBar({ threadRef }: { readonly threadRef: ScopedThreadRef
   const actions = (
     <StepActions
       // Another chat, or a new step, starts with fresh buttons and no open dialog.
-      key={`${threadRef.threadId} ${step.kind} ${since} ${asideUntil}`}
+      key={`${threadKey(threadRef)} ${step.kind} ${since} ${asideUntil}`}
       threadRef={threadRef}
       chat={chat}
       place="chat"

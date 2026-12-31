@@ -97,7 +97,7 @@ export function TestAnswers({
   const button = (option: TestAnswer) => (
     <HarnessPillButton
       key={option.label}
-      {...steady(`${requestId} ${revision}`)}
+      {...steady(`${environmentId} ${requestId} ${revision}`)}
       tone={option.main ? "primary" : "outline"}
       className="h-8 justify-center text-harness-nav"
       disabled={answer === null || (option.runsCommands && !liveCommandsShownWhole(card.commands))}
@@ -105,7 +105,7 @@ export function TestAnswers({
       onClick={() => {
         if (option.needsText) return sayWhatIsWrong();
         const send = () => answer?.(option.label);
-        if (option.runsCommands) afterCommands(requestId, send);
+        if (option.runsCommands) afterCommands({ environmentId, requestId }, send);
         else send();
       }}
     >
@@ -144,7 +144,11 @@ export function TestAnswers({
         <p className="text-xs text-label-primary">{card.asksAgain}</p>
       )}
       {card.commands.length === 0 ? null : (
-        <LiveCommands requestId={requestId} commands={card.commands} />
+        <LiveCommands
+          environmentId={environmentId}
+          requestId={requestId}
+          commands={card.commands}
+        />
       )}
       {card.runsOn === null ? null : <p className="text-xs text-label-primary">{card.runsOn}</p>}
       {trouble === null ? null : (
@@ -168,7 +172,7 @@ export function TestAnswers({
         </>
       ) : (
         <RemarkField
-          about={`${requestId} ${revision}`}
+          about={`${environmentId} ${requestId} ${revision}`}
           text={text}
           sending={sending !== null}
           onChange={(next) => write({ text: next })}

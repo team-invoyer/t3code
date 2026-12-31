@@ -32,9 +32,28 @@ const REPORT: HarnessRulesReport = {
       lastReason: "Not on your list of hosts.",
       lastAt: AT,
     },
-    // Without its reason it tells nothing, so it is not listed.
+    // Its questions count for themselves, whatever became of their reasons.
     {
       rule: "outside",
+      source: null,
+      count: 0,
+      asked: 2,
+      letThrough: 1,
+      lastReason: null,
+      lastAt: AT,
+    },
+    {
+      rule: "merge",
+      source: null,
+      count: 0,
+      asked: 0,
+      letThrough: 1,
+      lastReason: " ",
+      lastAt: AT,
+    },
+    // It tells nothing, so it is not listed.
+    {
+      rule: "worktree",
       source: null,
       count: 2,
       asked: 0,
@@ -64,7 +83,10 @@ describe("Rules & gates", () => {
     expect(rows.map((cells) => cells.slice(0, 4))).toEqual([
       ["Sign-off gateprotect-paths.sh", "4", "", ""],
       ["Server commandsResolver's own gate", "1", "3", "2"],
+      ["Outside the projectResolver's own gate", "", "2", "1"],
+      ["Merge by an agentResolver's own gate", "", "", "1"],
     ]);
+    expect(rows.slice(2).map((cells) => cells[4])).toEqual(["", ""]);
     await expect.element(screen.getByRole("columnheader", { name: "Let through" })).toBeVisible();
     expect(rows[0]![4]).toContain("No test PASS for this exact content.");
     // The mock's figure had no source.

@@ -51,6 +51,8 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { WholeText } from "../harness/WholeText";
+import { isSignInPageOf } from "@t3tools/shared/url";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { ProblemRow } from "./components/ProblemRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -130,10 +132,12 @@ export function ProviderAccount({
   const signedIn = isProviderSignedIn(provider, state);
   const isDiscovering = auth.error === null && isDiscoveringSignInMethods(provider, state);
   const needsExternalSetup = signsInOutsideApp(provider, state);
-  const url =
+  const given =
     interaction?.type === "browser" || interaction?.type === "deviceCode"
       ? interaction.url
       : state?.authorizationUrl;
+  const foreign = given && !isSignInPageOf(provider.driver, given) ? given : null;
+  const url = foreign === null ? given : null;
   const disabled = pending || auth.error !== null || isDiscovering;
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -546,7 +550,8 @@ export function ProviderAccount({
           }}
         />
       ) : null}
-      {interaction?.type === "deviceCode" ? (
+      {foreign === null ? null : <WholeText text={foreign} className="px-4 py-3 text-foreground" />}
+      {interaction?.type === "deviceCode" && url ? (
         <Text selectable className="px-4 py-3 text-foreground">
           <T>
             Enter code <Var>{interaction.userCode}</Var> on the sign-in page.

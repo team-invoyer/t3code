@@ -65,8 +65,8 @@ describe("the repositories that count in a project", () => {
   const free = Effect.succeed(true);
   /** As Resolver's server runs: a list that outlives it. */
   const server = <A, E, R>(
-    /** The folders of the projects there are when it starts. */
-    roots: ReadonlyArray<string>,
+    /** The folders of the projects there are when it starts; null when they can't be read. */
+    roots: ReadonlyArray<string> | null,
     test: (known: KnownRepositories.KnownRepositories["Service"]) => Effect.Effect<A, E, R>,
   ) =>
     Effect.service(KnownRepositories.KnownRepositories).pipe(
@@ -75,7 +75,12 @@ describe("the repositories that count in a project", () => {
         KnownRepositories.layer.pipe(
           Layer.provide(
             Layer.succeed(ProjectStore.ProjectStoreV2, {
-              list: () => Effect.succeed(roots.map((workspaceRoot) => ({ workspaceRoot }))),
+              list: () =>
+                roots === null
+                  ? Effect.fail(
+                      new ProjectStore.ProjectStoreV2Error({ operation: "list", cause: "gone" }),
+                    )
+                  : Effect.succeed(roots.map((workspaceRoot) => ({ workspaceRoot }))),
             } as never),
           ),
         ),
@@ -267,19 +272,38 @@ describe("the repositories that count in a project", () => {
     ),
   );
 
-  it.live("a folder that is not there makes no list", () =>
-    withShop(({ fileSystem, shop, local, repositories }) =>
+  it.live("only the first start with lists makes them, and only for the projects there are", () =>
+    withShop(({ fileSystem, path, shop, local, run, repositories }) =>
       Effect.gen(function* () {
-        yield* fileSystem.remove(shop, { recursive: true });
-        yield* server([shop], () =>
+        const { stateDir } = yield* ServerConfig;
+        const file = path.join(stateDir, "harness-known-repositories.json");
+        const names = Effect.map(repositories.list(projectId), (found) =>
+          found.map(({ name }) => name),
+        );
+        for (const name of ["api", "web"]) yield* local(`shop/${name}`);
+        // What the owner worked in before stays, whatever its git settings.
+        yield* run(path.join(shop, "web"), "config", "core.hooksPath", ".hooks/_");
+        // Projects that can't be read are no reason to do without their lists for good.
+        yield* server(null, () => Effect.map(names, (now) => assert.deepStrictEqual(now, [])));
+        assert.isFalse(yield* fileSystem.exists(file));
+        const later = path.join(path.dirname(shop), "later");
+        yield* server([shop, later], () =>
+          Effect.map(names, (now) => assert.deepStrictEqual(now, ["api", "web"])),
+        );
+        yield* local("later/made");
+        yield* server([shop, later], (known) =>
           Effect.gen(function* () {
-            yield* local("shop/web");
-            assert.deepStrictEqual(yield* repositories.list(projectId), []);
+            assert.deepStrictEqual(yield* names, ["api", "web"]);
+            assert.deepStrictEqual(
+              (yield* known.list(later)).map(({ known: isKnown }) => isKnown),
+              [false],
+            );
           }),
         );
-        yield* server([shop], () =>
-          Effect.map(repositories.list(projectId), (found) => assert.lengthOf(found, 1)),
-        );
+        // A first start without any project was one, too.
+        yield* fileSystem.remove(file);
+        yield* server([], () => Effect.void);
+        yield* server([shop], () => Effect.map(names, (now) => assert.deepStrictEqual(now, [])));
       }),
     ),
   );

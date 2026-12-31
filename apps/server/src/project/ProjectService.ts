@@ -45,6 +45,7 @@ import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
+import { beginList } from "../workspace/knownRepositories.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   discoverFolders,
@@ -677,6 +678,7 @@ export const make = Effect.gen(function* () {
           defaultModelSelection: input.defaultModelSelection,
         }),
       );
+      yield* beginList(workspaceRoot);
       yield* projectEnrichment.invalidate([workspaceRoot]);
       return yield* readCommitted(input.projectId);
     },
@@ -834,6 +836,7 @@ export const make = Effect.gen(function* () {
         }),
         saveProjectSettings(input.projectId, input),
       );
+      if (input.workspaceRoot !== undefined) yield* beginList(workspaceRoot);
       if (workspaceRoot !== previousRoot || input.faviconPath !== undefined) {
         yield* projectEnrichment.invalidate([previousRoot, workspaceRoot]);
       }

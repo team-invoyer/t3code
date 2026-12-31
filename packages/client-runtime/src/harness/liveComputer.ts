@@ -203,27 +203,31 @@ export function createLiveComputerAtoms(from: {
     standAtom,
     choose,
     /**
-     * Takes a computer that this app is no longer paired with off the list, for as long as the app
+     * Takes every computer off the list that this app is not paired with, for as long as the app
      * runs. A server names its own id when it is paired, so the owner's word for one must not pass
      * to whoever comes under that id next. Only for the app that carries the live steps.
      */
     forgetRemoved: (registry: AtomRegistry.AtomRegistry): (() => void) => {
-      const removed = new Set<EnvironmentId>();
       let paired: ReadonlySet<EnvironmentId> | null = null;
+      /** Those of them that were paired all the time since the list was in order. */
+      let steady: ReadonlySet<EnvironmentId> | null = null;
       let isSaving = false;
       const forget = () => {
         const { chosen } = registry.get(standAtom);
-        if (isSaving || chosen == null || chosen.environmentId !== registry.get(from.homeAtom))
+        if (isSaving || paired === null || chosen === undefined) return;
+        const home = registry.get(from.homeAtom);
+        const takes = chosen?.environmentId === home ? chosen.takesFrom : [];
+        const kept = takes.filter(
+          ({ environmentId }) => environmentId === home || steady?.has(environmentId),
+        );
+        if (chosen === null || kept.length === takes.length) {
+          steady = paired;
           return;
-        const kept = chosen.takesFrom.filter(({ environmentId }) => !removed.has(environmentId));
-        if (kept.length === chosen.takesFrom.length) return removed.clear();
-        const taken = [...removed];
+        }
         isSaving = true;
         void choose(registry, { ...chosen, takesFrom: kept }).then((saved) => {
           isSaving = false;
-          if (!saved) return;
-          for (const id of taken) removed.delete(id);
-          if (removed.size > 0) forget();
+          if (saved) forget();
         });
       };
       const stops = [
@@ -231,14 +235,15 @@ export function createLiveComputerAtoms(from: {
           from.pairedAtom,
           (now) => {
             if (now === null) return;
-            for (const id of paired ?? []) if (!now.has(id)) removed.add(id);
+            const before = steady;
+            steady = before === null ? now : new Set([...now].filter((id) => before.has(id)));
             paired = now;
             forget();
           },
           { immediate: true },
         ),
-        // Not saved while its server was away: once more when anything changes.
-        registry.subscribe(standAtom, () => removed.size > 0 && forget()),
+        // The list is read later than the pairings, or was not saved while its server was away.
+        registry.subscribe(standAtom, forget),
       ];
       return () => {
         for (const stop of stops) stop();

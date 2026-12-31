@@ -173,6 +173,11 @@ describe("ownerText", () => {
   it("leaves the commands the owner is asked to allow as they run", () => {
     const commands =
       "Commands on the live system:\n  ssh app 'bin/smoke --all'\n  artisan smoke:run";
+    const others = commands.replace("artisan smoke:run", "sh 'smoke test'");
+    // A line can end in more than one way, and taking a token out joins none of them.
+    for (const ends of ["\r", "\r\r", "\u2028", " \r \u2029"]) {
+      expect(ownerText(`test-ok 1a2b3c4d\n${ends}${others}`)).toBe(`${ends}${others}`);
+    }
     const asked = `The smoke test is done.\n${commands}\nSmoke first? go-live origin/main 0a1b2c3d4e5f`;
     expect(ownerText(asked)).toBe(`The test is done.\n${commands}\nTest first?`);
     expect(ownerText("Not a list of commands:\n  run smoke")).toBe(

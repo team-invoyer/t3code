@@ -50,8 +50,11 @@ export interface OutsideChange {
 const SENDS_ELSEWHERE = "It changes where git sends this project's code.";
 /** The values of git's own options, which stand before its command: `git -c a.b=c remote …`. */
 const GIT_VALUES = String.raw`(?:[^\s=/.]*[=/.]\S* )*`;
-/** The settings that say where a push goes. */
-const GIT_ADDRESS = String.raw`(?:(?:remote|url|include|includeif)\.|core\.(?:sshcommand|gitproxy)\b)`;
+/** The options of `git config` that take the word behind them. */
+const CONFIG_VALUES = /^(?:-f|--(?:file|blob|type|default|comment|value|url))$/;
+/** The settings that say where a push goes; an alias can be a push itself. */
+const GIT_ADDRESS = String.raw`(?:(?:remote|url|include|includeif|alias)\.|core\.(?:sshcommand|gitproxy)\b)`;
+const IS_ADDRESS = new RegExp(`^${GIT_ADDRESS}`, "i");
 
 /**
  * What plainly changes something that is no file: the program, what it is told, and the card's words.
@@ -112,6 +115,12 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   [/^security$/, /^(add|create|delete|import|remove|set)\b/, "It changes your keychain."],
   [/^osascript$/, /^/, "It controls other apps on this Mac."],
   [/^git$/, new RegExp(String.raw`^${GIT_VALUES}remote (add|set-url|rename)\b`), SENDS_ELSEWHERE],
+  // any section can become one of those
+  [
+    /^git$/,
+    new RegExp(String.raw`^${GIT_VALUES}config .*\brename-section\b`, "s"),
+    SENDS_ELSEWHERE,
+  ],
   [
     /^git$/,
     new RegExp(
@@ -144,8 +153,25 @@ function acts(tool: string, args: ReadonlyArray<string>): OutsideChange | undefi
     ...kept.filter((arg) => !arg.startsWith("-")),
     ...kept.filter((arg) => arg.startsWith("-")),
   ].join(" ");
-  const says = ACTS.find(([program, does]) => program.test(tool) && does.test(told))?.[2];
+  const says =
+    ACTS.find(([program, does]) => program.test(tool) && does.test(told))?.[2] ??
+    (tool === "git" && writesAddress(args) ? SENDS_ELSEWHERE : undefined);
   return says === undefined ? undefined : { path: undefined, deletes: false, says };
+}
+
+/**
+ * `git config` that sets or removes a setting of `GIT_ADDRESS`. Git takes all that stands behind the
+ * setting's name for its value, also what starts with `-`; its own options come before.
+ */
+function writesAddress(args: ReadonlyArray<string>): boolean {
+  const { command, rest } = gitPlaces(args, [], () => false);
+  if (command !== "config") return false;
+  const told = rest.filter((_, index) => !CONFIG_VALUES.test(rest[index - 1] ?? ""));
+  const at = told.findIndex((word) => IS_ADDRESS.test(word));
+  const before = told.slice(0, Math.max(at, 0));
+  if (at < 0 || /^(?:get|list)$/.test(before[0] ?? "")) return false;
+  if (before.some((word) => /^(?:-l|--list|--get(?:-.*)?)$/.test(word))) return false;
+  return told.length > at + 1 || before[0] === "unset";
 }
 
 const DELETERS = ["rm", "rmdir", "unlink", "shred", "trash"];
@@ -802,7 +828,7 @@ function gitPlaces(
       last = value;
     }
     if (/^--(?:git-dir|work-tree)$/.test(args[at]!)) others.push(value);
-    if (/^(?:-[Cc]|--(?:git-dir|work-tree|namespace))$/.test(args[at]!)) at += 1;
+    if (/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))$/.test(args[at]!)) at += 1;
   }
   const [command = "", ...rest] = args.slice(at);
   const named = rest.filter((arg) => !arg.startsWith("-"));

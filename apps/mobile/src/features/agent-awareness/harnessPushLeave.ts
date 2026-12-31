@@ -12,30 +12,31 @@ import type { HarnessPushLeaving } from "./harnessPushRegistration.logic";
 const TIMEOUT = "10 seconds";
 
 /**
- * Ends the alerts of a host that is gone from the app, with nothing but the key made for it: the
+ * Ends the alerts of a host that is gone from the app, with nothing but the keys made for it: the
  * sign-in went with the host. An old address can belong to another machine now, which gets nothing.
- * True only once the host itself said so: over https, or where the phone was connected last. At
- * another plain address anyone can say it, so such a word doesn't end the asking.
+ * It asks only where the answer is the host's own: over https, or where the phone was connected
+ * last. At another plain address anyone could take the keys and say that all is done.
  */
 export const leaveHarnessHost = Effect.fn("leaveHarnessHost")(function* ({
   addresses,
   environmentId,
-  leaveKey,
+  leaveKeys,
 }: HarnessPushLeaving) {
-  for (const [place, address] of addresses.entries()) {
+  const own = addresses.filter((address, place) => place === 0 || address.startsWith("https:"));
+  for (const address of own) {
     const left = yield* Effect.gen(function* () {
       const host = yield* fetchRemoteEnvironmentDescriptor({ httpBaseUrl: address, hedge: false });
       if (host.environmentId !== environmentId) return false;
-      const answer = yield* HttpClientRequest.post(
-        environmentEndpointUrl(address, HARNESS_PUSH_LEAVE_PATH),
-      ).pipe(
-        HttpClientRequest.bodyJson({ leaveKey }),
-        Effect.flatMap(HttpClient.execute),
-        Effect.timeout(TIMEOUT),
+      const answers = yield* Effect.forEach(leaveKeys, (leaveKey) =>
+        HttpClientRequest.post(environmentEndpointUrl(address, HARNESS_PUSH_LEAVE_PATH)).pipe(
+          HttpClientRequest.bodyJson({ leaveKey }),
+          Effect.flatMap(HttpClient.execute),
+          Effect.timeout(TIMEOUT),
+        ),
       );
-      return answer.status === 204;
+      return answers.every(({ status }) => status === 204);
     }).pipe(Effect.orElseSucceed(() => false));
-    if (left && (place === 0 || address.startsWith("https:"))) return true;
+    if (left) return true;
   }
   return false;
 });

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/harness/step-copy";
 import { nextMorning, wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -218,7 +219,7 @@ export function StepActions({
   const reply = (label: string, tone: "primary" | "outline", text = label) => (
     <HarnessPillButton
       key={label}
-      {...steady(`${threadRef.threadId} ${chat.since} ${label}`)}
+      {...steady(`${threadKey(threadRef)} ${chat.since} ${label}`)}
       tone={tone}
       className={size}
       disabled={off}
@@ -235,7 +236,7 @@ export function StepActions({
       : request.label;
     return (
       <HarnessPillButton
-        {...steady(`${threadRef.threadId} ${chat.since} ${request.label}`)}
+        {...steady(`${threadKey(threadRef)} ${chat.since} ${request.label}`)}
         tone={tone}
         className={size}
         disabled={off || tell === null}

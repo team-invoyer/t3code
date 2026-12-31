@@ -51,7 +51,7 @@ import { WaitingIconGlyph } from "./WaitingIcons";
 /** A row's computer goes along with every click on it; a screen of one computer leaves it out. */
 type On = Partial<Pick<WaitingItem, "environmentId">>;
 type Row = WaitingEntry & Partial<Pick<WaitingItem, "key" | "environmentId" | "computer">>;
-type SettingsCard = HarnessSettingsCard & On;
+type SettingsCard = HarnessSettingsCard & Required<On>;
 const whereOf = ({ environmentId }: On): [] | [EnvironmentId] =>
   environmentId === undefined ? [] : [environmentId];
 
@@ -253,15 +253,12 @@ export function WaitingView({
               <ChatStepRows
                 chats={chats}
                 notes={notes}
-                onReviewSettings={(threadId) => {
-                  const card = settings.find((entry) => entry.threadIds.includes(threadId));
-                  if (card === undefined) return;
-                  const { environmentId } = card;
-                  setDialog({
-                    type: "settings",
-                    card,
-                    ...(environmentId === undefined ? {} : { environmentId }),
-                  });
+                onReviewSettings={({ environmentId, threadId }) => {
+                  const card = settings.find(
+                    (entry) =>
+                      entry.environmentId === environmentId && entry.threadIds.includes(threadId),
+                  );
+                  if (card !== undefined) setDialog({ type: "settings", card, environmentId });
                 }}
               />
             </Band>

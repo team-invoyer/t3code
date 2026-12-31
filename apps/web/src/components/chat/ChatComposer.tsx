@@ -2490,7 +2490,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   const pendingPrimaryAction = activePendingProgress
     ? {
-        id: `${activePendingUserInput?.requestId} ${activePendingProgress.activeQuestion?.id}`,
+        id: `${environmentId} ${activePendingUserInput?.requestId} ${activePendingProgress.activeQuestion?.id}`,
         questionIndex: activePendingProgress.questionIndex,
         isLastQuestion: activePendingProgress.isLastQuestion,
         canAdvance:

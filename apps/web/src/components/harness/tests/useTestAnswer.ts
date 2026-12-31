@@ -36,16 +36,18 @@ interface Answering {
   readonly takeBack: "going" | { readonly said: string | null } | null;
 }
 
-/** By question: the Testing tab, the chat's card and a record written anew go on with one answer. */
-const answeringAtom = Atom.family((requestId: RuntimeRequestId) =>
+/** By computer and question: the Testing tab, the chat's card and a record written anew go on with one answer. */
+const answeringAtoms = Atom.family((key: string) =>
   Atom.make<Answering>({
     state: "open",
     label: null,
     refused: null,
     isKept: false,
     takeBack: null,
-  }).pipe(Atom.keepAlive, Atom.withLabel(`harness-tests:answering:${requestId}`)),
+  }).pipe(Atom.keepAlive, Atom.withLabel(`harness-tests:answering:${key}`)),
 );
+const answeringAtom = (environmentId: EnvironmentId, requestId: RuntimeRequestId) =>
+  answeringAtoms(`${environmentId} ${requestId}`);
 
 /** The owner's answer to one question about a test, which can put the test live. One at a time. */
 export function useTestAnswer(
@@ -71,7 +73,7 @@ export function useTestAnswer(
 } {
   const m = useMessages();
   const registry = use(RegistryContext);
-  const atom = answeringAtom(question.requestId);
+  const atom = answeringAtom(environmentId, question.requestId);
   const remark = remarkAtom(environmentId, question.ticket);
   const tooLate = tooLateAtom(environmentId, question.ticket);
   const { isKept, label: sending, refused, state, takeBack: taking } = useAtomValue(atom);

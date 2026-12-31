@@ -281,13 +281,17 @@ const SAFE_OPTION_KEYS = [
   "port",
   "user",
 ];
-const REDIRECT_VARIABLES = ["RSYNC_RSH", "RSYNC_CONNECT_PROG", "GIT_SSH", "GIT_SSH_COMMAND"];
+/** How a program connects, or settings of git's own, which can hold an alias that is a push. */
+const REDIRECT_VARIABLES =
+  /^(?:RSYNC_RSH|RSYNC_CONNECT_PROG|GIT_SSH|GIT_SSH_COMMAND|GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))$/;
 
 interface Place {
   readonly unwrap: boolean;
   readonly strict: boolean;
   /** What it prints is run. */
   readonly ran: boolean;
+  /** No variable of its words was filled in. */
+  readonly literal: boolean;
 }
 
 const isDbClient = (word: string) =>
@@ -304,6 +308,8 @@ const splitOnce = (
   const width = typeof separator === "string" ? separator.length : 1;
   return [text.slice(0, at), text.slice(at + width)];
 };
+/** It runs the command that follows it. */
+export const isWrapper = (word: string) => WRAPPERS.includes(asciiLower(lastSegment(word)));
 const startsWithDash = (word: string) => word.startsWith("-");
 const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--");
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
@@ -333,8 +339,18 @@ interface Reading {
   readonly known: (simple: Simple) => boolean;
 }
 
+/** Git then reads less, and nothing else: the word as it is written, never what the run makes of it. */
+const READS_LESS = /^GIT_CONFIG_(?:GLOBAL|SYSTEM)=\/dev\/null$/;
+
 /** `ran`: what the text prints is run. */
-function scan(text: string, depth: number, reading: Reading, ran = false): void {
+function scan(
+  text: string,
+  depth: number,
+  reading: Reading,
+  ran = false,
+  /** The text stands in the command as it is: no variable is filled in. */
+  literal = true,
+): void {
   if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
   const { values, hits } = reading;
   for (const { commands, subs } of read(text)) {
@@ -362,20 +378,29 @@ function scan(text: string, depth: number, reading: Reading, ran = false): void 
         marks(command[0] ?? "").length > 0 ||
         assigned.some(({ name }) => names.has(name));
       for (const mark of [...simple.words, ...targets, ...simple.bodies].flatMap(marks))
-        scan(subs[mark]!, depth + 1, reading, feeds);
-      for (const body of simple.bodies) scan(plain(body), depth + 1, reading);
+        scan(subs[mark]!, depth + 1, reading, feeds, literal);
+      for (const body of simple.bodies) scan(plain(body), depth + 1, reading, false, literal);
       for (const target of targets) {
         const connection = /^\/dev\/(tcp|udp)\/([^/]+)/.exec(plain(target));
         if (connection !== null)
           addHit(hits, { tool: connection[1]!, host: plainHost(connection[2]!) });
       }
       if (depth === 0 && !isRun && reading.known(simple)) continue;
-      for (const filled of fill(words(simple.words), values))
+      const harmless = simple.words.map((word) =>
+        literal && READS_LESS.test(word) ? "GIT_CONFIG_NOSYSTEM=1" : word,
+      );
+      const written = harmless.map((word) => plain(word.replace(MARK, SUBSTITUTED))).join(" ");
+      for (const filled of fill(words(harmless), values))
         run(
           filled,
           given(simple).map(plain),
           depth,
-          { unwrap: true, strict: true, ran: isRun },
+          {
+            unwrap: true,
+            strict: true,
+            ran: isRun,
+            literal: literal && filled.join(" ") === written,
+          },
           reading,
         );
     }
@@ -385,7 +410,7 @@ function scan(text: string, depth: number, reading: Reading, ran = false): void 
 /** The program that runs a text as code, and its arguments. */
 function runner(simple: Simple) {
   const { command } = split(simple.words);
-  const wrapped = WRAPPERS.includes(asciiLower(lastSegment(command[0] ?? "")));
+  const wrapped = isWrapper(command[0] ?? "");
   const at = command.findIndex(
     (word, index) =>
       (index === 0 || wrapped) &&
@@ -516,13 +541,13 @@ function run(
   const args = rest.slice(1);
   const hosts: Array<string | null> = [];
   const proxyCommands: Array<string> = [];
-  const again = (text: string) => scan(text, depth + 1, reading, place.ran);
+  const again = (text: string) => scan(text, depth + 1, reading, place.ran, place.literal);
   let reads = false;
   let remote: Pick<GateHit, "address" | "byDefault"> | undefined;
 
   // `command -v ssh` only looks it up
   if (tool === "command" && /^-[vV]$/.test(args[0] ?? "")) return;
-  if (WRAPPERS.includes(tool) && place.unwrap) {
+  if (isWrapper(program) && place.unwrap) {
     // `env -S` splits a string into a command line of its own
     const splitAt = tool === "env" ? args.findIndex((a) => /^(--split-string|-\w*S)/.test(a)) : -1;
     if (splitAt >= 0)
@@ -760,7 +785,7 @@ function reach(value: string): Reach {
 
 function variableReach(name: string, value: string): Reach {
   if (name === "PGSERVICE" || name === "DOCKER_CONTEXT") return null;
-  if (REDIRECT_VARIABLES.includes(name)) return null;
+  if (REDIRECT_VARIABLES.test(name)) return null;
   if (DATABASE_VARIABLES.includes(name) || name === "DOCKER_HOST") return reach(value);
   return undefined;
 }
@@ -820,28 +845,23 @@ function gitReach(
   args: ReadonlyArray<string>,
   hosts: Array<string | null>,
 ): { readonly reads: boolean; readonly remote?: Pick<GateHit, "address" | "byDefault"> } {
-  const connects = (setting: string) => {
-    const lower = asciiLower(setting);
-    return lower.includes("core.sshcommand") || lower.includes("core.gitproxy");
-  };
+  // an alias may be a push, or a shell command, and an included file may hold one
+  const connects = (setting: string) =>
+    /core\.sshcommand|core\.gitproxy|(?:^|=)alias\.|^(?:--config-env=)?include(?:if)?\./.test(
+      asciiLower(setting),
+    );
   let at = 0;
   let subcommand: string | undefined;
   while (at < args.length) {
     const arg = args[at]!;
     at += 1;
-    if (arg === "-c") {
+    if (arg === "-c" || arg === "--config-env") {
       if (args[at] !== undefined && connects(args[at]!)) hosts.push(null);
       at += 1;
     } else if (
-      [
-        "-C",
-        "--git-dir",
-        "--work-tree",
-        "--namespace",
-        "--super-prefix",
-        "--exec-path",
-        "--config-env",
-      ].includes(arg)
+      ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path"].includes(
+        arg,
+      )
     ) {
       at += 1;
     } else if (arg.startsWith("--config-env=") && connects(arg)) {

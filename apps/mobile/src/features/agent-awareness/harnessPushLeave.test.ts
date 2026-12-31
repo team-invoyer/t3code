@@ -9,7 +9,7 @@ import { leaveHarnessHost } from "./harnessPushLeave";
 
 const holder = {
   environmentId: EnvironmentId.make("mac-a"),
-  leaveKey: "key-1",
+  leaveKeys: ["key-1"],
   addresses: ["http://10.0.0.2:3773", "https://mac-a.example.com"],
 };
 type Machine = { readonly id: string; readonly status?: number };
@@ -18,9 +18,12 @@ type Machine = { readonly id: string; readonly status?: number };
 const leave = Effect.fnUntraced(function* (
   machines: Readonly<Record<string, Machine>>,
   addresses = holder.addresses,
+  leaveKeys = holder.leaveKeys,
 ) {
   const posts: Array<string> = [];
+  const asked = new Set<string>();
   const client = HttpClient.make((request, url) => {
+    asked.add(url.origin);
     const machine = machines[url.origin];
     if (machine === undefined) {
       return Effect.fail(
@@ -41,10 +44,10 @@ const leave = Effect.fnUntraced(function* (
       HttpClientResponse.fromWeb(request, new Response(null, { status: machine.status ?? 204 })),
     );
   });
-  const left = yield* leaveHarnessHost({ ...holder, addresses }).pipe(
+  const left = yield* leaveHarnessHost({ ...holder, addresses, leaveKeys }).pipe(
     Effect.provideService(HttpClient.HttpClient, client),
   );
-  return { left, posts };
+  return { left, posts, asked: [...asked] };
 });
 
 const descriptorOf = (environmentId: string) => ({
@@ -58,7 +61,7 @@ const descriptorOf = (environmentId: string) => ({
 describe("leaving a computer that is gone from the app", () => {
   it.effect("asks at the first address that answers", () =>
     Effect.gen(function* () {
-      expect(yield* leave({ "https://mac-a.example.com": { id: "mac-a" } })).toEqual({
+      expect(yield* leave({ "https://mac-a.example.com": { id: "mac-a" } })).toMatchObject({
         left: true,
         posts: [`https://mac-a.example.com/api/harness/push/leave {"leaveKey":"key-1"}`],
       });
@@ -71,30 +74,38 @@ describe("leaving a computer that is gone from the app", () => {
     }),
   );
 
-  it.effect("goes on asking after a word from an old plain address, which anyone could give", () =>
+  it.effect("tells its key to no other plain address, where anyone could ask for it", () =>
     Effect.gen(function* () {
       const [plain, secure] = holder.addresses as [string, string];
       const other = "http://192.168.1.9:3773";
-      expect(yield* leave({ [plain]: { id: "mac-a" } }, [other, plain])).toMatchObject({
+      const both = { [plain]: { id: "mac-a" }, [secure]: { id: "mac-a" } };
+      expect(yield* leave(both, [other, plain])).toEqual({
         left: false,
-        posts: [expect.stringContaining(plain)],
+        posts: [],
+        asked: [other],
       });
-      expect(
-        yield* leave({ [plain]: { id: "mac-a" }, [secure]: { id: "mac-a" } }, [
-          other,
-          plain,
-          secure,
-        ]),
-      ).toMatchObject({
+      expect(yield* leave(both, [other, plain, secure])).toMatchObject({
         left: true,
-        posts: [expect.stringContaining(plain), expect.stringContaining(secure)],
+        posts: [expect.stringContaining(secure)],
+        asked: [other, secure],
+      });
+    }),
+  );
+
+  it.effect("ends the alerts with every key the computer may have", () =>
+    Effect.gen(function* () {
+      const [plain] = holder.addresses as [string, string];
+      const told = yield* leave({ [plain]: { id: "mac-a" } }, [plain], ["key-2", "key-1"]);
+      expect(told).toMatchObject({
+        left: true,
+        posts: [expect.stringContaining("key-2"), expect.stringContaining("key-1")],
       });
     }),
   );
 
   it.effect("tells another machine at an old address nothing", () =>
     Effect.gen(function* () {
-      expect(yield* leave({ "http://10.0.0.2:3773": { id: "mac-b" } })).toEqual({
+      expect(yield* leave({ "http://10.0.0.2:3773": { id: "mac-b" } })).toMatchObject({
         left: false,
         posts: [],
       });

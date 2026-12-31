@@ -131,16 +131,16 @@ function loginServer(initial: ReadonlyArray<HarnessAccountView>) {
   const change = (id: string, patch: Partial<HarnessAccountView>) => {
     accounts = accounts.map((account) => (account.id === id ? { ...account, ...patch } : account));
   };
-  const showLink = (acceptsCallback: boolean) =>
+  const showLink = (acceptsCallback: boolean, url = LINK) =>
     signIn({
       phase: "waiting",
       flowId: "flow-1",
-      authorizationUrl: LINK,
+      authorizationUrl: url,
       expiresAt: "2026-12-23T14:25:00.000Z",
       interaction: {
         type: "browser",
         id: "flow-1",
-        url: LINK,
+        url,
         requiresConsent: false,
         acceptsCallback,
         callbackKind: "code",
@@ -427,6 +427,14 @@ describe("Accounts & usage", () => {
     await vi.waitFor(() => expect(server.logins.complete).toHaveBeenCalledTimes(2));
     expect(server.logins.complete).toHaveBeenLastCalledWith("login-def", "flow-1", "made-up-code");
     expect(document.documentElement.outerHTML).not.toContain("made-up-code");
+
+    // Not a page of Claude's: its address is named, and nothing goes on with it.
+    server.showLink(true, "https://claude.ai.example.test/oauth/authorize");
+    await vi.waitFor(() =>
+      expect(dialogText()).toContain("https://claude.ai.example.test/oauth/authorize"),
+    );
+    expect(dialogText()).not.toMatch(/Copy link|Paste this link|Send code/);
+    await expect.element(inDialog("Cancel sign-in")).toBeEnabled();
   });
 
   it("names who signed in only from a list fetched after the sign-in", async () => {

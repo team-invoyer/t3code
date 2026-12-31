@@ -80,8 +80,11 @@ export function RulesView({
 }) {
   const gt = useGT();
   const copy = useRuleCopy();
-  // One that no longer knows its reason tells the owner nothing.
-  const rows = report?.rows.filter(({ lastReason }) => lastReason?.trim()) ?? [];
+  // One that no longer knows its reason, and asked and let through nothing, tells the owner nothing.
+  const rows =
+    report?.rows.filter(
+      ({ asked, lastReason, letThrough }) => lastReason?.trim() || asked > 0 || letThrough > 0,
+    ) ?? [];
   const refusals = rows.reduce((sum, { count }) => sum + count, 0);
   return (
     <HarnessPage
@@ -160,10 +163,14 @@ export function RulesView({
                             {row.letThrough || null}
                           </td>
                           <td className="wrap-anywhere text-label-secondary">
-                            {row.lastReason}
-                            <span className="block text-2xs/3.5 text-label-tertiary">
-                              {date(row.lastAt)}
-                            </span>
+                            {row.lastReason?.trim() ? (
+                              <>
+                                {row.lastReason}
+                                <span className="block text-2xs/3.5 text-label-tertiary">
+                                  {date(row.lastAt)}
+                                </span>
+                              </>
+                            ) : null}
                           </td>
                           <td className="text-label-primary">{help}</td>
                         </tr>

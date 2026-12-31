@@ -234,7 +234,7 @@ function PanelProbe(props: ProbeProps) {
       <ComposerPendingUserInputPanel
         pendingUserInputs={state.pendingUserInputs}
         cwd={undefined}
-        threadRef={threadRef}
+        threadRef={{ ...threadRef, environmentId: props.environmentId }}
         respondingRequestIds={[]}
         answers={state.activePendingDraftAnswers}
         questionIndex={state.activePendingQuestionIndex}

@@ -1,13 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { simulatorFailure } from "@t3tools/client-runtime/harness/test-card";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DeviceActionInput,
   DeviceDetail,
   DeviceOpenInput,
   DeviceSession,
 } from "@t3tools/contracts/device";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessTestSimulator } from "@t3tools/contracts/harnessTests";
 import * as Cause from "effect/Cause";
 import * as Atom from "effect/reactivity/Atom";
@@ -16,6 +17,7 @@ import { use } from "react";
 
 /** What the chat's Device panel does, for the chat a test is asked about in. */
 export interface SimulatorPanel {
+  readonly chat: ScopedThreadRef;
   /** Opens the panel's own setup and says so; nothing in it is answered for the owner. */
   readonly setUpFirst: () => boolean;
   readonly open: (input: DeviceOpenInput) => Promise<AtomCommandResult<DeviceSession, unknown>>;
@@ -34,13 +36,13 @@ const openingAtom = Atom.family((key: string) =>
 
 /** Starts the simulator a test ran in, with its app, as a device of the chat. */
 export function useOpenSimulator(
-  threadId: ThreadId,
   simulator: HarnessTestSimulator,
   panel: SimulatorPanel,
 ): { readonly busy: boolean; readonly error: string | null; readonly press: () => void } {
   const m = useMessages();
   const registry = use(RegistryContext);
-  const atom = openingAtom(`${threadId} ${simulator.device}`);
+  const { threadId } = panel.chat;
+  const atom = openingAtom(`${threadKey(panel.chat)} ${simulator.device}`);
 
   const start = async (): Promise<string | null> => {
     const { app, device, name, platform } = simulator;

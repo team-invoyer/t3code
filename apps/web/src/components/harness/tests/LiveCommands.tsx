@@ -1,6 +1,6 @@
 import { seenLines } from "@t3tools/client-runtime/harness/live-commands";
 import type { TestCard } from "@t3tools/client-runtime/harness/test-card";
-import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { liveCommandsShownWhole } from "@t3tools/shared/ownerText";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -21,15 +21,21 @@ interface CommandList {
   /** Leads to the first line that has not been on screen. */
   readonly goOn: () => void;
 }
+interface Question {
+  /** The computer that asks: two can give a question the same id. */
+  readonly environmentId: EnvironmentId;
+  readonly requestId: RuntimeRequestId;
+}
+const keyOf = ({ environmentId, requestId }: Question) => `${environmentId} ${requestId}`;
 /** By question: every list of its commands that stands somewhere now. */
-const lists = new Map<RuntimeRequestId, Set<CommandList>>();
+const lists = new Map<string, Set<CommandList>>();
 
 /**
  * For every answer that lets the commands of a question run: it goes once all of them have been on
  * screen. Until then a press leads to the next of them.
  */
-export function afterCommands(requestId: RuntimeRequestId, answer: () => void): void {
-  const shown = [...(lists.get(requestId) ?? [])];
+export function afterCommands(question: Question, answer: () => void): void {
+  const shown = [...(lists.get(keyOf(question)) ?? [])];
   if (shown.some((list) => list.isSeen())) return answer();
   for (const list of shown) list.goOn();
 }
@@ -92,8 +98,7 @@ export function StoppedCommands({
   );
 }
 
-interface LiveCommandsProps {
-  readonly requestId: RuntimeRequestId;
+interface LiveCommandsProps extends Question {
   readonly commands: ReadonlyArray<string>;
   /** Of the list. */
   readonly className?: string;
@@ -102,10 +107,11 @@ interface LiveCommandsProps {
 /** What an answer lets run on the live system, each command whole and as it runs. */
 export const LiveCommands = (props: LiveCommandsProps) => (
   // Others have not been seen, however many lines they have.
-  <CommandsToSee key={[props.requestId, ...props.commands].join("\n")} {...props} />
+  <CommandsToSee key={[keyOf(props), ...props.commands].join("\n")} {...props} />
 );
 
-function CommandsToSee({ requestId, commands, className }: LiveCommandsProps) {
+function CommandsToSee({ commands, className, ...question }: LiveCommandsProps) {
+  const key = keyOf(question);
   const gt = useGT();
   const [seen] = useState(() => seenLines(() => performance.now()));
   const { more, watch: watchEnd, goOn } = useMoreBelow();
@@ -136,15 +142,15 @@ function CommandsToSee({ requestId, commands, className }: LiveCommandsProps) {
         list.scrollTop += line.top - list.getBoundingClientRect().top - LINE_ABOVE_PX;
       },
     };
-    const all = lists.get(requestId) ?? new Set();
-    lists.set(requestId, all.add(entry));
+    const all = lists.get(key) ?? new Set();
+    lists.set(key, all.add(entry));
     look();
     const stopWatchingEnd = watchEnd(list);
     return () => {
       rest();
       stopWatchingEnd?.();
       all.delete(entry);
-      if (all.size === 0) lists.delete(requestId);
+      if (all.size === 0) lists.delete(key);
     };
   };
   return (

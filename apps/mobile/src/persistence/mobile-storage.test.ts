@@ -80,6 +80,7 @@ it.effect("keeps which computers hold this phone's token, and reads nothing it c
         leaveKey: "k",
         token: "t",
         older: ["s"],
+        olderKeys: ["j"],
         addresses: ["http://b"],
         at: 1,
       },

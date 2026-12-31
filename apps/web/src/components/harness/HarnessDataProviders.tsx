@@ -709,7 +709,9 @@ function HarnessLiveProviders(props: {
     revokeSession: async (threadId) => {
       await write(command.gateRevokeSession, { environmentId, input: { threadId } }, gate.refresh);
     },
-    sessionTitle: (threadId) => shells.find((shell) => shell.id === threadId)?.title ?? null,
+    sessionTitle: (threadId) =>
+      shells.find((shell) => shell.environmentId === environmentId && shell.id === threadId)
+        ?.title ?? null,
   };
 
   return (

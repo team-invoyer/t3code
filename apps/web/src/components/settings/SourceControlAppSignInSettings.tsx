@@ -19,6 +19,8 @@ import { serverEnvironment } from "../../state/server";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp } from "../../timestampFormat";
+import { NamedText } from "../harness/NamedText";
+import { isPageOf } from "@t3tools/shared/url";
 import { Button, InlineButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
@@ -233,16 +235,22 @@ export function SourceControlAppSignInSettings({
             </Button>
           </div>
           <div className="grid gap-2 sm:justify-items-end">
-            <Button
-              size="sm"
-              render={
-                <a href={waiting.verificationUri} target="_blank" rel="noreferrer noopener" />
-              }
-              onClick={() => copyToClipboard(waiting.userCode, undefined)}
-            >
-              <T>Copy code & open GitHub</T>
-              <ExternalLinkIcon aria-hidden className="size-3.5" />
-            </Button>
+            {isPageOf("github", waiting.verificationUri) ? (
+              <Button
+                size="sm"
+                render={
+                  <a href={waiting.verificationUri} target="_blank" rel="noreferrer noopener" />
+                }
+                onClick={() => copyToClipboard(waiting.userCode, undefined)}
+              >
+                <T>Copy code & open GitHub</T>
+                <ExternalLinkIcon aria-hidden className="size-3.5" />
+              </Button>
+            ) : (
+              <p className="wrap-anywhere">
+                <NamedText text={waiting.verificationUri} />
+              </p>
+            )}
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span aria-hidden className="size-1.5 rounded-full bg-warning" />
               <T>

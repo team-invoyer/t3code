@@ -15,6 +15,8 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { serverEnvironment } from "../../../state/server";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { wholeText } from "../../harness/WholeText";
+import { isPageOf } from "@t3tools/shared/url";
 import type { SettingsTarget } from "../settings-environment-filter";
 import { SettingsRow } from "./SettingsRow";
 
@@ -56,9 +58,12 @@ export function AppSignInRow(props: {
 
   const showCode = (prompt: SourceControlSignInPrompt) => {
     void Clipboard.setStringAsync(prompt.userCode).catch(() => undefined);
+    const isGitHub = isPageOf("github", prompt.verificationUri);
     Dialog.alert(
       prompt.userCode,
-      gt`Enter this code on ${{ host: "GitHub" }}, then approve ${{ app: appSignIn.appName }}. It is copied. The server finishes signing in even if you leave the app.`,
+      isGitHub
+        ? gt`Enter this code on ${{ host: "GitHub" }}, then approve ${{ app: appSignIn.appName }}. It is copied. The server finishes signing in even if you leave the app.`
+        : wholeText(prompt.verificationUri),
       [
         {
           text: gt`Cancel`,
@@ -69,10 +74,14 @@ export function AppSignInRow(props: {
             void cancel({ environmentId, input });
           },
         },
-        {
-          text: gt`Open ${{ host: "GitHub" }}`,
-          onPress: () => openUrl(prompt.verificationUri),
-        },
+        ...(isGitHub
+          ? [
+              {
+                text: gt`Open ${{ host: "GitHub" }}`,
+                onPress: () => openUrl(prompt.verificationUri),
+              },
+            ]
+          : []),
       ],
     );
   };
