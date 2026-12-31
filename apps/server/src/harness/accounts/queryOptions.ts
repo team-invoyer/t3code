@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads which worktrees a repository has, as gitPush.ts reads its git folder.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import type { HookCallbackMatcher, McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -210,6 +214,28 @@ const neverOfOwn = (own: string, dot: string) => [
   `${own}/commondir`,
   dot,
 ];
+
+/** What leads git from a worktree's own folder to settings. */
+const LEADS_GIT = ["commondir", "config.worktree", "gitdir"] as const;
+/**
+ * The worktrees of a repository that are not the chat's own: a worktree's own folder it has to
+ * write itself. By name those there are now, and by what must not change in one that is made later.
+ */
+const otherWorktrees = (common: string, own: string): ReadonlyArray<string> => {
+  const folder = `${common}/worktrees`;
+  try {
+    const mine = NodeFS.realpathSync(own);
+    if (NodePath.dirname(mine) !== folder) return [folder];
+    return [
+      ...NodeFS.readdirSync(folder)
+        .map((name) => `${folder}/${name}`)
+        .filter((other) => other !== mine),
+      ...LEADS_GIT.map((name) => `${folder}/*/${name}`),
+    ];
+  } catch {
+    return [folder];
+  }
+};
 
 /**
  * What git writes in a main repository for its copies. The whole `.git` with exceptions can't be
@@ -446,7 +472,12 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
             `${home}/.harness/workflows`,
             loginFolders(home),
             marksIn(`${home}/.claude`),
-            ...(repository === undefined ? [] : neverIn(repository.repository)),
+            ...(repository === undefined
+              ? []
+              : [
+                  ...neverIn(repository.repository),
+                  ...otherWorktrees(repository.repository, repository.own),
+                ]),
             // A main folder's `.git` holds all of this; a worktree's only says where its own is.
             ...(repository === undefined || repository.own === repository.dot
               ? []
