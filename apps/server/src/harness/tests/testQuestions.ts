@@ -61,6 +61,12 @@ export const answeredTestQuestions = Effect.suspend(() =>
   ),
 );
 
+/** Whether the owner was ever asked about a test of this ticket, whatever became of it. */
+export const wasAskedAbout = (ticket: string) =>
+  Effect.map(listAskedQuestions({ contains: TOKENS }), ({ rows }) =>
+    rows.some((asked) => asked.ticketCode === ticket && aboutTest(asked).length > 0),
+  );
+
 type Content = Pick<HarnessTestRecord, "tree" | "commit">;
 export const lastAbout = (
   answered: ReadonlyArray<TestQuestion>,

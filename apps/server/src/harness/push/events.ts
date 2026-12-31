@@ -15,7 +15,7 @@ import * as Stream from "effect/Stream";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
-import { ticketCodeOf } from "../tickets/sessionRule.ts";
+import { sessionCodeOf, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { jsonState } from "../units/jsonState.ts";
 import { type OwnerNotice, OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { HarnessPush } from "./HarnessPush.ts";
@@ -152,10 +152,11 @@ export const layer = <R>(idle: Effect.Effect<number | null, never, R>) =>
         for (let tries = 0; found !== null; tries++) {
           const { wait, shell } = found;
           const code = ticketCodeOf(shell);
+          const liveCode = isLiveStepChat(shell) ? sessionCodeOf(shell) : null;
           const { again, reached } = yield* push.send(
             {
-              // A chat's title can hold a client's words; the server itself names a live step's.
-              title: code ?? (isLiveStepChat(shell) ? shell.title : "Resolver"),
+              // A chat's title can hold a client's words, that of a live step's fork too.
+              title: code ?? (liveCode === null ? "Resolver" : `Live step of ${liveCode}`),
               body: wait.body,
               threadId: id,
               ...(wait.test && code !== null ? { test: code } : {}),

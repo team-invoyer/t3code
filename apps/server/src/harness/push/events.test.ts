@@ -290,6 +290,13 @@ describe("phone alerts", () => {
         live.sent.map(({ title, threadId }) => [title, threadId]),
         [["Live step of JKLM-595", id]],
       );
+      // A fork of it, or one that was renamed, can be called anything.
+      const fork = liveThreadId("2", false);
+      live.shells.set(fork, { ...shell(fork), title: "The client's secret project" });
+      yield* live.step(fork, COMMAND);
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(live.sent.at(-1)?.threadId, fork);
+      assert.strictEqual(live.sent.at(-1)?.title, "Live step of JKLM-595");
     }).pipe(Effect.scoped),
   );
 

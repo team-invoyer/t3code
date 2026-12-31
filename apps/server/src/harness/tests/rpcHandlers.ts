@@ -264,6 +264,7 @@ export const harnessTestsRpcHandlers = (currentSession: {
       const threads = yield* ThreadManagementService;
       const sql = yield* SqlClient.SqlClient;
       const environment = yield* ServerEnvironment;
+      const isOwners = mintOwnerConfirmation(currentSession) !== null;
       const answerContext = yield* Effect.context<
         | TestStore
         | LiveSteps
@@ -328,8 +329,9 @@ export const harnessTestsRpcHandlers = (currentSession: {
           for (const test of tests) {
             const found = openAbout(test, open);
             if (found === undefined || test.record === null) continue;
-            // An older one is on screen too, in its chat.
-            for (const { asked } of allOpenAbout(test, open)) {
+            // An older one is on screen too, in its chat. What another device reads, no owner saw.
+            const seen = isOwners ? allOpenAbout(test, open) : [];
+            for (const { asked } of seen) {
               if (heldAnswers.shown.has(asked.requestId)) continue;
               const into = yield* goesInto(test.ticket, asked.threadId, test.record).pipe(
                 Effect.provide(answerContext),

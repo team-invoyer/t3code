@@ -20,7 +20,12 @@ import { leftTo, type LivePart } from "../tests/liveWay.ts";
 import { LiveSteps } from "../tests/LiveSteps.ts";
 import { contentHold } from "../tests/securityHold.ts";
 import { named } from "../tests/spelledOut.ts";
-import { answeredTestQuestions, ownersWord, wasSecond } from "../tests/testQuestions.ts";
+import {
+  answeredTestQuestions,
+  ownersWord,
+  wasAskedAbout,
+  wasSecond,
+} from "../tests/testQuestions.ts";
 import { TestStore } from "../tests/TestStore.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
 import { BaseChanges } from "./BaseChanges.ts";
@@ -344,13 +349,14 @@ export const baseMoved = (branch: string) =>
 /**
  * A ticket with a test is merged by the owner's answer about it. The button repeats only such an
  * answer, their last one about exactly this commit and what it holds: an agent writes both into the
- * record. False for a ticket without a test.
+ * record, and can take it away: the server's own questions still say that there was one. False for a
+ * ticket without a test.
  */
 const answered = Effect.fn("HarnessTickets.answered")(
   function* (ticket: string, commit: string, tree: string, risks: ReadonlyArray<string>) {
     const test = (yield* (yield* TestStore).refresh).find((entry) => entry.ticket === ticket);
-    if (test === undefined) return false;
-    const { record } = test;
+    if (test === undefined && !(yield* wasAskedAbout(ticket))) return false;
+    const record = test?.record ?? null;
     const notByItsAnswer = refuse(
       `${ticket} has a test: it is merged with your answer to its question.`,
     );
