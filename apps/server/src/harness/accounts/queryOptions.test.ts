@@ -1160,11 +1160,13 @@ it.effect("a chat in a project with one repository writes neither its settings n
     git(main, "init", "-q");
     git(main, "commit", "-q", "--allow-empty", "-m", "one");
     git(main, "worktree", "add", "-q", worktree);
+    git(main, "worktree", "add", "-q", NodePath.join(root, "T-2"));
+    const worktrees = `${main}/.git/worktrees`;
     const shared = ["config", "config.worktree", "commondir", "hooks", "smoke-gate"].map(
       (name) => `${main}/.git/${name}`,
     );
     for (const cwd of [main, NodePath.join(main, "src")]) {
-      assert.sameMembers(yield* deniedIn(cwd), shared, cwd);
+      assert.sameMembers(yield* deniedIn(cwd), [...shared, worktrees], cwd);
     }
     // The worktree has two of these of its own, and its `.git` says where they are.
     const own = NodePath.join(main, ".git", "worktrees", "T-1");
@@ -1172,7 +1174,17 @@ it.effect("a chat in a project with one repository writes neither its settings n
     for (const cwd of [worktree, NodePath.join(worktree, "src")]) {
       assert.sameMembers(
         yield* deniedIn(cwd),
-        [...shared, `${own}/config.worktree`, `${own}/commondir`, `${worktree}/.git`],
+        [
+          ...shared,
+          `${own}/config.worktree`,
+          `${own}/commondir`,
+          `${worktree}/.git`,
+          // Every other worktree there is, and those that are made while the chat runs.
+          `${worktrees}/T-2`,
+          `${worktrees}/*/commondir`,
+          `${worktrees}/*/config.worktree`,
+          `${worktrees}/*/gitdir`,
+        ],
         cwd,
       );
     }

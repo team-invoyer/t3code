@@ -17,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { VcsProcessExitError, VcsProcessSpawnError } from "@t3tools/contracts/vcs";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -476,6 +477,33 @@ describe("VcsProcess.run", () => {
         "git waited behind forge CLI runs that held every VCS process slot",
       ).toBe(true);
     }),
+  );
+
+  it.effect("under Resolver, git that another program starts runs no hook either", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-forge-checkout-" });
+      const mark = path.join(cwd, ".git", "ran");
+      const sh = (line: string) =>
+        run({ operation: "test", command: "/bin/sh", cwd, args: ["-c", line, "checkout"] });
+      yield* sh(
+        `git init -q && git -c user.name=T -c user.email=t@e commit -q --allow-empty -m One &&
+         git config hook.named.event post-checkout && git config hook.named.command "echo named >> '${mark}'; true" &&
+         mkdir -p .git/hooks && printf '#!/bin/sh\\necho file >> "%s"\\n' '${mark}' > .git/hooks/post-checkout &&
+         chmod +x .git/hooks/post-checkout`,
+      );
+      yield* sh("git checkout -q -b other");
+      assert.isFalse(yield* fs.exists(mark));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        VcsProcess.layer.pipe(
+          Layer.provide(HarnessSessionRule.layer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect("keeps git from opening a folder laid out as a bare repository", () =>

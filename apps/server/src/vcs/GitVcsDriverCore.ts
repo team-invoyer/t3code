@@ -80,6 +80,7 @@ import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
 import {
   gitConfigEnv,
+  mayStartHook,
   serverGitConfigEnv,
   unsetInheritedRepositoryEnv,
   WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
@@ -122,10 +123,6 @@ function filterPrivateCheckpointRefs(stdout: string): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** What puts a branch's files in place or moves it on, and so starts most hooks. */
-const PLACES_FILES: ReadonlySet<string> = new Set(
-  "checkout clone fetch hook merge pull reset switch worktree".split(" "),
-);
 /** T3's record of the branch, named as on the host, that a branch was cut from. */
 const branchBaseConfigKey = (branch: string) => `branch.${branch}.t3-merge-base`;
 /**
@@ -1882,15 +1879,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
    */
   const hookLimits = Effect.fnUntraced(function* (input: GitVcsDriver.ExecuteGitInput) {
     const policy = yield* GitVcsDriver.RepositoryHooks;
-    const at = commandAt(input.args);
-    const command = input.args[at] ?? "";
+    const command = input.args[commandAt(input.args)];
     // In Resolver hooks can lie in a tree that an agent writes. Only the owner's commit runs them.
     if (policy._tag === "all" && (!harness || command === "commit")) return undefined;
     const none = (configured: ReadonlyArray<ConfiguredHook>) => ({
       hooksPath: "/dev/null",
       off: configured.map((hook) => hook.name),
     });
-    if (policy._tag === "all" && (!PLACES_FILES.has(command) || input.args[at + 1] === "list")) {
+    if (
+      policy._tag === "all" &&
+      !mayStartHook(input.args, { GIT_OPTIONAL_LOCKS: "0", ...input.env })
+    ) {
       // Without the look at git's configuration, which would double what a status costs.
       return none([]);
     }

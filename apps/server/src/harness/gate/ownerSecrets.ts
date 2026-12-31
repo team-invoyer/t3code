@@ -2,7 +2,7 @@
 import * as NodePath from "node:path";
 
 import { SHARED_FOLDERS } from "../accounts/linkedHome.ts";
-import { braces } from "./outside.ts";
+import { braces, landing } from "./outside.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and
@@ -170,9 +170,8 @@ const BARE_CD = /(?<![\w./-])cd(?=[ \t]*(?:$|[;&|)\n]))/gu;
 const PATH_MAX = 1024;
 
 /** What a command names, each relative path from the folder the command went into before it. */
-function* reachedPaths(command: string, home: string) {
-  // Where the command starts is not known here.
-  let folder: string | null = null;
+function* reachedPaths(command: string, home: string, cwd: string | undefined) {
+  let folder: string | null = cwd ?? null;
   let entering = false;
   for (const word of shellWords(command.replace(BARE_CD, "cd ~"))) {
     const paths = wordPaths(word, home);
@@ -238,19 +237,27 @@ const looksForKey = (command: string, home: string): boolean => {
  * push key's, or a Harness folder above them, is refused too, and so is looking for the key's file.
  * Best effort: a recursive read of the home folder that names no key still passes.
  */
-export function unsandboxedSecretRefusal(command: string, home: string): string | undefined {
+export function unsandboxedSecretRefusal(
+  command: string,
+  home: string,
+  /** Where the shell stands, when that is known. */
+  cwd?: string,
+): string | undefined {
   const refused = secretCommandRefusal(command, home);
   if (refused !== undefined) return refused;
   if (looksForKey(command, home)) return OWNER_SECRET;
   const targets = unsandboxedTargets(home);
-  const keys = pushKeyFolder(home).toLowerCase();
-  for (const named of reachedPaths(command, home)) {
+  const keyFolders = [pushKeyFolder(home), NodePath.join(home, SERVER_KEYS)];
+  const reached = new Set(reachedPaths(command, home, cwd));
+  for (const named of [...reached, ...[...reached].flatMap(globLandings)]) {
     const path = NodePath.normalize(named);
     // `**/` ends in the slash that makes it reach into folders
     const glob = path.length > 1 ? path.replace(/(?<!\*\*)\/$/u, "") : path;
     if (targets.some((target) => globNames(glob, target))) return OWNER_SECRET;
-    // The key's file can have any name, so whatever is named in its folder counts.
-    if (globNames(glob.slice(0, glob.lastIndexOf("/")), keys)) return OWNER_SECRET;
+    // A key's file can have any name, so whatever is named in its folder counts.
+    const folder = glob.slice(0, glob.lastIndexOf("/"));
+    if (keyFolders.some((keys) => globNames(folder, keys.toLowerCase()))) return OWNER_SECRET;
+    if (namesSecret(path)) return OWNER_SECRET;
   }
   return undefined;
 }
@@ -264,48 +271,71 @@ const absolute = (raw: string, home: string): string | null => {
 /** The folder a glob pattern starts in: everything before its first wildcard. */
 const globBase = (pattern: string) => {
   const wild = pattern.search(/[*?[{]/u);
-  return wild === -1 ? pattern : pattern.slice(0, pattern.lastIndexOf("/", wild) + 1) || "/";
+  return wild === -1 ? pattern : pattern.slice(0, pattern.lastIndexOf("/", wild) + 1) || ".";
+};
+
+/** macOS shows the whole disk below this folder a second time. */
+const SAME_DISK = /^\/System\/Volumes\/Data(?=\/)/iu;
+/** Where an absolute path really leads: the system goes up from where a link led, a program may not. */
+const landings = (path: string): ReadonlyArray<string> =>
+  [...new Set([path, NodePath.normalize(path)])].map((way) =>
+    landing(way.replace(SAME_DISK, "")).replace(SAME_DISK, ""),
+  );
+const globLandings = (glob: string): ReadonlyArray<string> => {
+  const base = globBase(glob);
+  return glob.startsWith("/")
+    ? landings(base).map((folder) => NodePath.join(folder, glob.slice(base.length)))
+    : [];
 };
 
 /** A search there reads the secret's folder: the path is that folder or one above it. */
 const holdsSecret = (raw: string, home: string) => {
-  const path = absolute(raw, home);
+  const path = absolute(raw, home)?.toLowerCase();
   return (
-    path !== null &&
-    (LOGIN_HOLDER.test(path.toLowerCase()) ||
-      secretFolders(home).some((folder) => {
-        const relative = NodePath.relative(path, folder);
-        return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
-      }))
+    path !== undefined &&
+    (LOGIN_HOLDER.test(path) ||
+      secretFolders(home)
+        .flatMap((folder) => [folder, landing(folder)])
+        .some((folder) => {
+          const relative = NodePath.relative(path, folder.toLowerCase());
+          return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
+        }))
   );
 };
 
+const SEARCH_TOOLS = ["Grep", "Glob"];
+
 /**
  * The path a file tool's call names among the owner's secrets, or a folder above them a search
- * would read, or undefined. A relative path is read against an unknown folder: only its names
- * are checked.
+ * would read, or undefined. Links are followed. Of a relative path only the names are checked while
+ * nobody knows where the session stands.
  */
 export function secretFilePath(
+  toolName: string,
   toolInput: unknown,
   home: string,
-  /** Glob's `pattern` is a path; Grep's is a regex and never counts. */
-  globPattern = false,
+  cwd?: string,
 ): string | undefined {
   if (toolInput === null || typeof toolInput !== "object") return undefined;
   const fields = toolInput as Record<string, unknown>;
-  for (const field of FILE_FIELDS) {
+  const from = (folder: string | undefined, raw: string) => {
+    const path = raw === "~" || raw.startsWith("~/") ? `${home}${raw.slice(1)}` : raw;
+    return path.startsWith("/") || folder === undefined ? path : `${folder}/${path}`;
+  };
+  const isSecret = (path: string) =>
+    [path, NodePath.normalize(path), ...(path.startsWith("/") ? landings(path) : [])].some(
+      (way) => namesSecret(way) || holdsSecret(way, home),
+    );
+  const named = FILE_FIELDS.flatMap((field) => {
     const value = fields[field];
-    if (typeof value !== "string") continue;
-    if (namesSecret(value) || namesSecret(NodePath.normalize(value)) || holdsSecret(value, home))
-      return value;
-  }
-  const pattern = fields.pattern;
-  if (
-    globPattern &&
-    typeof pattern === "string" &&
-    fields.path === undefined &&
-    holdsSecret(globBase(pattern), home)
-  )
-    return pattern;
-  return undefined;
+    return typeof value === "string" ? [value] : [];
+  });
+  const { path, pattern } = fields;
+  const searched = typeof path === "string" ? from(cwd, path) : cwd;
+  // Glob's pattern is a path; Grep's is a regex and never counts.
+  const base = toolName === "Glob" && typeof pattern === "string" ? globBase(pattern) : ".";
+  return (
+    named.find((value) => isSecret(from(cwd, value))) ??
+    (SEARCH_TOOLS.includes(toolName) ? [from(searched, base)].find(isSecret) : undefined)
+  );
 }

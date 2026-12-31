@@ -1382,6 +1382,86 @@ it.effect("under Resolver, changes a pull request only from its ticket, whoever 
   }),
 );
 
+it.effect("under Resolver, words on GitLab hold no command", () =>
+  Effect.gen(function* () {
+    const sent: Array<string> = [];
+    const at = (kind: string, rule: Layer.Layer<never> | typeof HarnessSessionRule.layer) => {
+      const provider = SourceControlProviderKind.make(kind);
+      const base = fakePullRequestProvider(provider);
+      const verdicts = ["comment"] as const;
+      const note = ({ body }: { readonly body: string }) => Effect.sync(() => void sent.push(body));
+      return makeService({
+        projects: [
+          project({
+            id: "p1",
+            title: "web",
+            workspaceRoot: "/a",
+            repository: "acme/web",
+            provider: kind,
+          }),
+        ],
+        providers: [
+          fakePullRequestProvider(provider, {
+            capabilities: {
+              ...base.capabilities,
+              comment: true,
+              review: { verdicts, inlineComment: true, reply: true, resolve: true },
+              edit: { ...base.capabilities.edit, changeRequest: true, comment: true },
+            },
+            getChangeRequest: () =>
+              Effect.succeed({
+                ...hostedChangeRequest("Body"),
+                viewerPermissions: {
+                  actions: [],
+                  comment: true,
+                  resolve: true,
+                  verdicts,
+                  requestReviewers: true,
+                },
+              }),
+            comment: note,
+            updateComment: note,
+            replyToThread: note,
+            submitReview: note,
+          }),
+        ],
+      }).pipe(Effect.provide(rule));
+    };
+    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    const waysOf = (service: Effect.Success<ReturnType<typeof at>>, body: string) => [
+      service.comment({ ...reference, body }),
+      service.updateComment({ ...reference, commentId: "1", kind: "issue-comment", body }),
+      service.replyToThread({ ...reference, threadId: "1", body }),
+      Effect.asVoid(service.respondToThread({ ...reference, threadId: "1", body })),
+      service.submitReview({ ...reference, verdict: "comment", body, comments: [] }),
+      service.submitReview({
+        ...reference,
+        verdict: "comment",
+        body: "",
+        comments: [{ path: "a.ts", position: { kind: "added", newLine: 1 }, body }],
+      }),
+    ];
+    const gitLab = yield* at("gitlab", HarnessSessionRule.layer);
+    for (const body of ["/merge", "Seen.\n/label ~deploy", "Seen.\r\n  /Merge now"])
+      for (const way of waysOf(gitLab, body)) {
+        const refused = yield* Effect.flip(way);
+        assert.include(refused.message, "A line that begins with / is a command on GitLab.");
+      }
+    assert.deepStrictEqual(sent, []);
+
+    const words = "See src/a.ts and/or b.\n// it said\n1/2 done, /merge comes later";
+    for (const way of waysOf(gitLab, words)) yield* way;
+    assert.lengthOf(sent, 6);
+    // GitHub has no such commands, and without Resolver they are the user's own.
+    for (const [kind, rule] of [
+      ["github", HarnessSessionRule.layer],
+      ["gitlab", Layer.empty],
+    ] as const)
+      yield* (yield* at(kind, rule)).comment({ ...reference, body: "/merge" });
+    assert.lengthOf(sent, 8);
+  }),
+);
+
 it.effect("under Resolver, says of a pull request that the viewer may do what is left", () =>
   Effect.gen(function* () {
     const read = Effect.fnUntraced(function* (

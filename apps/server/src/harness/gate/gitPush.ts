@@ -382,6 +382,14 @@ const hands = (word: string) => word.includes("=") && MOVING_NAMES.test(word.spl
 const REACHES = /^(?:push|fetch|pull|clone|ls-remote)$/;
 const LOOPS = /^(?:for|while|until|select)$/;
 
+/** They write more words behind the command they run, so its own do not say where it goes. */
+const ADDS_WORDS = /(?:^|\/)(?:xargs|find|parallel)$/i;
+const isWhole = ({ words }: Simple) => {
+  const { command } = split(words);
+  const at = gitAt(command);
+  return at >= 0 && !command.slice(0, at).some((word) => ADDS_WORDS.test(word));
+};
+
 /** Every git that reaches a server stands in the text as a command of its own, and nothing there leads it away. */
 function isPlain(command: string): boolean {
   const [script, ...lines] = read(command);
@@ -391,9 +399,7 @@ function isPlain(command: string): boolean {
     !says(LEADS_AWAY, command, script) &&
     !script.commands.some(({ words }) => split(words).command.some(hands)) &&
     // what is left is in another command's text, such as `sh -c '…'`
-    !gateHits(command, ({ words }) => gitAt(split(words).command) >= 0).some(
-      ({ tool }) => tool === "git",
-    )
+    !gateHits(command, isWhole).some(({ tool }) => tool === "git")
   );
 }
 

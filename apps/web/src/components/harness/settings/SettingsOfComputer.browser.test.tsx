@@ -1,14 +1,17 @@
 import { RegistryContext } from "@effect/atom-react";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { toastManager } from "~/components/ui/toast";
+import { issueTrackerEnvironment } from "~/state/issueTrackers";
 import { serverEnvironment } from "~/state/server";
 
-import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
+import { knownComputers, MAC_A, MAC_B, rightsOn } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { pickedComputerAtom } from "../computers";
+import { HarnessSettingsLiveProvider } from "./harnessSettingsClient";
 import { HarnessSettingsPage } from "./HarnessSettingsPage";
 
 const settingsOf = (name: string): ServerSettings => ({
@@ -30,7 +33,42 @@ const settings = (picked: typeof MAC_A | null, ofB: ServerSettings | null = sett
 const change = (label: string) =>
   page.getByText(label, { exact: true }).element().closest(".min-h-10")!.querySelector("button")!;
 
+const tokenOn = (picked: typeof MAC_A, isOwner: boolean) => {
+  const connected = AsyncResult.success({
+    trackers: [{ tracker: "invoyer", connected: true, account: "a@example.com", detail: null }],
+  });
+  return (
+    <RegistryContext
+      value={knownComputers({ a: "connected", b: "connected" }, [
+        [pickedComputerAtom, picked],
+        rightsOn(MAC_B, isOwner),
+        ...[MAC_A, MAC_B].flatMap((environmentId) => [
+          [serverEnvironment.settingsValueAtom(environmentId), settingsOf("A")] as const,
+          [issueTrackerEnvironment.connections({ environmentId, input: {} }), connected] as const,
+        ]),
+      ])}
+    >
+      <HarnessSettingsLiveProvider>
+        <HarnessSettingsPage />
+      </HarnessSettingsLiveProvider>
+    </RegistryContext>
+  );
+};
+
 describe("Settings of another computer", () => {
+  it("offers to replace the Invoyer token on the owner's own computers alone", async () => {
+    const replace = page.getByRole("button", { name: "Replace", exact: true });
+    for (const [picked, isOwner, count] of [
+      [MAC_A, false, 1],
+      [MAC_B, true, 1],
+      [MAC_B, false, 0],
+    ] as const) {
+      await using _screen = await render(tokenOn(picked, isOwner));
+      await expect.element(page.getByText("Signed in as a@example.com")).toBeVisible();
+      expect(replace.elements(), `${picked} ${isOwner}`).toHaveLength(count);
+    }
+  });
+
   it("names it, and shows and saves its own values", async () => {
     using toast = vi.spyOn(toastManager, "add");
     await using screen = await render(settings(MAC_B));

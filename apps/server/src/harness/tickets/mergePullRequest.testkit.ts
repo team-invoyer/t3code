@@ -229,7 +229,11 @@ export const mergeSetup = (input: {
     Layer.succeed(TestStore, { refresh: Effect.sync(() => live.tests) } as never),
     Layer.succeed(LiveSteps, { all: Effect.succeed([]) } as never),
     Layer.succeed(HarnessGate, {} as never),
-    Layer.succeed(SqlClient.SqlClient, {} as never),
+    // Nobody was asked anything.
+    Layer.succeed(
+      SqlClient.SqlClient,
+      Object.assign(() => Effect.succeed([]), { or: () => "" }) as never,
+    ),
   );
   const handlers = ticketRpcHandlers(session).pipe(Layer.provide(servicesOfButton));
   const chat = { code: "JKLM-595", threadId: "thread-coord" };

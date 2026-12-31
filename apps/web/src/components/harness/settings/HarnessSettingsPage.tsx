@@ -284,6 +284,7 @@ function ClaudeSection() {
 function InvoyerSection() {
   const gt = useGT();
   const client = useHarnessSettingsClient();
+  const replace = client.replaceInvoyerToken;
   const [replacing, setReplacing] = useState(false);
   return (
     <Section id="invoyer" title={gt`Invoyer`}>
@@ -294,18 +295,20 @@ function InvoyerSection() {
               <span className="font-mono text-label-secondary">
                 {invoyer.connected ? "••••••••••••" : gt`none`}
               </span>
-              <Button size="xs-pill" variant="secondary" onClick={() => setReplacing(true)}>
-                {invoyer.connected ? <T>Replace</T> : <T>Add</T>}
-              </Button>
+              {replace === null ? null : (
+                <Button size="xs-pill" variant="secondary" onClick={() => setReplacing(true)}>
+                  {invoyer.connected ? <T>Replace</T> : <T>Add</T>}
+                </Button>
+              )}
             </>
           )}
         </NotServed>
       </Row>
-      {replacing ? (
+      {replacing && replace !== null ? (
         <SecretReplace
           label={gt`Invoyer API token`}
           placeholder={gt`Paste the new token`}
-          onSave={client.replaceInvoyerToken}
+          onSave={replace}
           onDone={() => setReplacing(false)}
         />
       ) : null}

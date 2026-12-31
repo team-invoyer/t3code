@@ -715,6 +715,30 @@ describe("harnessTests.answer", () => {
       }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
+  it.effect("takes only what the owner's own device was shown for seen", () =>
+    Effect.gen(function* () {
+      const { actions, client, guest } = yield* setup();
+      const requestId = yield* ask(1, TEST_OK, ALL);
+      const answer = client[M.answer]({
+        ticket: TICKET,
+        run: RUN,
+        requestId,
+        label: A.putLive,
+        text: null,
+      });
+      yield* guest[M.list]({});
+      yield* guest[M.get]({ ticket: TICKET, run: RUN });
+      assert.deepInclude(yield* Effect.flip(answer), {
+        reason: "merge-refused",
+        detail: "Look again.",
+      });
+      assert.deepStrictEqual(actions, []);
+      yield* client[M.list]({});
+      yield* answer;
+      assert.lengthOf(actions, 1);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
   const jobOf = (steps: ReadonlyArray<string>, needs: ReadonlyArray<string> = []) => ({
     liveJob: { steps, checks: [], needs },
   });
@@ -1464,6 +1488,27 @@ describe("harnessTests.answer", () => {
       live.live.sameSince = BASE;
       yield* live.pressMerge;
       assert.lengthOf(live.actions, 1);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("the ticket's Merge knows of a test whose record is gone", () =>
+    Effect.gen(function* () {
+      const live = yield* setup();
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem.remove(`${yield* testsFolder}/${TICKET}`, { recursive: true });
+      yield* seedThread("other", { ticket: "JKLM-596" });
+      yield* ask(1, TEST_OK, ALL, answeredWith(A.putLive), "other");
+      for (const [minute, outcome] of [
+        [2, { status: "pending" }],
+        [2, answeredWith(A.putLive)],
+      ] as const) {
+        yield* ask(minute, TEST_OK, ALL, outcome);
+        assert.strictEqual(
+          (yield* Effect.flip(live.pressMerge)).message,
+          `${TICKET} has a test: it is merged with your answer to its question.`,
+        );
+      }
+      assert.deepStrictEqual(live.actions, []);
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 

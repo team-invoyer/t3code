@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { CredentialsStatus } from "@t3tools/contracts/credentialVault";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -14,7 +15,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { HarnessDataState } from "../accounts/harnessAccountsClient";
-import { useChosenComputerId } from "../computers";
+import { askedComputersAtom, useChosenComputerId } from "../computers";
 import { refreshProjects } from "../HarnessDataProviders";
 import { refreshTicketsToday } from "../tickets/ticketsQuery";
 import { refreshWaitingItems } from "../waiting/harnessWaitingData";
@@ -35,7 +36,8 @@ export interface ClaudeModelChoice {
 /** Secrets only travel client → server here; no read returns a token. */
 export interface HarnessSettingsClient {
   readonly invoyer: HarnessDataState<InvoyerConnection>;
-  readonly replaceInvoyerToken: (token: string) => Promise<void>;
+  /** Null on a computer that is not the owner's: whoever runs it could read the token. */
+  readonly replaceInvoyerToken: ((token: string) => Promise<void>) | null;
   readonly projectsRoot: HarnessDataState<string>;
   readonly setProjectsRoot: (root: string) => Promise<void>;
   readonly credentials: HarnessDataState<CredentialsStatus>;
@@ -87,6 +89,9 @@ function InvoyerProvider(props: { environmentId: EnvironmentId; children: ReactN
   const query = useEnvironmentQuery(
     issueTrackerEnvironment.connections({ environmentId: props.environmentId, input: {} }),
   );
+  const isAsked = useAtomValue(askedComputersAtom).some(
+    ({ environmentId }) => environmentId === props.environmentId,
+  );
   const connect = useAtomCommand(issueTrackerEnvironment.connect, { label: "connect Invoyer" });
   const tracker = query.data?.trackers.find((entry) => entry.tracker === INVOYER_TRACKER);
   const invoyer: HarnessDataState<InvoyerConnection> =
@@ -117,7 +122,9 @@ function InvoyerProvider(props: { environmentId: EnvironmentId; children: ReactN
     if (result._tag !== "Success") throw squashAtomCommandFailure(result);
   };
   return (
-    <HarnessSettingsClientContext.Provider value={{ ...outer, invoyer, replaceInvoyerToken }}>
+    <HarnessSettingsClientContext.Provider
+      value={{ ...outer, invoyer, replaceInvoyerToken: isAsked ? replaceInvoyerToken : null }}
+    >
       {props.children}
     </HarnessSettingsClientContext.Provider>
   );

@@ -1367,6 +1367,71 @@ describe("HarnessGate", () => {
     }).pipe(Effect.provide(gateLayer(root)));
   });
 
+  it.effect("follows links before it lets a file tool or an unsandboxed command read", () => {
+    const root = scratch();
+    return Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const silent = owner({ type: "once" });
+      const cwd = NodePath.join(root, "Code", "shop");
+      const inHome = NodePath.join(root, ".harness");
+      NodeFS.mkdirSync(NodePath.join(cwd, "docs"), { recursive: true });
+      NodeFS.mkdirSync(NodePath.join(inHome, "keys"), { recursive: true });
+      NodeFS.mkdirSync(NodePath.join(inHome, "userdata", "secrets"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(inHome, "keys", "a"), "");
+      for (const [name, to] of [
+        ["all", inHome],
+        ["up", "../../.harness/userdata"],
+        ["file", NodePath.join(inHome, "keys", "a")],
+        ["twice", "all"],
+        ["later", NodePath.join(inHome, "keys", "not-there-yet")],
+        ["home", root],
+        ["safe", "docs"],
+      ] as const)
+        NodeFS.symlinkSync(to, NodePath.join(cwd, name));
+      const call = (toolName: string, toolInput: object, shellCwd = cwd) =>
+        gate.preToolUse({ threadId: "t1", toolName, toolInput, cwd, shellCwd, ask: silent.ask });
+      const unsandboxed = (command: string) => ({ command, dangerouslyDisableSandbox: true });
+      for (const [toolName, toolInput, shellCwd] of [
+        ["Read", { file_path: `${cwd}/all/keys/a` }],
+        ["Read", { file_path: "all/keys/a" }],
+        ["Read", { file_path: "file" }],
+        ["Read", { file_path: `${cwd}/twice/keys/a` }],
+        ["Read", { file_path: `${cwd}/docs/../up/secrets/b` }],
+        ["Read", { file_path: `${cwd}/up/../keys/a` }],
+        ["Read", { file_path: "/System/Volumes/Data" + inHome + "/keys/a" }],
+        ["Write", { file_path: `${cwd}/later`, content: "x" }],
+        ["Grep", { pattern: ".", path: "all" }],
+        ["Grep", { pattern: ".", path: `${cwd}/up` }],
+        ["Grep", { pattern: ".", path: `${cwd}/home` }],
+        ["Grep", { pattern: ".", path: NodePath.join(root, ".HARNESS") }],
+        ["Grep", { pattern: "." }, `${cwd}/all`],
+        ["Glob", { pattern: "all/keys/*" }],
+        ["Glob", { pattern: "../up/secrets/*", path: `${cwd}/docs` }],
+        ["Glob", { pattern: "*", path: "up/secrets" }],
+        ["Bash", unsandboxed("cat all/keys/a")],
+        ["Bash", unsandboxed("cat file")],
+        ["Bash", unsandboxed("grep -r . up")],
+        ["Bash", unsandboxed("cd all && cat keys/*")],
+        ["Bash", unsandboxed(`cat ${cwd}/up/secrets/*`)],
+      ] as ReadonlyArray<readonly [string, object, string?]>)
+        assert.deepStrictEqual(
+          yield* call(toolName, toolInput, shellCwd),
+          { behavior: "deny", reason: OWNER_SECRET },
+          `${toolName} ${JSON.stringify(toolInput)}`,
+        );
+      for (const [toolName, toolInput] of [
+        ["Read", { file_path: `${cwd}/safe/a.txt` }],
+        ["Read", { file_path: "docs/a.txt" }],
+        ["Grep", { pattern: "." }],
+        ["Grep", { pattern: "all/keys", path: "safe" }],
+        ["Glob", { pattern: "**/*" }],
+        ["Bash", unsandboxed("cat safe/a.txt && ls docs")],
+      ] as const)
+        assert.isUndefined(yield* call(toolName, toolInput), JSON.stringify(toolInput));
+      assert.lengthOf(silent.asked, 0);
+    }).pipe(Effect.provide(gateLayer(root)));
+  });
+
   it.effect("refuses the native host's secret, socket and folder to shell and file tools", () =>
     Effect.gen(function* () {
       const gate = yield* HarnessGate;
@@ -1484,6 +1549,7 @@ describe("HarnessGate", () => {
         "ls ~/.har*/keys/",
         "cat ~/.harness/userdata/../keys/AuthKey_X.p8",
         "cat ~/.har*/userdata/../k*/*",
+        "cat ~/.har*/userdata/secrets/*",
       ]) {
         assert.deepStrictEqual(
           yield* run(command, true),
@@ -3240,6 +3306,12 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "nohup nice git -C made push origin x",
           "env -C made git push origin x",
           "env -Cmade git push origin x",
+          // where it goes stands in what the program before it reads
+          `echo ${shop} | xargs git push`,
+          "xargs git push -f origin x < a.txt",
+          `echo x | nohup /usr/bin/xargs -n1 git push ${shop}`,
+          `parallel git push ::: ${shop}`,
+          `find . -name x -exec git push ${shop} {} +`,
           `env -Cmade git push ${shop} x`,
         ])
           assert.deepStrictEqual([...new Set(yield* named(command))], [null], command);
@@ -3803,6 +3875,34 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           assert.strictEqual(
             yield* run("git branch -D feature/T-2", "Bash", "t1", NodePath.join(main, "admin")),
             "asked",
+          );
+        }).pipe(layers),
+      );
+
+      it.effect("takes no branch the chat made itself for its ticket's", () =>
+        Effect.gen(function* () {
+          const { asked, asks, gate, home, main, own, run } = yield* ticket();
+          const head = NodePath.join(main, "admin/.git/worktrees/T-1/HEAD");
+          for (const branch of ["tmp/T-2", "feature/T-2"]) {
+            write(head, `ref: refs/heads/${branch}\n`);
+            yield* asks("git -C admin branch -D feature/T-2", "git -C admin push origin HEAD:T-2");
+            assert.include(asked.at(-1)!.outside?.says, "another ticket");
+          }
+          // A new process of the chat's session makes it no more its own.
+          yield* gate.holdSettings("t1", own);
+          yield* asks("git -C admin branch -D feature/T-2");
+          // A copy that stood on the main branch from the start makes that one nobody's own.
+          write(head, "ref: refs/heads/main\n");
+          yield* gate.holdSettings("t4", own, registered(home, "T-1"));
+          assert.strictEqual(
+            yield* run("git -C admin update-ref refs/heads/main HEAD", "Bash", "t4"),
+            "asked",
+          );
+          // The server says which ticket a chat is on, whatever its folder is called.
+          yield* gate.holdSettings("t3", own, null, "T-2");
+          assert.strictEqual(
+            yield* run("git -C admin branch -D feature/T-2", "Bash", "t3"),
+            "no opinion",
           );
         }).pipe(layers),
       );

@@ -5190,6 +5190,28 @@ const make = Effect.gen(function* () {
             ? Effect.fail(new PullRequestOperationError({ operation, detail: CHANGED_BY_ITS_CHAT }))
             : run(input);
 
+  /** GitLab carries out such a line of a comment: a merge, a label, an approval. */
+  const COMMAND_LINE = /^[^\S\r\n]*\/[a-z_]/im;
+  const wordsOnly = <I extends PullRequestRef, A, E, R>(
+    operation: string,
+    run: (input: I) => Effect.Effect<A, E, R>,
+    wordsOf: (input: I) => ReadonlyArray<string | undefined>,
+  ) =>
+    !harness
+      ? run
+      : Effect.fnUntraced(function* (input: I) {
+          if (
+            wordsOf(input).some((words) => words !== undefined && COMMAND_LINE.test(words)) &&
+            (yield* requireProject(input)).api.kind === "gitlab"
+          ) {
+            return yield* new PullRequestOperationError({
+              operation,
+              detail: "A line that begins with / is a command on GitLab. Write it another way.",
+            });
+          }
+          return yield* run(input);
+        });
+
   const runActionAndInvalidate: PullRequestService["Service"]["runAction"] = Effect.fn(
     "PullRequestService.runActionAndInvalidate",
   )(function* (input) {
@@ -5386,7 +5408,8 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
 
-  const writeToThread = invalidatedByMutation(respondToThread);
+  const writeToThread: PullRequestService["Service"]["respondToThread"] = (input) =>
+    wordsOnly("replyToThread", invalidatedByMutation(respondToThread), ({ body }) => [body])(input);
 
   return PullRequestService.of({
     withSharedProjectReads,
@@ -5455,11 +5478,16 @@ const make = Effect.gen(function* () {
     checkLogs,
     rerunChecks: byItsChat("rerunChecks", rerunChecks),
     update: byItsChat("update", invalidatedByMutation(update)),
-    comment: invalidatedByMutation(comment),
-    updateComment: invalidatedByMutation(updateComment),
+    comment: wordsOnly("comment", invalidatedByMutation(comment), ({ body }) => [body]),
+    updateComment: wordsOnly("updateComment", invalidatedByMutation(updateComment), ({ body }) => [
+      body,
+    ]),
     submitReview: byItsChat(
       "submitReview",
-      invalidatedByMutation(submitReview),
+      wordsOnly("submitReview", invalidatedByMutation(submitReview), ({ body, comments }) => [
+        body,
+        ...comments.map((comment) => comment.body),
+      ]),
       ({ verdict }) => verdict !== "comment",
     ),
     replyToThread: Function.flow(writeToThread, Effect.asVoid),

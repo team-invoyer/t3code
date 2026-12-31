@@ -20,6 +20,7 @@ import * as CheckpointStore from "./CheckpointStore.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ServerConfig from "../config.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 
 function checkpointRefForThreadTurn(threadId: ThreadId, turnCount: number): CheckpointRef {
   return CheckpointRef.make(`refs/t3/checkpoints/${Base64Url.encode(threadId)}/turn/${turnCount}`);
@@ -712,3 +713,36 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
     );
   });
 });
+
+it.effect("under Resolver, no checkpoint runs a hook of the repository", () =>
+  Effect.gen(function* () {
+    const tmp = yield* makeTmpDir();
+    const store = yield* CheckpointStore.CheckpointStore;
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* initRepoWithCommit(tmp);
+    const hooks = NodePath.join(tmp, ".git", "hooks");
+    const log = NodePath.join(tmp, ".git", "hook.log");
+    const script = `echo ran >> '${log}'`;
+    const events = ["post-index-change", "post-checkout", "reference-transaction"];
+    yield* fileSystem.makeDirectory(hooks, { recursive: true });
+    for (const event of events) {
+      yield* writeTextFile(NodePath.join(hooks, event), `#!/bin/sh\n${script}\n`);
+      yield* fileSystem.chmod(NodePath.join(hooks, event), 0o755);
+      yield* git(tmp, ["config", "--add", "hook.named.event", event]);
+    }
+    yield* git(tmp, ["config", "core.hooksPath", hooks]);
+    yield* git(tmp, ["config", "hook.named.command", script]);
+    yield* writeTextFile(log, "");
+
+    const file = NodePath.join(tmp, "README.md");
+    const checkpointRef = CheckpointRef.make("refs/t3/test/resolver/1");
+    yield* writeTextFile(file, "at the checkpoint\n");
+    yield* store.captureCheckpoint({ cwd: tmp, checkpointRef });
+    yield* writeTextFile(file, "later\n");
+    yield* writeTextFile(NodePath.join(tmp, "later.txt"), "later\n");
+    yield* store.restoreCheckpoint({ cwd: tmp, checkpointRef });
+
+    expect(yield* fileSystem.readFileString(file)).toBe("at the checkpoint\n");
+    expect(yield* fileSystem.readFileString(log)).toBe("");
+  }).pipe(Effect.scoped, Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
+);

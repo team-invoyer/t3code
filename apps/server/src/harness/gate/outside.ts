@@ -303,7 +303,7 @@ function physically(from: string, word: string): string {
 const MAX_LINKS = 40;
 
 /** Where the system writes for `path`: every link on the way is followed, also one to what is not there yet. */
-function landing(path: string): string {
+export function landing(path: string): string {
   if (path.length > MAX_VALUE) return path;
   let at = "/";
   let follows = 0;
