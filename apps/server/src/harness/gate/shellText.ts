@@ -13,6 +13,8 @@ export interface WorkRoots {
   readonly home: string;
   /** A ticket's folder and its project's: the app links the project's plain files and folders into it. */
   readonly linked?: { readonly from: string; readonly to: string } | undefined;
+  /** The ticket the server started the chat for, and the branches that were checked out then. */
+  readonly own?: { readonly ticket: string | null; readonly branches: ReadonlySet<string> };
 }
 
 const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];

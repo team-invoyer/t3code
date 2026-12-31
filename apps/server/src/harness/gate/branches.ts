@@ -95,7 +95,8 @@ export function branchChange(
   if (targets.length === 0) return undefined;
   const head = folder === undefined ? undefined : headAt(folder);
   if (head !== undefined && isAgents(where, head.repository)) return undefined;
-  const mine = codes(`${own.slice(project.length)} ${head?.branch ?? ""}`);
+  // Not by the branch it stands on now: the chat can give that one any name.
+  const mine = codes(`${own.slice(project.length)} ${where.own?.ticket ?? ""}`);
   for (const target of targets) {
     const name = target?.replace(/^(?:refs\/)?heads\//, "");
     if (name === "HEAD" || name?.startsWith("refs/")) continue;
@@ -106,6 +107,7 @@ export function branchChange(
       if (!here) continue;
       return says("a branch, and which one can't be told");
     }
+    if (theirs.length > 0 && where.own?.branches.has(name)) continue;
     if (theirs.length > 0) return says(`${name}, a branch of another ticket`);
     if (here && ["main", "master", head?.main].includes(name))
       return says(`${name}, the project's main branch`);

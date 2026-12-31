@@ -288,6 +288,7 @@ import {
   harnessTakenIn,
   harnessThreadQueryOptions,
   threadNeeds,
+  threadTicketCode,
   ticketFolderOf,
 } from "../../harness/accounts/threadQueryOptions.ts";
 import * as HarnessHooks from "../../harness/units/Supervisor.ts";
@@ -17373,6 +17374,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 turnInput.threadId,
                 turnInput.runtimePolicy.cwd ?? ".",
                 yield* ticketFolderOf(turnInput.threadId),
+                threadTicketCode(turnInput.appThread),
               )
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")));
             yield* harnessGate.value.resetSession(turnInput.threadId);

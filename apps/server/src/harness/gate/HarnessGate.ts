@@ -23,6 +23,7 @@ import type { TicketFolder } from "../units/HarnessEngine.ts";
 import { openGateLog, type GateLogEntry, type GateLogRow } from "./gateLog.ts";
 import {
   copiesIn,
+  headAt,
   hookReads,
   isAgents,
   ledTo,
@@ -255,6 +256,8 @@ export class HarnessGate extends Context.Service<
       threadId: string,
       cwd: string,
       ticketFolder?: Pick<TicketFolder, "projectFolder" | "gitData"> | null,
+      /** The ticket it runs under: branches named after it are the chat's. */
+      ticket?: string | null,
     ) => Effect.Effect<void, HarnessSettingsPending>;
     /**
      * Lets the chat push from `copy`, a repository's copy in its ticket's folder, to where its
@@ -379,6 +382,14 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   const copies = new Map<string, Map<string, Repository | undefined>>();
   /** Of each chat in a ticket's folder: the project whose plain files the app linked into it. */
   const linked = new Map<string, WorkRoots["linked"]>();
+  const tickets = new Map<string, string | null>();
+  /** The branches a session's repository and copies stood on when it started or got them. */
+  const branches = new Map<string, Set<string>>();
+  const noteBranch = (threadId: string, folder: string) => {
+    const branch = headAt(folder)?.branch;
+    if (branch === undefined) return;
+    branches.set(threadId, (branches.get(threadId) ?? new Set<string>()).add(branch));
+  };
   const log = yield* openGateLog(input.logFile);
   const live = yield* makeLiveCommands(
     input.runDir === undefined ? undefined : path.join(input.runDir, "live"),
@@ -451,7 +462,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     const at = realFolder(copy);
     if (at === undefined) return;
     const own = copies.get(threadId) ?? new Map<string, Repository | undefined>();
-    if (!own.has(at)) own.set(at, repositoryAt(at, input.home));
+    if (!own.has(at)) {
+      own.set(at, repositoryAt(at, input.home));
+      noteBranch(threadId, at);
+    }
     copies.set(threadId, own);
   };
 
@@ -502,6 +516,10 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       tempDir: input.tempDir,
       home: input.home,
       linked: linked.get(threadId),
+      own: {
+        ticket: tickets.get(threadId) ?? null,
+        branches: branches.get(threadId) ?? new Set<string>(),
+      },
     };
   };
 
@@ -786,7 +804,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         const secret = yield* orUnread(
           "secrets",
           () =>
-            secretFilePath(toolInput, input.home, toolName === "Glob") === undefined
+            secretFilePath(toolName, toolInput, input.home, shellCwd ?? cwd) === undefined
               ? undefined
               : OWNER_SECRET,
           UNREAD_SECRETS,
@@ -830,7 +848,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       const secret = unsandboxed
         ? yield* orUnread(
             "secrets",
-            () => unsandboxedSecretRefusal(command, input.home),
+            () => unsandboxedSecretRefusal(command, input.home, shellCwd ?? cwd),
             UNREAD_SECRETS,
           )
         : undefined;
@@ -866,9 +884,16 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     resetSession: Effect.fn("HarnessGate.resetSession")((threadId: string) =>
       Effect.sync(() => void allows.delete(threadId)),
     ),
-    holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (threadId, cwd, ticketFolder) {
+    holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (
+      threadId,
+      cwd,
+      ticketFolder,
+      ticket = null,
+    ) {
       const folder = path.resolve(cwd);
       if (!started.has(threadId)) {
+        tickets.set(threadId, ticket);
+        noteBranch(threadId, folder);
         const inWorktrees = isTicketFolder(folder);
         const own = repositoryAt(folder, input.home);
         const strange =
