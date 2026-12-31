@@ -369,10 +369,10 @@ export const make = Effect.gen(function* () {
     };
     // In Resolver an agent can write a repository's hooks. Only the owner's commit runs them, and
     // that goes another way.
-    const limited = harness && input.command === "git";
+    const isGit = input.command === "git";
     const readHooks = processRunner.run({
       command: "git",
-      args: [...args.slice(0, commandAt(args)), ...NAMED_HOOKS],
+      args: [...(isGit ? args.slice(0, commandAt(args)) : []), ...NAMED_HOOKS],
       ...place,
       env: { ...env, GIT_CONFIG: undefined },
       timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -381,7 +381,11 @@ export const make = Effect.gen(function* () {
     });
     const execution = Effect.gen(function* () {
       const off = new Set<string>();
-      if (limited && mayStartHook(args, { ...process.env, ...env })) {
+      // A host's own program checks a branch out with git as well: `glab mr checkout`.
+      const mayStart = isGit
+        ? mayStartHook(args, { ...process.env, ...env })
+        : args.includes("checkout");
+      if (harness && mayStart) {
         const hooks = yield* readHooks;
         // Unread, they would run: the command fails in their place. Git exits 1 for none.
         if (hooks.code !== 0 && hooks.code !== 1) return hooks;
@@ -392,7 +396,7 @@ export const make = Effect.gen(function* () {
       }
       return yield* processRunner.run({
         command: input.command,
-        args: limited ? ["-c", "core.hooksPath=/dev/null", ...args] : args,
+        args: harness && isGit ? ["-c", "core.hooksPath=/dev/null", ...args] : args,
         ...(input.shell !== undefined ? { shell: input.shell } : {}),
         ...place,
         ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
@@ -402,7 +406,10 @@ export const make = Effect.gen(function* () {
           ...env,
           ...gitConfigEntriesEnv(
             { ...process.env, ...env },
-            [...off].map((name) => [`hook.${name}.enabled`, "false"] as const),
+            [
+              ...(harness && !isGit ? [["core.hooksPath", "/dev/null"] as const] : []),
+              ...[...off].map((name) => [`hook.${name}.enabled`, "false"] as const),
+            ],
             hostPlatform,
           ),
         },
