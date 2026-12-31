@@ -59,18 +59,31 @@ const descriptorOf = (environmentId: string) => ({
 });
 
 describe("leaving a computer that is gone from the app", () => {
-  it.effect("asks at the first address that answers", () =>
+  it.effect("asks at the first secure address that answers", () =>
     Effect.gen(function* () {
       expect(yield* leave({ "https://mac-a.example.com": { id: "mac-a" } })).toMatchObject({
         left: true,
         posts: [`https://mac-a.example.com/api/harness/push/leave {"leaveKey":"key-1"}`],
       });
-      expect(
-        (yield* leave({
-          "http://10.0.0.2:3773": { id: "mac-a" },
-          "https://mac-a.example.com": { id: "mac-a" },
-        })).posts,
-      ).toHaveLength(1);
+      const both = {
+        "https://a.example.com": { id: "mac-a" },
+        "https://b.example.com": { id: "mac-a" },
+      };
+      expect((yield* leave(both, Object.keys(both))).posts).toHaveLength(1);
+    }),
+  );
+
+  it.effect("tells it at its plain address too, but takes no answer from there for its own", () =>
+    Effect.gen(function* () {
+      const [plain, secure] = holder.addresses as [string, string];
+      expect(yield* leave({ [plain]: { id: "mac-a" } })).toMatchObject({
+        left: false,
+        posts: [expect.stringContaining(plain)],
+      });
+      expect(yield* leave({ [plain]: { id: "mac-a" }, [secure]: { id: "mac-a" } })).toMatchObject({
+        left: true,
+        posts: [expect.stringContaining(plain), expect.stringContaining(secure)],
+      });
     }),
   );
 
@@ -94,8 +107,8 @@ describe("leaving a computer that is gone from the app", () => {
 
   it.effect("ends the alerts with every key the computer may have", () =>
     Effect.gen(function* () {
-      const [plain] = holder.addresses as [string, string];
-      const told = yield* leave({ [plain]: { id: "mac-a" } }, [plain], ["key-2", "key-1"]);
+      const [, secure] = holder.addresses as [string, string];
+      const told = yield* leave({ [secure]: { id: "mac-a" } }, [secure], ["key-2", "key-1"]);
       expect(told).toMatchObject({
         left: true,
         posts: [expect.stringContaining("key-2"), expect.stringContaining("key-1")],
@@ -115,9 +128,9 @@ describe("leaving a computer that is gone from the app", () => {
   it.effect("goes on asking while the computer is off, or does not know the question", () =>
     Effect.gen(function* () {
       expect((yield* leave({})).left).toBe(false);
-      expect((yield* leave({ "http://10.0.0.2:3773": { id: "mac-a", status: 404 } })).left).toBe(
-        false,
-      );
+      expect(
+        (yield* leave({ "https://mac-a.example.com": { id: "mac-a", status: 404 } })).left,
+      ).toBe(false);
     }),
   );
 });
