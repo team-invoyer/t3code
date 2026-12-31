@@ -171,6 +171,51 @@ it.effect("under Resolver, git runs a repository's hooks for a commit alone", ()
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
 );
 
+it.effect("under Resolver, a hook named in git's configuration runs for a commit alone", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-git-named-hooks-" });
+    const mark = path.join(cwd, ".git", "ran");
+    const file = path.join(cwd, "a.txt");
+    const git = (...args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "test", cwd, args: [...args] });
+    const ran = fileSystem.readFileString(mark).pipe(
+      Effect.orElseSucceed(() => ""),
+      Effect.tap(() => fileSystem.remove(mark, { force: true })),
+    );
+    yield* git("init", "--quiet", "--initial-branch=main");
+    yield* git("config", "user.name", "T");
+    yield* git("config", "user.email", "t@example.com");
+    yield* fileSystem.writeFileString(file, "a\n");
+    yield* git("add", ".");
+    yield* git("commit", "--quiet", "-m", "One");
+    for (const event of ["post-index-change", "reference-transaction", "pre-commit"])
+      yield* git("config", "--add", "hook.named.event", event);
+    yield* git("config", "hook.named.command", `echo ran >> '${mark}'; true`);
+    for (const args of [
+      ["branch", "other"],
+      ["update-ref", "refs/heads/more", "HEAD"],
+      ["tag", "v1"],
+      ["symbolic-ref", "--quiet", "refs/heads/alias", "refs/heads/main"],
+      ["status"],
+      ["-c", "a.b=c", "add", "."],
+      ["read-tree", "HEAD"],
+      ["diff"],
+    ]) {
+      // The same words again, so what is read there has to be written down in the index.
+      yield* fileSystem.writeFileString(file, "a\n");
+      yield* git(...args);
+      assert.strictEqual(yield* ran, "", args.join(" "));
+    }
+    yield* git("commit", "--quiet", "--allow-empty", "-m", "Two");
+    const version = /(\d+)\.(\d+)/.exec((yield* git("version")).stdout)!;
+    // Git before 2.54 has no such hooks.
+    if (Number(version[1]) > 2 || Number(version[2]) >= 54) assert.include(yield* ran, "ran");
+  }).pipe(Effect.scoped, Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
+);
+
 it.effect("without Resolver, git runs them as the repository says", () =>
   Effect.gen(function* () {
     const { made, fetched, pulled, switched, committed } = yield* hooksThatRan;
