@@ -29,7 +29,7 @@ describe("Servers", () => {
           ],
           trusted: [
             { tool: "ssh", host: "forge@linden.example" },
-            { tool: "ssh", host: "tutoring-prod" },
+            { tool: "ssh", host: "shop-prod" },
           ],
           allows: [{ threadId: "t1", tool: "ssh", host: "forge@linden.example" }],
         },
@@ -44,8 +44,8 @@ describe("Servers", () => {
       </HarnessGateClientContext.Provider>,
     );
 
-    await userEvent.click(page.getByRole("button", { name: "Stop trusting tutoring-prod" }));
-    expect(distrust).toHaveBeenCalledExactlyOnceWith({ tool: "ssh", host: "tutoring-prod" });
+    await userEvent.click(page.getByRole("button", { name: "Stop trusting shop-prod" }));
+    expect(distrust).toHaveBeenCalledExactlyOnceWith({ tool: "ssh", host: "shop-prod" });
 
     await userEvent.click(page.getByRole("button", { name: "Revoke" }));
     expect(revokeSession).toHaveBeenCalledExactlyOnceWith("t1");

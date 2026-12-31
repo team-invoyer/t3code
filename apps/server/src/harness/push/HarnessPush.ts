@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a leave key is kept as a plain synchronous sha256 of it.
+import * as NodeCrypto from "node:crypto";
+
 import { HarnessPushDevice } from "@t3tools/contracts/harnessPush";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -40,6 +43,8 @@ export interface PushConfig {
   readonly misplaced?: ReadonlyArray<HarnessPushDevice["platform"]>;
 }
 
+const hashOf = (leaveKey: string) => NodeCrypto.createHash("sha256").update(leaveKey).digest("hex");
+
 const hasKey = (config: PushConfig, device: HarnessPushDevice) =>
   device.platform === "ios" ? config.apns !== null : config.fcm !== null;
 
@@ -48,6 +53,8 @@ const DeviceSchema = Schema.Struct({
   registeredAt: Schema.String,
   /** The session that registered it. Absent from before it was kept: such a phone does it again. */
   sessionId: Schema.optionalKey(Schema.String),
+  /** Of the key that ends it, see `HarnessPushLeaveKey`. */
+  leaveHash: Schema.optionalKey(Schema.String),
 });
 type Registration = typeof DeviceSchema.Type;
 const StateSchema = Schema.Struct({
@@ -116,8 +123,11 @@ export class HarnessPush extends Context.Service<
     readonly register: (
       device: HarnessPushDevice,
       sessionId: string,
+      leaveKey?: string,
     ) => Effect.Effect<boolean, HarnessStateError>;
     readonly unregister: (token: string) => Effect.Effect<void, HarnessStateError>;
+    /** Ends the registration that was made with this key, if there is one. */
+    readonly leave: (leaveKey: string) => Effect.Effect<void, HarnessStateError>;
     /** Sends once to each device, or only to the tokens in `to`. */
     readonly send: (alert: PushAlert, to?: ReadonlyArray<string>) => Effect.Effect<Delivery>;
     /** Whether a registered device's platform has a key. */
@@ -146,15 +156,16 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
   const lock = yield* Semaphore.make(1);
   const nowSeconds = Effect.map(Clock.currentTimeMillis, (millis) => Math.floor(millis / 1000));
 
-  const removeToken = (token: string) =>
+  const remove = (isGone: (entry: Registration) => boolean) =>
     store.update((state) =>
       Effect.succeed([
         undefined,
-        state.devices.some((entry) => entry.device.token === token)
-          ? { ...state, devices: state.devices.filter((entry) => entry.device.token !== token) }
+        state.devices.some(isGone)
+          ? { ...state, devices: state.devices.filter((entry) => !isGone(entry)) }
           : state,
       ] as const),
     );
+  const removeToken = (token: string) => remove(({ device }) => device.token === token);
 
   const jwtFor = Effect.fn("HarnessPush.apnsJwt")(function* (config: ApnsConfig) {
     const now = yield* nowSeconds;
@@ -386,7 +397,7 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
   );
 
   return HarnessPush.of({
-    register: Effect.fn("HarnessPush.register")(function* (device, sessionId) {
+    register: Effect.fn("HarnessPush.register")(function* (device, sessionId, leaveKey) {
       const registeredAt = DateTime.formatIso(yield* DateTime.now);
       yield* store.update((state) =>
         Effect.succeed([
@@ -397,7 +408,12 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
               ...state.devices.filter(
                 (entry) => entry.device.token !== device.token && entry.sessionId !== sessionId,
               ),
-              { device, registeredAt, sessionId },
+              {
+                device,
+                registeredAt,
+                sessionId,
+                ...(leaveKey === undefined ? {} : { leaveHash: hashOf(leaveKey) }),
+              },
             ].slice(-MAX_DEVICES),
           },
         ] as const),
@@ -408,6 +424,11 @@ const make = Effect.fn("HarnessPush.make")(function* (input: PushSources) {
     }),
     unregister: Effect.fn("HarnessPush.unregister")(function* (token) {
       yield* removeToken(token);
+      yield* hint(yield* devicesNow, yield* input.config);
+    }),
+    leave: Effect.fn("HarnessPush.leave")(function* (leaveKey) {
+      const hash = hashOf(leaveKey);
+      yield* remove(({ leaveHash }) => leaveHash === hash);
       yield* hint(yield* devicesNow, yield* input.config);
     }),
     send,

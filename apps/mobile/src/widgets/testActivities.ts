@@ -1,7 +1,16 @@
 import type { BarPart, followedTests } from "@t3tools/client-runtime/harness/widget-facts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { makeGoneComputers } from "./useWidgetPublisher";
+
+/** The owner's choice in Settings; null until it is read. One that can't be read allows nothing. */
+export const mayShowActivities = (
+  preferences: AsyncResult.AsyncResult<{ readonly liveActivitiesEnabled?: boolean }, unknown>,
+): boolean | null =>
+  AsyncResult.isInitial(preferences)
+    ? null
+    : AsyncResult.isSuccess(preferences) && preferences.value.liveActivitiesEnabled !== false;
 
 /** What one test gives the lock screen and the Dynamic Island. */
 export interface TestActivityProps {
@@ -22,8 +31,8 @@ interface Activity {
 }
 
 /**
- * Keeps one live activity for each followed test. Call it only while the app is in front: iOS
- * starts none for an app at the back.
+ * Keeps one live activity for each followed test. While the app is not in front it only ends them
+ * when they are switched off: iOS starts none for an app at the back.
  */
 export function makeTestActivities(kit: {
   /** Those that iOS still shows, also of an earlier start of the app. */
@@ -53,6 +62,8 @@ export function makeTestActivities(kit: {
 
   return (
     news: {
+      /** The app is in front. */
+      readonly active: boolean;
       /** What the owner chose in Settings; null until that is read. */
       readonly allowed: boolean | null;
       readonly computers: ReadonlyArray<EnvironmentId>;
@@ -62,6 +73,7 @@ export function makeTestActivities(kit: {
     light: boolean,
     urlOf: (test: ReturnType<typeof followedTests>[number]) => string,
   ): void => {
+    if (!news.active && news.allowed !== false) return;
     const gone = isGone(news.computers);
     const followed = news.allowed === false ? [] : news.allowed === null ? null : news.followed;
     if (followed === null && !gone) return;

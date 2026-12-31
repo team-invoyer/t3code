@@ -47,7 +47,7 @@ const picture = (file: string, caption: string, side: "before" | "now" | null = 
 });
 
 const RECORD: HarnessTestRecord = {
-  title: "Hide one brand in the Latvian shop",
+  title: "Hide one brand in the second shop",
   computer: "Mac A",
   startedAt: "2026-12-29T13:46:00Z",
   readyAt: "2026-12-29T14:00:00Z",

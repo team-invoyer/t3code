@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Linking from "expo-linking";
 import { followedTests } from "@t3tools/client-runtime/harness/widget-facts";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent } from "react";
 import { useColorScheme } from "react-native";
@@ -10,9 +9,9 @@ import { testPath } from "../features/harness/testRoute";
 import { useMessageTimeFormatter } from "../features/threads/useMessageTimeFormatter";
 import { useAppActive } from "../lib/appState";
 import { useNowMinuteMs } from "../lib/clock";
-import { activityNewsAtom, environmentIdsAtom, widgetNewsAtom } from "../state/harness";
+import { activityNewsAtom, tellingIdsAtom, widgetNewsAtom } from "../state/harness";
 import { mobilePreferencesAtom } from "../state/preferences";
-import { makeTestActivities } from "./testActivities";
+import { makeTestActivities, mayShowActivities } from "./testActivities";
 import TestProgress from "./TestProgress";
 import { useWidgetPublisher } from "./useWidgetPublisher";
 import type { WidgetLinks, WidgetTimelines } from "./widgetTimelines";
@@ -37,7 +36,7 @@ async function publish(timelines: WidgetTimelines) {
 function Publisher() {
   useWidgetPublisher({
     news: useAtomValue(widgetNewsAtom),
-    computers: useAtomValue(environmentIdsAtom),
+    computers: useAtomValue(tellingIdsAtom),
     active: useAppActive(),
     links,
     formatTime: useMessageTimeFormatter(),
@@ -63,17 +62,14 @@ function TestActivities() {
   const formatTime = useMessageTimeFormatter();
   const active = useAppActive();
   const news = useAtomValue(activityNewsAtom);
-  const computers = useAtomValue(environmentIdsAtom);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const allowed = AsyncResult.isInitial(preferences)
-    ? null
-    : AsyncResult.getOrElse(preferences, () => null)?.liveActivitiesEnabled !== false;
+  const computers = useAtomValue(tellingIdsAtom);
+  const allowed = mayShowActivities(useAtomValue(mobilePreferencesAtom));
   const minute = useNowMinuteMs(active);
   const light = useColorScheme() !== "dark";
   const show = useEffectEvent(() => {
-    if (!active) return;
     showActivities(
       {
+        active,
         allowed,
         computers,
         followed: news && followedTests({ ...news, at: Date.now() }, formatTime, resolve),

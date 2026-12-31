@@ -1,11 +1,17 @@
-import type { HarnessTestRecord } from "@t3tools/contracts/harnessTests";
+import type { HarnessTestLiveNeed, HarnessTestRecord } from "@t3tools/contracts/harnessTests";
 import * as Effect from "effect/Effect";
 
 import { type PullRequestPlace, pullRequestPlace } from "../tickets/mergePullRequest.ts";
-import { cutTo, spelledOut } from "./spelledOut.ts";
+import { named } from "./spelledOut.ts";
 
-/** What an answer about a test would put live, and where. */
-export interface GoesInto extends Pick<HarnessTestRecord, "base" | "pullRequest" | "commit"> {
+/**
+ * What an answer about a test would put live and where, and what else it takes: whether a second
+ * question follows hangs on `risky` and `liveJob`.
+ */
+export interface GoesInto extends Pick<
+  HarnessTestRecord,
+  "base" | "pullRequest" | "commit" | "risky" | "liveJob" | "title" | "repo" | "goesLive"
+> {
   readonly place: PullRequestPlace | null;
   /** By the record, as long as the chat has not named its pull request. */
   readonly repository: string | null;
@@ -14,23 +20,44 @@ export interface GoesInto extends Pick<HarnessTestRecord, "base" | "pullRequest"
 export const goesInto = Effect.fn("HarnessTests.goesInto")(function* (
   code: string,
   threadId: string,
-  { base, pullRequest, commit, repo }: HarnessTestRecord,
+  record: HarnessTestRecord,
 ): Effect.fn.Return<
   GoesInto,
   Effect.Error<ReturnType<typeof pullRequestPlace>>,
   Effect.Services<ReturnType<typeof pullRequestPlace>>
 > {
+  const { base, pullRequest, commit, risky, liveJob, title, repo, goesLive } = record;
   const place =
     pullRequest === null
       ? null
       : yield* pullRequestPlace({ code, threadId, number: pullRequest.number });
-  return { base, pullRequest, commit, place, repository: place?.repository ?? repo };
+  const repository = place?.repository ?? repo;
+  return {
+    base,
+    pullRequest,
+    commit,
+    risky,
+    liveJob,
+    title,
+    repo,
+    goesLive,
+    place,
+    repository,
+  };
 });
 
-/** An agent wrote it, so it stays one line that reads as it is. */
-const named = (name: string) => cutTo(spelledOut(name), 100);
 const isNow = (says: string, now: string, was: string | null | undefined) =>
   `${says} ${named(now)} now${was == null ? "" : `, not ${named(was)}`}.`;
+
+/** What a live job can need, and what the owner reads when it does now, or no longer. */
+const NEEDS: ReadonlyArray<readonly [typeof HarnessTestLiveNeed.Type, string, string]> = [
+  [
+    "serverAccess",
+    "Only a computer with access to the server can do it now.",
+    "Any computer can do it now.",
+  ],
+  ["signIn", "Its live check needs your sign-in now.", "Its live check needs no sign-in now."],
+];
 
 /** All that is another than the owner was shown, as it is now; null when nothing is. */
 export const otherThan = (shown: GoesInto, now: GoesInto): string | null => {
@@ -54,5 +81,18 @@ export const otherThan = (shown: GoesInto, now: GoesInto): string | null => {
     says.push(isNow("It goes into", now.base ?? "no named branch", shown.base));
   }
   if (shown.commit !== now.commit) says.push("It has another commit now.");
+  if (shown.risky !== now.risky) {
+    says.push(now.risky ? "It is marked as risky now." : "It is not marked as risky now.");
+  }
+  const [before, steps] = [shown.liveJob?.steps ?? [], now.liveJob?.steps ?? []];
+  if (before.length !== steps.length || before.some((step, at) => step !== steps[at])) {
+    const which =
+      steps.length === 0 ? "No commands" : before.length === 0 ? "Commands" : "Other commands";
+    says.push(`${which} on the live system follow now.`);
+  }
+  for (const [need, takesIt, takesNone] of NEEDS) {
+    const takes = ({ liveJob }: GoesInto) => liveJob?.needs.includes(need) === true;
+    if (takes(shown) !== takes(now)) says.push(takes(now) ? takesIt : takesNone);
+  }
   return says.length === 0 ? null : says.join(" ");
 };

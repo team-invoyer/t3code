@@ -38,27 +38,45 @@ const leave = Effect.fnUntraced(function* (body: string) {
   return [answer.status, yield* answer.text] as const;
 });
 
-it.effect("a phone ends its own alerts by its token, and learns nothing about any other", () => {
-  const files = new Map<string, string>();
-  return Effect.gen(function* () {
-    const push = yield* HarnessPush;
-    yield* push.register({ platform: "android", token: "phone-a" }, "session-a");
-    yield* push.register({ platform: "android", token: "phone-b" }, "session-b");
-    const known = yield* leave('{"token":" phone-a "}');
-    assert.deepStrictEqual(known, [204, ""]);
-    assert.deepStrictEqual(yield* leave('{"token":"nobody"}'), known);
-    for (const wrong of ["", "{}", '{"token":""}', '{"token":["phone-b"]}', "[]"]) {
-      assert.strictEqual((yield* leave(wrong))[0], 400, wrong);
-    }
-    const long = JSON.stringify({ token: "phone-b", more: "x".repeat(64 * 1024) });
-    assert.strictEqual((yield* leave(long))[0], 400);
-    assert.notInclude(files.get(PHONES), "phone-a");
-    assert.include(files.get(PHONES), "phone-b");
-  }).pipe(Effect.provide(served(files)));
-});
+const KEY_A = "a".repeat(64);
+const KEY_B = "b".repeat(64);
+
+it.effect(
+  "a phone ends the registration it made with its key, and learns nothing of any other",
+  () => {
+    const files = new Map<string, string>();
+    return Effect.gen(function* () {
+      const push = yield* HarnessPush;
+      yield* push.register({ platform: "android", token: "phone-a" }, "session-a", KEY_A);
+      yield* push.register({ platform: "android", token: "phone-b" }, "session-b", KEY_B);
+      // From an app of before the key.
+      yield* push.register({ platform: "android", token: "phone-c" }, "session-c");
+      for (const key of [KEY_A, KEY_B]) assert.notInclude(files.get(PHONES), key);
+      const known = yield* leave(JSON.stringify({ leaveKey: KEY_A }));
+      assert.deepStrictEqual(known, [204, ""]);
+      assert.deepStrictEqual(yield* leave(JSON.stringify({ leaveKey: "c".repeat(64) })), known);
+      for (const wrong of [
+        "",
+        "{}",
+        "[]",
+        // Nobody ends alerts by a phone's token.
+        '{"token":"phone-b"}',
+        '{"leaveKey":""}',
+        JSON.stringify({ leaveKey: [KEY_B] }),
+        JSON.stringify({ leaveKey: KEY_B.toUpperCase() }),
+        JSON.stringify({ leaveKey: KEY_B, more: "x".repeat(64 * 1024) }),
+      ]) {
+        assert.strictEqual((yield* leave(wrong))[0], 400, wrong.slice(0, 80));
+      }
+      assert.notInclude(files.get(PHONES), "phone-a");
+      assert.include(files.get(PHONES), "phone-b");
+      assert.include(files.get(PHONES), "phone-c");
+    }).pipe(Effect.provide(served(files)));
+  },
+);
 
 it.effect("a phone whose alerts could not be ended has to ask again", () =>
   Effect.gen(function* () {
-    assert.strictEqual((yield* leave('{"token":"phone-b"}'))[0], 503);
+    assert.strictEqual((yield* leave(JSON.stringify({ leaveKey: KEY_B })))[0], 503);
   }).pipe(Effect.provide(served(new Map([[PHONES, "{"]])))),
 );

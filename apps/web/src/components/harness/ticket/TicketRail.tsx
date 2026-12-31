@@ -2,7 +2,6 @@ import { useAtom } from "@effect/atom-react";
 import { handoffField } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
-import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -10,6 +9,8 @@ import { RelativeTime } from "~/components/RelativeTime";
 import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
+import { useComputers } from "../computers";
+import { type CommentDraft, commentDraftAtom, type PostState } from "./commentDrafts";
 import { StatusDot, ticketAlert } from "./StatusDot";
 import { commentText, htmlToBlocks } from "./ticketDetail.logic";
 
@@ -152,37 +153,20 @@ function Description(props: { readonly ticket: TicketDetail }) {
   );
 }
 
-type PostState =
-  | { readonly kind: "idle" }
-  | { readonly kind: "posting" }
-  | { readonly kind: "posted" }
-  | { readonly kind: "not-confirmed"; readonly message: string }
-  | { readonly kind: "failed"; readonly message: string };
-
-interface CommentDraft {
-  readonly text: string;
-  readonly post: PostState;
-}
-
-/**
- * A comment goes to the client of one ticket through one computer, so what the owner typed and how
- * its post ended belong to those two, not to the box that happens to be on screen.
- */
-const commentDraftAtom = Atom.family((key: string) =>
-  Atom.make<CommentDraft>({ text: "", post: { kind: "idle" } }).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`harness-comment-draft:${key}`),
-  ),
-);
-
 function Comments(props: TicketRailProps) {
   const gt = useGT();
   // `setDraft` keeps writing to this ticket's draft, also after the owner opened another one.
   const [{ text: draft, post }, setDraft] = useAtom(
-    commentDraftAtom(`${props.environmentId} ${props.ticket.code}`),
+    commentDraftAtom(props.environmentId, props.ticket.code),
   );
   const posting = post.kind === "posting";
   const off = props.writesOff ?? null;
+  const there = useComputers().filter(({ connected }) => connected);
+  /** Who posts it, where that is not plain. */
+  const from =
+    there.length < 2
+      ? null
+      : (there.find(({ environmentId }) => environmentId === props.environmentId)?.name ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- "just now · Posted" is only true while the owner stays; the draft outlives this view
   useEffect(
     () => () =>
@@ -195,13 +179,16 @@ function Comments(props: TicketRailProps) {
     const text = draft.trim();
     if (text === "" || posting || off !== null) return;
     setDraft({ text: draft, post: { kind: "posting" } });
+    // Its words went with a computer that was removed meanwhile.
+    const settle = (next: CommentDraft) =>
+      setDraft((current) => (current.post.kind === "posting" ? next : current));
     void props.onPost(text).then((outcome) => {
       if (outcome.kind === "failed") {
-        setDraft({ text: draft, post: { kind: "failed", message: outcome.message } });
+        settle({ text: draft, post: { kind: "failed", message: outcome.message } });
         return;
       }
       // Invoyer may have it either way: the draft goes so a second click cannot post it twice.
-      setDraft({
+      settle({
         text: "",
         post:
           outcome.kind === "confirmed"
@@ -293,7 +280,9 @@ function Comments(props: TicketRailProps) {
               <path d="M6 5V7.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
               <circle cx="6" cy="8.9" r="0.7" fill="currentColor" />
             </svg>
-            {gt`Visible to client`}
+            {from === null
+              ? gt`Visible to client`
+              : gt`Visible to client, posted from ${{ computer: from }}`}
           </p>
           <button
             type="button"

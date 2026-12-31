@@ -234,6 +234,8 @@ export const SIGN_OFF_MARKS =
 /** Deletes whose target could not be worked out. */
 interface Deletes {
   unknown: boolean;
+  /** Longer or deeper than what is read: some of the command was not looked at. */
+  readonly whole: { cut: boolean };
   reads: number;
   /** What a function or trap runs, judged again as the shell stands at the end. */
   readonly later: Array<(end: State) => OutsideChange | undefined>;
@@ -245,6 +247,8 @@ interface Walk extends State {
   readonly trapped: boolean;
   /** The text the command itself writes to a file, by its path. */
   readonly written: Map<string, string>;
+  /** Looks for the marks of the sign-off gate alone, past all else that it changes. */
+  readonly marksOnly?: true;
 }
 
 const real = (path: string) => {
@@ -326,7 +330,20 @@ function landed(where: WorkRoots, path: string, itself = false): OutsideChange |
 
 /** The first thing the command plainly changes outside the roots. */
 export function changesOutside(command: string, where: WorkRoots): OutsideChange | undefined {
-  const deletes: Deletes = { unknown: false, reads: 0, later: [] };
+  const { deletes, found } = walked(command, where);
+  return found ?? (deletes.unknown ? { path: undefined, deletes: true } : undefined);
+}
+
+export const TOO_MUCH =
+  "This command is too long or too nested to be looked through. Split it into smaller ones.";
+/** Why no chat may run this command, whatever else it does: some part of it writes the marks. */
+export const writesMarks = (command: string, where: WorkRoots): string | undefined => {
+  const { deletes, found } = walked(command, where, { marksOnly: true });
+  return found?.never ?? (deletes.whole.cut ? TOO_MUCH : undefined);
+};
+
+function walked(command: string, where: WorkRoots, only: Pick<Walk, "marksOnly"> = {}) {
+  const deletes: Deletes = { unknown: false, whole: { cut: false }, reads: 0, later: [] };
   const state: Walk = {
     where,
     cwd: where.cwd,
@@ -334,13 +351,16 @@ export function changesOutside(command: string, where: WorkRoots): OutsideChange
     deletes,
     trapped: false,
     written: new Map(),
+    ...only,
   };
-  return (
-    walk(command, state, 0) ??
-    first(deletes.later, (again) => again(state)) ??
-    (deletes.unknown ? { path: undefined, deletes: true } : undefined)
-  );
+  const found = walk(command, state, 0) ?? first(deletes.later, (again) => again(state));
+  return { deletes, found };
 }
+/** The marks at a path, by its own name or by where its links lead. */
+const marksAt = (path: string): OutsideChange | undefined =>
+  MARKS.test(path) || MARKS.test(landing(path))
+    ? { path, deletes: false, never: SIGN_OFF_MARKS }
+    : undefined;
 
 /** The file a tool call writes, when it lies outside the roots or rules this repository's git. */
 export function fileOutside(
@@ -348,7 +368,10 @@ export function fileOutside(
   where: WorkRoots,
 ): { readonly file: string; readonly change: OutsideChange } | undefined {
   const named = file.replace(/^~(?=\/|$)/, where.home);
-  return first([NodePath.resolve, physically], (resolved) => {
+  const ways = [NodePath.resolve, physically];
+  const marks = first(ways, (resolved) => marksAt(resolved(where.cwd, named)));
+  if (marks !== undefined) return { file: marks.path!, change: marks };
+  return first(ways, (resolved) => {
     const target = resolved(where.cwd, named);
     const change =
       rulesGit(where, target) ??
@@ -359,21 +382,20 @@ export function fileOutside(
 
 /** `.git` itself counts where it is written: as a file it names another repository. */
 const rulesGit = (where: WorkRoots, path: string, written = true): OutsideChange | undefined =>
-  MARKS.test(path)
-    ? { path, deletes: false, never: SIGN_OFF_MARKS }
-    : where.roots.some((root) => within(path, root)) &&
-        (GIT_RULES.test(path) || (written && /\/\.git$/i.test(path)))
-      ? {
-          path: undefined,
-          deletes: false,
-          says: "It changes this repository's git settings or hooks.",
-        }
-      : undefined;
+  where.roots.some((root) => within(path, root)) &&
+  (GIT_RULES.test(path) || (written && /\/\.git$/i.test(path)))
+    ? {
+        path: undefined,
+        deletes: false,
+        says: "It changes this repository's git settings or hooks.",
+      }
+    : undefined;
 
 function walk(text: string, state: Walk, depth: number): OutsideChange | undefined {
-  if (depth > MAX_DEPTH) return undefined;
-  if (++state.deletes.reads > MAX_READS) {
-    state.deletes.unknown = true;
+  const { deletes } = state;
+  if (depth > MAX_DEPTH || ++deletes.reads > MAX_READS) {
+    deletes.whole.cut = true;
+    deletes.unknown ||= deletes.reads > MAX_READS;
     return undefined;
   }
   for (const { commands, subs } of read(text)) {
@@ -449,7 +471,7 @@ function judge(
   const either = (word: string, find: (path: string) => OutsideChange | undefined) =>
     first([at, led], (to) => {
       const path = to(word);
-      return path === undefined ? undefined : find(path);
+      return path === undefined ? undefined : state.marksOnly ? marksAt(path) : find(path);
     });
   const leaves = (word: string): OutsideChange | undefined =>
     either(word, (path) =>
@@ -492,12 +514,14 @@ function judge(
     return found && { ...found, deletes: true };
   };
   const ofBranch = (command: string, rest: ReadonlyArray<string>, folder: string | undefined) =>
-    branchChange(
-      command,
-      rest.map((word) => plain(filledIn(word, state))),
-      folder,
-      state.where,
-    );
+    state.marksOnly
+      ? undefined
+      : branchChange(
+          command,
+          rest.map((word) => plain(filledIn(word, state))),
+          folder,
+          state.where,
+        );
   const wiped = deleted(moved);
   /** What is in the folder goes, not the folder. */
   const emptied = deleted(changed);
@@ -571,7 +595,7 @@ function judge(
   if (program === undefined) return undefined;
   // this Mac's file system ignores case, so RM runs rm
   const tool = NodePath.basename(program).toLowerCase();
-  const act = acts(tool, args.map(plain));
+  const act = state.marksOnly ? undefined : acts(tool, args.map(plain));
   if (act !== undefined) return act;
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
   const paths = CHANGES_PATHS.includes(tool) ? files.flatMap(braces) : [];
@@ -623,7 +647,7 @@ function judge(
   /** A script this same command wrote. Its reader sees what it deletes, but not with which arguments. */
   const ownScript = (file: string | undefined) => {
     const text = state.written.get((file === undefined ? undefined : at(file)) ?? "");
-    const deletes: Deletes = { unknown: false, reads: 0, later: [] };
+    const deletes: Deletes = { ...state.deletes, unknown: false, reads: 0, later: [] };
     return text === undefined
       ? undefined
       : walk(plain(text), { ...state, vars: new Map(), written: new Map(), deletes }, depth + 1);
@@ -653,7 +677,7 @@ function judge(
     const { code } = interpreted(tool, args);
     /** What it runs is judged for what it names; a target that only the code knows is not asked about. */
     const runs = (text: string) => {
-      const deletes: Deletes = { unknown: false, reads: 0, later: [] };
+      const deletes: Deletes = { ...state.deletes, unknown: false, reads: 0, later: [] };
       return walk(text, { ...child(state), vars: new Map(), deletes }, depth + 1);
     };
     const found = first(code.length === 0 ? given(simple) : code, (text) =>
@@ -807,7 +831,7 @@ function gitChanges(
 /** What inline code deletes, writes or runs at a path that is written out. */
 function codeChanges(
   raw: string,
-  state: State,
+  state: Walk,
   runs: (text: string) => OutsideChange | undefined,
 ): OutsideChange | undefined {
   // `Path('x')` and `expanduser('~/x')` are the path they are given
@@ -827,6 +851,7 @@ function codeChanges(
     const named = `${literal}${more ? "…" : ""}`.replace(/^~(?=\/|$)/, state.where.home);
     return first([NodePath.resolve, physically], (resolved) => {
       const path = resolved(state.cwd ?? "/", named);
+      if (state.marksOnly) return marksAt(path);
       const rules = rulesGit(state.where, path, !deletes);
       if (rules !== undefined) return rules;
       if (isDevice(path)) return undefined;

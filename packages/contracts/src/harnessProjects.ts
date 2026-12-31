@@ -15,6 +15,7 @@ export const HARNESS_PROJECT_WS_METHODS = {
   link: "harnessProjects.link",
   unlink: "harnessProjects.unlink",
   setRoot: "harnessProjects.setRoot",
+  addRepository: "harnessProjects.addRepository",
 } as const;
 
 export const HARNESS_PROJECT_RPC_SCOPES = {
@@ -22,6 +23,7 @@ export const HARNESS_PROJECT_RPC_SCOPES = {
   [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.setRoot]: AuthAccessWriteScope,
+  [HARNESS_PROJECT_WS_METHODS.addRepository]: AuthAccessWriteScope,
 } as const;
 
 /** `existing`: the folder is already there (a repo folder); otherwise linking creates it. */
@@ -30,6 +32,20 @@ export const HarnessProjectFolderChoice = Schema.Struct({
   existing: Schema.Boolean,
 });
 export type HarnessProjectFolderChoice = typeof HarnessProjectFolderChoice.Type;
+
+/**
+ * A repository in a linked project's folder. Agents work there too and can make one, so one that is
+ * new counts for nothing, no copy, no merge and no look of the server's, until the owner adds it.
+ */
+export const HarnessProjectRepository = Schema.Struct({
+  /** Where it lies in the project's folder. */
+  name: Schema.String,
+  folder: Schema.String,
+  /** The address of its `origin`, without a sign-in; null when it has none, or none that is plain. */
+  remote: Schema.NullOr(Schema.String),
+  known: Schema.Boolean,
+});
+export type HarnessProjectRepository = typeof HarnessProjectRepository.Type;
 
 /**
  * `folder` is the linked folder, or for a project not linked the folder it would get by default.
@@ -42,6 +58,8 @@ export const HarnessProjectRow = Schema.Struct({
   linked: Schema.Boolean,
   runningSessions: Schema.Number,
   choices: Schema.Array(HarnessProjectFolderChoice),
+  /** Of a linked project whose folder holds repositories; absent otherwise, and from an older server. */
+  repositories: Schema.optionalKey(Schema.Array(HarnessProjectRepository)),
 });
 export type HarnessProjectRow = typeof HarnessProjectRow.Type;
 
@@ -55,6 +73,7 @@ export const HarnessProjectErrorReason = Schema.Literals([
   "invalid",
   "not-found",
   "not-linked",
+  "owner-confirmation-required",
   "io",
   "unexpected",
 ]);
@@ -96,6 +115,21 @@ export const HarnessProjectRpcs = RpcGroup.make(
   Rpc.make(HARNESS_PROJECT_WS_METHODS.setRoot, {
     payload: Schema.Struct({ root: Schema.String }),
     success: Schema.Struct({ root: Schema.String }),
+    error: HarnessProjectError,
+  }),
+  /**
+   * The owner adds a new repository, as its row showed it: `invalid` when it is another one by now,
+   * when its git settings would run programs, or while a chat of the project is at work. The
+   * processes of its idle chats end, and go on with their next message. Answers the project's repositories after that.
+   */
+  Rpc.make(HARNESS_PROJECT_WS_METHODS.addRepository, {
+    payload: Schema.Struct({
+      invoyerProjectId: Schema.Number,
+      name: Schema.String,
+      folder: Schema.String,
+      remote: Schema.NullOr(Schema.String),
+    }),
+    success: Schema.Struct({ repositories: Schema.Array(HarnessProjectRepository) }),
     error: HarnessProjectError,
   }),
 );

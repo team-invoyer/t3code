@@ -8,6 +8,7 @@ import type {
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
 } from "@t3tools/contracts/ipc";
+import { WINDOW_CLOSES_EVENT } from "@t3tools/shared/windowCloses";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
@@ -71,6 +72,10 @@ const syncHtmlFullscreen = () => {
 // A reload or renderer crash never reports the old document's exit, so each document reports its start.
 syncHtmlFullscreen();
 document.addEventListener("fullscreenchange", syncHtmlFullscreen);
+
+ipcRenderer.on(IpcChannels.WINDOW_CLOSES_CHANNEL, () =>
+  window.dispatchEvent(new Event(WINDOW_CLOSES_EVENT)),
+);
 
 let primaryPasteEnabled = true;
 try {

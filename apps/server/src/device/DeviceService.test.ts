@@ -605,6 +605,12 @@ describe("device setup consent", () => {
       const ios = yield* service.open({ threadId, deviceId: "ios-simulator", platform: "ios" });
       expect(physical.deviceId).toBe("physical-android");
       expect(ios.deviceId).toBe("ios-simulator");
+      const virtual = (deviceId: string, platform: "ios" | "android") =>
+        service.open({ threadId, deviceId, platform, virtualOnly: true });
+      expect((yield* virtual("physical-android", "android").pipe(Effect.flip))._tag).toBe(
+        "DeviceNotFoundError",
+      );
+      expect((yield* virtual("ios-simulator", "ios")).deviceId).toBe("ios-simulator");
 
       const openEmulator = service.open({
         threadId,

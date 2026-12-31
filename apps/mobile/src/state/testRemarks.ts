@@ -6,7 +6,7 @@ import { appAtomRegistry } from "./atom-registry";
 import { createKeptDrafts } from "./keptDrafts";
 import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
 
-const remarksAtom = createKeptDrafts(
+const { atom: remarksAtom, clear } = createKeptDrafts(
   "testRemarks",
   { preferencesAtom: mobilePreferencesAtom, savePreferences: saveMobilePreferences },
   appAtomRegistry,
@@ -20,6 +20,10 @@ const remarkByKey = Atom.family((key: string) =>
     Atom.withLabel(`mobile:test-remark:${key}`),
   ),
 );
+
+/** Forgets what was written for a computer that is removed. */
+export const clearTestRemarks = (environmentId: EnvironmentId): Promise<void> =>
+  clear((key) => key.startsWith(keyOf(environmentId, "")));
 
 /** What the owner wrote under "Not right" and did not send. By ticket: it outlives its question. */
 export const testRemarkAtom = (environmentId: EnvironmentId, ticket: string) =>

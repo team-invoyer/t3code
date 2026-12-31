@@ -104,7 +104,7 @@ import { sessionAccountsQuery } from "~/components/harness/sessions/SessionsPage
 import { pickedComputerAtom } from "~/components/harness/computers";
 import { refreshTicketsToday } from "~/components/harness/tickets/ticketsQuery";
 import { todayIsoDate } from "~/components/harness/tools/harnessSource";
-import { mockHarnessSource } from "~/components/harness/tools/mockHarnessSource";
+import { mockHarnessSource } from "../../test/harnessSource";
 import { startLiveWork } from "~/components/harness/live/liveComputer";
 import {
   refreshWaitingItems,
@@ -1133,7 +1133,7 @@ it("counts and lists settings that hold a session as soon as it is held, and no 
   };
   // Wide enough for the sidebar.
   await page.viewport(1440, 900);
-  const folder = "~/Code/akieron-com";
+  const folder = "~/Code/abacus-shop";
   let cards: ReadonlyArray<HarnessSettingsCard> = [];
   using _cards = answerRpc(HARNESS_WAITING_WS_METHODS.settingsCards, () => Effect.succeed(cards));
   await using screen = await openApp("/today");

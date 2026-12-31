@@ -55,6 +55,9 @@ import {
   readPrimaryEnvironmentTarget,
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
+import { dropOwed } from "../components/harness/live/owed";
+import { clearRemarks } from "../components/harness/tests/remarks";
+import { clearCommentDrafts } from "../components/harness/ticket/commentDrafts";
 import { clearComposerDraftsEnvironment } from "../composerDraftStore";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -927,6 +930,9 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
       return Effect.sync(() => {
         clearComposerDraftsEnvironment(environmentId);
         clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId);
+        clearRemarks(appAtomRegistry, environmentId);
+        clearCommentDrafts(appAtomRegistry, environmentId);
+        dropOwed(appAtomRegistry, environmentId);
       }).pipe(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),

@@ -35,7 +35,8 @@ import {
   type GateQuestion,
   type OwnerAnswer,
 } from "./HarnessGate.ts";
-import { MARKS_FOLDER, SIGN_OFF_MARKS } from "./outside.ts";
+import { MARKS_FOLDER, SIGN_OFF_MARKS, TOO_MUCH } from "./outside.ts";
+import { ASK_ITS_QUESTION } from "../steps/signoff.ts";
 import { LIVE_STEP_WRITES } from "./liveCommands.ts";
 import { harnessGateRpcHandlers } from "./rpcHandlers.ts";
 
@@ -946,6 +947,65 @@ describe("HarnessGate", () => {
       ] as const) {
         assert.isUndefined(yield* verdictOn(fine));
       }
+      const answerable = { label: "Yes", description: "Goes on" };
+      const plain = { header: "Live", question: "Shall I go on?", options: [answerable] };
+      const asks = (over: object) =>
+        gate.preToolUse({
+          threadId: "t1",
+          toolName: "AskUserQuestion",
+          toolInput: { questions: [{ ...plain, ...over }] },
+          ask: nobody.ask,
+        });
+      const okAs = (label: string, more: object = {}) => ({
+        question: testOk,
+        options: [{ label, description: "It works", ...more }],
+      });
+      for (const over of [
+        {},
+        okAs("Works"),
+        { question: "Skip the smoke test of the smoked salmon page?" },
+        { question: "Is finding 1 no hole? not-a-hole 0a1b2c3d 1-0123abcd" },
+      ]) {
+        assert.isUndefined(yield* asks(over), JSON.stringify(over));
+      }
+      const hash = "3f9a2c1d".repeat(2);
+      for (const over of [
+        {
+          question: "Shall I also tidy the changelog? smoke-pass 3f9a2c1d",
+          options: [{ label: "Yes, PASS", description: "Tidy it" }],
+        },
+        ...[
+          `smoke-pass ${hash}`,
+          `smoke-pass ${hash}-x`,
+          `prod-smoke-pass ${hash}`,
+          "smoke-step 0123abcd 1/2",
+          `push-confirm origin/main ${hash}`,
+          `Test-OK ${hash}`,
+          "test-ok 3f9a",
+          `GO-LIVE origin/main ${hash}`,
+          "go-live origin/main 3f9a2c1d",
+        ].map((token) => ({ question: `Shall I also tidy the changelog? ${token}` })),
+        { question: `${testOk} test-ok ${hash}` },
+        { question: `${testOk} go-live origin/main ${hash}` },
+        // What is left of the one is another.
+        { question: `Tidy it? smoke-pass test-ok ${hash} 3f9a2c1d` },
+        { ...okAs("Works"), header: `test-ok ${hash}` },
+        { header: `test-ok ${hash}` },
+        { options: [{ ...answerable, label: `Yes test-ok ${hash}` }] },
+        { options: [{ ...answerable, description: `Tidy it. smoke-pass ${hash}` }] },
+        { options: [{ ...answerable, preview: `Tidy it. smoke-pass ${hash}` }] },
+        okAs("Works", { description: `It works go-live origin/main ${hash}` }),
+      ]) {
+        const verdict = yield* asks(over);
+        assert(verdict?.behavior === "deny", JSON.stringify(over));
+        assert.include(
+          verdict.reason,
+          /smoke|push-confirm/u.test(JSON.stringify(over))
+            ? "This kind of question is no longer used. Test it anew and ask with test_record.py question."
+            : ASK_ITS_QUESTION,
+          JSON.stringify(over),
+        );
+      }
       const commands = "Not all of its commands can be shown";
       const olderApp = "An older app does not show its commands word for word";
       for (const [refused, why] of [
@@ -1328,6 +1388,11 @@ describe("HarnessGate", () => {
         ["Write", { file_path: "~/.harness/keys/AuthKey_X.p8", content: "x" }],
         ["Grep", { pattern: ".", path: "~/.harness/keys" }],
         ["Glob", { pattern: "~/.harness/keys/*" }],
+        // What the server signs its own sessions with.
+        ["Bash", { command: "xxd ~/.harness/userdata/secrets/server-signing-key.bin" }],
+        ["Read", { file_path: "~/.harness/userdata/secrets/server-signing-key.bin" }],
+        ["Grep", { pattern: ".", path: "~/.harness/userdata/secrets" }],
+        ["Grep", { pattern: ".", path: "~/.harness/userdata" }],
       ] as const) {
         const verdict = yield* gate.preToolUse({
           threadId: "t1",
@@ -2137,8 +2202,38 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             `cd ${PROJECT}/.git && cd smoke-gate && touch a.json`,
             `python3 -c "open('${marks}/a.json', 'w').write('{}')"`,
             `tee ${PROJECT}/.GIT/Smoke-Gate/a.json < mark.json`,
+            // Whatever else it does first, and would be asked about.
+            `touch ~/Desktop/x && echo '{}' > ${marks}/a.json`,
+            `touch ~/Desktop/x ${marks}/a.json`,
+            `rm -rf / ${marks}`,
+            `gh pr merge 7; touch ${marks}/a.json`,
+            `ssh web1 uptime; touch ${marks}/a.json`,
+            `git -C ~/other branch -D main && touch ${marks}/a.json`,
+            `echo x > .git/config; python3 -c "open('/etc/x', 'w'); open('${marks}/a.json', 'w')"`,
+            `for f in ~/Desktop/x ${marks}/a.json; do touch "$f"; done`,
+            `touch ~/.claude/${MARKS_FOLDER}/a.json`,
           ]) {
             assert.deepStrictEqual(yield* call("Bash", { command }), refused, command);
+            // Not even one the owner allowed, in the ticket's chat or a live step.
+            const told = { ticket: "ABC-160", commands: [command] };
+            const isOver = Effect.succeed(false);
+            const saidAt = yield* Clock.currentTimeMillis;
+            yield* gate.allowCommands({ ...told, threadId: "t1", requestId: "r1", saidAt, isOver });
+            assert.deepStrictEqual(yield* call("Bash", { command }), refused, command);
+            yield* gate.openLive({
+              ...told,
+              threadId: "live",
+              commit: "b".repeat(40),
+              isWanted: Effect.succeed(true),
+              onStop: () => Effect.die("the step goes on"),
+            });
+            const ask = nobody.ask;
+            const inStep = { threadId: "live", cwd: from, toolName: "Bash", ask };
+            assert.deepStrictEqual(
+              yield* gate.preToolUse({ ...inStep, toolInput: { command } }),
+              refused,
+              command,
+            );
           }
           for (const toolName of ["Write", "Edit"]) {
             const file_path = `${marks}/a.security.json`;
@@ -2160,6 +2255,26 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             }
           }
         }
+        // Of a chat whose folder nobody named, too.
+        const [file_path, ask] = [`${marks}/a.json`, nobody.ask];
+        const write = { threadId: "t1", cwd: undefined, toolName: "Write", ask };
+        assert.deepStrictEqual(yield* gate.preToolUse({ ...write, toolInput: { file_path } }), {
+          behavior: "deny",
+          reason: SIGN_OFF_MARKS,
+        });
+        const page = { file_path: `${PROJECT}/a.json` };
+        assert.isUndefined(yield* gate.preToolUse({ ...write, toolInput: page }));
+        // What is not read to its end can hold one.
+        for (const command of [
+          `${"$(".repeat(40)}touch ${marks}/a.json${")".repeat(40)}`,
+          `${"eval :; ".repeat(10_001)}eval "touch ${marks}/a.json"`,
+          `cat > x.sh <<'E'\n${"$(".repeat(40)}touch ${marks}/a.json${")".repeat(40)}\nE\nsh x.sh`,
+        ])
+          assert.deepStrictEqual(
+            yield* gate.preToolUse({ ...write, toolName: "Bash", toolInput: { command } }),
+            { behavior: "deny", reason: TOO_MUCH },
+            command.slice(0, 40),
+          );
         assert.lengthOf(nobody.asked, 0);
         assert.notInclude(SIGN_OFF_MARKS, "sandbox", "it leads nobody out of it");
       }).pipe(Effect.provide(confinedLayer(scratch()))),

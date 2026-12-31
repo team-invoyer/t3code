@@ -31,6 +31,7 @@ import { useQuietThreadShells, useQuietThreadShellSelector } from "~/state/entit
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { computersAtom, useOfflineComputer } from "../computers";
+import { NamedText } from "../NamedText";
 import { ComputerName } from "../steps/ChatStepRows";
 import { useChatStep } from "../steps/nextSteps";
 import { actOnCardCommand, cardsOf, told, useWaitingWrites } from "../waiting/harnessWaitingData";
@@ -80,6 +81,7 @@ function Answers({
   return (
     <div className="ms-auto flex shrink-0 items-center gap-1.5" data-harness-suggestion-answers="">
       <HarnessPillButton
+        {...steady(card.seen)}
         tone="ghost"
         className={cn(height, size === "chat" ? "px-2" : "px-1.5")}
         disabled={disabled}
@@ -89,6 +91,7 @@ function Answers({
       </HarnessPillButton>
       {state === "open" ? (
         <HarnessPillButton
+          {...steady(card.seen)}
           className={cn(height, size === "chat" && "px-3")}
           disabled={disabled}
           onClick={() => act("later")}
@@ -156,12 +159,14 @@ function Title({
         )}
         onClick={() => setOpen(true)}
       >
-        {title}
+        <NamedText text={title} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle>
+              <NamedText text={title} />
+            </DialogTitle>
             <DialogDescription>{place}</DialogDescription>
             <p className="text-xs wrap-anywhere text-label-primary">
               {worksOn === undefined ? (
@@ -177,7 +182,9 @@ function Title({
             </p>
           </DialogHeader>
           <DialogPanel>
-            <p className="text-sm wrap-break-word text-label-primary">{why}</p>
+            <p className="text-sm wrap-break-word text-label-primary">
+              <NamedText text={why} />
+            </p>
             <PlainText text={prompt} />
           </DialogPanel>
           <DialogFooter>
@@ -236,7 +243,7 @@ function SuggestionCard({
           setOpen={setOpen}
         />
         <p className="text-xs wrap-break-word text-label-secondary">
-          {state === "ticket" ? why : `${ends(why)} ${place}`}
+          <NamedText text={state === "ticket" ? why : `${ends(why)} ${place}`} />
         </p>
       </div>
       <Answers suggestion={suggestion} size="chat" onAct={onAct} onView={() => setOpen(true)} />
@@ -338,7 +345,9 @@ export function SuggestionRow({
           open={open}
           setOpen={setOpen}
         />
-        <p className="text-xs wrap-break-word text-label-secondary">{why}</p>
+        <p className="text-xs wrap-break-word text-label-secondary">
+          <NamedText text={why} />
+        </p>
       </div>
       <p className="w-40 shrink-0 text-xs text-label-secondary max-lg:w-auto">{place}</p>
       {computer === "" ? null : <ComputerName name={computer} />}

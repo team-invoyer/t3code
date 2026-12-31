@@ -20,6 +20,8 @@ import {
   type GitRun,
   TicketCopies,
 } from "../repositories/TicketCopies.ts";
+import { whyNoSignOff } from "../steps/signoff.ts";
+import { quoted } from "../tests/spelledOut.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService } from "../tickets/TicketService.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
@@ -386,7 +388,7 @@ const makeSession = Effect.gen(function* () {
           .notifyOwner({
             topic: pushNoticeTopic(self.id),
             title: `${code === null ? self.title : code}: ${input.message}`.slice(0, 200),
-            body: `From the session "${self.title}".`,
+            body: `From the session ${quoted(self.title)}.`,
             threadId: self.id,
           })
           .pipe(Effect.mapError(unavailable));
@@ -565,17 +567,22 @@ const makeTurn = Effect.gen(function* () {
         });
       }),
     ),
-    wrap_up: McpToolAccess.actsAsCaller((input) =>
-      Effect.succeed(
-        event({
-          type: "turn.wrapUp",
-          recap: input.recap,
-          ...(input.ask === undefined ? {} : { ask: input.ask }),
-          actions: input.actions ?? [],
-          ...(input.blocked === undefined ? {} : { blocked: input.blocked }),
-        }),
-      ),
-    ),
+    wrap_up: McpToolAccess.actsAsCaller((input) => {
+      const { recap, ask, actions = [], blocked } = input;
+      const texts = [ask ?? "", ...actions.map(({ label }) => label)];
+      const why = texts.map(whyNoSignOff).find((found) => found !== null);
+      return why !== undefined
+        ? invalid(why)
+        : Effect.succeed(
+            event({
+              type: "turn.wrapUp",
+              recap,
+              ...(ask === undefined ? {} : { ask }),
+              actions,
+              ...(blocked === undefined ? {} : { blocked }),
+            }),
+          );
+    }),
   } satisfies McpToolAccess.Handlers<typeof CcdTurnToolkit.tools>;
 });
 

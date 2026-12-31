@@ -130,8 +130,11 @@ export function copiesIn(folder: string, depth = COPY_DEPTH): ReadonlyArray<stri
   }
 }
 
-/** The git folder of the worktree that holds `folder`, and the one all its worktrees share. Throws when unclear. */
-function gitFolders(folder: string): { readonly own: string; readonly common: string } | undefined {
+/**
+ * The git folder of the worktree that holds `folder`, the one all its worktrees share, and the
+ * `.git` that leads there. Throws when unclear.
+ */
+function gitFolders(folder: string) {
   const at = topOf(folder);
   if (at === undefined || at === null) return undefined;
   const dot = NodePath.join(at, ".git");
@@ -143,7 +146,55 @@ function gitFolders(folder: string): { readonly own: string; readonly common: st
   const common = NodeFS.realpathSync(
     NodeFS.existsSync(shared) ? NodePath.resolve(own, readPlain(shared)!.trim()) : own,
   );
-  return { own, common };
+  return { dot, own, common };
+}
+
+/** Settings that name no program and lead git to no other settings. */
+const PLAIN_SETTING =
+  /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\..+\.(?:url|fetch|prune|tagopt|gh-resolved)|branch\..+\.(?:remote|merge|rebase|gh-merge-base|vscode-merge-base)|submodule\..+\.(?:url|active|branch)|submodule\.active|lfs\.repositoryformatversion|user\.(?:name|email))$/s;
+/**
+ * The address of a repository's `origin` without a sign-in, and what makes git run more in it than
+ * git itself brings: a setting or a hook by its name, never by its value. Read from its files: no
+ * git goes in to say it.
+ */
+export function plainRepository(folder: string): {
+  readonly remote: string | null;
+  readonly runs: string | null;
+} {
+  const dot = NodePath.join(folder, ".git");
+  try {
+    if (!NodeFS.lstatSync(dot).isDirectory()) return { remote: null, runs: ".git" };
+    const all = settings(NodePath.join(dot, "config"));
+    if (all === undefined) return { remote: null, runs: "config" };
+    const isAddress = ({ section, name }: Setting) =>
+      section.startsWith("remote.") && name === "url";
+    const own = all.find(
+      (setting) =>
+        !PLAIN_SETTING.test(`${setting.section}.${setting.name}`) ||
+        (isAddress(setting) && !ADDRESS.test(setting.value)),
+    );
+    const hooks = NodePath.join(dot, "hooks");
+    const hook = NodeFS.existsSync(hooks)
+      ? NodeFS.readdirSync(hooks).find((name) => !name.endsWith(".sample"))
+      : undefined;
+    const [origin, ...more] = all.filter(
+      (setting) => isAddress(setting) && setting.section === "remote.origin",
+    );
+    const isOne = origin !== undefined && more.length === 0 && ADDRESS.test(origin.value);
+    return {
+      remote: isOne ? origin.value.replace(/^(\w+:\/\/)[^/@]*@/u, "$1") : null,
+      runs:
+        own !== undefined
+          ? `${own.section}.${own.name}`
+          : hook !== undefined
+            ? `hooks/${hook}`
+            : (["config.worktree", "commondir"].find((name) =>
+                NodeFS.existsSync(NodePath.join(dot, name)),
+              ) ?? null),
+    };
+  } catch {
+    return { remote: null, runs: ".git" };
+  }
 }
 
 /** What is checked out in `folder`, and which branch its remote calls the main one. */
@@ -158,6 +209,8 @@ export function headAt(folder: string) {
     const main = NodePath.join(git.common, "refs/remotes/origin/HEAD");
     return {
       repository: git.common,
+      own: git.own,
+      dot: git.dot,
       branch: branch(NodePath.join(git.own, "HEAD"), "refs/heads/"),
       main: branch(main, "refs/remotes/origin/"),
     };

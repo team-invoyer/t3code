@@ -32,17 +32,16 @@ const named = ({ environmentId, name }: HarnessNamedComputer): HarnessNamedCompu
   name,
 });
 
-/** What naming a computer for live work saves: it takes the tickets of the owner's others that are there now. */
+/**
+ * What naming a computer for live work saves. It takes nobody's tickets by itself: a server says
+ * itself that it is the owner's, so each one gets on the list only by the owner's own press.
+ */
 export const liveComputerOf = (
   computer: HarnessNamedComputer,
-  computers: ReadonlyArray<Computer>,
+  chosen: Choice,
 ): HarnessLiveComputer => ({
   ...named(computer),
-  takesFrom: computers.flatMap((other) =>
-    other.connected && other.isOwn === true && other.environmentId !== computer.environmentId
-      ? [named(other)]
-      : [],
-  ),
+  takesFrom: chosen?.environmentId === computer.environmentId ? chosen.takesFrom : [],
 });
 
 /** Whether the computer for live work takes the tickets of that one; its own it always does. */
@@ -63,13 +62,29 @@ export const allowing = (
   ],
 });
 
+/** A choice that this app's own server has saved, and does not show yet. */
+interface Made {
+  readonly home: EnvironmentId;
+  readonly value: Choice;
+  /** What the server can still show from before. */
+  readonly over: ReadonlyArray<Choice>;
+}
+
+/** What a computer was given last, while it is owed one. */
+interface Given {
+  readonly value: Choice;
+  isSaved: boolean;
+  /** It went away since: nobody knows what it has. */
+  isCut: boolean;
+}
+
 /**
  * The owner chooses it once, in the app of one computer, and every server needs it. That app keeps
  * who still lacks it, and hands on what its own server has by then: so two apps never write an
- * old choice against a new one.
+ * old choice against a new one. What a server shows can be older than what it has.
  */
 export function createLiveComputerAtoms(from: {
-  /** The server whose choice counts in this app. */
+  /** This app's own server: no other one's word may be handed on. Null without one. */
   readonly homeAtom: Atom.Atom<EnvironmentId | null>;
   readonly computersAtom: Atom.Atom<ReadonlyArray<Computer>>;
   /** What a server has; undefined until it was read. */
@@ -85,9 +100,30 @@ export function createLiveComputerAtoms(from: {
     value: Choice,
   ) => Promise<boolean>;
 }) {
+  const madeAtom = Atom.make<Made | null>(null).pipe(
+    Atom.keepAlive,
+    Atom.withLabel("harness:live-computer:made"),
+  );
+  /** How many saves its own server has not answered yet. */
+  const savingAtom = Atom.make(0).pipe(
+    Atom.keepAlive,
+    Atom.withLabel("harness:live-computer:saving"),
+  );
+  /** What this app's own server has; `isMade` while it still shows what it had before. */
+  const homeChoiceAtom = Atom.make((get) => {
+    const home = get(from.homeAtom);
+    const shown = home === null ? undefined : get(from.choiceAtom(home));
+    const made = get(madeAtom);
+    const isMade =
+      made !== null &&
+      made.home === home &&
+      (shown === undefined || made.over.some((older) => same(older, shown)));
+    return { chosen: isMade ? made.value : shown, isMade };
+  }).pipe(Atom.withLabel("harness:live-computer:home-choice"));
+
   const standAtom = Atom.make((get): LiveComputerStand => {
     const home = get(from.homeAtom);
-    const chosen = home === null ? undefined : get(from.choiceAtom(home));
+    const { chosen } = get(homeChoiceAtom);
     if (chosen === undefined) return { chosen, later: [], differs: [] };
     const owed = get(from.owedAtom);
     const others = get(from.computersAtom).filter(
@@ -106,15 +142,19 @@ export function createLiveComputerAtoms(from: {
     };
   }).pipe(Atom.withLabel("harness:live-computer"));
 
-  /** Those that can be written now, with whether they have it already. */
+  /** Those that can be written now, with whether they show it already. */
   const dueAtom = Atom.make((get) => {
-    const { chosen } = get(standAtom);
+    const { chosen, isMade } = get(homeChoiceAtom);
+    // Read here, so that they are looked at again once it has answered.
+    const isSaving = get(savingAtom) > 0;
     if (chosen === undefined) return [];
     const owed = get(from.owedAtom);
     return get(from.computersAtom).flatMap(({ connected, environmentId, isOwn }) => {
       if (!connected || isOwn !== true || !owed.includes(environmentId)) return [];
       const theirs = get(from.choiceAtom(environmentId));
-      return theirs === undefined ? [] : [{ environmentId, chosen, has: same(theirs, chosen) }];
+      return theirs === undefined
+        ? []
+        : [{ environmentId, chosen, isMade, isSaving, has: same(theirs, chosen) }];
     });
   }).pipe(Atom.withLabel("harness:live-computer:due"));
 
@@ -128,7 +168,12 @@ export function createLiveComputerAtoms(from: {
   /** Saves the choice on this app's server; the others follow from there. */
   const choose = async (registry: AtomRegistry.AtomRegistry, value: Choice): Promise<boolean> => {
     const home = registry.get(from.homeAtom);
-    if (home === null || !(await from.save(registry, home, value))) return false;
+    if (home === null) return false;
+    const before = registry.get(from.choiceAtom(home));
+    const owedBefore = registry.get(from.owedAtom);
+    const count = (by: 1 | -1) => registry.set(savingAtom, registry.get(savingAtom) + by);
+    count(1);
+    // Before the answer: a reload loses that, but not who is owed what the server has by then.
     owe(registry, () =>
       registry
         .get(from.computersAtom)
@@ -136,6 +181,21 @@ export function createLiveComputerAtoms(from: {
           environmentId === home || isOwn === false ? [] : [environmentId],
         ),
     );
+    const saved = await from.save(registry, home, value).catch(() => false);
+    if (!saved) {
+      if (registry.get(savingAtom) === 1) {
+        owe(registry, (owed) => owed.filter((id) => owedBefore.includes(id)));
+      }
+      count(-1);
+      return false;
+    }
+    const last = registry.get(madeAtom);
+    const over = [
+      ...(last?.home === home ? [...last.over, last.value] : []),
+      ...(before === undefined ? [] : [before]),
+    ];
+    registry.set(madeAtom, { home, value, over: over.filter((older) => !same(older, value)) });
+    count(-1);
     return true;
   };
 
@@ -189,33 +249,50 @@ export function createLiveComputerAtoms(from: {
       owe(registry, (owed) => [...owed.filter((id) => id !== environmentId), environmentId]),
     /** Hands it on for as long as the app runs. */
     start: (registry: AtomRegistry.AtomRegistry): (() => void) => {
-      /** What each was last given, while it still lacks it: once is enough. */
-      const given = new Map<EnvironmentId, Choice>();
-      const isGiven = (environmentId: EnvironmentId, value: Choice) =>
-        given.has(environmentId) && same(given.get(environmentId)!, value);
-      return registry.subscribe(
-        dueAtom,
-        (due) => {
-          for (const environmentId of given.keys()) {
-            if (!due.some((entry) => entry.environmentId === environmentId)) {
-              given.delete(environmentId);
-            }
-          }
-          for (const { chosen, environmentId, has } of due) {
-            if (has) {
-              drop(registry, environmentId);
-              continue;
-            }
-            if (isGiven(environmentId, chosen)) continue;
-            given.set(environmentId, chosen);
-            void from.save(registry, environmentId, chosen).then((saved) => {
-              // Refused: it shows as different, and the owner can hand it on again.
-              if (!saved && isGiven(environmentId, chosen)) drop(registry, environmentId);
-            });
-          }
-        },
-        { immediate: true },
-      );
+      const given = new Map<EnvironmentId, Given>();
+      let isRunning = true;
+      const give = (environmentId: EnvironmentId, value: Choice) => {
+        const now: Given = { value, isSaved: false, isCut: false };
+        given.set(environmentId, now);
+        void from.save(registry, environmentId, value).then((saved) => {
+          if (!isRunning || given.get(environmentId) !== now || now.isCut) return;
+          // Refused: it shows as different, and the owner can hand it on again.
+          if (!saved) return drop(registry, environmentId);
+          now.isSaved = true;
+          hand(registry.get(dueAtom));
+        });
+      };
+      const hand = (due: ReadonlyArray<Atom.Type<typeof dueAtom>[number]>) => {
+        if (due.some(({ isSaving }) => isSaving)) return;
+        const owed = registry.get(from.owedAtom);
+        for (const [environmentId, last] of given) {
+          if (!owed.includes(environmentId)) given.delete(environmentId);
+          else if (!due.some((entry) => entry.environmentId === environmentId)) last.isCut = true;
+        }
+        for (const { chosen, environmentId, has, isMade } of due) {
+          const last = given.get(environmentId);
+          const isGiven = last !== undefined && !last.isCut && same(last.value, chosen);
+          if (has && (last === undefined || (isGiven && last.isSaved))) {
+            // Through only once this app's own server shows what it is measured by.
+            if (!isMade) drop(registry, environmentId);
+          } else if (!isGiven) give(environmentId, chosen);
+        }
+      };
+      const stops = [
+        registry.subscribe(dueAtom, hand, { immediate: true }),
+        // Once it shows, what the server says next counts, also what it said before.
+        registry.subscribe(
+          homeChoiceAtom,
+          ({ isMade }) => {
+            if (!isMade && registry.get(madeAtom) !== null) registry.set(madeAtom, null);
+          },
+          { immediate: true },
+        ),
+      ];
+      return () => {
+        isRunning = false;
+        for (const stop of stops) stop();
+      };
     },
   };
 }

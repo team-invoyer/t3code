@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LIVE_STEP_THREAD } from "@t3tools/contracts/harnessSessions";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
@@ -6,9 +6,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { chatShell, chatStep, chatStepMap } from "./fixtures.ts";
-import { groupBySeverity, isSession, sidebarSessions } from "./ticketGroups.ts";
+import {
+  groupBySeverity,
+  isSession,
+  sidebarSessions,
+  ticketStepsOn,
+  todaySessions,
+} from "./ticketGroups.ts";
 
 const NO_STEPS = chatStepMap([]);
+const HERE = new Set([EnvironmentId.make("env-a")]);
 
 it("lists tickets from the most to the least urgent, and those without a word on it last", () => {
   const order = (...labels: ReadonlyArray<string | null>) =>
@@ -66,7 +73,7 @@ const running = {
 } as unknown as Partial<EnvironmentThreadShell>;
 
 const tree = (shells: ReadonlyArray<EnvironmentThreadShell>) =>
-  sidebarSessions(shells, NO_STEPS).map((group) => [
+  sidebarSessions(shells, NO_STEPS, HERE).map((group) => [
     group.ticketCode,
     group.threadRef.threadId,
     group.children.map((child) => child.threadRef.threadId),
@@ -149,7 +156,7 @@ describe("sidebarSessions", () => {
       ["JKLM-1", "own", ["under"]],
     ]);
     // Without the ticket's own chat it has a row in its own name while it works, then none.
-    const [alone] = sidebarSessions([{ ...live, ...running }], NO_STEPS);
+    const [alone] = sidebarSessions([{ ...live, ...running }], NO_STEPS, HERE);
     expect([alone?.ticketCode, alone?.title]).toEqual([null, "Live step of JKLM-1"]);
     expect(tree([live])).toEqual([]);
     const unit = shell("unit", { code: "JKLM-1", at: 2, parent: "archived", ...running });
@@ -191,6 +198,7 @@ describe("sidebarSessions", () => {
         ),
         chatStep("aside", STAGE, { ...at(0), asideUntil: "2026-12-23T08:00:00.000Z" }),
       ]),
+      HERE,
     );
     expect(groups.map((group) => [group.threadRef.threadId, group.waiting])).toEqual([
       ["waits-longer", true],
@@ -221,6 +229,7 @@ describe("sidebarSessions", () => {
         ),
         chatStep("broken", { ...STAGE, stage: 11, test: "liveBad" }, at(8)),
       ]),
+      HERE,
     );
     expect(groups.map((group) => group.threadRef.threadId)).toEqual(["broken", "waits"]);
     expect(groups[1]!.children.map((child) => child.threadRef.threadId)).toEqual(["asks", "done"]);
@@ -235,7 +244,7 @@ describe("sidebarSessions", () => {
     ["JKLM-1-3 Close the gaps", "JKLM-1-3 Close the gaps"],
     ["Close JKLM-1", "Close JKLM-1"],
   ])("shows %j beside JKLM-1 as %j", (title, shown) => {
-    const [group] = sidebarSessions([shell("coord", { code: "JKLM-1", title })], NO_STEPS);
+    const [group] = sidebarSessions([shell("coord", { code: "JKLM-1", title })], NO_STEPS, HERE);
     expect(group?.title).toBe(shown);
   });
 
@@ -246,7 +255,49 @@ describe("sidebarSessions", () => {
         shell("unit", { parent: "coord", title: "JKLM-1", ...running }),
       ],
       NO_STEPS,
+      HERE,
     );
     expect(group?.children.map((child) => child.title)).toEqual(["JKLM-1"]);
   });
+});
+
+it("never lets another's chat head the owner's ticket, or stand among the ones at work", () => {
+  const theirs = shell("theirs", {
+    code: "JKLM-1",
+    at: 9,
+    environmentId: EnvironmentId.make("env-b"),
+    ...running,
+  });
+  const mine = shell("mine", { code: "JKLM-1", at: 1, ...running });
+  expect(tree([mine, theirs])).toEqual([["JKLM-1", "mine", []]]);
+  expect(todaySessions([mine, theirs], NO_STEPS, HERE).map(({ threadId }) => threadId)).toEqual([
+    "mine",
+  ]);
+});
+
+it("takes a ticket's next step from the computers that count alone, and from one chat's own", () => {
+  const [a, b] = [EnvironmentId.make("env-a"), EnvironmentId.make("env-b")];
+  const shells = [
+    shell("mine", { code: "JKLM-1", at: 1 }),
+    shell("mine-unit", { code: "JKLM-1", at: 2, parent: "mine" }),
+    shell("theirs", { code: "JKLM-1", at: 3, environmentId: b }),
+    shell("only-theirs", { code: "JKLM-2", at: 3, environmentId: b }),
+  ];
+  const steps = new Map([
+    ...chatStepMap([chatStep("mine", WORKING), chatStep("mine-unit", STAGE)]),
+    ...chatStepMap([chatStep("theirs", WORKING), chatStep("only-theirs", STAGE)], "env-b"),
+  ]);
+  const on = (...computers: ReadonlyArray<EnvironmentId>) =>
+    [...ticketStepsOn(new Set(computers), shells, steps)].map(([code, { threadId }]) => [
+      code,
+      threadId,
+    ]);
+  expect(on(a)).toEqual([["JKLM-1", "mine-unit"]]);
+  expect(on(b).toSorted()).toEqual([
+    ["JKLM-1", "theirs"],
+    ["JKLM-2", "only-theirs"],
+  ]);
+  // The page opens the newest chat, so a part on the other computer doesn't speak for it.
+  expect(new Map(on(a, b) as Array<[string, string]>).get("JKLM-1")).toBe("theirs");
+  expect(on()).toEqual([]);
 });

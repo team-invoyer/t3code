@@ -2,7 +2,11 @@ import { RegistryContext } from "@effect/atom-react";
 import type { StartChoice, TicketHome } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessArchivePage } from "@t3tools/contracts/harnessArchive";
-import type { HarnessProjectList, HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
+import type {
+  HarnessProjectList,
+  HarnessProjectRepository,
+  HarnessProjectRow,
+} from "@t3tools/contracts/harnessProjects";
 import type {
   HarnessClientDraft,
   HarnessQueueRow,
@@ -23,13 +27,13 @@ import type {
   TicketSummary,
   TicketWriteResult,
 } from "@t3tools/contracts/tickets";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
+import { getMessages, msg } from "gt-react";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import type { Connections } from "../computers";
-import { mockHarnessSource } from "./mockHarnessSource";
 
 /** `no-answer`: nobody knows whether the server did it, as its answer was lost. */
 type SourceErrorReason = HarnessToolsErrorReason | "not-linked" | "no-answer";
@@ -75,7 +79,7 @@ export interface HarnessArchivedThread {
 
 /**
  * Everything the Harness tool screens read and write. Writes are called only from click
- * handlers. `HarnessDataProviders` supplies the RPC-backed source; the mock is the default for tests.
+ * handlers. `HarnessDataProviders` supplies the RPC-backed source.
  * It is one computer's, except where `on` names another one.
  */
 export interface HarnessSource {
@@ -111,6 +115,13 @@ export interface HarnessSource {
   readonly unlinkProject: (
     invoyerProjectId: number,
   ) => Promise<{ readonly stoppedSessions: number }>;
+  /** The owner adds a new repository of a linked project, exactly as its row shows it. */
+  readonly addRepository: (
+    shown: { readonly invoyerProjectId: number } & Pick<
+      HarnessProjectRepository,
+      "name" | "folder" | "remote"
+    >,
+  ) => Promise<{ readonly repositories: ReadonlyArray<HarnessProjectRepository> }>;
   readonly folderSessions: (folder: string) => Promise<ReadonlyArray<HarnessFolderSession>>;
 
   readonly queueRows: (date: string) => Promise<ReadonlyArray<HarnessQueueRow>>;
@@ -150,7 +161,56 @@ export interface HarnessSource {
   readonly oldHarnessArchive: (cursor: number | null) => Promise<HarnessArchivePage>;
 }
 
-const HarnessSourceContext = createContext<HarnessSource>(mockHarnessSource);
+const refuse = async (): Promise<never> => {
+  const m = await getMessages();
+  throw new HarnessSourceError("unexpected", m(msg("You're not connected to a server yet.")));
+};
+const UNKNOWN = Atom.make(null);
+const NO_HOMES = Atom.make(new Map<string, TicketHome | null>());
+
+/** Until a computer is known there is nobody to ask, and every page says that. */
+const NO_COMPUTER: HarnessSource = {
+  connectionsAtom: Atom.make({ connected: "", connecting: false }),
+  openSession: () => {},
+  ticketHomeAtom: () => UNKNOWN,
+  ticketHomesAtom: () => NO_HOMES,
+  startChoicesAtom: () => UNKNOWN,
+  today: refuse,
+  ticket: refuse,
+  invoyerProjects: refuse,
+  createTask: refuse,
+  createSubtask: refuse,
+  sessionPreview: refuse,
+  runningSession: refuse,
+  continueSession: refuse,
+  coordinators: refuse,
+  projects: refuse,
+  linkProject: refuse,
+  unlinkProject: refuse,
+  addRepository: refuse,
+  folderSessions: refuse,
+  queueRows: refuse,
+  queueStart: refuse,
+  queueRuns: refuse,
+  board: refuse,
+  scheduled: refuse,
+  scheduledView: refuse,
+  scheduledApprove: refuse,
+  scheduledRevoke: refuse,
+  drafts: refuse,
+  approveDraft: refuse,
+  discardDraft: refuse,
+  runCommands: refuse,
+  startRun: refuse,
+  stopRun: refuse,
+  runLog: refuse,
+  search: refuse,
+  archived: refuse,
+  unarchive: refuse,
+  oldHarnessArchive: refuse,
+};
+
+const HarnessSourceContext = createContext<HarnessSource>(NO_COMPUTER);
 
 export function HarnessSourceProvider(props: {
   readonly source: HarnessSource;

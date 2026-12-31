@@ -9,6 +9,7 @@ import * as NodeURL from "node:url";
 
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { assert, it } from "@effect/vitest";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
@@ -113,21 +114,49 @@ const connect = Effect.fn("connect")(function* (server: { origin: string; token:
   return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
 });
 
+const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+  NodeChildProcess.execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@b", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+
+const makeRoot = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "own-push-"))),
+    ),
+    (folder) => Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
+  );
+  for (const folder of ["home", "tmp", "shop"]) NodeFS.mkdirSync(NodePath.join(root, folder));
+  return root;
+});
+
+it.live("a project that the owner makes in the running app counts with what it holds", () =>
+  Effect.gen(function* () {
+    const root = yield* makeRoot;
+    const shop = NodePath.join(root, "shop");
+    git(shop, "init", "-q", "api");
+    const client = yield* connect(yield* startServer(root));
+    yield* client[WS_METHODS.projectsMutate]({
+      type: "project.create",
+      commandId: CommandId.make("make-shop"),
+      projectId: ProjectId.make("project-shop"),
+      title: "Shop",
+      workspaceRoot: shop,
+    });
+    const data = NodePath.join(root, "data");
+    const file = NodeFS.readdirSync(data, { recursive: true, encoding: "utf8" }).find((name) =>
+      name.endsWith("harness-known-repositories.json"),
+    );
+    const lists: unknown = JSON.parse(NodeFS.readFileSync(NodePath.join(data, file!), "utf8"));
+    assert.deepStrictEqual(lists, [{ root: shop, names: ["api"] }]);
+  }).pipe(Effect.scoped),
+);
+
 it.live("the running app pushes nothing itself, whoever asks", () =>
   Effect.gen(function* () {
-    const root = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "own-push-"))),
-      ),
-      (folder) => Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
-    );
-    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
-      NodeChildProcess.execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@b", ...args], {
-        cwd,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    for (const folder of ["home", "tmp", "shop"]) NodeFS.mkdirSync(NodePath.join(root, folder));
+    const root = yield* makeRoot;
     const shop = NodePath.join(root, "shop");
     git(root, "init", "-q", "--bare", "remote.git");
     git(shop, "init", "-q", "-b", "fix/one");

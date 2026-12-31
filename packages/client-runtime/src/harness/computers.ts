@@ -1,6 +1,7 @@
 import {
   AuthAccessWriteScope,
   type AuthSessionState,
+  EnvironmentAuthorizationError,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -14,6 +15,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -38,6 +40,8 @@ export interface Computer {
    * codes, has a ticket's home or helps to read one. Null while that is not known.
    */
   readonly isOwn: boolean | null;
+  /** `isOwn` is false only because its rights can't be read: nothing denied them. */
+  readonly isUnread?: boolean;
 }
 
 /** What `Computer.isOwn` says, from this device's session on that computer. */
@@ -46,9 +50,12 @@ export const isOwnComputer = (
 ): boolean | null =>
   sessionDeniesScope(session, AuthAccessWriteScope)
     ? false
-    : AsyncResult.isSuccess(session) && sessionGrantsScope(session.value, AuthAccessWriteScope)
-      ? true
-      : null;
+    : // Of a reading that did not work the last one counts, as after a computer slept.
+      Option.getOrNull(
+        Option.map(AsyncResult.value(session), (rights) =>
+          sessionGrantsScope(rights, AuthAccessWriteScope),
+        ),
+      );
 
 /** After this many failed reads in a row the others wait no longer. The first one is asked again. */
 const UNREAD_AFTER = 2;
@@ -92,6 +99,23 @@ const mayBeOwn = ({ connected, isOwn }: Computer) =>
   isOwn === true || (isOwn === null && !connected);
 
 /**
+ * Whose chats are listed. A computer leaves only once its rights were read and deny it, or its rows
+ * would jump with each start and each lost reading; the only one there is never leaves.
+ */
+export const listedComputerIds = (computers: ReadonlyArray<Computer>): ReadonlySet<EnvironmentId> =>
+  new Set(
+    computers
+      .filter(
+        ({ isOwn, isUnread }) => isOwn !== false || isUnread === true || computers.length === 1,
+      )
+      .map(({ environmentId }) => environmentId),
+  );
+
+/** Whose chats can be a ticket's next step: the same computers that can have its home. */
+export const ownComputerIds = (computers: ReadonlyArray<Computer>): ReadonlySet<EnvironmentId> =>
+  new Set(computers.filter(mayBeOwn).map(({ environmentId }) => environmentId));
+
+/**
  * The computers whose silence says nothing about the owner's chats: not connected, or often off.
  * One that is connecting for the first time counts, or every launch would start with "lost".
  */
@@ -127,6 +151,17 @@ export const unreadComputers = (
           !Cause.hasInterruptsOnly(answer.cause),
       ),
   );
+
+const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
+/** Whether the computer answers that this device may not read this, or no longer. */
+export const isRefused = (answer: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
+  AsyncResult.isFailure(answer) &&
+  isAuthorizationError(Option.getOrNull(Cause.findErrorOption(answer.cause)));
+
+/** What a computer told last, also while it can't be asked; nothing once it refuses to tell it. */
+export const lastAnswer = <A>(answer: AsyncResult.AsyncResult<A, unknown>): Option.Option<A> =>
+  isRefused(answer) ? Option.none() : AsyncResult.value(answer);
 
 /** What each computer answered to `harnessSessions.coordinators`. Left out: it has not answered. */
 export type OpenTickets = ReadonlyMap<

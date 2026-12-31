@@ -12,20 +12,36 @@ const HOST_FORGETS_MS = 30 * 24 * 60 * MINUTE_MS;
 /** A host that was given this phone's token, and where it hears without a connection. */
 export interface HarnessPushHolder {
   readonly environmentId: EnvironmentId;
+  /** Made here for this host alone, to end its alerts without a sign-in. An older app gave none. */
+  readonly leaveKey?: string | undefined;
   readonly token: string;
   /** Tokens it was given before and has not let go: it may still send alerts to them. */
   readonly older?: ReadonlyArray<string> | undefined;
+  /** The first is the one it was connected over. */
   readonly addresses: ReadonlyArray<string>;
   /** When it was given, in ms. */
   readonly at: number;
 }
+
+/** What a host that is gone from the app is told, and where: never a token. */
+export interface HarnessPushLeaving {
+  readonly environmentId: EnvironmentId;
+  readonly leaveKey: string;
+  readonly addresses: ReadonlyArray<string>;
+}
+
+/** The computers that alert this phone. One that the owner switched off is told to end that. */
+export const computersThatAlert = (
+  entries: ReadonlyMap<EnvironmentId, { readonly enabled: boolean }>,
+): ReadonlySet<EnvironmentId> =>
+  new Set([...entries].flatMap(([environmentId, { enabled }]) => (enabled ? [environmentId] : [])));
 
 /** The phone and its connected hosts, as the registration needs them. */
 export interface HarnessPushPhone {
   readonly connected: () => Iterable<EnvironmentId>;
   /** Hears the connected hosts now and after each change. */
   readonly onConnected: Listen<Iterable<EnvironmentId>>;
-  /** The hosts in the app, also those that are off; null until the list is read. */
+  /** The hosts that may alert this phone, also those that are off; null until the list is read. */
   readonly saved: () => ReadonlySet<EnvironmentId> | null;
   /** Hears `saved` now and after each change. */
   readonly onSaved: Listen<unknown>;
@@ -39,13 +55,19 @@ export interface HarnessPushPhone {
   /** Hears whether the system gave a token; without one no alert can reach this phone. */
   readonly onReachable: (reachable: boolean) => void;
   readonly device: (token: string) => Promise<HarnessPushDevice | null>;
-  /** Whether the host took the device. */
-  readonly register: (host: EnvironmentId, device: HarnessPushDevice) => Promise<boolean>;
+  /** A new random key. */
+  readonly key: () => string;
+  /** `unknown`: the answer was lost, so the host may have taken the device. */
+  readonly register: (
+    host: EnvironmentId,
+    device: HarnessPushDevice,
+    leaveKey: string,
+  ) => Promise<"taken" | "refused" | "unknown">;
   /** Whether the host let the token go. */
   readonly unregister: (host: EnvironmentId, token: string) => Promise<boolean>;
   readonly addresses: (host: EnvironmentId) => Promise<ReadonlyArray<string>>;
-  /** Ends the alerts of a host that is gone from the app; whether it answered. */
-  readonly leave: (holder: HarnessPushHolder) => Promise<boolean>;
+  /** Ends the alerts of a host that is gone; whether it surely was that host that answered. */
+  readonly leave: (host: HarnessPushLeaving) => Promise<boolean>;
   /** Kept across starts of the app. */
   readonly holders: {
     readonly load: () => Promise<ReadonlyArray<HarnessPushHolder>>;
@@ -128,14 +150,22 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
     const before = (await readHolders()).get(host);
     const given = before === undefined ? [] : [before.token, ...(before.older ?? [])];
     const older = given.filter((token) => token !== current.token);
+    const leaveKey = before?.leaveKey ?? phone.key();
     const holder = {
       environmentId: host,
+      leaveKey,
       token: current.token,
       addresses: await phone.addresses(host),
       at: phone.now(),
     };
     await writeHolder(host, older.length === 0 ? holder : { ...holder, older });
-    if (!(await phone.register(host, current))) {
+    const answer = await phone.register(host, current, leaveKey);
+    if (answer === "refused") {
+      // It has what it had before, and nothing if that was nothing.
+      await writeHolder(host, before ?? null);
+      return false;
+    }
+    if (answer === "unknown") {
       cutAt.set(host, phone.now());
       return false;
     }
@@ -203,16 +233,34 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
 
   const isGone = (host: EnvironmentId) => phone.saved()?.has(host) === false;
 
-  const leave = async (host: EnvironmentId) => {
-    const holder = (await readHolders()).get(host);
-    if (holder === undefined || !isGone(host)) return;
-    if (phone.now() - holder.at < HOST_FORGETS_MS) {
-      if (!(await phone.leave(holder).catch(() => false))) return;
-      if (phone.now() - (cutAt.get(host) ?? -Infinity) < MINUTE_MS) return;
-    }
+  /** Once the host said that it let the phone go. */
+  const forget = async (host: EnvironmentId) => {
+    if (phone.now() - (cutAt.get(host) ?? -Infinity) < MINUTE_MS) return;
     cutAt.delete(host);
     await writeHolder(host, null);
   };
+
+  const leave = async (host: EnvironmentId) => {
+    const holder = (await readHolders()).get(host);
+    if (holder === undefined || !isGone(host)) return;
+    const { addresses, at, leaveKey } = holder;
+    if (leaveKey === undefined || phone.now() - at >= HOST_FORGETS_MS) {
+      return writeHolder(host, null);
+    }
+    if (await phone.leave({ environmentId: host, leaveKey, addresses }).catch(() => false)) {
+      await forget(host);
+    }
+  };
+
+  /** Ends the alerts of a host over the connection it still has, before it goes. */
+  const part = (host: EnvironmentId) =>
+    inTurn(host, async () => {
+      const holder = (await readHolders()).get(host);
+      if (holder === undefined || !isConnected(host)) return;
+      const tokens = [holder.token, ...(holder.older ?? [])];
+      const gone = await Promise.all(tokens.map((token) => phone.unregister(host, token)));
+      if (gone.every(Boolean)) await forget(host);
+    });
 
   /** Ends the alerts of every host that is gone, and goes on until all have answered. */
   const leaveAll = async (wait = MINUTE_MS): Promise<void> => {
@@ -242,6 +290,8 @@ export function makeHarnessPushRegistration(phone: HarnessPushPhone) {
       void registerAll(phone.connected());
       return "allowed";
     },
+
+    part,
 
     install: () => {
       const stops = [

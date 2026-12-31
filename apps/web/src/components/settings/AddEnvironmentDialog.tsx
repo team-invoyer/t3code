@@ -700,6 +700,11 @@ export function AddEnvironmentDialog({
                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
                 : gt`Pair another environment to this client.`}
           </DialogDescription>
+          {routeTarget ? null : (
+            <p className="text-xs text-foreground">
+              <T>Only add your own computers. Each one reads your tickets and can post as you.</T>
+            </p>
+          )}
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">

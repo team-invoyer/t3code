@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it } from "vite-plus/test";
 
+import { lastList } from "../../state/query";
 import { ticketsDay } from "./ticketsDay";
 
 const computer = (name: string, connected = true, isOwn: Computer["isOwn"] = true): Computer => ({
@@ -86,7 +87,10 @@ it("shows no earlier list of a computer that refuses it now", () => {
         [computer("B", false), lostAfter("ABC-2", 20)],
       ]),
     ).toMatchObject({ codes: ["ABC-2"], syncedAt: 20 });
+    // Waiting and the chat read their cards this way.
+    expect(lastList(refusedAfter("ABC-1", error))).toEqual([]);
   }
+  expect(lastList(lostAfter("ABC-1", 10))).toEqual(list("ABC-1"));
 });
 
 it("is read by the owner's own computers alone, and by another's only while it is all there is", () => {

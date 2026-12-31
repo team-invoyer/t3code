@@ -12,9 +12,9 @@ const BODY = ByteSize.bytes(16 * 1024);
 const answer = (status: number) => Effect.succeed(HttpServerResponse.empty({ status }));
 
 /**
- * A phone ends its own alerts, also once it has removed this computer and its sign-in with it. Its
- * token is the secret: only the phone and the computers it registered with know it. The answer is
- * the same whether it is known, so nobody learns which phones there are.
+ * A phone ends its own alerts, also once it has removed this computer and its sign-in with it, by
+ * the key it made for this computer alone. The answer is the same whether that is known, so nobody
+ * learns which phones there are.
  */
 export const layer = HttpRouter.add(
   "POST",
@@ -23,8 +23,8 @@ export const layer = HttpRouter.add(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, BODY),
     Effect.matchEffect({
       onFailure: () => answer(400),
-      onSuccess: ({ token }) =>
-        Effect.flatMap(HarnessPush, (push) => push.unregister(token)).pipe(
+      onSuccess: ({ leaveKey }) =>
+        Effect.flatMap(HarnessPush, (push) => push.leave(leaveKey)).pipe(
           Effect.andThen(answer(204)),
           Effect.catch((error) =>
             Effect.logWarning("A phone's alerts were not ended", { error }).pipe(

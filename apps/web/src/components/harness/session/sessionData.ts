@@ -1,3 +1,5 @@
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
+import * as Option from "effect/Option";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { isSubSession } from "@t3tools/client-runtime/harness/ticket-groups";
 import {
@@ -211,7 +213,7 @@ export function useSessionTicket(
         };
   return {
     // A failed request keeps the last ticket it read.
-    ticket: AsyncResult.getOrElse(detail, () => null),
+    ticket: Option.getOrNull(lastAnswer(detail)),
     ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
     comments:
       comments._tag === "Success"

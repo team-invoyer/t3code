@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- days are the calendar days of the owner's clock.
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type HarnessChatStep,
@@ -82,8 +82,10 @@ const byCreation = (a: Shell, b: Shell) => a.createdAt.localeCompare(b.createdAt
 export function sidebarSessions(
   shells: Shells,
   steps: ChatSteps,
+  /** The computers whose chats are the owner's: another's never stands under their ticket. */
+  computers: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<SidebarCoordinator> {
-  const open = openShells(shells);
+  const open = openShells(shells.filter(({ environmentId }) => computers.has(environmentId)));
   const nearest = (shell: Shell, is: (candidate: Shell) => boolean) =>
     chain(shell, open).find(is) ?? null;
 
@@ -282,9 +284,10 @@ export interface TodaySession {
 export const todaySessions = (
   shells: ReadonlyArray<EnvironmentThreadShell>,
   steps: ChatSteps,
+  computers: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<TodaySession> =>
   shells
-    .filter((shell) => ownListStatus(shell) === "working")
+    .filter((shell) => computers.has(shell.environmentId) && ownListStatus(shell) === "working")
     .map((shell) => ({
       environmentId: shell.environmentId,
       threadId: shell.id,
@@ -296,13 +299,23 @@ export const todaySessions = (
     .sort((a, b) => b.activeAt.localeCompare(a.activeAt));
 
 /** Each ticket's chat: the one of its sessions that waits on the owner, else its coordinator. */
-export function ticketSteps(
+function ticketSteps(
   groups: ReadonlyArray<SidebarCoordinator>,
 ): ReadonlyMap<string, HarnessChatStep> {
   const found = new Map<string, HarnessChatStep>();
   for (const { ticketCode, children, ...head } of groups) {
-    const chat = [head, ...children].find((row) => row.waiting)?.chat ?? head.chat;
+    // The page opens the head's chat: what waits on another computer doesn't speak for it.
+    const { environmentId } = head.threadRef;
+    const rows = children.filter(({ threadRef }) => threadRef.environmentId === environmentId);
+    const chat = [head, ...rows].find((row) => row.waiting)?.chat ?? head.chat;
     if (ticketCode !== null && chat !== null) found.set(ticketCode, chat);
   }
   return found;
 }
+
+/** The same from the chats of these computers alone: the one a page opens, or the owner's own. */
+export const ticketStepsOn = (
+  computers: ReadonlySet<EnvironmentId>,
+  shells: Shells,
+  steps: ChatSteps,
+): ReadonlyMap<string, HarnessChatStep> => ticketSteps(sidebarSessions(shells, steps, computers));

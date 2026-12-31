@@ -1391,9 +1391,12 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           expect(refused).toMatchObject({ code: "capability_denied" });
         }
         expect(actions).toEqual([]);
-        // What does not merge stays the agent's.
-        yield* harness.call("pull_request_update", { ready: true });
-        expect(actions.map(({ action }) => action)).toEqual(["ready"]);
+        // An agent changes one with gh, which the gate judges.
+        const update = yield* harness
+          .call("pull_request_update", { ready: true })
+          .pipe(Effect.flip);
+        expect(update).toMatchObject({ code: "capability_denied" });
+        expect(actions).toEqual([]);
       }).pipe(Effect.provide(HarnessSessionRule.layer)),
     );
 

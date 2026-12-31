@@ -416,7 +416,7 @@ describe("Resolver MCP tools", () => {
         {
           topic: `thread ${OWN}: smoke-pass click`,
           title: "JKLM-595 · smoke-pass click",
-          body: `From the session "Session ${OWN}": Step 3 needs you`,
+          body: `From the session “Session ${OWN}”: Step 3 needs you`,
           threadId: OWN,
         },
       ]);
@@ -539,7 +539,7 @@ describe("Resolver MCP tools", () => {
       const { call, requests, cards } = yield* makeHarness();
       const result = yield* call("draft_client_text", {
         ticketCode: " def-12 ",
-        text: "Sveiki, pataisyta.",
+        text: "Hello, it is fixed.",
       });
       assert.strictEqual(result.posted, false);
       const [card] = yield* cards.list;
@@ -547,7 +547,7 @@ describe("Resolver MCP tools", () => {
       assert.deepStrictEqual(card?.proposal, {
         kind: "clientDraft",
         label: "client comment",
-        text: "Sveiki, pataisyta.",
+        text: "Hello, it is fixed.",
       });
       for (let index = 1; index < 20; index++) {
         yield* call("draft_client_text", { text: `draft ${index}` });

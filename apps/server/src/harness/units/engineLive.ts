@@ -415,7 +415,7 @@ export const make = Effect.gen(function* () {
     launchUnit: Effect.fn("HarnessEngine.launchUnit")(function* (unit) {
       yield* send(
         unit.coordinatorThreadId,
-        `[Resolver: unit board] The folder is free: unit "${unit.title}" of ${unit.ticket} may start now. Call delegate_task again with the same title and this prompt:\n\n${unit.brief}`,
+        `[Resolver: unit board] The folder is free: a queued unit of ${unit.ticket} may start now. Call delegate_task again with this title and this prompt of yours:\n\nTitle: ${unit.title}\n\n${unit.brief}`,
         "unit",
       );
     }),

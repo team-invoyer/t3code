@@ -69,6 +69,7 @@ import { indexLockIdentity, releaseIndexLock } from "./gitIndexLock.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import {
+  commandAt,
   EntersNestedRepositories,
   gitlinksIn,
   mayHoldGitlinks,
@@ -121,6 +122,10 @@ function filterPrivateCheckpointRefs(stdout: string): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** What puts a branch's files in place or moves it on, and so starts most hooks. */
+const PLACES_FILES: ReadonlySet<string> = new Set(
+  "checkout clone fetch hook merge pull reset switch worktree".split(" "),
+);
 /** T3's record of the branch, named as on the host, that a branch was cut from. */
 const branchBaseConfigKey = (branch: string) => `branch.${branch}.t3-merge-base`;
 /**
@@ -1877,12 +1882,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
    */
   const hookLimits = Effect.fnUntraced(function* (input: GitVcsDriver.ExecuteGitInput) {
     const policy = yield* GitVcsDriver.RepositoryHooks;
-    if (policy._tag === "all") return undefined;
+    const at = commandAt(input.args);
+    const command = input.args[at] ?? "";
+    // In Resolver hooks can lie in a tree that an agent writes. Only the owner's commit runs them.
+    if (policy._tag === "all" && (!harness || command === "commit")) return undefined;
     const none = (configured: ReadonlyArray<ConfiguredHook>) => ({
       hooksPath: "/dev/null",
       off: configured.map((hook) => hook.name),
     });
-    if (policy._tag === "none" || input.pushes !== true) {
+    if (policy._tag === "all" && (!PLACES_FILES.has(command) || input.args[at + 1] === "list")) {
+      // Without the look at git's configuration, which would double what a status costs.
+      return none([]);
+    }
+    if (policy._tag !== "approved-push" || input.pushes !== true) {
       return none(yield* readConfiguredHooks(input.cwd));
     }
     const { configured, run } = yield* readPushHooks(input.cwd);

@@ -18,8 +18,8 @@ export const harnessPushRpcHandlers = (currentSession: { readonly sessionId: str
     Effect.gen(function* () {
       const push = yield* HarnessPush;
       return HarnessPushRpcs.of({
-        [M.register]: (device) =>
-          push.register(device, currentSession.sessionId).pipe(
+        [M.register]: ({ leaveKey, ...device }) =>
+          push.register(device, currentSession.sessionId, leaveKey).pipe(
             Effect.map((sending) => ({ sending })),
             Effect.mapError(failed),
           ),

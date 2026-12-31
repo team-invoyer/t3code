@@ -1,15 +1,21 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { allowing, takesFrom } from "@t3tools/client-runtime/harness/live-computer";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessNamedComputer } from "@t3tools/contracts/settings";
-import { useGT } from "gt-react";
+import { parseUrl } from "@t3tools/shared/url";
+import * as Atom from "effect/reactivity/Atom";
+import { T, useGT, Var } from "gt-react";
 import { XIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { steady } from "~/lib/steadyPresses";
+import { cn } from "~/lib/utils";
+import { environmentSummaries } from "~/state/presentation";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { useComputers } from "../computers";
+import { NamedText } from "../NamedText";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { chooseLiveComputer, useLiveComputer } from "./liveComputer";
 
@@ -42,6 +48,24 @@ function useAllowing(computer: HarnessNamedComputer, allowed: boolean) {
   };
 }
 
+/**
+ * Where this app reaches a computer: null for its own one, undefined where nothing but the other
+ * server's own word says which one it is.
+ */
+const addressAtom = Atom.family((id: EnvironmentId) =>
+  Atom.make((get): string | null | undefined => {
+    if (get(localEnvironmentIdAtom) === id) return null;
+    const at = get(environmentSummaries.environmentsAtom).find(
+      ({ environmentId }) => environmentId === id,
+    );
+    if (at === undefined || at.displayUrl === "") {
+      return at?.isRelayManaged === true ? id.slice(0, 8) : undefined;
+    }
+    return parseUrl(at.displayUrl)?.host ?? at.displayUrl;
+  }).pipe(Atom.withLabel(`harness:address:${id}`)),
+);
+
+/** It names the address too: a computer gives itself its name. */
 export function AllowLiveWork({
   computer,
   className,
@@ -49,14 +73,30 @@ export function AllowLiveWork({
   readonly computer: HarnessNamedComputer;
   readonly className?: string;
 }) {
-  const gt = useGT();
+  const { environmentId, name } = computer;
+  const address = useAtomValue(addressAtom(environmentId));
+  const press = useAllowing(computer, true);
+  if (address === undefined) return null;
   return (
     <HarnessPillButton
-      {...steady(computer.environmentId)}
-      {...useAllowing(computer, true)}
-      className={className}
+      {...steady([environmentId, name, address].join(" "))}
+      {...press}
+      className={cn(
+        "h-auto min-h-6 max-w-full py-0.5 text-start wrap-anywhere whitespace-normal",
+        className,
+      )}
     >
-      {gt`Allow live work`}
+      <span>
+        <T>
+          Allow live work from{" "}
+          <Var>
+            <bdi>
+              <NamedText text={name} />
+            </bdi>
+            {address === null ? null : ` · ${address}`}
+          </Var>
+        </T>
+      </span>
     </HarnessPillButton>
   );
 }

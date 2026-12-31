@@ -22,7 +22,7 @@ import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { chatStepsAtom } from "../steps/nextSteps";
 import { HarnessSourceError, HarnessSourceProvider } from "../tools/harnessSource";
-import { mockHarnessSource } from "../tools/mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { TicketSessionButton } from "./TicketSessionButton";
 import { TicketsPage } from "./TicketsPage";
 import { ticketsTodayQuery } from "./ticketsQuery";

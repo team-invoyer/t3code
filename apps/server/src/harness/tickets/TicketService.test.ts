@@ -456,8 +456,8 @@ describe("TicketService", () => {
 describe("commentHtml", () => {
   it("escapes markup and makes one paragraph per line", () => {
     assert.strictEqual(
-      TicketService.commentHtml('Sveiki,\n\n  <b>viskas</b> & "gerai" '),
-      "<p>Sveiki,</p><p>&lt;b&gt;viskas&lt;/b&gt; &amp; &quot;gerai&quot;</p>",
+      TicketService.commentHtml('Hello,\n\n  <b>all</b> & "well" '),
+      "<p>Hello,</p><p>&lt;b&gt;all&lt;/b&gt; &amp; &quot;well&quot;</p>",
     );
   });
 });

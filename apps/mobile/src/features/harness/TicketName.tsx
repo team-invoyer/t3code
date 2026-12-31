@@ -6,6 +6,7 @@ import { AppText } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { ticketSessionsAtom } from "../../state/harness";
 import { useLargeText } from "./CardText";
+import { wholeText } from "./WholeText";
 
 /** Null while none of the ticket's chats is known here. */
 export const useTicketTitle = (environmentId: EnvironmentId, code: string | null): string | null =>
@@ -15,7 +16,7 @@ export const useTicketTitle = (environmentId: EnvironmentId, code: string | null
 
 /** "ABC-4 · Filter by colour", wherever the owner decides about a ticket. */
 export const ticketName = (code: string, title: string | null): string =>
-  title === null ? code : `${code} · ${title}`;
+  wholeText(title === null ? code : `${code} · ${title}`);
 
 /** The same in one line of a list, cut at its end; large text would leave nothing of the title. */
 export function TicketName(props: {
@@ -28,8 +29,8 @@ export function TicketName(props: {
       numberOfLines={useLargeText() ? 3 : 1}
       className={cn("min-w-0 text-xs text-foreground-secondary", props.className)}
     >
-      <AppText className="font-mono text-xs text-primary-text">{props.code}</AppText>
-      {props.title === null ? null : ` · ${props.title}`}
+      <AppText className="font-mono text-xs text-primary-text">{wholeText(props.code)}</AppText>
+      {props.title === null ? null : ` · ${wholeText(props.title)}`}
     </AppText>
   );
 }

@@ -6,12 +6,14 @@ import { braces } from "./outside.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and
-// socket, which hand out plaintext fills, the key that signs phone alerts, and the files that say
+// socket, which hand out plaintext fills, the keys that sign phone alerts and sessions, and the files that say
 // who an extra login is signed in as. An agent's tools are refused them outright, never asked about.
 
 export const OWNER_SECRET =
-  "That is one of the owner's secrets (a Resolver Keychain item, the 1Password native host, a push key or an account's sign-in), which agents may not touch.";
+  "That is one of the owner's secrets (a Resolver Keychain item, the 1Password native host, a key of the server's or an account's sign-in), which agents may not touch.";
 
+/** What the server signs its sessions with, the owner's too. */
+const SERVER_KEYS = ".harness/userdata/secrets";
 // A folder that holds them counts too: a recursive search reads what is inside.
 const SECRET_NAMES = [
   "host.secret",
@@ -19,6 +21,7 @@ const SECRET_NAMES = [
   "native-host",
   "application support/harness",
   ".harness/keys",
+  SERVER_KEYS,
 ];
 // Harness Keychain services: `harness-account-*`, `gate-trusted-hosts`, `gate-project-settings`.
 // Claude Code keeps Main's token as `Claude Code-credentials`, a login's with a hash behind it.
@@ -73,6 +76,7 @@ const secretFolders = (home: string) => [
   NodePath.join(home, "Library", "Application Support", "Harness", "native-host"),
   NodePath.join(home, ".harness", "run"),
   pushKeyFolder(home),
+  NodePath.join(home, SERVER_KEYS),
 ];
 
 /** The secret folders, their files and the Harness folders above them that a recursive read reaches. */
@@ -87,6 +91,8 @@ const unsandboxedTargets = (home: string) => {
     run,
     NodePath.join(run, "credentials.sock"),
     pushKeyFolder(home),
+    NodePath.dirname(NodePath.join(home, SERVER_KEYS)),
+    NodePath.join(home, SERVER_KEYS),
   ].map((target) => target.toLowerCase());
 };
 

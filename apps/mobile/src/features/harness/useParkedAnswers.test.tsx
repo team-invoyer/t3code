@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vite-plus/test";
 
-import { useParkedAnswers } from "./useParkedAnswers";
+import { clearParkedAnswers, useParkedAnswers } from "./useParkedAnswers";
 
 const HOME = EnvironmentId.make("mac-b");
 const question = (text: string, unit: string | null = "unit-1"): ParkedQuestion => ({
@@ -76,6 +76,7 @@ function setup(start: ReadonlyArray<ParkedQuestion>) {
     get now() {
       return current;
     },
+    registry,
     requests,
     told,
     chats,
@@ -290,4 +291,19 @@ it("is never stuck on sending", async () => {
   expect(sheet.now.sending).toBe(true);
   await sheet.crash();
   expect(sheet.now).toMatchObject({ sending: false, text: "CSV" });
+});
+
+it("forgets the answers with their computer, also those on their way", async () => {
+  using sheet = setup([CSV, ZERO]);
+  sheet.answer("Yes");
+  sheet.act(() => clearParkedAnswers(sheet.registry, HOME));
+  expect(sheet.now).toMatchObject({ position: 1, text: "" });
+  sheet.answer("Yes");
+  sheet.answer("Blue");
+  sheet.act(() => clearParkedAnswers(sheet.registry, HOME));
+  await sheet.crash();
+  expect(sheet.now).toMatchObject({ position: 1, text: "", sending: false, problem: null });
+  sheet.answer("Yes");
+  sheet.act(() => clearParkedAnswers(sheet.registry, EnvironmentId.make("mac-a")));
+  expect(sheet.now.position).toBe(2);
 });

@@ -4,7 +4,7 @@ import { ticketCodeOf, titleWithoutCode } from "@t3tools/client-runtime/harness/
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ownPullRequest, type TicketPullRequestHead } from "@t3tools/contracts/tickets";
-import { part, plural, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -23,6 +23,7 @@ import { useReturnToThread } from "../threads/thread-inspector-navigation";
 import { useLargeText } from "./CardText";
 import { useMerge } from "./useMerge";
 import { useRecordVisit } from "./useRecordVisit";
+import { WholeText } from "./WholeText";
 
 const repositoryOf = ({ host, repository }: TicketPullRequestHead) =>
   host === "github.com" ? repository : `${host}/${repository}`;
@@ -37,7 +38,6 @@ function mergeOf(shell: EnvironmentThreadShell | null) {
     code,
     ticketTitle: titleWithoutCode(shell.title, code),
     number: link.number,
-    snapshot: link.snapshot,
   };
 }
 
@@ -75,7 +75,7 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
   const navigation = useNavigation();
   const returnToThread = useReturnToThread();
   const recordVisit = useRecordVisit();
-  const { environmentId, threadId, code, number, snapshot } = props;
+  const { environmentId, threadId, code, number } = props;
   const computer = useAtomValue(computersAtom).find(
     (entry) => entry.environmentId === environmentId,
   );
@@ -94,33 +94,8 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
     },
   );
   const head = state.kind === "ready" || state.kind === "merging" ? state.head : null;
-  // The chat's own picture of it is older: it can be about another branch.
-  const counted = head !== null && snapshot?.baseBranch === head.baseBranch ? snapshot : null;
-  const facts = [
-    {
-      label: gt`Latest commit`,
-      detail: head?.headSha.slice(0, 8) ?? (state.kind === "reading" ? gt`Reading…` : null),
-    },
-    {
-      label: gt`Changes`,
-      detail:
-        counted?.changedFiles === undefined
-          ? null
-          : [
-              gt`${plural({ count: counted.changedFiles }, { one: part`${{ count: counted.changedFiles }} file`, other: part`${{ count: counted.changedFiles }} files` })}`,
-              counted.additions === undefined || counted.deletions === undefined
-                ? null
-                : `+${counted.additions} −${counted.deletions}`,
-            ]
-              .filter(Boolean)
-              .join(", "),
-    },
-  ].flatMap(({ label, detail }) => (detail === null ? [] : [{ label, detail }]));
-  const checks = {
-    passing: gt`Checks passing`,
-    failing: gt`Checks failing`,
-    pending: gt`Checks pending`,
-  };
+  // What the chat knows of files and checks names no commit, so it can be about an older one.
+  const commit = head?.headSha.slice(0, 8) ?? (state.kind === "reading" ? gt`Reading…` : null);
   const openChat = () => returnToThread({ environmentId, threadId });
   // Above the buttons it would take the room of the branch it goes into.
   const large = useLargeText();
@@ -173,14 +148,15 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
       }
     >
       <View className="gap-0.5">
-        <AppText className="font-mono text-sm text-primary-text">{code}</AppText>
-        <AppText className="text-base font-t3-bold text-foreground">{props.ticketTitle}</AppText>
+        <WholeText text={code} className="font-mono text-sm text-primary-text" />
+        <WholeText text={props.ticketTitle} className="text-base font-t3-bold text-foreground" />
       </View>
       {head === null ? null : (
         // A row would cut a long name.
-        <AppText className="text-base text-foreground">
-          {gt`Into ${{ base: head.baseBranch }} of ${{ repository: repositoryOf(head) }}`}
-        </AppText>
+        <WholeText
+          text={gt`Into ${{ base: head.baseBranch }} of ${{ repository: repositoryOf(head) }}`}
+          className="text-base text-foreground"
+        />
       )}
       {over ? null : (
         <Button
@@ -216,14 +192,9 @@ function Merge(props: NonNullable<ReturnType<typeof mergeOf>>) {
       {connected || computer === undefined || state.kind === "failed" ? null : (
         <Notice tone="warning" message={gt`${{ computer: computer.name }} is not connected.`} />
       )}
-      {facts.length === 0 ? null : (
+      {commit === null ? null : (
         <ListSection separated>
-          {facts.map((fact) => (
-            <ListRowLayout key={fact.label} {...fact} />
-          ))}
-          {counted?.checksState == null ? null : (
-            <ListRowLayout key="checks" label={checks[counted.checksState]} />
-          )}
+          <ListRowLayout label={gt`Latest commit`} detail={commit} />
         </ListSection>
       )}
       {large && !over ? alsoApproves : null}

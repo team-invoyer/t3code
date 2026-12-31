@@ -215,7 +215,8 @@ function groupOf(row: HarnessTestRow): TestGroup {
     return "waits";
   }
   if (endedOf(row) !== null) return "tested";
-  if (row.commandsWait === true) return "waits";
+  // The owner left them: they run only after another question.
+  if (row.commandsWait === true) return "parked";
   // Their yes was taken back before the chat wrote it down.
   if (row.parked === true && state === "ready" && liveStep === undefined) return "parked";
   switch (state) {
@@ -387,7 +388,7 @@ function verbOf(row: HarnessTestRow, group: TestGroup, resolve: M): TestRowCard[
   // What is left to say is on its page.
   if (group === "halted" || row.commandsWait === true) {
     const label = resolve(msg({ context: "verb, opens the second question" })`Look`);
-    return { label, kind: "main", opens: "test" };
+    return { label, kind: group === "halted" ? "main" : "second", opens: "test" };
   }
   if (group === "waits" || group === "broken") {
     return { label: inChat, kind: "main", opens: "chat" };
@@ -508,9 +509,14 @@ function openOf(record: HarnessTestRecord, resolve: M): TestOpen | null {
   const { address, installer, noAddressReason, simulator } = record;
   if (address !== null) {
     const { account, url } = address;
+    const page = parseUrl(url);
+    // An agent wrote it: only a page may open.
+    if (page === null || !/^https?:$/u.test(page.protocol)) {
+      return { kind: "none", reason: ownerText(url) };
+    }
     return {
       kind: "page",
-      label: resolve(msg`Open test page · ${{ host: parseUrl(url)?.host || url }}`),
+      label: resolve(msg`Open test page · ${{ host: page.host }}`),
       url,
       account: account === null ? null : resolve(msg`Sign in as ${{ account }}`),
     };
@@ -815,6 +821,9 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
     ((question !== null && row.group === "waits") || test.state === "ready");
   const open = asking ? openOf(record, resolve) : null;
   const answers = question === null ? [] : answersOf(question, resolve);
+  /** Stands in place of the record's own words. */
+  const goesLiveLater =
+    question?.away?.waits === true && answers.some(({ label }) => label === goLive);
   return {
     ...row,
     title: ownerText(record.title),
@@ -852,7 +861,8 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
             open,
           },
     remarks: remarksOf(record, resolve),
-    ...asksOf(question, test.merged === true ? null : record.goesLive),
+    // Its own words are left out of the question only where the card has them.
+    ...asksOf(question, goesLiveLater || test.merged === true ? null : record.goesLive),
     answers,
     // The server alone knows it: also what the owner put aside, and what it was compared with.
     securityHold:
@@ -885,7 +895,7 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
         ? null
         : resolve(msg`The commands run on ${{ computer: question.runsOn }}.`),
     goesLive:
-      question?.away?.waits === true && answers.some(({ label }) => label === goLive)
+      goesLiveLater && question?.away !== undefined
         ? resolve(msg`Goes live when ${{ computer: question.away.computer }} is on`)
         : question === null || test.merged === true || record.goesLive === null || onlyMerges(test)
           ? null

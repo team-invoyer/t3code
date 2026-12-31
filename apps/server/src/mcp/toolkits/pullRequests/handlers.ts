@@ -9,7 +9,6 @@ import { GitCommandError, GitManagerError } from "@t3tools/contracts/git";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderApprovalPushHooks } from "@t3tools/contracts/providerPolicy";
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
   type PullRequestActivity,
   type PullRequestDetail,
@@ -61,7 +60,6 @@ import {
   pullRequestSyncKey,
 } from "../../../pullRequest/pullRequestSyncKey.ts";
 import { endedNote } from "../../../sourceControl/mergedListPage.ts";
-import { HarnessSessionRule } from "../../../harness/tickets/sessionRule.ts";
 import { sourceControlDefinitions } from "../../../sourceControl/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
@@ -503,7 +501,6 @@ const pushHooksQuestion = (
 };
 
 const make = Effect.gen(function* () {
-  const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
@@ -1789,12 +1786,6 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        // The Claude hook that refuses this guards this computer's agents, not a linked one's.
-        if (harness)
-          return yield* new OrchestratorMcpFailure({
-            code: "capability_denied",
-            message: "Only the owner merges in Resolver. Ask the user to press Merge.",
-          });
         const { target, ref } = yield* locate(input);
         // A host whose plain merge lands the layers below takes no stack scope.
         const stack =

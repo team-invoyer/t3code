@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { ServerConfig } from "../../config.ts";
 import { layer as openAiAccountLayer, OpenAiAccount } from "./OpenAiAccount.ts";
 import { temporaryHome, testHome } from "./testHome.testkit.ts";
 
@@ -127,6 +128,7 @@ export const openAiAccountLayerTest = (options: { readonly installed?: boolean }
         }),
       ),
     ),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "openai-account-" })),
     Layer.provideMerge(temporaryHome),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );

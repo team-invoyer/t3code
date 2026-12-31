@@ -3,6 +3,7 @@ import type { HarnessPushDevice } from "@t3tools/contracts/harnessPush";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  computersThatAlert,
   type HarnessPushHolder,
   makeHarnessPushRegistration,
 } from "./harnessPushRegistration.logic";
@@ -68,7 +69,13 @@ const makePhone = (hosts: ReadonlyArray<EnvironmentId>, storage = makeStorage())
     current: "token-1",
     /** The first token also comes as an event, before the app has its answer. */
     announces: false,
+    /** Computers whose answer gets lost. */
     failing: new Set<EnvironmentId>(),
+    /** Computers that only let this phone read. */
+    refusing: new Set<EnvironmentId>(),
+    keys: 0,
+    /** Which key each registration carried. */
+    given: [] as Array<string>,
     /** What the registration last said about alerts reaching this phone. */
     reachable: null as boolean | null,
     calls: [] as Array<string>,
@@ -107,8 +114,9 @@ const makePhone = (hosts: ReadonlyArray<EnvironmentId>, storage = makeStorage())
         again = null;
       };
     },
-    leave: ({ environmentId, token, older = [], addresses }) => {
-      phone.calls.push(`leave ${environmentId} ${[token, ...older].join("+")} ${addresses.join()}`);
+    key: () => `key-${++phone.keys}`,
+    leave: ({ environmentId, leaveKey, addresses }) => {
+      phone.calls.push(`leave ${environmentId} ${leaveKey} ${addresses.join()}`);
       return Promise.resolve(phone.answering.has(environmentId));
     },
     permission: () => Promise.resolve({ ...phone.permission }),
@@ -130,10 +138,11 @@ const makePhone = (hosts: ReadonlyArray<EnvironmentId>, storage = makeStorage())
       phone.reachable = reachable;
     },
     device: (token) => Promise.resolve(device(token)),
-    register: async (host, { token }) => {
+    register: async (host, { token }, leaveKey) => {
       phone.calls.push(`register ${host} ${token}`);
+      phone.given.push(`${host} ${leaveKey}`);
       await phone.onRegister();
-      return !phone.failing.has(host);
+      return phone.refusing.has(host) ? "refused" : phone.failing.has(host) ? "unknown" : "taken";
     },
     unregister: (host, token) => {
       phone.calls.push(`unregister ${host} ${token}`);
@@ -286,7 +295,7 @@ describe("harness push registration", () => {
     await phone.newToken("token-3");
     phone.heard();
     await phone.remove(macA);
-    expect(phone.heard()).toEqual([`leave ${macA} token-3+token-2+token-1 http://${macA}`]);
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
   });
 
   it("forgets the old tokens once the computer has the new one and let them go", async () => {
@@ -314,15 +323,15 @@ describe("harness push registration", () => {
     await phone.start();
     phone.heard();
     await phone.remove(macA);
-    expect(phone.heard()).toEqual([`leave ${macA} token-1 http://${macA}`]);
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
 
     const later = makePhone([macB], storage);
     later.answering.clear();
     await later.start();
-    expect(later.heard()).toContain(`leave ${macA} token-1 http://${macA}`);
+    expect(later.heard()).toContain(`leave ${macA} key-1 http://${macA}`);
     later.answering.add(macA);
     expect(await later.aMinuteLater()).toBe(true);
-    expect(later.heard()).toEqual([`leave ${macA} token-1 http://${macA}`]);
+    expect(later.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
     await later.comesBack();
     expect(await later.aMinuteLater()).toBe(false);
     expect(later.heard()).toEqual([]);
@@ -341,6 +350,62 @@ describe("harness push registration", () => {
     expect(storage.holders.map(({ environmentId }) => environmentId).sort()).toEqual([macA, macB]);
   });
 
+  it("keeps nothing of a computer that refuses the phone, and what it had of one that took it", async () => {
+    const storage = makeStorage();
+    const phone = makePhone([macA, macB], storage);
+    phone.refusing.add(macB);
+    await phone.start();
+    expect(storage.holders).toMatchObject([{ environmentId: macA, leaveKey: "key-1" }]);
+    phone.refusing.add(macA);
+    await phone.newToken("token-2");
+    expect(storage.holders).toMatchObject([{ environmentId: macA, token: "token-1" }]);
+    phone.heard();
+    await phone.remove(macA, macB);
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
+  });
+
+  it("gives a computer one key of its own, also for a new token and after a restart", async () => {
+    const storage = makeStorage();
+    const phone = makePhone([macA, macB], storage);
+    (await phone.start())();
+    expect(phone.given).toEqual([`${macA} key-1`, `${macB} key-2`]);
+    const later = makePhone([macA], storage);
+    later.keys = 7;
+    await later.start();
+    await later.newToken("token-2");
+    expect(later.given).toEqual([`${macA} key-1`, `${macA} key-1`]);
+  });
+
+  it("asks nothing of a computer that got no key: it drops the phone by itself", async () => {
+    const storage = makeStorage();
+    storage.holders = [{ environmentId: macA, token: "token-1", addresses: ["http://a"], at: 0 }];
+    const phone = makePhone([macB], storage);
+    await phone.start();
+    expect(phone.heard()).toEqual([`register ${macB} token-1`]);
+    expect(storage.holders.map(({ environmentId }) => environmentId)).toEqual([macB]);
+  });
+
+  it("ends the alerts over the connection before a computer goes, with all tokens it has", async () => {
+    const storage = makeStorage();
+    const phone = makePhone([macA], storage);
+    await phone.start();
+    phone.failing.add(macA);
+    await phone.newToken("token-2");
+    phone.heard();
+    // The answer is lost: its key ends them after the removal.
+    await phone.registration.part(macA);
+    expect(phone.heard()).toEqual([`unregister ${macA} token-2`, `unregister ${macA} token-1`]);
+    phone.failing.clear();
+    phone.now += 60_000;
+    await phone.registration.part(macA);
+    expect(storage.holders).toEqual([]);
+    phone.heard();
+    await phone.remove(macA);
+    expect(phone.heard()).toEqual([]);
+    await phone.registration.part(macB);
+    expect(phone.heard()).toEqual([]);
+  });
+
   it("does not wait for a token of the system to end alerts", async () => {
     const storage = makeStorage();
     (await makePhone([macA], storage).start())();
@@ -348,7 +413,7 @@ describe("harness push registration", () => {
     phone.hangs = true;
     void phone.start();
     await phone.remove(macA);
-    expect(phone.heard()).toEqual([`leave ${macA} token-1 http://${macA}`]);
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
   });
 
   it("tells every computer that goes with an account, and none before the list is read", async () => {
@@ -357,8 +422,8 @@ describe("harness push registration", () => {
     phone.heard();
     await phone.remove(macA, macB);
     expect(phone.heard().toSorted()).toEqual([
-      `leave ${macA} token-1 http://${macA}`,
-      `leave ${macB} token-1 http://${macB}`,
+      `leave ${macA} key-1 http://${macA}`,
+      `leave ${macB} key-2 http://${macB}`,
     ]);
     phone.saved = null;
     await phone.comesBack();
@@ -382,11 +447,11 @@ describe("harness push registration", () => {
     cut.resolve();
     await Promise.all([started, removed, back]);
     const calls = phone.heard();
-    expect(new Set(calls)).toEqual(new Set([`leave ${macA} token-1 http://${macA}`]));
+    expect(new Set(calls)).toEqual(new Set([`leave ${macA} key-1 http://${macA}`]));
 
     // What was cut off may still arrive there after the answer, so the phone asks once more.
     expect(await phone.aMinuteLater()).toBe(true);
-    expect(phone.heard()).toEqual([`leave ${macA} token-1 http://${macA}`]);
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
     expect(await phone.aMinuteLater()).toBe(false);
   });
 
@@ -424,6 +489,29 @@ describe("harness push registration", () => {
     await phone.comesBack();
     await phone.aMinuteLater();
     expect(phone.heard()).toEqual([`register ${macA} token-1`]);
+  });
+
+  it("ends the alerts of a computer that is switched off, and gives them back once it is on", async () => {
+    const phone = makePhone([macA, macB]);
+    const switched = (enabled: boolean) =>
+      computersThatAlert(
+        new Map([
+          [macA, { enabled }],
+          [macB, { enabled: true }],
+        ]),
+      );
+    await phone.start();
+    phone.heard();
+    phone.saved = switched(false);
+    await phone.connect(macB);
+    await phone.comesBack();
+    expect(phone.heard()).toEqual([`leave ${macA} key-1 http://${macA}`]);
+    expect(await phone.aMinuteLater()).toBe(false);
+
+    phone.saved = switched(true);
+    await phone.connect(macA, macB);
+    expect(phone.heard()).toEqual([`register ${macA} token-1`]);
+    expect(await phone.aMinuteLater()).toBe(false);
   });
 
   it("stops asking after 30 days: the computer has dropped the phone by then", async () => {

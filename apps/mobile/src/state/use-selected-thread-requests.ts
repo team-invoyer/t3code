@@ -45,8 +45,7 @@ import {
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
 
-import { createKeptDrafts } from "./keptDrafts";
-import { mobilePreferencesAtom, saveMobilePreferences } from "./preferences";
+import { userInputDraftsByRequestKeyAtom } from "./questionDrafts";
 import { environmentThreadDetails, threadEnvironment } from "./threads";
 import {
   buildPendingUserInputAnswers,
@@ -61,12 +60,6 @@ import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 
 const EMPTY_PENDING_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
-
-const userInputDraftsByRequestKeyAtom = createKeptDrafts(
-  "questionDrafts",
-  { preferencesAtom: mobilePreferencesAtom, savePreferences: saveMobilePreferences },
-  appAtomRegistry,
-);
 
 // Writes start from the suggested answer the user was looking at.
 function seededDraft(

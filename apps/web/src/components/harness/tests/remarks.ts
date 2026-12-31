@@ -65,6 +65,20 @@ const atomOf = Atom.family((key: string) =>
 export const remarkAtom = (environmentId: EnvironmentId, ticket: string) =>
   atomOf(`${environmentId} ${ticket}`);
 
+/** What the owner wrote about the tests of a computer goes with it. */
+export const clearRemarks = (
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+): void => {
+  const isThere = (key: string) => key.startsWith(`${environmentId} `);
+  for (const key of Object.keys(readRemarks()).filter(isThere)) {
+    registry.set(atomOf(key), { text: "", asked: null, writing: false });
+  }
+  for (const key of [...registry.get(tooLatesAtom).keys()].filter(isThere)) {
+    registry.set(tooLateOf(key), null);
+  }
+};
+
 export const changeRemark = (
   registry: AtomRegistry.AtomRegistry,
   atom: ReturnType<typeof remarkAtom>,
@@ -78,11 +92,20 @@ interface TooLate {
   readonly asked: RuntimeRequestId;
 }
 
+const tooLatesAtom = Atom.make<ReadonlyMap<string, TooLate>>(new Map()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("harness-tests:too-lates"),
+);
 const tooLateOf = Atom.family((key: string) =>
-  Atom.make<TooLate | null>(null).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`harness-tests:too-late:${key}`),
-  ),
+  Atom.writable(
+    (get) => get(tooLatesAtom).get(key) ?? null,
+    (context, late: TooLate | null) => {
+      const lates = new Map(context.get(tooLatesAtom));
+      if (late === null) lates.delete(key);
+      else lates.set(key, late);
+      context.set(tooLatesAtom, lates);
+    },
+  ).pipe(Atom.withLabel(`harness-tests:too-late:${key}`)),
 );
 
 /** By ticket as well: what won the race against the owner has mostly ended the question. */

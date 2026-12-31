@@ -4,6 +4,7 @@ import {
   createComputerAtoms,
   createUnreadRightsAtom,
   isOwnComputer,
+  listedComputerIds,
   type TicketHome,
 } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -34,15 +35,19 @@ export const computersAtom = Atom.make((get): ReadonlyArray<Computer> => {
   const primary = get(primaryEnvironmentIdAtom);
   return get(environmentSummaries.environmentsAtom)
     .filter(({ isEnabled }) => isEnabled)
-    .map(({ environmentId, environmentLabel, connectionState }) => ({
-      environmentId,
-      name: environmentLabel,
-      connected: connectionState === "connected",
-      isOwn:
+    .map(({ environmentId, environmentLabel, connectionState }) => {
+      const isOwn =
         isOwnComputer(get(environmentSession.sessionStateAtom(environmentId))) ??
         // The page itself comes from the first one.
-        (environmentId === primary ? true : get(unreadRightsAtom(environmentId)) ? false : null),
-    }))
+        (environmentId === primary ? true : null);
+      const isUnread = isOwn === null && get(unreadRightsAtom(environmentId));
+      return {
+        environmentId,
+        name: environmentLabel,
+        connected: connectionState === "connected",
+        ...(isUnread ? { isOwn: false, isUnread } : { isOwn }),
+      };
+    })
     .toSorted((a, b) => Number(b.environmentId === primary) - Number(a.environmentId === primary));
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("harness:computers"));
 
@@ -157,3 +162,22 @@ export function useComputerLabel(): (computer: Computer) => string {
   const gt = useGT();
   return ({ name, connected }) => (connected ? name : gt`${{ computer: name }} · not connected`);
 }
+
+const removedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      environmentId !== get(primaryEnvironmentIdAtom) &&
+      !get(computersAtom).some((computer) => computer.environmentId === environmentId),
+  ).pipe(Atom.withLabel(`harness:removed:${environmentId}`)),
+);
+const NOT_REMOVED = Atom.make(false);
+/** What is open of a computer goes with it. */
+export const useIsRemoved = (environmentId: EnvironmentId | null): boolean =>
+  useAtomValue(environmentId === null ? NOT_REMOVED : removedAtom(environmentId));
+
+const listedComputersAtom = Atom.make((get) => listedComputerIds(get(computersAtom))).pipe(
+  Atom.withEquality(Equal.equals),
+  Atom.withLabel("harness:listed-computers"),
+);
+/** Whose chats the lists show and count. */
+export const useListedComputers = () => useAtomValue(listedComputersAtom);

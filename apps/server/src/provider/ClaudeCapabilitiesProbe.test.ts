@@ -117,6 +117,34 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
   assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
 });
 
+it.effect("reads a chat's folder for its settings only without Resolver", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const capturePath = path.join(workspace, "capture.json");
+    const binaryPath = yield* writeFakeClaudeCli(
+      workspace,
+      "claude-args",
+      makeFakeClaudeCliSource({ capturePath }),
+    );
+    for (const [ownSettingsOnly, sources] of [
+      [true, "user"],
+      [false, "user,project,local"],
+    ] as const) {
+      yield* probeClaudeWorkspaceSnapshot(
+        yield* decodeClaudeSettings({ binaryPath }),
+        makeMachineSnapshot([]),
+        workspace,
+        { PATH: hostPath, HOME: workspace },
+        ownSettingsOnly,
+      );
+      const captured = yield* fileSystem.readFileString(capturePath);
+      assert.include(captured, `"--setting-sources=${sources}"`);
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;

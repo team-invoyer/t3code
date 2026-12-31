@@ -1,6 +1,7 @@
 // Two made-up computers as the app's catalog knows them, for a test registry's `initialValues`.
 import {
   AVAILABLE_CONNECTION_STATE,
+  BearerConnectionProfile,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
   type SupervisorConnectionState,
@@ -28,6 +29,19 @@ const another = (environmentId: EnvironmentId, label: string) =>
   new BearerConnectionTarget({ environmentId, connectionId: environmentId, label });
 const macB = another(MAC_B, "Mac B");
 const macC = another(EnvironmentId.make("mac-c"), "Mac C");
+
+const profileOf = (target: PrimaryConnectionTarget | BearerConnectionTarget) =>
+  target._tag === "PrimaryConnectionTarget"
+    ? Option.none()
+    : Option.some(
+        new BearerConnectionProfile({
+          connectionId: target.connectionId,
+          environmentId: target.environmentId,
+          label: target.label,
+          httpBaseUrl: `https://${target.environmentId}.example.test`,
+          wsBaseUrl: `wss://${target.environmentId}.example.test`,
+        }),
+      );
 
 type Phase = SupervisorConnectionState["phase"];
 
@@ -59,7 +73,7 @@ export function computerValues(
         entries: new Map(
           computers.map(({ target, enabled }) => [
             target.environmentId,
-            { target, profile: Option.none(), enabled },
+            { target, profile: profileOf(target), enabled },
           ]),
         ),
       }),

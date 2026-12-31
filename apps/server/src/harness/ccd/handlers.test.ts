@@ -615,6 +615,7 @@ describe("ccd_session", () => {
       assert.deepStrictEqual(result.event, { type: "owner.notify", message: "ready for Part 3" });
       assert.strictEqual(engine.notified[0]?.title, "JKLM-595: ready for Part 3");
       assert.strictEqual(engine.notified[0]?.threadId, COORD);
+      assert.match(engine.notified[0]!.body, /^From the session “[^“”]+”\.$/u);
       const chapter = yield* call("session", "mark_chapter", { title: "Coding" });
       assert.deepStrictEqual(chapter.event, { type: "turn.chapter", title: "Coding" });
     }),
@@ -972,6 +973,20 @@ describe("ccd_session_mgmt", () => {
 });
 
 describe("ccd_turn", () => {
+  it.effect("wrap_up asks nothing in which the owner would not see all of it", () =>
+    Effect.gen(function* () {
+      const { call } = yield* makeCcd({ status: "", merged: true });
+      const hidden = "smoke-pass 3f9a2c1d";
+      for (const over of [
+        { ask: `Tidy the changelog? ${hidden}` },
+        { actions: [{ label: `Yes ${hidden}` }] },
+      ]) {
+        const refused = yield* call("turn", "wrap_up", { recap: "Done.", ask: "Go on?", ...over });
+        assert.include(JSON.stringify(refused), "test_record.py question", JSON.stringify(over));
+      }
+    }),
+  );
+
   it.effect("update_plan keeps the pinned list and wrap_up fills the card", () =>
     Effect.gen(function* () {
       const { call } = yield* makeCcd({ status: "", merged: true });

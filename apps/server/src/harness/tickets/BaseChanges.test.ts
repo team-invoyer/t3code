@@ -33,6 +33,8 @@ const setup = Effect.gen(function* () {
   ]);
   /** The ticket's copies: a worktree each, where agents work. Without one, the main folder. */
   const copies = new Map<string, string>();
+  /** The main folders of the ticket's own copies, and the project's when it is a repository. */
+  const own = { mains: [web, api], main: null as string | null, known: [web, api] };
   const context = yield* Layer.build(
     layer.pipe(
       Layer.provide(
@@ -49,25 +51,40 @@ const setup = Effect.gen(function* () {
           Layer.succeed(TicketCopies, {
             list: () =>
               Effect.succeed(
-                [web, api].map((folder) => ({
+                own.mains.map((folder) => ({
                   repository: { name: path.basename(folder), folder },
                   path: copies.get(folder) ?? folder,
                 })),
               ),
           } as never),
           Layer.succeed(ProjectRepositories, {
-            mainFolder: () => Effect.succeed(null),
+            mainFolder: () => Effect.sync(() => own.main),
             list: () =>
-              Effect.succeed([web, api].map((folder) => ({ name: path.basename(folder), folder }))),
+              Effect.sync(() =>
+                own.known.map((folder) => ({ name: path.basename(folder), folder })),
+              ),
           } as never),
         ),
       ),
     ),
   );
-  const review = (tree: string, commit: string) =>
+  const review = (
+    tree: string,
+    commit: string,
+    repository: Parameters<BaseChanges["Service"]["review"]>[0]["repository"] = {
+      host: "github.com",
+      repository: "Team/api",
+    },
+  ) =>
     Effect.service(BaseChanges).pipe(
       Effect.flatMap((changes) =>
-        changes.review({ projectId: ProjectId.make("project:shop"), tree, commit }),
+        changes.review({
+          threadId: ThreadId.make("thread:ticket"),
+          projectId: ProjectId.make("project:shop"),
+          repository,
+          tree,
+          commit,
+        }),
       ),
       Effect.provide(context),
     );
@@ -76,8 +93,7 @@ const setup = Effect.gen(function* () {
       Effect.flatMap((changes) =>
         changes.compare({
           threadId: ThreadId.make("thread:ticket"),
-          // The ticket's folder holds the copies and is no repository itself.
-          workspaceRoot: path.join(tmp, "shop"),
+          projectId: ProjectId.make("project:shop"),
           host: "github.com",
           repository: "Team/api",
           baseBranch: "main",
@@ -102,7 +118,7 @@ const setup = Effect.gen(function* () {
     copies.set(api, copy);
     return copy;
   });
-  return { ...made, api, web, headSha, tree, compare, isSameSince, copied, review };
+  return { ...made, api, web, headSha, tree, compare, isSameSince, copied, review, own, names };
 });
 
 const PACKAGES = ["package.json", "shop/package.json", "app/composer.json", "src/menu.ts"];
@@ -275,6 +291,53 @@ describe("what the owner's gate keeps of a security review", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
   );
 
+  it.live("counts only in the pull request's own repository, and no search finds another", () =>
+    Effect.gen(function* () {
+      const { api, cloned, compare, fileSystem, headSha, names, own, path, review, tree, web } =
+        yield* setup;
+      const clear = { state: "clear", run: "0a1b2c3d", base: "d".repeat(40), aside: [] };
+      const mark = Effect.fnUntraced(function* (folder: string, by: string) {
+        const marks = path.join(folder, ".git", "smoke-gate");
+        yield* fileSystem.makeDirectory(marks, { recursive: true });
+        const kept = { ...clear, aside: [by], kind: "security", flow: 2, tree, commit: headSha };
+        yield* fileSystem.writeFileString(
+          path.join(marks, `${tree}.security.json`),
+          JSON.stringify(kept),
+        );
+      });
+      const by = (...where: Parameters<typeof review>) =>
+        Effect.map(review(...where), (found) => found?.aside[0]);
+      // The project's folder has it, and it says that it is the same one.
+      const made = yield* cloned("shop/made");
+      names.set(made, "github.com/team/api");
+      yield* mark(made, "made");
+      yield* mark(web, "web");
+      assert.isUndefined(yield* by(tree, headSha));
+      own.mains = [made, web, api];
+      assert.isUndefined(yield* by(tree, headSha), "the owner did not add it");
+      yield* mark(api, "api");
+      assert.strictEqual(yield* by(tree, headSha), "api");
+      const TWICE =
+        "api and made have the same address, github.com/team/api. No security review counts until only one has it.";
+      own.known = [web, api, made];
+      assert.strictEqual((yield* Effect.flip(review(tree, headSha))).message, TWICE);
+      assert.strictEqual((yield* Effect.flip(review(tree, headSha, null))).message, TWICE);
+      assert.strictEqual((yield* Effect.flip(compare())).message, TWICE);
+      own.known = [web, api];
+      own.mains = [];
+      assert.isUndefined(yield* by(tree, headSha), "no copy, and the project is no repository");
+      own.main = api;
+      assert.strictEqual(yield* by(tree, headSha), "api", "the project itself is that one");
+      own.main = web;
+      assert.isUndefined(yield* by(tree, headSha), "it is another one");
+      // A project without pull requests: its chat pushes by itself.
+      assert.strictEqual(yield* by(tree, headSha, null), "web");
+      own.mains = [api];
+      own.main = null;
+      assert.strictEqual(yield* by(tree, headSha, null), "api");
+    }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
+  );
+
   it.live.skipIf(!keepsReviews)("is read as the gate itself writes it from a ticket's copy", () =>
     Effect.gen(function* () {
       const { copied, headSha, review, tree } = yield* setup;
@@ -377,7 +440,7 @@ describe("what changed on the branch a pull request goes into", () => {
 
   it.live("counts what runs, wherever it lies, and no document or test", () =>
     Effect.gen(function* () {
-      const { api, commit, compare, path, publish, run } = yield* setup;
+      const { api, commit, compare, own, path, publish, run } = yield* setup;
       yield* publish("shop/api", "shop/package.json");
       yield* run(api, "pull", "--no-rebase", "--no-edit", "origin", "main");
       // A change can't make a package of a folder to have its pages taken for tests.
@@ -409,8 +472,9 @@ describe("what changed on the branch a pull request goes into", () => {
         yield* publish("shop/api", file, "main", `theirs ${file}\n`);
       }
       assert.sameMembers([...(yield* compare({ headSha })).onBoth], counted);
-      const inside = { repository: "team/shop", workspaceRoot: path.join(api, "shop") };
-      assert.sameMembers([...(yield* compare({ headSha, ...inside })).onBoth], counted);
+      own.main = path.join(api, "shop");
+      const inside = { headSha, repository: "team/shop" };
+      assert.sameMembers([...(yield* compare(inside)).onBoth], counted);
     }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
   );
 

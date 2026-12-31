@@ -1,8 +1,6 @@
 import {
   groupByPart,
   localIsoDate,
-  sidebarSessions,
-  ticketSteps,
   type TicketPart,
 } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
@@ -12,11 +10,10 @@ import { T, useGT } from "gt-react";
 
 import { SidebarInset } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
-import { useQuietThreadShells } from "~/state/entities";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
-import { useChatSteps } from "../steps/nextSteps";
+import { useTicketSteps } from "../steps/nextSteps";
 import { TicketStep } from "../steps/TicketStep";
 import { StagePill } from "../tickets/StagePill";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
@@ -140,6 +137,5 @@ export function PartsView(props: PartsViewProps) {
 
 export function PartsPage({ part }: { readonly part: TicketPart }) {
   const { tickets, failure } = useTicketsToday(localIsoDate(useNowMs()), { withOpen: true });
-  const steps = ticketSteps(sidebarSessions(useQuietThreadShells(), useChatSteps()));
-  return <PartsView part={part} tickets={tickets} failure={failure} steps={steps} />;
+  return <PartsView part={part} tickets={tickets} failure={failure} steps={useTicketSteps()} />;
 }

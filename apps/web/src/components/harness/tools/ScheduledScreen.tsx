@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { steady } from "~/lib/steadyPresses";
 
+import { NamedText } from "../NamedText";
 import { ErrorLine, HarnessPage, HEAD_ROW, ListBox, Muted, Pill, PillButton } from "./HarnessPage";
 import { useHarnessRead, useHarnessSource } from "./harnessSource";
 
@@ -149,17 +150,17 @@ function ScheduledTaskRow(props: {
             row.state === "needsCode" ? "text-label-secondary" : "text-label-primary",
           )}
         >
-          {row.title}
+          <NamedText text={row.title} />
         </span>
         <span className="min-w-0 grow truncate text-xs text-label-secondary">
           {row.cannotRun !== undefined ? (
-            ownerText(row.prompt)
+            <NamedText text={ownerText(row.prompt)} />
           ) : row.code === null ? (
             <span className="font-medium text-warning">{gt`Add a task code`}</span>
           ) : (
             <>
               <span className="font-mono text-accent-text">{row.code}</span> ·{" "}
-              {ownerText(row.prompt)}
+              <NamedText text={ownerText(row.prompt)} />
             </>
           )}
         </span>
@@ -185,7 +186,7 @@ function ScheduledTaskRow(props: {
         <div className="flex gap-4 pb-3 pl-10">
           <div className="flex min-w-0 grow flex-col gap-1">
             <p className="rounded-lg bg-muted px-2.5 py-2 text-harness-nav leading-4.5 whitespace-pre-wrap text-label-primary">
-              {row.prompt}
+              <NamedText text={row.prompt} />
             </p>
             {(row.cannotRun ?? row.note) ? (
               <p className="text-xs text-warning">{row.cannotRun ?? row.note}</p>

@@ -9,8 +9,10 @@ import { HARNESS_PUSH_WS_METHODS } from "@t3tools/contracts/harnessPush";
 import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
+  isAtomCommandOutcomeUnknown,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -18,6 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Application from "expo-application";
+import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
@@ -29,7 +32,7 @@ import { loadHarnessPushHolders, saveHarnessPushHolders } from "../../persistenc
 import { appAtomRegistry } from "../../state/atom-registry";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { leaveHarnessHost } from "./harnessPushLeave";
-import { makeHarnessPushRegistration } from "./harnessPushRegistration.logic";
+import { computersThatAlert, makeHarnessPushRegistration } from "./harnessPushRegistration.logic";
 import { requestAgentNotificationPermission } from "./notificationPermissions";
 
 // Harness hosts send phone alerts themselves (APNs/FCM). Each connected host gets this device's
@@ -44,10 +47,10 @@ const unregister = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: HARNESS_PUSH_WS_METHODS.unregister,
 });
 
-/** Every computer in the app, also one that is off; null until the list is read. */
+/** The computers whose alerts the owner wants, also one that is away; null until the list is read. */
 const savedEnvironmentIdsAtom = Atom.make((get) => {
   const { entries, isReady } = get(environmentCatalog.catalogValueAtom);
-  return isReady ? new Set(entries.keys()) : null;
+  return isReady ? computersThatAlert(entries) : null;
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness-push-saved"));
 
 /** Where a connected computer is reached now, and its other saved addresses. */
@@ -115,14 +118,19 @@ const registration = makeHarnessPushRegistration({
       apnsEnvironment: environment ?? (__DEV__ ? "development" : "production"),
     };
   },
-  register: async (environmentId, input) => {
+  key: () =>
+    Array.from(Crypto.getRandomBytes(32), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+  register: async (environmentId, device, leaveKey) => {
     const result = await runAtomCommand(
       appAtomRegistry,
       register,
-      { environmentId, input },
+      { environmentId, input: { ...device, leaveKey } },
       { reportFailure: false },
     );
-    return result._tag === "Success";
+    if (result._tag === "Success") return "taken";
+    return isAtomCommandOutcomeUnknown(result) || Cause.hasInterruptsOnly(result.cause)
+      ? "unknown"
+      : "refused";
   },
   unregister: async (environmentId, token) => {
     const result = await runAtomCommand(
@@ -142,7 +150,7 @@ const registration = makeHarnessPushRegistration({
     );
     return AsyncResult.getOrThrow(result);
   },
-  leave: (holder) => runtime.runPromise(leaveHarnessHost(holder)),
+  leave: (host) => runtime.runPromise(leaveHarnessHost(host)),
   holders: { load: loadHarnessPushHolders, save: saveHarnessPushHolders },
   now: () => Date.now(),
   later: (run, ms) => {
@@ -153,6 +161,17 @@ const registration = makeHarnessPushRegistration({
 
 /** The owner's tap on Alerts; `inSettings` when only the system's Settings can change it. */
 export const allowHarnessPush = registration.allow;
+
+const PART_MS = 3_000;
+/**
+ * Before the owner removes a computer or switches it off: ends its alerts while the sign-in is
+ * still there. Nothing waits for longer than this; what is left ends with the computer's key.
+ */
+export const endHarnessPush = (environmentId: EnvironmentId): Promise<void> =>
+  Promise.race([
+    registration.part(environmentId),
+    new Promise<void>((resolve) => setTimeout(resolve, PART_MS)),
+  ]);
 
 /** Keeps this device registered with every connected host until the returned function runs. */
 export function installHarnessPushRegistration(): () => void {

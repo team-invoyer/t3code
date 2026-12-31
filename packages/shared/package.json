@@ -202,6 +202,7 @@
     "./PtyAdapter": "./src/PtyAdapter.ts",
     "./markdownMath": "./src/markdownMath.ts",
     "./url": "./src/url.ts",
+    "./windowCloses": "./src/windowCloses.ts",
     "./cloneUrl": "./src/cloneUrl.ts",
     "./m4a": "./src/m4a.ts",
     "./speech": "./src/speech.ts",

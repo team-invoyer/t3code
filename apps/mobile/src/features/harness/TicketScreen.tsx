@@ -50,10 +50,10 @@ import { useQuietThreadShell } from "../../state/entities";
 import {
   chatStepsAtom,
   computersAtom,
+  computerTicketStepsAtom,
   harnessQueries,
   lastTicketHomeAtom,
   testsAtom,
-  ticketStepsAtom,
 } from "../../state/harness";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentThreadShells } from "../../state/threads";
@@ -139,12 +139,10 @@ function TicketPage(props: {
   const registry = use(RegistryContext);
   const { code, computer } = props;
   const { environmentId } = computer;
-  const helper = useAtomValue(
-    computersAtom,
-    (computers) => helperOf(computer, computers)?.environmentId,
-  );
+  const helper = helperOf(computer, useAtomValue(computersAtom));
   const ownTicket = useEnvironmentQuery(harnessQueries.ticket({ environmentId, input: { code } }));
-  const reader = ownTicket.data === null && helper !== undefined ? helper : environmentId;
+  const reads = ownTicket.data === null && helper !== undefined ? helper : computer;
+  const reader = reads.environmentId;
   const ticketAtom = harnessQueries.ticket({ environmentId: reader, input: { code } });
   const commentsAtom = harnessQueries.comments({ environmentId: reader, input: { code } });
   const unitsAtom = harnessQueries.units({ environmentId, input: { ticket: code } });
@@ -177,7 +175,17 @@ function TicketPage(props: {
       }
     >
       {computer.connected ? null : (
-        <Notice tone="warning" message={gt`${{ computer: computer.name }} is not connected.`} />
+        <Notice
+          tone="warning"
+          message={[
+            gt`${{ computer: computer.name }} is not connected.`,
+            reader === environmentId || ticket.data === null
+              ? null
+              : gt`Read by ${{ computer: reads.name }}`,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        />
       )}
       {ticket.data === null ? (
         !readable ? (
@@ -349,7 +357,7 @@ function Session(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const openThread = useOpenThread();
-  const step = useAtomValue(ticketStepsAtom).get(props.code);
+  const step = useAtomValue(computerTicketStepsAtom(props.computer.environmentId)).get(props.code);
   const { chat } = props;
   const hasTest = useTicketTest(props.computer.environmentId, props.code) !== null;
   if (chat === null) {

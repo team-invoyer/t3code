@@ -12,6 +12,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, useMessages } from "gt-react-native";
 import { use } from "react";
 
@@ -37,10 +38,29 @@ const EMPTY: Draft = {
   sent: new Set(),
 };
 
-/** Outlives the sheet, so swiping it away loses no answer. */
-const draftAtom = Atom.family((ticket: string) =>
-  Atom.make(EMPTY).pipe(Atom.keepAlive, Atom.withLabel(`mobile:harness:parked-draft:${ticket}`)),
+/** By computer and ticket. Outlives the sheet, so swiping it away loses no answer. */
+const draftsAtom = Atom.make<ReadonlyMap<string, Draft>>(new Map()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:harness:parked-drafts"),
 );
+const draftAtom = Atom.family((ticket: string) =>
+  Atom.writable(
+    (get) => get(draftsAtom).get(ticket) ?? EMPTY,
+    (context, draft: Draft) =>
+      context.set(draftsAtom, new Map(context.get(draftsAtom)).set(ticket, draft)),
+  ).pipe(Atom.withLabel(`mobile:harness:parked-draft:${ticket}`)),
+);
+
+/** Forgets the answers for a computer that is removed. */
+export function clearParkedAnswers(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+): void {
+  const others = [...registry.get(draftsAtom)].filter(
+    ([ticket]) => !ticket.startsWith(`${environmentId} `),
+  );
+  registry.set(draftsAtom, new Map(others));
+}
 
 interface Ticket {
   /** The ticket's own computer. */
@@ -126,6 +146,8 @@ export function useParkedAnswers(
     const settle = (
       result: AtomCommandResult<{ readonly coordinatorThreadId: string }, unknown>,
     ) => {
+      // Its computer was removed meanwhile.
+      if (!registry.get(atom).sending) return;
       if (result._tag === "Success") {
         registry.set(atom, {
           ...EMPTY,

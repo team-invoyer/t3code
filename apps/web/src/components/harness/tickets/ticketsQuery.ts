@@ -1,3 +1,4 @@
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
 import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { refusesTickets } from "@t3tools/client-runtime/harness/ticket-detail";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
@@ -6,7 +7,6 @@ import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { TICKET_WS_METHODS, type TicketSummary } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -103,7 +103,7 @@ export const alsoOpenAtom = Atom.family((date: string) =>
     const open = new Map<string, TicketSummary>();
     for (const environmentId of readers) {
       const answer = get(ticketsTodayQuery({ environmentId, input: { date, withOpen: true } }));
-      for (const ticket of AsyncResult.getOrElse(answer, () => NOTHING_ELSE)) {
+      for (const ticket of Option.getOrElse(lastAnswer(answer), () => NOTHING_ELSE)) {
         if (ticket.planned === false && !open.has(ticket.code)) open.set(ticket.code, ticket);
       }
     }

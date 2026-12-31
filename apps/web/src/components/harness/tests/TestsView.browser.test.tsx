@@ -123,7 +123,7 @@ describe("Testing runs", () => {
     expect(listed(screen.container)).toEqual([
       [
         "Waits on you",
-        ["ABC-330", "Hide one brand in the Latvian shop", 6, "6 of 6 passed", "4m", "Check it"],
+        ["ABC-330", "Hide one brand in the second shop", 6, "6 of 6 passed", "4m", "Check it"],
       ],
       [
         "In progress",

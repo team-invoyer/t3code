@@ -53,7 +53,11 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import {
+  QUIT_SHORTCUT_CHANNEL,
+  SNAP_SHOT_EVENT_CHANNEL,
+  WINDOW_CLOSES_CHANNEL,
+} from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -900,7 +904,12 @@ describe("DesktopWindow", () => {
           fakeWindow.isFullScreen.mockReturnValue(fullScreen);
 
           const preventDefault = vi.fn();
+          const told = () =>
+            fakeWindow.send.mock.calls.filter(([channel]) => channel === WINDOW_CLOSES_CHANNEL);
+          // The page ends its recordings before the window is gone.
+          fakeWindow.hide.mockImplementation(() => assert.equal(told().length, 1));
           fakeWindow.windowListeners.get("close")!({ preventDefault });
+          assert.equal(told().length, hides === "never" ? 0 : 1);
           assert.equal(preventDefault.mock.calls.length, hides === "never" ? 0 : 1);
           assert.equal(fakeWindow.hide.mock.calls.length, hides === "now" ? 1 : 0);
           assert.deepEqual(

@@ -12,7 +12,7 @@ import { chatStep } from "../../../../test/chatSteps";
 import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { HarnessSourceProvider } from "../tools/harnessSource";
-import { mockHarnessSource } from "../tools/mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { TodayView, type TodayViewProps } from "./TodayView";
 
 const ticket = (code: string): TicketSummary => ({

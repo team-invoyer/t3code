@@ -11,7 +11,7 @@ import { Button } from "../../components/ui/Button";
 import { FitSheet } from "../../components/ui/FitSheet";
 import { Notice } from "../../components/ui/Notice";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { connectedAtom, harnessCommands, harnessQueries } from "../../state/harness";
+import { computersAtom, harnessCommands, harnessQueries } from "../../state/harness";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ticketName, useTicketTitle } from "./TicketName";
@@ -28,7 +28,9 @@ export function CommentSheet({
   const navigation = useNavigation();
   const { code } = route.params;
   const environmentId = EnvironmentId.make(route.params.environmentId);
-  const connected = useAtomValue(connectedAtom(environmentId));
+  const computers = useAtomValue(computersAtom);
+  const computer = computers.find((one) => one.environmentId === environmentId);
+  const connected = computer?.connected === true;
   const mayPost = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const denied = useEnvironmentScopeDenied(environmentId, AuthAccessWriteScope);
   const comment = useClientComment(
@@ -84,8 +86,15 @@ export function CommentSheet({
           size={14}
           tintColorClassName="accent-warning-foreground"
         />
-        <AppText className="text-sm font-t3-medium text-warning-foreground">
-          {gt`Visible to client`}
+        <AppText className="shrink text-sm font-t3-medium text-warning-foreground">
+          {[
+            gt`Visible to client`,
+            computers.length > 1 && computer !== undefined
+              ? gt`posted by ${{ computer: computer.name }}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </AppText>
       </View>
       {comment.note === null ? null : <Notice tone="warning" message={comment.note} />}

@@ -51,7 +51,7 @@ const checks = (states: string, tries = 1) =>
   }));
 
 const RECORD: HarnessTestRecord = {
-  title: "Hide one brand in the Latvian shop",
+  title: "Hide one brand in the second shop",
   computer: "Mac B",
   startedAt: "2026-12-29T13:46:00Z",
   readyAt: "2026-12-29T14:00:00Z",
@@ -360,9 +360,15 @@ describe("a row of the list", () => {
     ]);
   });
 
-  it("one whose commands the owner took back after the merge waits for their word on its page", () => {
+  it("one whose commands the owner left after the merge is not live yet, and waits on nobody", () => {
     const taken = { ...test("accepted"), merged: true as const, commandsWait: true as const };
-    expect(read(taken)).toEqual(["waits", "Merged, the commands wait", "warning", "Look", "main"]);
+    expect(read(taken)).toEqual([
+      "parked",
+      "Merged, the commands wait",
+      "warning",
+      "Look",
+      "second",
+    ]);
     expect(card(taken)).toMatchObject({ headline: "Merged, the commands wait", check: null });
   });
 
@@ -578,6 +584,13 @@ describe("the page of a test", () => {
     expect(
       open(test("ready", asks(), { address: { url: "https://a.test/", account: "me@a.test" } })),
     ).toMatchObject({ account: "Sign in as me@a.test" });
+    // Anything but a page is only told, never opened.
+    const at = (url: string) => open(test("ready", asks(), { address: { url, account: null } }));
+    expect(["javascript:alert(1)", "file:///etc/hosts", "no address"].map(at)).toEqual([
+      { kind: "none", reason: "javascript:alert(1)" },
+      { kind: "none", reason: "file:///etc/hosts" },
+      { kind: "none", reason: "no address" },
+    ]);
     expect(open(test("ready", asks(), { address: null, simulator }))).toEqual({
       kind: "simulator",
       label: "Open simulator",
@@ -1034,6 +1047,13 @@ it("the commands of the second question are told by themselves, as they run", ()
     merged: true as const,
   };
   expect(card(merged)).toMatchObject({ goesLive: null, asksBesides: `${goesLive}\n${risk}` });
+  // Nor while it waits for the computer: the card has that in its place.
+  const away = { computer: "Mac A", onlyThere: false, waits: true as const };
+  const waits = { ...asks(["Put it live", "Not yet"], "go-live", full), away };
+  expect(card(test("accepted", waits))).toMatchObject({
+    goesLive: "Goes live when Mac A is on",
+    asksBesides: `${goesLive}\n${risk}`,
+  });
   // Nothing but its code is left: that says nothing to the owner.
   expect(second(`${commands}\n${token}`)).toMatchObject({ asksBesides: null, commands: listed });
   expect(card(test("ready", asks()))).toMatchObject({ asksBesides: null, commands: [] });

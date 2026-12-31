@@ -13,6 +13,8 @@ import type {
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts/speech";
 
+import { WINDOW_CLOSES_EVENT } from "@t3tools/shared/windowCloses";
+
 import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
@@ -698,6 +700,26 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("ends a recording and a transcription once the desktop app closes its window", async () => {
+  setup({ destination: "env-a" });
+  await using _screen = await render(<Probe persistent />);
+  const closes = () => act(() => void window.dispatchEvent(new Event(WINDOW_CLOSES_EVENT)));
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await closes();
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.transcribeCalls).toEqual([]);
+
+  await act(() => mocks.voice.start());
+  await act(() => {
+    void mocks.voice.stop();
+    window.dispatchEvent(new Event(WINDOW_CLOSES_EVENT));
+  });
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.committed).not.toHaveBeenCalled();
+  expect(mocks.storedDraft).toBe("");
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

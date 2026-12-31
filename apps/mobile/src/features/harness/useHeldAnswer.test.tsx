@@ -22,6 +22,7 @@ async function setup(requestId: string) {
   let held: string | null = "2026-12-30T10:00:00.000Z";
   let page: ReturnType<typeof useHeldAnswer>;
   let sheet: ReturnType<typeof useTakenBack>;
+  let elsewhere: ReturnType<typeof useTakenBack>;
   function Page() {
     page = useHeldAnswer(
       { ...test, requestId: id, since: held },
@@ -36,7 +37,8 @@ async function setup(requestId: string) {
     return null;
   }
   function Sheet() {
-    sheet = useTakenBack(id);
+    sheet = useTakenBack(environmentId, id);
+    elsewhere = useTakenBack(EnvironmentId.make("env-c"), id);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -54,6 +56,8 @@ async function setup(requestId: string) {
     sent,
     page: () => ({ on: page.takeBack !== null, taken: page.taken, error: page.error }),
     sheet: () => sheet,
+    /** A question of another computer that has the same id. */
+    elsewhere: () => elsewhere,
     tapTwice: () => {
       const { takeBack } = page;
       act(() => {
@@ -84,6 +88,7 @@ it("takes a yes back once, says so on the page and over it, and a later yes agai
     error: null,
   });
   expect(screen.sheet()).toEqual({ taken: { said: "Nothing is merged." }, error: null });
+  expect(screen.elsewhere()).toEqual({ taken: null, error: null });
 
   await screen.hold("2026-12-30T10:05:00.000Z");
   expect(screen.page()).toEqual({ on: true, taken: null, error: null });

@@ -97,6 +97,7 @@ const start = Effect.fn("startAlerts")(function* () {
         Layer.succeed(HarnessPush, {
           register: () => Effect.succeed(true),
           unregister: () => Effect.void,
+          leave: () => Effect.void,
           ready: Effect.sync(() => phone.ready),
           send: (alert, to) =>
             Effect.map(Clock.currentTimeMillis, (at) => {

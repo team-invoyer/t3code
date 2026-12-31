@@ -11,7 +11,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 
@@ -20,6 +19,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { subscribeDynamicWithSession } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../state/runtime.ts";
+import { lastAnswer } from "./computers.ts";
 import { isWorking } from "./testCard.ts";
 
 /** Each ticket's newest test on one computer, the last changed first. */
@@ -184,7 +184,7 @@ export function createTestAtoms<R, ER>(
   });
   const testsAtom = Atom.make((get): AllTests => {
     const read = get(from.environmentIdsAtom).flatMap((environmentId) => {
-      const tests = AsyncResult.value(get(liveTests({ environmentId, input: {} })));
+      const tests = lastAnswer(get(liveTests({ environmentId, input: {} })));
       return Option.isNone(tests) ? [] : [{ environmentId, ...tests.value }];
     });
     return {

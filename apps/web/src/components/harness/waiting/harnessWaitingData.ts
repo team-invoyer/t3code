@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { unreadComputers } from "@t3tools/client-runtime/harness/computers";
+import { isRefused, lastAnswer, unreadComputers } from "@t3tools/client-runtime/harness/computers";
 import { nextMorning } from "@t3tools/client-runtime/harness/step-reply";
 import { chatsToVisit } from "@t3tools/client-runtime/harness/visit-of";
 import type { WaitingSource } from "@t3tools/client-runtime/harness/waiting-items";
@@ -129,7 +129,20 @@ function showRefusal(result: AtomCommandResult<unknown, unknown>): void {
 
 export const told = <A>(
   result: AsyncResult.AsyncResult<ReadonlyArray<A>, unknown>,
-): ReadonlyArray<A> => AsyncResult.getOrElse(result, () => []);
+): ReadonlyArray<A> => Option.getOrElse(lastAnswer(result), () => []);
+
+const answersOf = (get: Atom.AtomContext, environmentId: EnvironmentId) => [
+  get(cardsOf(environmentId)),
+  get(settingsCardsQuery({ environmentId, input: {} })),
+  get(itemsQuery({ environmentId, input: {} })),
+];
+
+/** Whether this device may no longer read one of the lists there: what is open of them goes too. */
+export const cardsRefusedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => answersOf(get, environmentId).some(isRefused)).pipe(
+    Atom.withLabel(`environment-data:harness-waiting:refused:${environmentId}`),
+  ),
+);
 
 /** Owner cards, settings cards and the board, notice and connection items of each computer. */
 const waitingSourcesAtom = Atom.make((get): ReadonlyArray<WaitingSource> => {
@@ -155,11 +168,7 @@ export const useWaitingSources = () => useAtomValue(waitingSourcesAtom);
 
 /** The names of the computers that are there and still can't tell one of the lists above. */
 const unreadAtom = Atom.make((get) =>
-  unreadComputers(get(computersAtom), (environmentId) => [
-    get(cardsOf(environmentId)),
-    get(settingsCardsQuery({ environmentId, input: {} })),
-    get(itemsQuery({ environmentId, input: {} })),
-  ])
+  unreadComputers(get(computersAtom), (environmentId) => answersOf(get, environmentId))
     .map(({ name }) => name)
     .join(", "),
 ).pipe(Atom.withLabel("environment-data:harness-waiting:unread"));

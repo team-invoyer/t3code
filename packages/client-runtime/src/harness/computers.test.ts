@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { AuthSessionState } from "@t3tools/contracts/auth";
+import { type AuthSessionState, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LIVE_STEP_THREAD } from "@t3tools/contracts/harnessSessions";
 import {
@@ -9,6 +9,7 @@ import {
   type HarnessTicketCoordinator,
 } from "@t3tools/contracts/harnessTools";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -35,6 +36,9 @@ import {
   createComputerAtoms,
   createUnreadRightsAtom,
   isOwnComputer,
+  lastAnswer,
+  listedComputerIds,
+  ownComputerIds,
   presetChoice,
   startChoices,
   startPlan,
@@ -177,6 +181,22 @@ describe("isOwnComputer", () => {
     expect(isOwnComputer(sessionWith(["orchestration:read", "orchestration:operate"]))).toBe(false);
     expect(isOwnComputer(AsyncResult.initial())).toBeNull();
     expect(isOwnComputer(AsyncResult.failure(Cause.fail(new Error("offline"))))).toBeNull();
+  });
+
+  it("keeps what was read while the next reading does not work, but not once it is refused", () => {
+    const after = (error: Error, before: AsyncResult.AsyncResult<AuthSessionState, Error>) =>
+      isOwnComputer(
+        AsyncResult.failureWithPrevious(Cause.fail(error), { previous: Option.some(before) }),
+      );
+    const offline = new Error("offline");
+    const refused = new EnvironmentScopeRequiredError({
+      code: "insufficient_scope",
+      requiredScope: "access:write",
+      traceId: "trace",
+    } as never);
+    expect(after(offline, sessionWith(["access:write"]))).toBe(true);
+    expect(after(offline, sessionWith(["orchestration:read"]))).toBe(false);
+    expect(after(refused, sessionWith(["access:write"]))).toBe(false);
   });
 });
 
@@ -725,4 +745,43 @@ describe("createComputerAtoms", () => {
       expect(yield* settled).toEqual([ready(A), ready(B)]);
     }).pipe(Effect.scoped),
   );
+});
+
+it("keeps a computer's last answer until it refuses to tell it", () => {
+  const before = AsyncResult.success<ReadonlyArray<string>, unknown>(["card"]);
+  const after = (error: unknown) =>
+    Option.getOrNull(
+      lastAnswer(
+        AsyncResult.failureWithPrevious(Cause.fail(error), { previous: Option.some(before) }),
+      ),
+    );
+  expect(Option.getOrNull(lastAnswer(before))).toEqual(["card"]);
+  expect(after(new Error("The connection closed."))).toEqual(["card"]);
+  const requiredScope = "orchestration:read" as const;
+  expect(after(new EnvironmentAuthorizationError({ message: "No.", requiredScope }))).toBeNull();
+});
+
+it("counts a computer as the owner's by its word, or while it is off and never gave one", () => {
+  const ids = ownComputerIds([
+    A,
+    B_OFF,
+    computer("theirs", true, false),
+    computer("theirs, off", false, false),
+    computer("connecting", true, null),
+    computer("never told", false, null),
+  ]);
+  expect([...ids]).toEqual(["env-Mac A", "env-Mac B", "env-never told"]);
+});
+
+it("lists the chats of a computer until its rights were read and deny it", () => {
+  const theirs = computer("theirs", true, false);
+  const ids = (...computers: ReadonlyArray<Computer>) => [...listedComputerIds(computers)];
+  expect(
+    ids(A, theirs, computer("connecting", true, null), computer("never told", false, null), {
+      ...computer("can't be read", true, false),
+      isUnread: true,
+    }),
+  ).toEqual(["env-Mac A", "env-connecting", "env-never told", "env-can't be read"]);
+  // All there is.
+  expect(ids(theirs)).toEqual(["env-theirs"]);
 });

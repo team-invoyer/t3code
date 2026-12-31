@@ -33,6 +33,7 @@ export interface WidgetComputer {
 export interface WidgetInput {
   readonly shells: ReadonlyArray<EnvironmentThreadShell>;
   readonly steps: ChatSteps;
+  /** Those whose chats are listed (`listedComputerIds`): what goes on elsewhere is not the owner's. */
   readonly computers: ReadonlyArray<WidgetComputer>;
   readonly tests: ReadonlyArray<TestAt>;
   readonly accounts: ReadonlyArray<{
@@ -326,6 +327,7 @@ function workRows({ shells, steps, computers, tests }: WidgetInput, resolve: M) 
   const testOf = (shell: EnvironmentThreadShell, code: string | null) =>
     code === null ? null : (testOfTicket(tests, shell.environmentId, code)?.test ?? null);
   const computerOf = new Map(computers.map((computer) => [computer.environmentId, computer]));
+  const listed = new Set(computerOf.keys());
   const row = (
     shell: EnvironmentThreadShell,
     code: string | null,
@@ -358,7 +360,7 @@ function workRows({ shells, steps, computers, tests }: WidgetInput, resolve: M) 
     test: work.about?.record ? work.about.ticket : null,
   });
 
-  const waits = ownersChats(shells, steps).waiting.map(({ shell, chat: { step } }) => {
+  const waits = ownersChats(shells, steps, listed).waiting.map(({ shell, chat: { step } }) => {
     const code = ticketCodeOf(shell) ?? codeInTitle(shell.title);
     const test = testOf(shell, code);
     const asked = test?.question?.threadId === shell.id ? test : null;
@@ -396,7 +398,7 @@ function workRows({ shells, steps, computers, tests }: WidgetInput, resolve: M) 
           : [],
       )
       .sort()[0];
-  const busy = sidebarSessions(shells, steps)
+  const busy = sidebarSessions(shells, steps, listed)
     .flatMap((group) => {
       const since = busySince(group);
       return since === undefined ? [] : [{ group, since }];
@@ -501,15 +503,15 @@ export function widgetFacts(
   const heading =
     waiting > 0
       ? resolve(
-          msg`${plural({ count: waiting }, { one: part`${{ count: waiting }} waits for you`, other: part`${{ count: waiting }} wait for you` })}`,
+          msg`${plural({ count: waiting }, { one: part`${{ count: waiting }} waits on you`, other: part`${{ count: waiting }} wait on you` })}`,
         )
-      : (missing?.home ?? resolve(msg`Nothing waits for you`));
+      : (missing?.home ?? resolve(msg`Nothing waits on you`));
   const label =
     waiting > 0
       ? resolve(
           msg({
             context: "under a large count",
-          })`${plural({ count: waiting }, { one: "waits for you", other: "wait for you" })}`,
+          })`${plural({ count: waiting }, { one: "waits on you", other: "wait on you" })}`,
         )
       : (missing?.home ?? resolve(msg({ context: "under a large zero" })`nothing waits`));
 

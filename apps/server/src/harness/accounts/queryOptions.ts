@@ -4,14 +4,19 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS, CCD_TOOL_NAMES } from "@t3tools/contracts/harnessCcd";
+import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 
-import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { headAt } from "../gate/gitPush.ts";
 import { MARKS_FOLDER } from "../gate/outside.ts";
 import type { CopyGitData } from "../repositories/gitData.ts";
 import type { TicketFolder } from "../units/HarnessEngine.ts";
+import {
+  disallowedTools,
+  PARK_IT,
+  SUB_SESSION_DISALLOWED_TOOLS,
+  T3_MCP_SERVER,
+  waitsForOwner,
+} from "./refusedTools.ts";
 import {
   assertSharedHomeQuery,
   buildAccountEnvironment,
@@ -20,8 +25,6 @@ import {
 } from "./sharedHome.ts";
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
-
-export const T3_MCP_SERVER = "t3-code";
 
 const WORK_IN_REPOSITORY = "Work in this folder, on a git branch of this repository.";
 
@@ -55,9 +58,6 @@ const MAIN_SESSION_RULES =
   `${SESSION_RULES} ${BACKGROUND_TESTS} ${MERGED_BY_ANSWER} ${REGISTER_DEPLOY} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up. ` +
   "Work of its own that you noticed on the way you suggest with mcp__ccd_session__start_session and initiation own_initiative, at most three: never what the ticket already asks for, never a one-line fix.";
 
-/** What a sub-session gets when it wants to ask the owner, who works in the ticket's chat only. */
-export const PARK_IT =
-  'A sub-session does not ask the owner. Park it: finish the rest, and list it in your final message under the line "Parked:", one list item for each, with what, why, the options and your recommendation.';
 const SUB_SESSION_RULES = `${sessionRules(true)} ${PARK_IT}`;
 
 /** Where a chat in a ticket folder works, in place of `WORK_IN_REPOSITORY`. */
@@ -89,45 +89,6 @@ const ticketFolderRule = (
 const notesFolder = (home: string, folder: string) =>
   `${home}/.claude/projects/${folder.replace(/[^a-zA-Z0-9]/gu, "-")}/memory`;
 
-const DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  "EnterWorktree",
-  "ExitWorktree",
-  // A worktree only through start_session, which the units board tracks.
-  "mcp__t3-code__t3_worktree_handoff",
-  // Merging may deploy production: only the owner's Merge click merges.
-  "mcp__t3-code__pull_request_merge",
-  // These pass no hook, so the server refuses them: git and gh do the same and are judged.
-  ...["pull_request_create", "pull_request_update", "ci_rerun"].map(
-    (name) => `mcp__${T3_MCP_SERVER}__${name}`,
-  ),
-];
-/** Owner ruling 2026-12-23: a main session does not test in the app's own browser panel. */
-export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  ...Object.keys(PreviewToolkit.tools),
-  ...Object.keys(PreviewControlsToolkit.tools),
-].map((name) => `mcp__t3-code__${name}`);
-
-/** Whatever asks or alerts the owner: only the ticket's chat does (owner, 2026-12-29). */
-const SUB_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  "AskUserQuestion",
-  CCD_TOOL_NAMES.wrapUp,
-  "mcp__ccd_session__PushNotification",
-  ...[
-    "notify_user",
-    "harness_credentials_fill",
-    "request_secret",
-    "t3_environment_link",
-    "t3_thread_handoff",
-    "t3_feedback",
-  ].map((name) => `mcp__${T3_MCP_SERVER}__${name}`),
-];
-/** Another session would ask in a live step's chat, which nobody reads. */
-const LIVE_STEP_DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  "mcp__ccd_session__start_session",
-  ...["delegate_task", "create_threads", "t3_thread_launch", "schedule_task"].map(
-    (name) => `mcp__${T3_MCP_SERVER}__${name}`,
-  ),
-];
 /** The owner's own hooks read there what a live step may put live. */
 const LIVE_STEP_FILE = "HARNESS_LIVE_STEP";
 const BACKGROUND_WAIT = `mcp__${T3_MCP_SERVER}__t3_background_wait`;
@@ -138,8 +99,11 @@ export const parksForOwner: HookCallbackMatcher = {
   hooks: [
     async (input) => {
       if (input.hook_event_name !== "PreToolUse") return {};
-      const { needsUserAction } = input.tool_input as { readonly needsUserAction?: unknown };
-      if (input.tool_name === BACKGROUND_WAIT && needsUserAction !== true) return {};
+      if (
+        input.tool_name === BACKGROUND_WAIT &&
+        !waitsForOwner("t3_background_wait", input.tool_input)
+      )
+        return {};
       return {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
@@ -151,8 +115,15 @@ export const parksForOwner: HookCallbackMatcher = {
   ],
 };
 
-/** The server's socket and the key that signs phone alerts: no agent command replaces them. */
-const serverFolders = (home: string) => [`${home}/.harness/run`, `${home}/.harness/keys`];
+/**
+ * The server's socket, the key that signs phone alerts, and those that sign its own sessions, the
+ * owner's too: no agent command replaces them.
+ */
+const serverFolders = (home: string) => [
+  `${home}/.harness/run`,
+  `${home}/.harness/keys`,
+  `${home}/.harness/userdata/secrets`,
+];
 /** Those and the native host's secret: no agent command reads them. */
 const secretFolders = (home: string) => [
   `${home}/Library/Application Support/Harness/native-host`,
@@ -233,6 +204,13 @@ const neverIn = (common: string) => [
   marksIn(common),
 ];
 
+/** A worktree's own two of these, and its `.git`, which names the folder they are in. */
+const neverOfOwn = (own: string, dot: string) => [
+  `${own}/config.worktree`,
+  `${own}/commondir`,
+  dot,
+];
+
 /**
  * What git writes in a main repository for its copies. The whole `.git` with exceptions can't be
  * given: refusing the other copies' folders in it would refuse the chat's own copy too.
@@ -259,12 +237,9 @@ export const withGitData = (
     ...GIT_WRITES.map((name) => `${common}/${name}`),
     worktree,
   ]);
-  // The copy's own two of these, and its `.git`, which names the folder they are in.
   const never = gitData.flatMap(({ common, worktree, copy }) => [
     ...neverIn(common),
-    `${worktree}/config.worktree`,
-    `${worktree}/commondir`,
-    `${copy}/.git`,
+    ...neverOfOwn(worktree, `${copy}/.git`),
   ]);
   return {
     ...sandbox,
@@ -408,8 +383,7 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   // The owner's servers first, so none of them takes the place of one of the app's.
   const mcpServers = login === null ? base.mcpServers : { ...login.mcpServers, ...base.mcpServers };
   // Its own copies each have this in `withGitData`.
-  const repository =
-    ticketFolder === null && base.cwd !== undefined ? headAt(base.cwd)?.repository : undefined;
+  const repository = ticketFolder === null && base.cwd !== undefined ? headAt(base.cwd) : undefined;
   const oneRepository = input.mainSession
     ? MAIN_SESSION_RULES
     : input.subSession
@@ -468,8 +442,15 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
           ...new Set([
             ...(base.sandbox?.filesystem?.denyWrite ?? []),
             ...serverFolders(home),
+            // The server runs what lies there as its own code.
+            `${home}/.harness/workflows`,
             loginFolders(home),
-            ...(repository === undefined ? [] : neverIn(repository)),
+            marksIn(`${home}/.claude`),
+            ...(repository === undefined ? [] : neverIn(repository.repository)),
+            // A main folder's `.git` holds all of this; a worktree's only says where its own is.
+            ...(repository === undefined || repository.own === repository.dot
+              ? []
+              : neverOfOwn(repository.own, repository.dot)),
             ...mainRepositories.flatMap((common) => [...neverIn(common), `${common}/worktrees`]),
             // A folder of several is no repository itself: one made there would name its own programs.
             ...((ticketFolder === null && mainRepositories.length === 0) || base.cwd === undefined
@@ -482,10 +463,11 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     disallowedTools: [
       ...new Set([
         ...(base.disallowedTools ?? []),
-        ...DISALLOWED_TOOLS,
-        ...(input.mainSession ? MAIN_SESSION_DISALLOWED_TOOLS : []),
-        ...(input.subSession ? SUB_SESSION_DISALLOWED_TOOLS : []),
-        ...(input.liveStep == null ? [] : LIVE_STEP_DISALLOWED_TOOLS),
+        ...disallowedTools({
+          mainSession: input.mainSession,
+          subSession: input.subSession === true,
+          liveStep: input.liveStep != null,
+        }),
         ...loginFileRules(home),
       ]),
     ],

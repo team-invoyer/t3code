@@ -12,9 +12,9 @@ import {
   harnessQueryOptions,
   type HarnessQueryFields,
   parksForOwner,
-  T3_MCP_SERVER,
   withGitData,
 } from "./queryOptions.ts";
+import { isDelegated, isMainSession, T3_MCP_SERVER } from "./refusedTools.ts";
 import type { SessionNeeds } from "./router.ts";
 import { HarnessEngine, pushNoticeTopic } from "../units/HarnessEngine.ts";
 import { onQueryPlaced } from "../units/Supervisor.ts";
@@ -27,22 +27,6 @@ type ThreadFacts = Pick<
 /** The thread's own Invoyer task code, from its linked Invoyer issue. */
 export const threadTicketCode = (thread: Pick<ThreadFacts, "issues">): string | null =>
   sessionCodeOf(thread);
-
-/** A ticket's main session: not a unit, subagent, side chat, fork or workflow step. */
-export const isMainSession = (thread: Omit<ThreadFacts, "issues" | "branch">): boolean =>
-  !isLiveThread(thread) &&
-  thread.lineage.parentThreadId === null &&
-  thread.lineage.sideChat !== true &&
-  thread.lineage.workflowStep !== true &&
-  // MCP-launched threads store `delegatedFrom: null` at runtime.
-  thread.delegatedFrom == null &&
-  thread.workflowRun == null;
-
-/** Started by another chat, also on another computer, which reads its report. */
-const isDelegated = (thread: Pick<ThreadFacts, "id" | "lineage" | "delegatedFrom">): boolean =>
-  isLiveThread(thread) ||
-  thread.lineage.relationshipToParent === "subagent" ||
-  thread.delegatedFrom != null;
 
 /** Whether this session's questions stay with its coordinator. T3's own threads always ask. */
 export const asksNobody = (thread: Pick<ThreadFacts, "id" | "lineage" | "delegatedFrom">) =>

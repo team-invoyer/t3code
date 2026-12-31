@@ -111,6 +111,77 @@ it.effect("under Resolver, no push leaves the driver, by whichever way it is ask
   }).pipe(Effect.scoped, Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
 );
 
+/** What ran of a repository whose hooks lie in its tree, where a branch can change them. */
+const hooksThatRan = Effect.gen(function* () {
+  const driver = yield* GitVcsDriver.GitVcsDriver;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fileSystem.realPath(
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-git-tree-hooks-" }),
+  );
+  const mark = path.join(folder, "ran");
+  const [host, cwd] = [path.join(folder, "host"), path.join(folder, "shop")];
+  const git = (at: string, ...args: ReadonlyArray<string>) =>
+    driver.execute({ operation: "test", cwd: at, args: [...args] });
+  yield* git(folder, "init", "--quiet", "--initial-branch=main", host);
+  yield* git(folder, "clone", "--quiet", host, cwd);
+  for (const at of [host, cwd]) {
+    yield* git(at, "config", "user.name", "T");
+    yield* git(at, "config", "user.email", "t@example.com");
+  }
+  yield* fileSystem.makeDirectory(path.join(cwd, "hooks"));
+  for (const hook of ["post-checkout", "post-merge", "reference-transaction", "pre-commit"]) {
+    const file = path.join(cwd, "hooks", hook);
+    yield* fileSystem.writeFileString(file, `#!/bin/sh\necho ${hook} >> "${mark}"\n`);
+    yield* fileSystem.chmod(file, 0o755);
+  }
+  yield* git(cwd, "add", ".");
+  yield* git(cwd, "commit", "--quiet", "-m", "One");
+  yield* git(host, "pull", "--quiet", cwd, "main");
+  yield* git(cwd, "fetch", "--quiet");
+  yield* git(cwd, "branch", "--quiet", "--set-upstream-to=origin/main");
+  yield* git(cwd, "branch", "other");
+  yield* git(host, "commit", "--quiet", "--allow-empty", "-m", "Two");
+  yield* git(cwd, "config", "core.hooksPath", "hooks");
+  const ran = fileSystem.readFileString(mark).pipe(
+    Effect.map((text) => [...new Set(text.trim().split("\n"))]),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    Effect.tap(() => fileSystem.remove(mark, { force: true })),
+  );
+  const worktree = path.join(folder, "worktree");
+  yield* driver.createWorktree({ cwd, refName: "main", newRefName: "ticket", path: worktree });
+  const made = yield* ran;
+  yield* driver.fetchRemote({ cwd, remoteName: "origin" });
+  const fetched = yield* ran;
+  yield* driver.pullCurrentBranch(cwd);
+  const pulled = yield* ran;
+  yield* driver.switchRef({ cwd, refName: "other" });
+  const switched = yield* ran;
+  yield* fileSystem.writeFileString(path.join(cwd, "a.txt"), "a\n");
+  yield* driver.prepareCommitContext(cwd);
+  yield* driver.commit(cwd, "Three", "", { stage: {} });
+  return { made, fetched, pulled, switched, committed: yield* ran };
+}).pipe(Effect.scoped);
+
+it.effect("under Resolver, git runs a repository's hooks for a commit alone", () =>
+  Effect.gen(function* () {
+    const { committed, ...others } = yield* hooksThatRan;
+    assert.deepStrictEqual(others, { made: [], fetched: [], pulled: [], switched: [] });
+    assert.include(committed, "pre-commit");
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
+);
+
+it.effect("without Resolver, git runs them as the repository says", () =>
+  Effect.gen(function* () {
+    const { made, fetched, pulled, switched, committed } = yield* hooksThatRan;
+    assert.include(made, "post-checkout");
+    assert.include(fetched, "reference-transaction");
+    assert.include(pulled, "post-merge");
+    assert.include(switched, "post-checkout");
+    assert.include(committed, "pre-commit");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 // Status relaxes its stat check only on a WSL drive mount, so these pin the platform and mounts.
 const layerMountInfoTest = (mountInfo: string) =>
   GitVcsDriver.layer.pipe(

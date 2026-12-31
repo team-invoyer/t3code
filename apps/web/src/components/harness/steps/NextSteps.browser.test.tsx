@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { sidebarSessions, ticketSteps } from "@t3tools/client-runtime/harness/ticket-groups";
+import { sidebarSessions, ticketStepsOn } from "@t3tools/client-runtime/harness/ticket-groups";
 import {
   applySteps,
   ownersChats,
@@ -73,6 +73,7 @@ const ASK: HarnessNextStep = {
   actions: ["Start test", "Later today"],
   canMerge: false,
 };
+const HERE = new Set([environmentId]);
 // Chats like those of the day when Today said "Nothing waits on you".
 const SHELLS = [
   chat("merge", "JKLM-598", "Greeting script with a check", { pullRequests: [pullRequest] }),
@@ -127,8 +128,8 @@ function FourPlaces({
   readonly answer?: StepsAnswer;
 }) {
   const steps = chatStepMap(chats);
-  const { waiting } = ownersChats(SHELLS, steps);
-  const sessions = sidebarSessions(SHELLS, steps);
+  const { waiting } = ownersChats(SHELLS, steps, HERE);
+  const sessions = sidebarSessions(SHELLS, steps, HERE);
   const ticket = (code: string, stage: number) => ({
     code,
     title: code,
@@ -164,7 +165,7 @@ function FourPlaces({
           dayLabel="Tuesday, December 22"
           answer={answer}
           chats={waiting}
-          steps={ticketSteps(sessions)}
+          steps={ticketStepsOn(HERE, SHELLS, steps)}
           sessions={[]}
           tickets={[
             ticket("ABC-005", 6),

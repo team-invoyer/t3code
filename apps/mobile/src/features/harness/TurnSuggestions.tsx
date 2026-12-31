@@ -10,7 +10,6 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Equal from "effect/Equal";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -18,6 +17,7 @@ import { View } from "react-native";
 import { ListRow } from "../../components/ui/ListRow";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cardsAtom, chatStepAtom } from "../../state/harness";
+import { lastList } from "../../state/query";
 import { environmentThreadShells } from "../../state/threads";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { SuggestionCard } from "./SuggestionCard";
@@ -28,7 +28,7 @@ const NONE: ReadonlyArray<SessionCard> = [];
 const turnCardsAtom = Atom.family((key: string) => {
   const [environmentId, threadId, runId] = JSON.parse(key) as [EnvironmentId, string, string];
   return Atom.make((get) => {
-    const cards = AsyncResult.getOrElse(get(cardsAtom(environmentId)), () => []);
+    const cards = lastList(get(cardsAtom(environmentId)));
     const mine = suggestedInTurn(cards, threadId, runId);
     return mine.length === 0 ? NONE : mine;
   }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`mobile:harness:turn-cards:${key}`));

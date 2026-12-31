@@ -131,7 +131,7 @@ export function LiveStepNotice({
             detail={null}
             tone="warning"
           />
-          <AllowLiveWork computer={notAllowed} className="h-6.5 px-3" />
+          <AllowLiveWork computer={notAllowed} className="min-h-6.5 px-3" />
         </>
       )}
       <div className="flex flex-wrap gap-2 empty:hidden">

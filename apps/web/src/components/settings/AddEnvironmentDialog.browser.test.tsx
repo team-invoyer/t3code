@@ -91,6 +91,19 @@ async function expectDefaultModeAfterReopen() {
 }
 
 describe("AddEnvironmentDialog", () => {
+  it("says whom a computer that is added may read and write for", async () => {
+    using _bridge = setup();
+    await using _screen = await render(<Owner />);
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await expect
+      .element(
+        page.getByText(
+          "Only add your own computers. Each one reads your tickets and can post as you.",
+        ),
+      )
+      .toBeVisible();
+  });
+
   it("pairs with a machine chosen elsewhere only if it answers as that machine", async () => {
     using _bridge = setup();
     const vm = EnvironmentId.make("vm");

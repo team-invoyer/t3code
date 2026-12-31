@@ -96,7 +96,7 @@ export function OutdatedServerUpdateSection({
             : release
               ? release.targetVersion
                 ? gt`Version ${{ version: release.targetVersion }} is available.`
-                : gt`No newer version is available yet.`
+                : gt`No newer version`
               : gt`This app needs a newer version of ${{ product: "Resolver" }} on this machine.`}
         </Text>
         {failure ? (

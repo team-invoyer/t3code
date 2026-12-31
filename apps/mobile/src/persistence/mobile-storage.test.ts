@@ -77,6 +77,7 @@ it.effect("keeps which computers hold this phone's token, and reads nothing it c
       { environmentId: EnvironmentId.make("mac-a"), token: "t", addresses: ["http://a"], at: 1 },
       {
         environmentId: EnvironmentId.make("mac-b"),
+        leaveKey: "k",
         token: "t",
         older: ["s"],
         addresses: ["http://b"],

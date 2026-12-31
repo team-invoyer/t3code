@@ -245,7 +245,12 @@ describe("the rows", () => {
   });
 
   it("say how much is left out, and what it does when all of it does the same", () => {
-    expect(facts(drawn, { tests }).home.foot).toBe("2 more coding");
+    expect(facts(drawn, { tests, computers: [macA, macB] }).home.foot).toBe("2 more coding");
+    // What works or waits on another's computer is not the owner's.
+    const theirs = chat("ABC-9", ask, { on: MAC_B });
+    expect(facts([theirs]).home.count).toBe("0");
+    expect(facts([theirs], { computers: [macA, macB] }).home.count).toBe("1");
+    expect(facts(drawn, { tests }).home.foot).toBe("1 more coding");
     const waits = ["ABC-1", "ABC-2", "ABC-3", "ABC-4"].map((code) => chat(code, ask));
     expect(facts([...waits, chat("ABC-5", working)]).home.foot).toBe("2 more");
     expect(facts(waits.slice(1)).home.foot).toBeNull();
@@ -424,11 +429,11 @@ describe("the rows", () => {
 describe("the count", () => {
   it("is what the Waiting tab counts", () => {
     const { home, locked } = facts([chat("ABC-1", ask), chat("ABC-2", ask)]);
-    expect(home).toMatchObject({ count: "2", label: "wait for you", heading: "2 wait for you" });
+    expect(home).toMatchObject({ count: "2", label: "wait on you", heading: "2 wait on you" });
     expect(locked).toMatchObject({ count: "2", label: "waiting" });
     expect(facts([chat("ABC-1", ask)]).home).toMatchObject({
-      label: "waits for you",
-      heading: "1 waits for you",
+      label: "waits on you",
+      heading: "1 waits on you",
     });
   });
 
@@ -437,7 +442,7 @@ describe("the count", () => {
     const nothing = empty(macA, macB);
     expect(nothing.home).toMatchObject({
       count: "0",
-      heading: "Nothing waits for you",
+      heading: "Nothing waits on you",
       note: null,
     });
     expect(nothing.locked).toMatchObject({ count: "0", notes: ["Nothing waits"] });
@@ -460,7 +465,7 @@ describe("the count", () => {
     });
     expect(home).toMatchObject({
       count: "1+",
-      heading: "1 waits for you",
+      heading: "1 waits on you",
       note: "Mac B is off, may be more",
       // Beside "1+" on a small widget the name is enough.
       short: "Mac B is off",
@@ -492,7 +497,12 @@ describe("the count", () => {
 describe("old news", () => {
   it("says from when it is after 15 minutes, on every widget", () => {
     const at = (later: number) =>
-      facts(drawn, { tests, at: TOLD_AT + later, accounts: [{ computer: macA, accounts: [] }] });
+      facts(drawn, {
+        tests,
+        computers: [macA, macB],
+        at: TOLD_AT + later,
+        accounts: [{ computer: macA, accounts: [] }],
+      });
     const fresh = at(15 * MINUTE - 1);
     expect([fresh.home.stale, fresh.home.note, fresh.locked.label]).toEqual([
       false,

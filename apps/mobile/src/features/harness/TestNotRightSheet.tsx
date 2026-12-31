@@ -58,7 +58,7 @@ function ToQuestion(props: About & { readonly run: string; readonly requestId: R
   const navigation = useNavigation();
   const recordVisit = useRecordVisit();
   const registry = use(RegistryContext);
-  const takenBack = useTakenBack(requestId);
+  const takenBack = useTakenBack(environmentId, requestId);
   const connected = useAtomValue(connectedAtom(environmentId));
   const mayAnswer = useAtomValue(harnessCommands.answerTest.permissionAtom(environmentId));
   const { sending, error, answer } = useTestAnswer(

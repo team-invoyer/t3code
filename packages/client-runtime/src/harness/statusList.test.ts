@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type HarnessChatStep,
@@ -852,11 +853,20 @@ describe("the list a screen reads", () => {
   /** One computer; `units` is what its board says, `asked` each request for it. */
   const setup = Effect.gen(function* () {
     const asked = yield* Queue.unbounded<string>();
-    const board = { units: [unit("a", { column: "working", threadId: null, end: null })] };
+    const board = {
+      units: [unit("a", { column: "working", threadId: null, end: null })],
+      refuses: false,
+    };
     const client = {
       [HARNESS_UNIT_WS_METHODS.ticket]: ({ ticket }: { readonly ticket: string }) =>
         Effect.gen(function* () {
           yield* Queue.offer(asked, ticket);
+          if (board.refuses) {
+            return yield* new EnvironmentAuthorizationError({
+              message: "No.",
+              requiredScope: "orchestration:read",
+            });
+          }
           const answer: HarnessTicketUnits = {
             ticket,
             coordinatorThreadId: "coord",
@@ -959,6 +969,30 @@ describe("the list a screen reads", () => {
         Effect.repeat({ until: ([row]) => row === "It is in: done" }),
       );
       expect(last).toEqual(["It is in: done"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("forgets the units once the computer refuses to tell them", () =>
+    Effect.gen(function* () {
+      const live = yield* setup;
+      const heard = yield* Queue.unbounded<string>();
+      const stop = live.registry.subscribe(
+        live.atoms.ticketStatusesAtom,
+        (lists) => void Queue.offerUnsafe(heard, JSON.stringify(lists)),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
+      const until = (has: boolean) =>
+        Queue.take(heard).pipe(
+          Effect.repeat({ until: (lists) => lists.includes("From the board") === has }),
+        );
+      live.board.units = [unit("b", { title: "From the board" })];
+      live.chats("One", "completed");
+      live.says(coord, at_(NONE, 9));
+      yield* until(true);
+      live.board.refuses = true;
+      // Its next turn asks the board again.
+      live.says(coord, at_(NONE, 10));
+      yield* until(false);
     }).pipe(Effect.scoped),
   );
 

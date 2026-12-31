@@ -116,6 +116,8 @@ interface Host {
   reads: Effect.Effect<void, PullRequestError>;
   merging: Effect.Effect<void>;
 }
+/** Checks of a pull request that are not through yet. */
+export const RUNNING = [{ status: "success" }, { status: "pending" }];
 /** Whoever comes next stands still at its first word with the host, or once its merge has begun. */
 export const standsStill = Effect.fnUntraced(function* (live: Host, at: keyof Host, nth = 1) {
   const there = yield* Deferred.make<void>();
@@ -299,12 +301,22 @@ export const setup = Effect.fnUntraced(function* (
   const process = yield* Scope.fork(yield* Effect.scope);
   const first = yield* start(input.justStarted).pipe(Scope.provide(process));
   const { handlers, client, guest, carrier, changed, heldChanged, pressMergeAt } = first;
+  const looked = new Set<string>();
+  /** The owner's app shows them the question. */
+  const look = (requestId: HarnessTestAnswerInput["requestId"], run = RUN) =>
+    client[M.get]({ ticket: TICKET, run }).pipe(
+      Effect.ignore,
+      Effect.andThen(Effect.sync(() => looked.add(requestId))),
+    );
   const answer = (
     requestId: HarnessTestAnswerInput["requestId"],
     label: string,
     text: string | null = null,
     run = RUN,
-  ) => client[M.answer]({ ticket: TICKET, run, requestId, label, text });
+  ) =>
+    Effect.suspend(() => (looked.has(requestId) ? Effect.void : look(requestId, run))).pipe(
+      Effect.andThen(client[M.answer]({ ticket: TICKET, run, requestId, label, text })),
+    );
   return {
     ...merging,
     allowed,
@@ -341,6 +353,7 @@ export const setup = Effect.fnUntraced(function* (
     start,
     /** The first process ends, and all that it kept to itself. */
     stop: Scope.close(process, Exit.void),
+    look,
     answer,
     /** The app of the computer for live work says that it is on, and hears what waits. */
     on: (computer = LIVE) => carrier[L.waiting]({ computer }),

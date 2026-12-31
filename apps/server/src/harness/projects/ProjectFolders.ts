@@ -3,6 +3,7 @@ import {
   HarnessProjectError,
   type HarnessProjectErrorReason,
   type HarnessProjectList,
+  type HarnessProjectRepository,
   type HarnessProjectRow,
 } from "@t3tools/contracts/harnessProjects";
 import type { TicketProject } from "@t3tools/contracts/tickets";
@@ -15,8 +16,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { isOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { jsonState } from "../units/jsonState.ts";
 import { isFilesystemRoot } from "../../worktreesDirectory.ts";
+import { KnownRepositories } from "./KnownRepositories.ts";
 import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
 import { pickFolderName, projectSlug, slugVariants } from "./slug.ts";
 
@@ -66,6 +69,14 @@ export class ProjectFolders extends Context.Service<
     readonly unlink: (invoyerProjectId: number) => Run<{ readonly stoppedSessions: number }>;
     /** One row per Invoyer project, plus linked ones Invoyer no longer lists. */
     readonly list: (invoyerProjects: ReadonlyArray<TicketProject>) => Run<HarnessProjectList>;
+    /** The owner adds a repository that is new in a linked project's folder, as it was shown. */
+    readonly addRepository: (
+      owner: OwnerConfirmation | null,
+      input: { readonly invoyerProjectId: number } & Pick<
+        HarnessProjectRepository,
+        "name" | "folder" | "remote"
+      >,
+    ) => Run<{ readonly repositories: ReadonlyArray<HarnessProjectRepository> }>;
   }
 >()("t3/harness/projects/ProjectFolders") {}
 
@@ -77,6 +88,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspaces = yield* ProjectWorkspaces;
+  const known = yield* KnownRepositories;
   const home = yield* HostProcess.HomeDirectory;
   const store = yield* jsonState("harness-projects.json", StateSchema, {
     root: null,
@@ -279,6 +291,7 @@ const make = Effect.gen(function* () {
             HarnessStateError: (error) => Effect.fail(failWith("link", "io")(error)),
           }),
         );
+      yield* known.begin(folder);
       yield* workspaces
         .ensureProject({ folder, title: project.name })
         .pipe(Effect.mapError(failWith("link", "unexpected")));
@@ -327,9 +340,9 @@ const make = Effect.gen(function* () {
     function* (invoyerProjects) {
       const state = yield* read;
       const scanned = yield* scan(state);
-      const known = new Set(invoyerProjects.map((project) => project.id));
+      const listed = new Set(invoyerProjects.map((project) => project.id));
       const orphans = state.links
-        .filter((link) => link.linked && !known.has(link.invoyerProjectId))
+        .filter((link) => link.linked && !listed.has(link.invoyerProjectId))
         .map((link) => ({ id: link.invoyerProjectId, name: link.name }));
       const projects = yield* Effect.forEach([...invoyerProjects, ...orphans], (project) =>
         Effect.gen(function* () {
@@ -349,6 +362,7 @@ const make = Effect.gen(function* () {
               choices,
             };
           }
+          const repositories = yield* known.list(linked.folder);
           return {
             invoyerProjectId: project.id,
             name: project.name,
@@ -356,6 +370,7 @@ const make = Effect.gen(function* () {
             linked: true,
             runningSessions: yield* running(linked.folder),
             choices: [],
+            ...(repositories.length === 0 ? {} : { repositories }),
           };
         }),
       );
@@ -363,7 +378,29 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ProjectFolders.of({ root, setRoot, folderFor, link, unlink, list });
+  const addRepository: ProjectFolders["Service"]["addRepository"] = Effect.fn(
+    "ProjectFolders.addRepository",
+  )(function* (owner, { invoyerProjectId, ...shown }) {
+    const refuse = (reason: HarnessProjectErrorReason, detail: string) =>
+      new HarnessProjectError({ operation: "addRepository", reason, detail });
+    if (!isOwnerConfirmation(owner)) {
+      return yield* refuse("owner-confirmation-required", "Only the owner adds a repository.");
+    }
+    const folder = yield* folderFor(invoyerProjectId);
+    if (folder === null) {
+      return yield* refuse("not-linked", `Project ${invoyerProjectId} is not linked.`);
+    }
+    yield* known.add(folder, shown, workspaces.endIdleChats(folder)).pipe(
+      Effect.catchTags({
+        ProjectWorkspacesError: (error) => Effect.fail(refuse("unexpected", error.message)),
+        RepositoryRefused: ({ detail }) => Effect.fail(refuse("invalid", detail)),
+        HarnessStateError: (error) => Effect.fail(refuse("io", error.message)),
+      }),
+    );
+    return { repositories: yield* known.list(folder) };
+  });
+
+  return ProjectFolders.of({ root, setRoot, folderFor, link, unlink, list, addRepository });
 });
 
 export const layer = Layer.effect(ProjectFolders, make);

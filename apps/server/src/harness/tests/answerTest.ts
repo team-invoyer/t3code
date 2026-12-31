@@ -146,10 +146,9 @@ const clickOn = Effect.fn("HarnessTests.clickOn")(
     const record = (yield* (yield* TestStore).read({ ticket, run }))?.record ?? null;
     if (record === null) return null;
     const about = yield* testQuestion(requestId);
-    const { base, pullRequest, commit, repo } = record;
     const into =
       about === null
-        ? { base, pullRequest, commit, place: null, repository: repo }
+        ? { ...record, place: null, repository: record.repo }
         : yield* goesInto(ticket, about.asked.threadId, record);
     return { at, isCalledOff, into } satisfies Click;
   },
@@ -178,8 +177,9 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     if (test.record === null || click === null) {
       return yield* refuse("not-found", "This test was written by a newer version.");
     }
-    const { place, base, pullRequest, commit } = click.into;
-    const record = { ...test.record, base, pullRequest, commit };
+    const { place, repository: _, ...clicked } = click.into;
+    const record = { ...test.record, ...clicked };
+    const { base, pullRequest, commit, liveJob } = record;
     const about = yield* testQuestion(requestId);
     if (about === null || about.asked.ticketCode !== ticket || !asksAbout(about.token, record)) {
       return yield* refuse("not-this-test", "The question is not about this test.");
@@ -238,7 +238,10 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
         return yield* refuse("merge-refused", "A newer test of this ticket exists. Look again.");
       }
       const { shown } = yield* HeldAnswers;
-      const other = otherThan(shown.get(requestId) ?? click.into, click.into);
+      const before = shown.get(requestId);
+      // After a restart nobody knows what the owner saw. A click is no look: only the next one is.
+      if (before === undefined) return yield* refuse("merge-refused", "Look again.");
+      const other = otherThan(before, click.into);
       if (other !== null) {
         shown.set(requestId, click.into);
         return yield* refuse("merge-refused", `${other} Look again.`);
@@ -340,7 +343,7 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     let step: LiveStep | null = null;
     if (there !== null && computer !== null) {
       const stamp = DateTime.formatIso(yield* DateTime.now);
-      const { title, repo, goesLive, liveJob } = record;
+      const { title, repo, goesLive } = record;
       if (commit === null) {
         return yield* refuse("merge-refused", "The test does not say which commit it is about.");
       }

@@ -37,6 +37,8 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
   const saved: Array<string> = [];
   /** While set, a save on another computer is under way until it is called. */
   let arrive: Array<() => void> | null = null;
+  /** While set, a save is answered before that server's settings show it: once these are called. */
+  let shows: Array<() => void> | null = null;
   const live = createLiveComputerAtoms({
     homeAtom: Atom.make((): EnvironmentId | null => A),
     computersAtom,
@@ -47,7 +49,9 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
       saved.push(`${environmentId} ${value?.name ?? "own"}`);
       const works = !refuses.includes(environmentId);
       const land = () => {
-        if (works) registry.set(choice(environmentId), value);
+        const show = () => registry.set(choice(environmentId), value);
+        if (works && shows !== null) shows.push(show);
+        else if (works) show();
         return works;
       };
       const held = environmentId === A ? null : arrive;
@@ -62,6 +66,7 @@ function setup(off: ReadonlyArray<EnvironmentId> = [], refuses: ReadonlyArray<En
     registry,
     saved,
     hold: (): Array<() => void> => (arrive = []),
+    showLater: (): Array<() => void> => (shows = []),
     owed: () => registry.get(owedAtom),
     paired: (...ids: ReadonlyArray<EnvironmentId>) => registry.set(pairedAtom, new Set(ids)),
     has: (id: EnvironmentId) => registry.get(choice(id)),
@@ -165,6 +170,110 @@ describe("the computer for live work", () => {
     expect(app.has(A)).toEqual(onB);
   });
 
+  const TAKES_B = allowing(LIVE, OTHER, true);
+  it.each([
+    ["one more is allowed", LIVE, TAKES_B],
+    ["one is taken off", TAKES_B, LIVE],
+    ["the computer is chosen", null, LIVE],
+    ["none is chosen", LIVE, null],
+  ])("reaches the others when its own server shows late that %s", async (_, before, after) => {
+    using app = setup();
+    for (const id of [A, B, C]) app.set(id, before);
+    const shows = app.showLater();
+    await app.choose(after);
+    await settled();
+    // What was made counts at once, and nobody is through before it shows.
+    expect(app.owed()).toEqual([B, C]);
+    expect(app.saved.map((line) => line.slice(0, 5))).toEqual(["mac-a", "mac-b", "mac-c"]);
+    expect(app.registry.get(app.live.standAtom)).toEqual({ chosen: after, later: [], differs: [] });
+    while (shows.length > 0) {
+      for (const show of shows.splice(0)) show();
+      await settled();
+    }
+    expect([A, B, C].map(app.has)).toEqual([after, after, after]);
+    expect([app.owed(), app.saved.length]).toEqual([[], 3]);
+    // Another app's later word counts again, also the one from before.
+    app.set(A, before);
+    expect(app.registry.get(app.live.standAtom).chosen).toEqual(before);
+  });
+
+  it("is owed before its own server answers, as a reload would lose the answer", async () => {
+    using app = setup();
+    for (const id of [A, B, C]) app.set(id, LIVE);
+    const chosen = app.choose(TAKES_B);
+    expect(app.owed()).toEqual([B, C]);
+    // Not saved yet, so nobody gets it, and nobody is through because it has the old one.
+    expect(app.saved).toEqual(["mac-a Mac A"]);
+    app.away([C]);
+    app.away([]);
+    expect(app.owed()).toEqual([B, C]);
+    await chosen;
+    await settled();
+    expect([A, B, C].map(app.has)).toEqual([TAKES_B, TAKES_B, TAKES_B]);
+  });
+
+  it("goes by the last press while an earlier one still shows", async () => {
+    using app = setup([C]);
+    app.set(A, LIVE);
+    app.set(B, LIVE);
+    const shows = app.showLater();
+    await app.choose(TAKES_B);
+    // The list the owner sees has the first press already, so the second builds on it.
+    const both = allowing(
+      app.registry.get(app.live.standAtom).chosen!,
+      { environmentId: C, name: "Mac C" },
+      true,
+    );
+    await app.choose(both);
+    await settled();
+    const [first, ...others] = shows.splice(0);
+    first!();
+    await settled();
+    expect(app.registry.get(app.live.standAtom).chosen).toEqual(both);
+    for (const show of others) show();
+    await settled();
+    for (const show of shows.splice(0)) show();
+    await settled();
+    expect(app.has(B)).toEqual(both);
+    expect(app.owed()).toEqual([C]);
+  });
+
+  it("takes a computer off again although the other one shows the press before it late", async () => {
+    using app = setup();
+    for (const id of [A, B, C]) app.set(id, LIVE);
+    const shows = app.showLater();
+    await app.choose(TAKES_B);
+    shows.splice(0, 1)[0]!();
+    await settled();
+    // Mac B and C were given it, and still show what they had before: the very list that is chosen now.
+    await app.choose(LIVE);
+    const [toB, toC, home, ...rest] = shows.splice(0);
+    home!();
+    await settled();
+    for (const show of [toB!, toC!, ...rest, ...shows.splice(0)]) show();
+    await settled();
+    expect([A, B, C].map(app.has)).toEqual([LIVE, LIVE, LIVE]);
+    expect(app.saved.filter((line) => line.startsWith("mac-b"))).toHaveLength(2);
+    expect(app.owed()).toEqual([]);
+  });
+
+  it("gives it once more to one that went away before it answered", async () => {
+    using app = setup();
+    for (const id of [A, B, C]) app.set(id, LIVE);
+    const under = app.hold();
+    await app.choose(TAKES_B);
+    await settled();
+    app.away([B]);
+    // Whether it arrived nobody knows, and what the app shows of Mac B is from before.
+    await app.choose(LIVE);
+    app.away([]);
+    await settled();
+    expect(app.saved.filter((line) => line.startsWith("mac-b"))).toHaveLength(2);
+    for (const land of under.splice(0)) land();
+    await settled();
+    expect([app.has(B), app.owed()]).toEqual([LIVE, []]);
+  });
+
   it("waits until that computer has told its settings", async () => {
     using app = setup([C]);
     app.set(C, undefined);
@@ -192,27 +301,25 @@ describe("the computer for live work", () => {
     expect(app.owed()).toEqual([]);
   });
 
-  it("takes the tickets of the owner's computers that are there when it is named", () => {
-    const at = (environmentId: EnvironmentId, rest: Partial<Computer> = {}): Computer => ({
+  it("takes nobody's tickets by itself when it is named, and keeps its own list", () => {
+    const named = (environmentId: EnvironmentId) => ({
       environmentId,
       name: NAMES.get(environmentId)!,
-      connected: true,
-      isOwn: true,
-      ...rest,
     });
-    const D = EnvironmentId.make("mac-d");
-    const live = liveComputerOf(at(A), [
-      at(A),
-      at(B),
-      at(C, { connected: false }),
-      at(D, { name: "Mac D", isOwn: false }),
-    ]);
-    expect(live).toEqual({ ...LIVE, takesFrom: [{ environmentId: B, name: "Mac B" }] });
-    expect([A, B, C, D].map((id) => takesFrom(live, id))).toEqual([true, true, false, false]);
-    const more = allowing(live, at(C), true);
+    expect(liveComputerOf(named(A), null)).toEqual(LIVE);
+    const onB = { ...OTHER, takesFrom: [named(C)] };
+    expect(liveComputerOf(named(A), onB)).toEqual(LIVE);
+    expect(liveComputerOf({ ...named(B), name: "Mac B2" }, onB)).toEqual({
+      ...onB,
+      name: "Mac B2",
+    });
+
+    const live = allowing(LIVE, named(B), true);
+    expect([A, B, C].map((id) => takesFrom(live, id))).toEqual([true, true, false]);
+    const more = allowing(live, named(C), true);
     expect(more.takesFrom.map(({ name }) => name)).toEqual(["Mac B", "Mac C"]);
-    expect(allowing(more, at(C), true)).toEqual(more);
-    expect(allowing(more, at(B), false).takesFrom.map(({ name }) => name)).toEqual(["Mac C"]);
+    expect(allowing(more, named(C), true)).toEqual(more);
+    expect(allowing(more, named(B), false).takesFrom.map(({ name }) => name)).toEqual(["Mac C"]);
   });
 
   it("hands on a list that changed alone", async () => {
@@ -228,10 +335,15 @@ describe("the computer for live work", () => {
   });
 
   it("goes nowhere when it could not be saved here", async () => {
-    using app = setup([], [A]);
+    using app = setup([C], [A]);
+    app.set(B, OTHER);
+    // Mac C is owed something from before, and stays so.
+    app.live.share(app.registry, C);
     expect(await app.choose(LIVE)).toBe(false);
+    await settled();
     expect(app.saved).toEqual(["mac-a Mac A"]);
-    expect(app.owed()).toEqual([]);
+    expect(app.owed()).toEqual([C]);
+    expect(app.has(B)).toEqual(OTHER);
   });
 
   it("names one that refused, tries it once, and again when asked to", async () => {

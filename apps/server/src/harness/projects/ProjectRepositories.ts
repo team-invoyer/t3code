@@ -11,7 +11,8 @@ import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { isWithinRoot } from "../../workspace/KnownWorkspaces.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
-import { discoverFolders } from "../../workspace/WorkspaceFolders.ts";
+import { ITSELF, knownAmong } from "../../workspace/knownRepositories.ts";
+import { discoverFolders, foundFolders } from "../../workspace/WorkspaceFolders.ts";
 
 // What counts as a project with several repositories, and where a ticket's copy of one starts.
 // A main folder may stand on any ticket's branch with unfinished work, so nothing here reads what
@@ -41,16 +42,24 @@ export class ProjectRepositoriesError extends Schema.TaggedError<ProjectReposito
 export class ProjectRepositories extends Context.Service<
   ProjectRepositories,
   {
-    /** T3's tracked repositories inside the project's folder, without submodules, by name. */
+    /** The known repositories inside the project's folder, without submodules, by name. */
     readonly list: (
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<ProjectRepository>, ProjectRepositoriesError>;
     /** The project's folder is no repository and holds at least one. */
     readonly several: (projectId: ProjectId) => Effect.Effect<boolean, ProjectRepositoriesError>;
-    /** Where the worktrees of a project with one repository are registered; null without one. */
+    /**
+     * Where the worktrees of a project with one repository are registered; null without one, and
+     * when the project's folder became a repository that the owner did not add.
+     */
     readonly mainFolder: (
       projectId: ProjectId,
     ) => Effect.Effect<string | null, ProjectRepositoriesError>;
+    /** Fails, and says so, when what is named so is new and the owner did not add it yet. */
+    readonly refuseNew: (
+      projectId: ProjectId,
+      nameOrPath: string,
+    ) => Effect.Effect<void, ProjectRepositoriesError>;
     /** By name, by main folder or by a path in a ticket folder of the project. */
     readonly resolve: (
       projectId: ProjectId,
@@ -129,15 +138,41 @@ const make = Effect.gen(function* () {
   const mainFolder: ProjectRepositories["Service"]["mainFolder"] = Effect.fn(
     "ProjectRepositories.mainFolder",
   )(function* (projectId) {
+    const root = yield* rootOf(projectId);
+    if (yield* isRepository(root)) {
+      const known = knownAmong(yield* real(root), [ITSELF]);
+      if (!known.has(ITSELF)) return null;
+    }
     const common = yield* git
       .execute({
         operation: "ProjectRepositories.mainFolder",
-        cwd: yield* rootOf(projectId),
+        cwd: root,
         args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
         allowNonZeroExit: true,
       })
       .pipe(Effect.mapError(unread));
     return common.exitCode === 0 ? path.dirname(common.stdout.trim()) : null;
+  });
+
+  const refuseNew: ProjectRepositories["Service"]["refuseNew"] = Effect.fn(
+    "ProjectRepositories.refuseNew",
+  )(function* (projectId, nameOrPath) {
+    const root = yield* rootOf(projectId);
+    const found = yield* foundFolders(root).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    if (found === null) return;
+    const target = path.resolve(root, nameOrPath);
+    const named = found.folders.find((folder) => isWithinRoot(path, target, folder.path));
+    const known = knownAmong(
+      found.realRoot,
+      found.folders.map(({ nameThere }) => nameThere),
+    );
+    if (named === undefined || known.has(named.nameThere)) return;
+    return yield* new ProjectRepositoriesError({
+      detail: `${named.nameThere} is new in this project. The owner adds it under Projects first.`,
+    });
   });
 
   const resolve: ProjectRepositories["Service"]["resolve"] = Effect.fn(
@@ -159,6 +194,7 @@ const make = Effect.gen(function* () {
       [target, ...mirrored].some((candidate) => isWithinRoot(path, candidate, repository.folder)),
     );
     if (found !== undefined) return found;
+    yield* refuseNew(projectId, nameOrPath);
     return yield* new ProjectRepositoriesError({
       detail: `"${nameOrPath}" is not a repository of this project. It has: ${repositories.map(({ name }) => name).join(", ")}.`,
     });
@@ -247,6 +283,7 @@ const make = Effect.gen(function* () {
     list,
     several,
     mainFolder,
+    refuseNew,
     resolve,
     start,
     knownBase,

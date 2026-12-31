@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
 import { ticketChat } from "@t3tools/client-runtime/harness/computers";
 import { type TestAt, testOfTicket } from "@t3tools/client-runtime/harness/tests";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -7,7 +8,6 @@ import type { HarnessQuestionsList } from "@t3tools/contracts/harnessQuestions";
 import { ownerText } from "@t3tools/shared/ownerText";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -64,7 +64,7 @@ export function TestsPage() {
   const answers = useAtomValue(stepQuestionsAtom).map(({ environmentId, result }) => ({
     environmentId,
     result,
-    list: Option.getOrNull(AsyncResult.value(result)),
+    list: Option.getOrNull(lastAnswer(result)),
   }));
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
   // Not from the names: the only computer there is has none.

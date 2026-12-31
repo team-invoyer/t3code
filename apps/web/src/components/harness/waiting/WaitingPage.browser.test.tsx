@@ -4,7 +4,10 @@ import type {
   HarnessSettingsCard,
   HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -12,7 +15,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
-import { render } from "../../../../test/render";
+import { environmentCatalog } from "~/connection/catalog";
+import { steadyPresses } from "~/lib/steadyPresses";
+
+import { act, render } from "../../../../test/render";
 import { chosenComputerAtom, pickedComputerAtom } from "../computers";
 import {
   actOnCardCommand,
@@ -92,8 +98,33 @@ const targets = (spy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } }
   spy.mock.calls.map(([, target]) => target as { environmentId: string; input: object });
 
 describe("Waiting on you with several computers", () => {
+  it("takes away what a computer no longer lets this device read, also from an open dialog", async () => {
+    const { ui, registry } = setup();
+    await using _screen = await render(ui);
+    await userEvent.click(inRow("Mac B", "ABC-2", "Review entry"));
+    const text = page.getByRole("dialog").getByText("Checked the widget.");
+    await expect.element(text).toBeVisible();
+    const read = registry.ensureNode(cardsOf(MAC_B));
+    const fails = (error: Error) =>
+      act(() =>
+        read.setInitialValue(
+          AsyncResult.failureWithPrevious(Cause.fail(error) as never, {
+            previous: Option.some(read.value()),
+          }),
+        ),
+      );
+    await fails(new Error("The connection closed."));
+    await expect.element(text).toBeVisible();
+    await fails(
+      new EnvironmentAuthorizationError({ message: "No.", requiredScope: "orchestration:read" }),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("ABC-2");
+    expect(document.body.textContent).toContain("ABC-1");
+  });
+
   it("sends each click to the computer of its row", async () => {
-    using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    using onCard = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
     using approve = vi
       .spyOn(approveSettingsCommand, "run")
       .mockReturnValue(Effect.succeed("done") as never);
@@ -111,7 +142,7 @@ describe("Waiting on you with several computers", () => {
     await userEvent.click(inRow("Mac B", "ABC-2", "Review entry"));
     await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Book 1.5h" }));
     await vi.waitFor(() =>
-      expect(targets(act)).toEqual([
+      expect(targets(onCard)).toEqual([
         { environmentId: MAC_B, input: { id: "card-1", action: "accept", seen: "seen ABC-2" } },
       ]),
     );
@@ -126,6 +157,66 @@ describe("Waiting on you with several computers", () => {
         { environmentId: MAC_B, input: { folder: "~/Code/shop", seen: "seen settings" } },
       ]),
     );
+  });
+
+  it("dismisses nothing with a press that was meant for what stood there before", async () => {
+    using dismiss = vi
+      .spyOn(dismissNoticeCommand, "run")
+      .mockReturnValue(Effect.undefined as never);
+    using onCard = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    await using _screen = await render(setup().ui);
+    await expect.element(page.getByText("Mac B", { exact: true }).first()).toBeVisible();
+    using _steady = {
+      [Symbol.dispose]: () => void Object.assign(steadyPresses, { isWaiting: false }),
+    };
+    steadyPresses.isWaiting = true;
+    await userEvent.click(inRow("Mac B", "out of room", "Dismiss"));
+    steadyPresses.isWaiting = false;
+    await userEvent.click(inRow("Mac B", "ABC-2", "Review entry"));
+    const drop = page.getByRole("dialog").getByRole("button", { name: "Dismiss" });
+    await expect.element(drop).toBeVisible();
+    steadyPresses.isWaiting = true;
+    await userEvent.click(drop);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(onCard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["its cards", () => cardsOf(MAC_B)],
+    ["its folders", () => settingsCardsQuery({ environmentId: MAC_B, input: {} })],
+    ["its notices", () => itemsQuery({ environmentId: MAC_B, input: {} })],
+  ])("closes the dialog of a computer that refuses to tell %s, or is removed", async (_, query) => {
+    const refused = new EnvironmentAuthorizationError({
+      message: "No.",
+      requiredScope: "orchestration:read",
+    });
+    const { ui, registry } = setup();
+    await using _screen = await render(ui);
+    const dialog = page.getByRole("dialog");
+    const review = () => userEvent.click(inRow("Mac B", "ABC-2", "Review entry"));
+    await review();
+    await expect.element(dialog).toBeVisible();
+    const catalog = registry.ensureNode(environmentCatalog.catalogAtom);
+    const all = catalog.value();
+    const paired = (ids: ReadonlyArray<string>) =>
+      act(() =>
+        catalog.setInitialValue(
+          AsyncResult.map(all, ({ entries, ...rest }) => ({
+            ...rest,
+            entries: new Map([...entries].filter(([id]) => ids.includes(id))),
+          })),
+        ),
+      );
+    await paired([MAC_A]);
+    await expect.element(dialog).not.toBeInTheDocument();
+    await paired([MAC_A, MAC_B]);
+    await expect.element(dialog).toBeVisible();
+    await act(() =>
+      registry
+        .ensureNode(query() as ReturnType<typeof cardsOf>)
+        .setInitialValue(AsyncResult.failure(Cause.fail(refused)) as never),
+    );
+    await expect.element(dialog).not.toBeInTheDocument();
   });
 
   it("opens the settings of the computer that needs a hand", async () => {
@@ -158,7 +249,7 @@ describe("Waiting on you with several computers", () => {
   const ideas = (title: string) => page.getByRole("button", { name: title, exact: true });
 
   it("lists suggestions apart, beside the count, and starts one on its own computer", async () => {
-    using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    using onCard = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
     await using _screen = await render(
       setup("connected", [
         idea("open", "Speed up the list"),
@@ -182,7 +273,7 @@ describe("Waiting on you with several computers", () => {
     expect(onB.textContent).toContain("from ABC-3 · new ticket");
     await userEvent.click(page.elementLocator(onB).getByRole("button", { name: "Start" }));
     await vi.waitFor(() =>
-      expect(targets(act)).toEqual([
+      expect(targets(onCard)).toEqual([
         { environmentId: MAC_B, input: { id: "open", action: "accept", seen: "seen open" } },
       ]),
     );
@@ -191,7 +282,7 @@ describe("Waiting on you with several computers", () => {
   });
 
   it("starts one that needs it only from its whole brief", async () => {
-    using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    using onCard = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
     await using _screen = await render(
       setup("backoff", [idea("open", "Speed up the list", { startsAt: "view", worksOn: "shop" })])
         .ui,
@@ -199,10 +290,10 @@ describe("Waiting on you with several computers", () => {
     await userEvent.click(page.getByRole("button", { name: "Start" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("Look at the query.")).toBeVisible();
-    expect(targets(act)).toEqual([]);
+    expect(targets(onCard)).toEqual([]);
     await userEvent.click(dialog.getByRole("button", { name: "Start" }));
     await vi.waitFor(() =>
-      expect(targets(act)).toEqual([
+      expect(targets(onCard)).toEqual([
         {
           environmentId: MAC_A,
           input: { id: "open", action: "accept", seen: "seen open", seenBrief: true },

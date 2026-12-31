@@ -21,6 +21,7 @@ import * as CodexErrors from "effect-codex-app-server/errors";
 import { makeCodexCliAuth } from "../../provider/CodexCliAuth.ts";
 import { codexAccountAuthLabel, withCodexAppServerClient } from "../../provider/CodexProvider.ts";
 import { codexRateLimitsToLimits } from "../../provider/codexUsageLimits.ts";
+import { runFolder } from "../runFolder.ts";
 
 // The owner's OpenAI account, for the security review of pull requests and nothing else. It is
 // Codex's own sign-in: Resolver starts Codex to ask, sign in or sign out, and never opens the file
@@ -85,6 +86,7 @@ const make = Effect.gen(function* () {
   const lock = yield* Semaphore.make(1);
   let known: { readonly at: number; readonly account: HarnessOpenAiAccount } | null = null;
 
+  const folder = yield* runFolder;
   const codexHome =
     hostEnvironment.CODEX_HOME?.trim() || path.join(yield* HostProcess.HomeDirectory, ".codex");
   const environment = {
@@ -98,10 +100,12 @@ const make = Effect.gen(function* () {
   /**
    * An empty home for the time of one question, with a link to the sign-in that only Codex follows:
    * the owner's own home holds their private rules. The review calls Codex the same way, so what is
-   * read here is what a review will find.
+   * read here is what a review will find. It is made where no agent's command writes: Codex runs
+   * what its settings say.
    */
   const emptyHome = Effect.gen(function* () {
-    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "resolver-codex-" });
+    yield* fileSystem.makeDirectory(folder, { recursive: true, mode: 0o700 });
+    const home = yield* fileSystem.makeTempDirectoryScoped({ directory: folder, prefix: "codex-" });
     yield* fileSystem.writeFileString(path.join(home, "config.toml"), READING_SETTINGS);
     const signIn = path.join(codexHome, "auth.json");
     if (yield* fileSystem.exists(signIn)) {

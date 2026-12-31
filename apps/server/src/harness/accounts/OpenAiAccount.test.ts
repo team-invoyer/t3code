@@ -14,6 +14,7 @@ import {
   SIGN_IN_URL,
   signInState,
 } from "./OpenAiAccount.testkit.ts";
+import { runFolder } from "../runFolder.ts";
 import { testHome } from "./testHome.testkit.ts";
 
 const read = Effect.flatMap(OpenAiAccount, (openAi) => openAi.read);
@@ -50,6 +51,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("OpenAiAccount"
       ]);
       assert.deepStrictEqual(call!.files, ["auth.json@", "config.toml"]);
       assert.notStrictEqual(call!.home, `${yield* testHome}/.codex`);
+      // Where no chat's command writes: the temp folder is every chat's.
+      assert.isTrue(call!.home.startsWith(`${yield* runFolder}/`), call!.home);
       assert.deepStrictEqual(call!.keys, []);
       const fs = yield* FileSystem.FileSystem;
       assert.isFalse(yield* fs.exists(call!.home));

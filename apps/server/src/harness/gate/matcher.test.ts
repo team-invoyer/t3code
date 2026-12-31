@@ -1179,13 +1179,13 @@ describe("gate remote options", () => {
 });
 
 const TINKER =
-  "ssh -o BatchMode=yes -p 2203 worhan@185.140.231.117 'cd /home/worhan/www/wholesale/current && cat <<'\"'\"'EOF'\"'\"' | php7.2 artisan tinker 2>&1 | grep -v \"Psy\\|Exit\"\n";
+  "ssh -o BatchMode=yes -p 2222 deploy@203.0.113.7 'cd /home/deploy/www/shop/current && cat <<'\"'\"'EOF'\"'\"' | php7.2 artisan tinker 2>&1 | grep -v \"Psy\\|Exit\"\n";
 
 describe("gate trust", () => {
   it("reading commands on a server are not destructive", () =>
     each(
       [
-        'ssh -p 2203 worhan@185.140.231.117 \'date; timedatectl 2>/dev/null | grep -i "time zone"; crontab -l | grep -v "^#"\' 2>&1 | head -20',
+        'ssh -p 2222 deploy@203.0.113.7 \'date; timedatectl 2>/dev/null | grep -i "time zone"; crontab -l | grep -v "^#"\' 2>&1 | head -20',
         "ssh forge@web1 'tail -n 200 storage/logs/laravel.log | grep -c ERROR'",
         "ssh forge@web1 'cd /home/forge/app && git log -1 --format=%h && git status --short && php artisan migrate:status'",
         'ssh forge@web1 "ls -la /var/www; df -h; ps aux | grep php; cat /etc/os-release" 2>/dev/null',

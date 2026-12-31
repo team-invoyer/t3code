@@ -35,6 +35,7 @@ import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import { isOwnCopy } from "../harness/repositories/gitData.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { EntersNestedRepositories } from "../vcs/nestedRepositories.ts";
+import { ITSELF, knownAmong } from "./knownRepositories.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 
@@ -476,14 +477,39 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   };
 });
 
+/** Those of `foundFolders` that count in the project, see `knownAmong`. */
+export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* (
+  workspaceRoot: string,
+) {
+  const found = yield* foundFolders(workspaceRoot);
+  if (found === null) return [];
+  const known = knownAmong(
+    found.realRoot,
+    found.folders.map(({ nameThere }) => nameThere),
+  );
+  return found.folders.flatMap(({ nameThere, ...folder }) =>
+    nameThere !== ITSELF && known.has(nameThere) ? [folder] : [],
+  );
+});
+
 /**
  * The repositories inside a project folder, read from disk: the ones a scan finds there, less
  * those the project's `t3.json` leaves out. A folder outside it is never found this way, since
- * tracking one grants agents a place they could not reach before.
+ * tracking one grants agents a place they could not reach before. A folder that is a repository
+ * itself is the only one found there; null when the folder was not looked through.
  */
-export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* (
+export const foundFolders = Effect.fn("WorkspaceFolders.found")(function* (
   workspaceRoot: string,
-): Effect.fn.Return<ReadonlyArray<ProjectTrackedFolder>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  {
+    readonly root: string;
+    readonly realRoot: string;
+    /** `nameThere` is where it lies in the project's folder. */
+    readonly folders: ReadonlyArray<ProjectTrackedFolder & { readonly nameThere: string }>;
+  } | null,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   // One discovery reads each `.gitmodules` once; a failed read is tried again.
@@ -505,16 +531,19 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const isRepository = fileSystem
     .exists(path.join(root, ".git"))
     .pipe(Effect.orElseSucceed(() => true));
-  if (!(yield* EntersNestedRepositories) && (yield* isRepository)) return [];
+  const realRoot = yield* realPath(root);
+  if (!(yield* EntersNestedRepositories) && (yield* isRepository)) {
+    const itself = { path: root, name: path.basename(root), nameThere: ITSELF };
+    return { root, realRoot, folders: [itself] };
+  }
   // Everything the scan could find would be dropped, so skip the walk.
-  if (ignored.some((entry) => isWithinRoot(path, root, entry))) return [];
+  if (ignored.some((entry) => isWithinRoot(path, root, entry))) return null;
   // Uncapped: the folders outside the project are dropped below, and must not use up the room.
   const scan = yield* scanFolders({ workspaceRoot }, Number.POSITIVE_INFINITY, {
     ignored,
     declaredSubmodules,
   }).pipe(Effect.option);
-  if (Option.isNone(scan)) return [];
-  const realRoot = yield* realPath(root);
+  if (Option.isNone(scan)) return null;
   const inside = yield* Effect.filter(
     scan.value.folders.filter(
       (folder) =>
@@ -531,7 +560,13 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
       ),
     { concurrency: DETECTION_CONCURRENCY },
   );
-  return inside.map((folder) => ({ path: folder.path, name: folder.name, discovered: true }));
+  const folders = inside.map((folder) => ({
+    path: folder.path,
+    name: folder.name,
+    discovered: true as const,
+    nameThere: path.relative(root, folder.path),
+  }));
+  return { root, realRoot, folders };
 });
 
 /**

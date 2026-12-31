@@ -278,7 +278,7 @@ import {
 import { AccountWait, LIMIT_WAIT_MESSAGE } from "../../harness/accounts/AccountRouter.ts";
 import { CHROME_TOOLS } from "../../harness/accounts/router.ts";
 import { contextFill } from "../../harness/accounts/rollover.ts";
-import { PARK_IT } from "../../harness/accounts/queryOptions.ts";
+import { isMainSession, PARK_IT } from "../../harness/accounts/refusedTools.ts";
 import {
   ADD_REPOSITORY_TOOL,
   asksNobody,
@@ -287,7 +287,6 @@ import {
   harnessSessionHolds,
   harnessTakenIn,
   harnessThreadQueryOptions,
-  isMainSession,
   threadNeeds,
   ticketFolderOf,
 } from "../../harness/accounts/threadQueryOptions.ts";

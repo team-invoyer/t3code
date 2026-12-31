@@ -57,6 +57,7 @@ import { useOpenSimulator } from "./useOpenSimulator";
 import { useRecordVisit } from "./useRecordVisit";
 import { useTestAnswer } from "./useTestAnswer";
 import { useTicketChat } from "./useTicketChat";
+import { WholeText } from "./WholeText";
 
 /** A ticket's newest test: its pictures, what the owner checks, and their answer. */
 export function TestSheet({ route }: StaticScreenProps<TestLink>) {
@@ -300,9 +301,7 @@ function Result(props: {
         />
         {card.asksBesides === null ? null : (
           // The button that says yes to it is always in reach, so it stands before the pictures.
-          <AppText selectable className="text-base text-foreground">
-            {card.asksBesides}
-          </AppText>
+          <WholeText text={card.asksBesides} className="text-base text-foreground" />
         )}
       </View>
       {pictures.length > 0 ? (
@@ -338,7 +337,7 @@ function Result(props: {
           <Remarks key={remarks.title} {...remarks} />
         ))}
         {card.goesLive === null || test.question?.away?.waits === true ? null : (
-          <AppText className="text-xs text-foreground-secondary">{card.goesLive}</AppText>
+          <WholeText text={card.goesLive} className="text-xs text-foreground-secondary" />
         )}
       </View>
     </>
@@ -394,7 +393,7 @@ function Open({
         </AppText>
       );
     case "none":
-      return <AppText className="w-full text-xs text-foreground-secondary">{open.reason}</AppText>;
+      return <WholeText text={open.reason} className="w-full text-xs text-foreground-secondary" />;
   }
 }
 
@@ -572,7 +571,7 @@ function Answers({
         <AppText className="px-1 text-xs text-foreground-secondary">{card.runsOn}</AppText>
       )}
       {card.goesLive === null || question.away?.waits !== true ? null : (
-        <AppText className="px-1 text-sm text-foreground-secondary">{card.goesLive}</AppText>
+        <WholeText text={card.goesLive} className="px-1 text-sm text-foreground-secondary" />
       )}
       {card.securityHold === null ? null : (
         <AppText className={cn("px-1 text-sm", TONE_TEXT[card.securityHold.tone])}>

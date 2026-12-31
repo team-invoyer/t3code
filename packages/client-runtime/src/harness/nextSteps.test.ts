@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   HARNESS_SESSIONS_WS_METHODS,
@@ -96,7 +97,8 @@ const UNKNOWN_STEP = Schema.decodeUnknownEffect(HarnessNextSteps)({
 const makeComputer = Effect.fn("TestComputer.make")(function* (environmentId: EnvironmentId) {
   const session = yield* SubscriptionRef.make(Option.none<RpcSession>());
   let asked = 0;
-  let answers = yield* Queue.unbounded<Effect.Effect<HarnessNextSteps>>();
+  let answers =
+    yield* Queue.unbounded<Effect.Effect<HarnessNextSteps, EnvironmentAuthorizationError>>();
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new PrimaryConnectionTarget({
       environmentId,
@@ -116,7 +118,8 @@ const makeComputer = Effect.fn("TestComputer.make")(function* (environmentId: En
     supervisor,
     timesAsked: () => asked,
     connect: Effect.gen(function* () {
-      const queue = yield* Queue.unbounded<Effect.Effect<HarnessNextSteps>>();
+      const queue =
+        yield* Queue.unbounded<Effect.Effect<HarnessNextSteps, EnvironmentAuthorizationError>>();
       answers = queue;
       yield* SubscriptionRef.set(
         session,
@@ -132,6 +135,18 @@ const makeComputer = Effect.fn("TestComputer.make")(function* (environmentId: En
     }),
     disconnect: SubscriptionRef.set(session, Option.none()),
     tell: (answer: Effect.Effect<HarnessNextSteps>) => Queue.offer(answers, answer),
+    /** The owner takes this device its right to read there. */
+    refuse: Effect.suspend(() =>
+      Queue.offer(
+        answers,
+        Effect.fail(
+          new EnvironmentAuthorizationError({
+            message: "Not allowed.",
+            requiredScope: AuthOrchestrationReadScope,
+          }),
+        ),
+      ),
+    ),
   };
 });
 type Computer = Effect.Success<ReturnType<typeof makeComputer>>;
@@ -191,6 +206,11 @@ const watch = Effect.fn("TestComputer.watch")(function* (
     answer: () => registry.get(atoms.stepsAnswerAtom),
     steps: () => registry.get(atoms.chatStepsAtom).size,
     answers: () => Object.fromEntries(registry.get(atoms.answersAtom)),
+    refused: () => [...registry.get(atoms.refusedAtom)],
+    someoneRefused: AtomRegistry.toStream(registry, atoms.refusedAtom).pipe(
+      Stream.filter((refused) => refused.size > 0),
+      Stream.runHead,
+    ),
   };
 });
 
@@ -235,6 +255,26 @@ describe("what the computers' answers are worth", () => {
       const computer = yield* makeComputer(MAC_A);
       yield* (yield* watch([computer], { away: [MAC_A] })).says("lost");
       yield* (yield* watch([computer], { away: [MAC_A], loaded: false })).says("lost");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("knows a computer that refuses from one that is only lost", () =>
+    Effect.gen(function* () {
+      const [a, b] = [yield* makeComputer(MAC_A), yield* makeComputer(MAC_B)];
+      yield* a.connect;
+      yield* b.connect;
+      yield* a.tell(Effect.succeed(DONE));
+      yield* b.tell(Effect.succeed(DONE));
+      const screen = yield* watch([a, b]);
+      yield* screen.says("reading");
+      yield* screen.says("told");
+      assert.deepStrictEqual(screen.refused(), []);
+      yield* a.disconnect;
+      yield* screen.says("lost");
+      assert.deepStrictEqual(screen.refused(), []);
+      yield* b.refuse;
+      yield* screen.someoneRefused;
+      assert.deepStrictEqual(screen.refused(), [MAC_B]);
     }).pipe(Effect.scoped),
   );
 
@@ -354,9 +394,18 @@ it("lists the owner's chats by what needs them most: a broken live version, test
   const steps = chatStepMap(
     waits.map(([id, step, hour]) => chatStep(id, step, { since: `2026-12-22T${hour}:00:00.000Z` })),
   );
+  const here = new Set([EnvironmentId.make("env-a")]);
   const { waiting } = ownersChats(
-    waits.map(([id]) => chatShell(id)),
-    steps,
+    [
+      ...waits.map(([id]) => chatShell(id)),
+      // One on another's computer is not the owner's to answer.
+      chatShell("ask", { environmentId: EnvironmentId.make("env-b") }),
+    ],
+    new Map([
+      ...steps,
+      ...chatStepMap([chatStep("ask", waits.find(([id]) => id === "ask")![1])], "env-b"),
+    ]),
+    here,
   );
   assert.deepStrictEqual(
     waiting.map(({ shell }) => String(shell.id)),

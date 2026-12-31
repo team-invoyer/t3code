@@ -1046,6 +1046,9 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       if (!device) {
         return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
       }
+      if (input.virtualOnly === true && device.physical) {
+        return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: device.id });
+      }
       // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
       if (device.platform === "android" && !device.physical && !ready.upstream) {
         // Resolve the override on the device host the way its hub does.

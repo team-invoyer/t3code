@@ -1346,7 +1346,9 @@ describe("Session frame", () => {
     // Its host has another base branch now than the chat's list: only what was just read counts.
     expect(dialog.element().textContent).not.toContain(withPr.pullRequest!.baseBranch);
     heads[2]!(headAt("3f9a1c0e77", "production"));
-    await expect.element(dialog.getByText("example/shop")).toBeVisible();
+    await expect.element(dialog.getByText("example/shop", { exact: true })).toBeVisible();
+    // Nor does the older list say which branch goes in.
+    expect(dialog.element().textContent).not.toContain(withPr.pullRequest!.headBranch);
     await expect.element(dialog.getByText("production", { exact: true })).toBeVisible();
     await expect.element(dialog.getByText("3f9a1c0e", { exact: true })).toBeVisible();
     // The agent links another pull request: the dialog stays with what the owner reads.
@@ -1382,7 +1384,9 @@ describe("Session frame", () => {
     await expect.element(open).toBeEnabled();
     await open.click();
     await expect.element(dialog.getByRole("heading", { name: "Merge PR #43?" })).toBeVisible();
-    heads[3]!(headAt("5a5a5a5a"));
+    heads[3]!({ ...headAt("5a5a5a5a", "ma\u202Ein"), host: "git.example.test" });
+    await expect.element(dialog.getByText("git.example.test/example/shop")).toBeVisible();
+    await expect.element(dialog.getByText("U+202E")).toBeVisible();
     await mergeNow.click();
     answer({ ok: true, told: false });
     await expect.element(screen.getByRole("button", { name: "Merged" })).toBeDisabled();

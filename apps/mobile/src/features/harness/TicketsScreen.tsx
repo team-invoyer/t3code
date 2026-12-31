@@ -132,7 +132,10 @@ export function TicketsScreen() {
             onToday={picked === null ? null : () => setPicked(null)}
           />
           {day.tickets === null || day.tickets.length === 0 ? null : (
-            <Totals {...ticketTotals(day.tickets)} />
+            <Totals
+              {...ticketTotals(day.tickets)}
+              reader={computers.length > 1 ? (day.computer?.name ?? null) : null}
+            />
           )}
           {body()}
         </ScreenScrollView>
@@ -187,16 +190,26 @@ function DayPager(props: {
   );
 }
 
-function Totals({ open, done, failed }: ReturnType<typeof ticketTotals>) {
+function Totals({
+  open,
+  done,
+  failed,
+  reader,
+}: ReturnType<typeof ticketTotals> & {
+  /** The computer that read the list; null while there is only one. */
+  readonly reader: string | null;
+}) {
   const gt = useGT();
   // Open ones alone are counted by their groups.
-  if (done === 0 && failed === 0) return null;
+  const counted = done > 0 || failed > 0;
+  if (!counted && reader === null) return null;
   return (
     <AppText className="px-2 text-sm text-foreground-secondary">
       {[
-        open > 0 ? gt`${{ open }} open` : null,
+        counted && open > 0 ? gt`${{ open }} open` : null,
         done > 0 ? gt`${{ done }} done` : null,
         failed > 0 ? gt`${{ failed }} failed` : null,
+        reader === null ? null : gt`Read by ${{ computer: reader }}`,
       ]
         .filter(Boolean)
         .join(" · ")}

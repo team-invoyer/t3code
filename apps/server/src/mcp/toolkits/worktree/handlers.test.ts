@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as BackgroundPolicy from "../../../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../background/HostPowerMonitor.ts";
+import * as HarnessSessionRule from "../../../harness/tickets/sessionRule.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import type * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -311,6 +312,19 @@ it.live.each(belowFullAccess)(
         assert.deepEqual(setupScriptRuns, []);
       }),
     ),
+);
+
+it.live("under Resolver no agent moves its chat into a worktree", () =>
+  handoffFrom(
+    { runtimeMode: "full-access", interactionMode: "default" },
+    ({ handoff, setupScriptRuns }) =>
+      Effect.gen(function* () {
+        const result = yield* handoff;
+        assert.isUndefined(result.worktreePath);
+        assert.include(result.message, "works in the folder it has");
+        assert.deepEqual(setupScriptRuns, []);
+      }).pipe(Effect.provide(HarnessSessionRule.layer)),
+  ),
 );
 
 it.live.each(belowFullAccess)(

@@ -8,12 +8,13 @@ import * as Effect from "effect/Effect";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { isMainSession } from "../accounts/threadQueryOptions.ts";
+import { isMainSession } from "../accounts/refusedTools.ts";
 import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { siteOrigin } from "../credentials/match.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { LiveRuns } from "../tests/LiveRuns.ts";
+import { quoted } from "../tests/spelledOut.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -196,15 +197,13 @@ const make = Effect.gen(function* () {
         const ticket = yield* codeOr(input.ticketCode, code);
         const awaiting = clip(oneLine(input.awaiting), 80);
         // An agent's words are always shown as its session's, never as the app's.
-        const from = clip(oneLine(thread.title), 40);
+        const from = quoted(thread.title, 40);
         const message = clip(oneLine(input.message ?? ""), 300);
         yield* engine.notifyOwner({
           topic: `thread ${thread.id}: ${awaiting}`,
           title: `${ticket} · ${awaiting}`,
           body:
-            message === ""
-              ? `From the session "${from}".`
-              : `From the session "${from}": ${message}`,
+            message === "" ? `From the session ${from}.` : `From the session ${from}: ${message}`,
           threadId: thread.id,
         });
         return { notified: true };

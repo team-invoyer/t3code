@@ -38,6 +38,7 @@ import {
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
+  WINDOW_CLOSES_CHANNEL,
   WINDOW_HIDDEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import {
@@ -1133,6 +1134,7 @@ export const make = Effect.gen(function* () {
       runFork(flushBoundsPersist);
       if (sessionEnding || trayHostCheck === "missing" || !runSync(shouldHideOnClose)) return;
       event.preventDefault();
+      window.webContents.send(WINDOW_CLOSES_CHANNEL);
       if (environment.platform === "darwin" && window.isFullScreen()) {
         // Hidden at once, it would leave its empty space behind.
         window.once("leave-full-screen", () => window.hide());

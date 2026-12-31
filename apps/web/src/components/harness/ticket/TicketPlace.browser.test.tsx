@@ -12,7 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { HarnessSourceProvider } from "../tools/harnessSource";
-import { mockHarnessSource } from "../tools/mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { TicketDetailPage } from "./TicketDetailPage";
 import {
   ticketAnswerParked,

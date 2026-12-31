@@ -15,6 +15,7 @@ import { toastManager } from "~/components/ui/toast";
 import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
+import { NamedText } from "../NamedText";
 import { TicketName } from "../TicketName";
 import { HarnessPillButton } from "./HarnessPillButton";
 import type { HeadOutcome, ThreadMerge } from "./sessionData";
@@ -53,7 +54,7 @@ export function MergeButton({
   const inFlight = useRef(false);
   const busy = state === "merging";
   const { head } = shown;
-  const { number, headBranch } = shown.pullRequest;
+  const { number } = shown.pullRequest;
   const ask = () => {
     const asked: Shown = { pullRequest, head: null };
     setShown(asked);
@@ -121,20 +122,26 @@ export function MergeButton({
                 gt`Reading the latest commit…`
               ) : head.ok ? (
                 <T>
+                  Commit{" "}
                   <span className={NAME}>
-                    <Var>{headBranch ?? "?"}</Var>
+                    <Var>{head.headSha.slice(0, 8)}</Var>
                   </span>{" "}
                   into{" "}
                   <span className={NAME}>
-                    <Var>{head.baseBranch}</Var>
+                    <Var>
+                      <NamedText text={head.baseBranch} />
+                    </Var>
                   </span>{" "}
                   of{" "}
                   <span className={NAME}>
-                    <Var>{head.repository}</Var>
-                  </span>
-                  , commit{" "}
-                  <span className={NAME}>
-                    <Var>{head.headSha.slice(0, 8)}</Var>
+                    <Var>
+                      <NamedText
+                        text={[
+                          ...(head.host === "github.com" ? [] : [head.host]),
+                          head.repository,
+                        ].join("/")}
+                      />
+                    </Var>
                   </span>
                 </T>
               ) : (

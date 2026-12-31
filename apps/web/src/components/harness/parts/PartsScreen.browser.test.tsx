@@ -17,7 +17,7 @@ import { TicketsPage } from "../tickets/TicketsPage";
 import { ticketsTodayQuery } from "../tickets/ticketsQuery";
 import { TodayPage } from "../today/TodayPage";
 import { HarnessSourceProvider, type HarnessSource } from "../tools/harnessSource";
-import { mockHarnessSource } from "../tools/mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { PartsPage, PartsView, type PartsViewProps } from "./PartsScreen";
 
 function ticket(code: string, stage: number): TicketSummary {

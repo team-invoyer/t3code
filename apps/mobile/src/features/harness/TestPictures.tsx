@@ -113,7 +113,7 @@ function Picture({
             <Image
               source={{ uri, cacheKey }}
               contentFit="contain"
-              cachePolicy="memory-disk"
+              cachePolicy="memory"
               accessible={false}
               onError={() => setFailed(uri)}
               style={{ width: "100%", height: "100%" }}

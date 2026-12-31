@@ -146,6 +146,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HARNESS_PROJECT_WS_METHODS.link]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.unlink]: AuthAccessWriteScope,
   [HARNESS_PROJECT_WS_METHODS.setRoot]: AuthAccessWriteScope,
+  [HARNESS_PROJECT_WS_METHODS.addRepository]: AuthAccessWriteScope,
   // The answers reach the coordinator thread as the owner's own words.
   [HARNESS_UNIT_WS_METHODS.answerParked]: AuthAccessWriteScope,
   [HARNESS_WAITING_WS_METHODS.actOnCard]: AuthAccessWriteScope,

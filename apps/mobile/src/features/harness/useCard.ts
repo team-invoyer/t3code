@@ -1,4 +1,5 @@
 import { nextMorning } from "@t3tools/client-runtime/harness/step-reply";
+import { refusesTickets } from "@t3tools/client-runtime/harness/ticket-detail";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -78,8 +79,9 @@ export function useCard(
     !busy && !done && shown?.started === undefined && listed?.started !== undefined;
   if ((shown === null || startedSince) && listed !== null && listed.seen !== old) setShown(listed);
 
+  const isRefused = refusesTickets(cards.failure);
   const card = (): CardView => {
-    if (shown !== null) return { kind: "shown", card: shown };
+    if (shown !== null && !isRefused) return { kind: "shown", card: shown };
     if (cards.isPending) return { kind: "reading" };
     if (cards.error !== null) return { kind: "unread", message: cards.error };
     return cards.data === null || listed !== null ? { kind: "reading" } : { kind: "gone" };
@@ -125,7 +127,7 @@ export function useCard(
           : null,
     running: busy ? tapped : null,
     act:
-      shown === null || done || !from.canWrite
+      shown === null || done || isRefused || !from.canWrite
         ? null
         : (action: HarnessCardAction) => act(shown, action),
   };

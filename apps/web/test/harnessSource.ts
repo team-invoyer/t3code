@@ -1,11 +1,12 @@
-// oxlint-disable t3code/no-untranslated-copy -- Sample Invoyer data standing in for the server until wiring (U14 P1).
+// Made-up answers of the source behind the pages, for tests.
 import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
 import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import * as Atom from "effect/reactivity/Atom";
 
-import { HarnessSourceError, type HarnessSource } from "./harnessSource";
-
-// shortcut: typed sample data until the coordinator wires the RPC-backed source (U14 P1).
+import {
+  HarnessSourceError,
+  type HarnessSource,
+} from "../src/components/harness/tools/harnessSource";
 
 const project = (id: number, name: string) => ({ id, name });
 const LINDEN = project(41, "linden");
@@ -36,7 +37,7 @@ const TODAY: ReadonlyArray<TicketSummary> = [
   summary("OPQ-042", "Marketplace buyer journey", 7, "Ready for testing", LINDEN, {
     severityLabel: "High",
   }),
-  summary("WXYZ-121", "Omniva parcel terminals module · release prep", 2, "Scoped", WXYZ),
+  summary("WXYZ-121", "Parcel terminals module · release prep", 2, "Scoped", WXYZ),
   summary("DEF-118", "Supplier price import retries", 6, "In development", DEF),
   summary("OPQ-051", "Seller payouts", 13, "Blocked", LINDEN, {
     blockedReason: "3 parked questions",
@@ -199,6 +200,7 @@ export const mockHarnessSource: HarnessSource = {
       choices: [],
     }),
   unlinkProject: () => Promise.resolve({ stoppedSessions: 2 }),
+  addRepository: () => Promise.resolve({ repositories: [] }),
   folderSessions: (folder) =>
     Promise.resolve(
       folder === "~/Code/linden"
@@ -218,18 +220,18 @@ export const mockHarnessSource: HarnessSource = {
       {
         code: "ABC-001",
         title: "iOS MVP",
-        project: "ledgerbook.me",
+        project: "Opal Queue",
         stage: 6,
-        folder: "~/Code/ledgerbook-me",
+        folder: "~/Code/opal-queue",
         queueable: true,
         reason: "Coding start recorded · unit 3 of 4 next",
       },
       {
         code: "WXYZ-121",
         title: "Synonym groups for storefront search",
-        project: "nordsearch",
+        project: "Abacus Shop",
         stage: 5,
-        folder: "~/Code/nordsearch",
+        folder: "~/Code/abacus-shop",
         queueable: true,
         reason: "Coding start recorded today",
       },
@@ -245,7 +247,7 @@ export const mockHarnessSource: HarnessSource = {
       {
         code: "GHI-008",
         title: "Supplier price import",
-        project: "grida-soft",
+        project: "Garden booking",
         stage: 2,
         folder: null,
         queueable: false,
@@ -297,19 +299,19 @@ export const mockHarnessSource: HarnessSource = {
       },
       {
         ticket: "EFG-071",
-        coordinatorThreadId: "thread-ism",
+        coordinatorThreadId: "thread-efg",
         units: [
           {
             id: "i2",
             title: "U2 · Filters",
-            branch: "ism-071/u2-filters",
+            branch: "efg-071/u2-filters",
             column: "parked",
             note: "Should an empty search show recent lessons or nothing?",
           },
           {
             id: "i1",
             title: "U1 · Index sync job",
-            branch: "ism-071/u1-sync",
+            branch: "efg-071/u1-sync",
             column: "merged",
             note: "merged",
           },
@@ -349,7 +351,7 @@ export const mockHarnessSource: HarnessSource = {
         title: "Nightly dependency audit",
         prompt: "Run cargo audit and report new advisories.",
         enabled: false,
-        code: "INVOYER-021",
+        code: "ABC-021",
         state: "switchedOff",
         note: "Switched off: this task changed after you approved it. Read it again before switching it on.",
         seen: "77b1",
@@ -394,7 +396,7 @@ export const mockHarnessSource: HarnessSource = {
         ticketCode: "DEF-2497",
         threadId: "thread-def",
         label: "Status update",
-        text: "Labas, Loreta. Pokalbių langas jau veikia gyvai: klientai gali rašyti iš bet kurio puslapio, o žinutės ateina į jūsų el. paštą.",
+        text: "Hi Ann, the chat widget is live.",
         createdAt: "2026-12-19T09:14:00.000Z",
         unconfirmedAt: null,
         seen: "draft-seen-d1",
@@ -404,7 +406,7 @@ export const mockHarnessSource: HarnessSource = {
         ticketCode: "GHI-008",
         threadId: "thread-ghi",
         label: "Estimate",
-        text: "Sveiki, Tomai. Tiekėjų kainų importas: 4,5 val.",
+        text: "Hi Ben, the price import: 4.5 hours.",
         createdAt: "2026-12-19T09:40:00.000Z",
         // Its last post went out unconfirmed: the owner checks Invoyer first.
         unconfirmedAt: "2026-12-19T09:50:00.000Z",
@@ -419,7 +421,7 @@ export const mockHarnessSource: HarnessSource = {
       commands: [
         {
           id: "c1",
-          project: "ledgerbook.me",
+          project: "Opal Queue",
           name: "dev server",
           command: "npm run dev",
           address: "abc.test:5173",
@@ -431,7 +433,7 @@ export const mockHarnessSource: HarnessSource = {
         },
         {
           id: "c2",
-          project: "tutoring",
+          project: "Abacus Shop",
           name: "pest suite",
           command: "php artisan test --parallel --processes=4",
           address: null,
@@ -443,7 +445,7 @@ export const mockHarnessSource: HarnessSource = {
         },
         {
           id: "c3",
-          project: "invoyer-rs",
+          project: "Garden booking",
           name: "api server",
           command: "cargo watch -x run",
           address: "localhost:8088",
@@ -471,7 +473,7 @@ export const mockHarnessSource: HarnessSource = {
         ? []
         : [
             {
-              threadId: "t-ism",
+              threadId: "t-efg",
               title: "EFG-071 coordinator",
               ticketCode: "EFG-071",
               archived: false,
@@ -495,14 +497,14 @@ export const mockHarnessSource: HarnessSource = {
         threadId: "a1",
         title: "DEF-2497 coordinator",
         ticketCode: "DEF-2497",
-        ticketTitle: "Loreta chat widget",
+        ticketTitle: "Chat widget",
         archivedAt: "2026-12-15",
       },
       {
         threadId: "a2",
         title: "U1 Widget embed",
         ticketCode: "DEF-2497",
-        ticketTitle: "Loreta chat widget",
+        ticketTitle: "Chat widget",
         archivedAt: "2026-12-12",
       },
       {

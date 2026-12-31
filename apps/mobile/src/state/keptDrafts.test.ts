@@ -33,8 +33,9 @@ function startApp(stored: { preferences: Preferences; saves: number }) {
     registry,
   );
   return {
-    read: () => registry.get(drafts),
-    write: (next: QuestionDrafts) => registry.set(drafts, next),
+    read: () => registry.get(drafts.atom),
+    write: (next: QuestionDrafts) => registry.set(drafts.atom, next),
+    clear: drafts.clear,
   };
 }
 
@@ -68,4 +69,19 @@ it("keeps only the newest questions", async () => {
   const kept = Object.keys(startApp(stored).read());
   expect(kept).toHaveLength(KEPT_DRAFTS_MAX);
   expect(kept).not.toContain("request 0");
+});
+
+it("forgets those of a removed computer at once: shown, stored and on their way to the store", async () => {
+  const red = { colour: { customAnswer: "Red" } };
+  const stored = { preferences: { questionDrafts: { "a 1": red, "b 1": red } }, saves: 0 };
+  const app = startApp(stored);
+  app.write({ ...app.read(), "a 2": red });
+  await app.clear((key) => key.startsWith("a "));
+  expect(app.read()).toEqual({ "b 1": red });
+  expect(stored.preferences.questionDrafts).toEqual({ "b 1": red });
+  await vi.runAllTimersAsync();
+  expect(stored).toEqual({ preferences: { questionDrafts: { "b 1": red } }, saves: 1 });
+  // Nothing of that computer is there: nothing to write.
+  await app.clear((key) => key.startsWith("a "));
+  expect(stored.saves).toBe(1);
 });

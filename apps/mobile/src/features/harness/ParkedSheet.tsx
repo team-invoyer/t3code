@@ -59,6 +59,8 @@ export function ParkedSheet({
     },
   );
   const { current } = parked;
+  // On the last question both buttons send all answers.
+  const asked = JSON.stringify([code, current?.unit, current?.question]);
   const failure = units.error ?? ticket.error;
   const reading = units.data === null || ticket.data === null;
 
@@ -83,6 +85,7 @@ export function ParkedSheet({
         current === null ? undefined : (
           <View className="flex-row gap-3">
             <Button
+              answers={asked}
               label={gt({ context: "skip a parked question" })`Skip`}
               disabled={parked.skip === null}
               onPress={() => parked.skip?.()}
@@ -91,7 +94,7 @@ export function ParkedSheet({
               <Button
                 fullWidth
                 tone="primary"
-                answers={`${code} ${parked.position}`}
+                answers={asked}
                 label={
                   parked.last
                     ? gt({ context: "verb, sends all answers" })`Send answers`

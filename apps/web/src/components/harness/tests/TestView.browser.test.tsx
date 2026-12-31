@@ -637,6 +637,23 @@ describe("the owner's answer", () => {
     expect(buttons(screen.container)).toEqual(["Put it live", "Not yet"]);
   });
 
+  it("names what a screen would not draw in its title, its question and how it goes live", async () => {
+    const odd = "Up\u202Eload";
+    const test = harnessTest("ready", {
+      question: testQuestion({
+        kind: "go-live",
+        text: `Put it live now?\n${odd}`,
+        options: ["Put it live", "Not yet"],
+      }),
+      record: { goesLive: "Merges, then up\u200Bload.", title: odd },
+    });
+    await using screen = await render(view(test, { place: "chat" }));
+    await expect.element(screen.getByText("U+200B")).toBeVisible();
+    // Its title and its question.
+    expect(screen.getByText("U+202E").elements()).toHaveLength(2);
+    expect(screen.container.textContent).not.toMatch(/[\u202E\u200B]/u);
+  });
+
   it("asks one with commands twice, and names them before anything is merged", async () => {
     const goesLive = "The merge, then an upload.";
     await using screen = await render(
@@ -1302,7 +1319,8 @@ describe("a test of a phone app", () => {
     const panel: SimulatorPanel = {
       setUpFirst: () => false,
       open: (input) => {
-        done.push(`open ${input.platform} ${input.deviceId} for ${input.threadId}`);
+        const only = input.virtualOnly === true ? "virtual " : "";
+        done.push(`open ${only}${input.platform} ${input.deviceId} for ${input.threadId}`);
         return Promise.resolve(AsyncResult.success(session));
       },
       act: (input) => {
@@ -1331,7 +1349,7 @@ describe("a test of a phone app", () => {
     });
     await vi.waitFor(() =>
       expect(done).toEqual([
-        `open ios ${simulator.device} for thread-test`,
+        `open virtual ios ${simulator.device} for thread-test`,
         "launchApp com.example.shop on local",
         `show ${simulator.device} as iPhone 17`,
       ]),

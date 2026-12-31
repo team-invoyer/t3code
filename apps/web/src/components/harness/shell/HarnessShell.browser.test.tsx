@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { Computer } from "@t3tools/client-runtime/harness/computers";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import * as Atom from "effect/reactivity/Atom";
@@ -19,6 +20,7 @@ import { useCommandPaletteStore } from "../../../commandPaletteStore";
 import { installCommandPaletteCommands } from "../../../shortcuts/commandPaletteCommands";
 
 import { CommandPalette } from "../../CommandPalette";
+import { computersAtom } from "../computers";
 import { chatStepsAtom } from "../steps/nextSteps";
 import { HarnessAppSidebar } from "./HarnessAppSidebar";
 import { HarnessSidebar } from "./HarnessSidebar";
@@ -83,14 +85,22 @@ function session(
   };
 }
 
+const HERE: Computer = {
+  environmentId: makeThreadFixture().environmentId,
+  name: "Mac A",
+  connected: true,
+  isOwn: true,
+};
 const COMMAND = { kind: "request", request: "command", questions: 1, signoff: null } as const;
 
 const registryWith = (
   shells: ReadonlyArray<EnvironmentThreadShell>,
   chats: ReadonlyArray<HarnessChatStep> = [],
+  computers: ReadonlyArray<Computer> = [HERE],
 ) =>
   AtomRegistry.make({
     initialValues: [
+      Atom.initialValue(computersAtom, computers),
       Atom.initialValue(chatStepsAtom, chatStepMap(chats)),
       Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, shells),
       Atom.initialValue(hasMcpFailuresAtom, false),
@@ -109,6 +119,43 @@ function currentRows(container: HTMLElement) {
 }
 
 describe("Resolver shell", () => {
+  it("lists and counts another's chats only while their computer is all there is", async () => {
+    const theirs = { ...HERE, environmentId: EnvironmentId.make("theirs"), isOwn: false };
+    const shells = [
+      session("mine", { code: "ABC-1", at: 1 }),
+      session("not-mine", {
+        code: "ABC-1",
+        at: 9,
+        environmentId: theirs.environmentId,
+        runtime: { status: "running", activeRunId: null } as never,
+      }),
+    ];
+    const asks = chatStepMap([chatStep("not-mine", COMMAND)], theirs.environmentId);
+    const listed = async (...computers: ReadonlyArray<Computer>) => {
+      using registry = Object.assign(registryWith(shells, [], computers), {
+        [Symbol.dispose]: () => registry.dispose(),
+      });
+      registry.ensureNode(chatStepsAtom).setInitialValue(asks);
+      await using screen = await render(
+        <RegistryContext value={registry}>
+          <HarnessAppSidebar />
+        </RegistryContext>,
+      );
+      await expect.element(page.getByText("Open sessions")).toBeVisible();
+      const badge = (at: string) =>
+        screen.container.querySelector(`[data-harness-nav="${at}"]`)!.textContent;
+      return [sessionRows(screen.container), badge("waiting"), badge("sessions")];
+    };
+    const none = [["mine"], "Waiting on you", "Sessions"];
+    const both = [["not-mine"], "Waiting on you1", "Sessions1"];
+    expect(await listed(HERE, theirs)).toEqual(none);
+    expect(await listed(theirs)).toEqual(both);
+    // Its rights are being read, or could not be: nothing jumps out of the list then.
+    const unread = { ...theirs, isOwn: null };
+    expect((await listed(HERE, unread))[1]).toEqual("Waiting on you1");
+    expect((await listed(HERE, { ...theirs, isUnread: true }))[1]).toEqual("Waiting on you1");
+  });
+
   it("marks Settings with a warning dot only while an MCP server failed to start", async () => {
     for (const failed of [true, false]) {
       const registry = AtomRegistry.make({

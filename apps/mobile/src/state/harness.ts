@@ -5,6 +5,8 @@ import {
   createUnreadRightsAtom,
   type Computer,
   isOwnComputer,
+  listedComputerIds,
+  ownComputerIds,
   unreadComputers,
 } from "@t3tools/client-runtime/harness/computers";
 import {
@@ -15,7 +17,7 @@ import {
 } from "@t3tools/client-runtime/harness/next-steps";
 import { postCommentOnce } from "@t3tools/client-runtime/harness/ticket-detail";
 import { createTicketSessionsAtom } from "@t3tools/client-runtime/harness/ticket-code";
-import { sidebarSessions, ticketSteps } from "@t3tools/client-runtime/harness/ticket-groups";
+import { ticketStepsOn } from "@t3tools/client-runtime/harness/ticket-groups";
 import { createTestAtoms, testOfTicket } from "@t3tools/client-runtime/harness/tests";
 import type { WaitingSource } from "@t3tools/client-runtime/harness/waiting-items";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
@@ -41,6 +43,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { ticketsDay } from "../features/harness/ticketsDay";
 import { keepLast } from "../features/harness/useTicketPlace";
 import { activityNews, widgetNews } from "../widgets/widgetNews";
+import { lastList } from "./query";
 import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
 import {
@@ -68,14 +71,16 @@ const unreadRightsAtom = createUnreadRightsAtom({
 
 /** Every switched-on computer, under the name the rest of the app shows. */
 export const computersAtom = Atom.make((get): ReadonlyArray<Computer> =>
-  get(enabledEnvironmentsAtom).map(({ environmentId, environmentLabel, connectionState }) => ({
-    environmentId,
-    name: environmentLabel,
-    connected: connectionState === "connected",
-    isOwn:
-      isOwnComputer(get(environmentSession.sessionStateAtom(environmentId))) ??
-      (get(unreadRightsAtom(environmentId)) ? false : null),
-  })),
+  get(enabledEnvironmentsAtom).map(({ environmentId, environmentLabel, connectionState }) => {
+    const isOwn = isOwnComputer(get(environmentSession.sessionStateAtom(environmentId)));
+    const isUnread = isOwn === null && get(unreadRightsAtom(environmentId));
+    return {
+      environmentId,
+      name: environmentLabel,
+      connected: connectionState === "connected",
+      ...(isUnread ? { isOwn: false, isUnread } : { isOwn }),
+    };
+  }),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:computers"));
 
 /** Whether a write can go to this computer now. */
@@ -121,8 +126,31 @@ const shellsLoadedAtom = Atom.make((get) => {
   );
 }).pipe(Atom.withLabel("mobile:harness:shells-loaded"));
 
-export const { chatStepsAtom, stepsAnswerAtom, answersAtom, chatStepAtom, carriedAtom } =
-  createNextStepAtoms(connectionAtomRuntime, { environmentIdsAtom, awayAtom, shellsLoadedAtom });
+export const {
+  chatStepsAtom,
+  stepsAnswerAtom,
+  answersAtom,
+  refusedAtom,
+  chatStepAtom,
+  carriedAtom,
+} = createNextStepAtoms(connectionAtomRuntime, { environmentIdsAtom, awayAtom, shellsLoadedAtom });
+
+const listedAtom = Atom.make((get) => listedComputerIds(get(computersAtom))).pipe(
+  Atom.withEquality(Equal.equals),
+  Atom.withLabel("mobile:harness:listed"),
+);
+
+/** What the widgets and live activities speak for. One that refuses is as good as removed there. */
+const tellingAtom = Atom.make((get) => {
+  const refused = get(refusedAtom);
+  const listed = get(listedAtom);
+  return get(computersAtom).filter(
+    ({ environmentId }) => listed.has(environmentId) && !refused.has(environmentId),
+  );
+}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:telling"));
+export const tellingIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
+  get(tellingAtom).map(({ environmentId }) => environmentId),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:telling-ids"));
 
 /** The sessions of a ticket on one computer, its chat among them. */
 export const ticketSessionsAtom = createTicketSessionsAtom(
@@ -154,9 +182,13 @@ const testSignal = Atom.family((key: string) => {
   }).pipe(Atom.withLabel(`mobile:harness:test-signal:${key}`));
 });
 
-/** The chats that wait on the owner, over all computers, and those put aside. */
+/** The chats that wait on the owner, over all listed computers, and those put aside. */
 export const ownersChatsAtom = Atom.make((get) =>
-  ownersChats(get(environmentThreadShells.quietThreadShellsAtom), get(chatStepsAtom)),
+  ownersChats(
+    get(environmentThreadShells.quietThreadShellsAtom),
+    get(chatStepsAtom),
+    get(listedAtom),
+  ),
 ).pipe(Atom.withLabel("mobile:harness:owners-chats"));
 
 /** The badge of the Waiting tab. */
@@ -335,17 +367,14 @@ export const workingChatsAtom = Atom.make((get): ReadonlyArray<ChatAtStep> => {
     .sort((a, b) => a.chat.since.localeCompare(b.chat.since));
 }).pipe(Atom.withLabel("mobile:harness:working-chats"));
 
-const listOf = <A, E>(result: AsyncResult.AsyncResult<ReadonlyArray<A>, E>): ReadonlyArray<A> =>
-  AsyncResult.getOrElse(result, () => []);
-
 /** What each computer holds beside its chats' next steps. */
 export const waitingSourcesAtom = Atom.make((get): ReadonlyArray<WaitingSource> =>
   get(computersAtom).map(({ environmentId, name }) => ({
     environmentId,
     computer: name,
-    items: listOf(get(harnessQueries.items({ environmentId, input: {} }))),
-    cards: listOf(get(cardsAtom(environmentId))),
-    settings: listOf(get(harnessQueries.settingsCards({ environmentId, input: {} }))),
+    items: lastList(get(harnessQueries.items({ environmentId, input: {} }))),
+    cards: lastList(get(cardsAtom(environmentId))),
+    settings: lastList(get(harnessQueries.settingsCards({ environmentId, input: {} }))),
   })),
 ).pipe(Atom.withLabel("mobile:harness:waiting-sources"));
 
@@ -363,12 +392,20 @@ export const ticketsDayAtom = Atom.family((date: string) =>
   ).pipe(Atom.withLabel(`mobile:harness:tickets-day:${date}`)),
 );
 
-/** What comes next in each ticket's chat, by ticket code, over all computers. */
+const ticketStepsIn = (get: Atom.AtomContext, computers: ReadonlySet<EnvironmentId>) =>
+  ticketStepsOn(computers, get(environmentThreadShells.quietThreadShellsAtom), get(chatStepsAtom));
+
+/** What comes next in each ticket's chat, by ticket code, on the owner's own computers. */
 export const ticketStepsAtom = Atom.make((get) =>
-  ticketSteps(
-    sidebarSessions(get(environmentThreadShells.quietThreadShellsAtom), get(chatStepsAtom)),
-  ),
+  ticketStepsIn(get, ownComputerIds(get(computersAtom))),
 ).pipe(Atom.withLabel("mobile:harness:ticket-steps"));
+
+/** The same on one computer, for the page that opens the ticket's chat there. */
+export const computerTicketStepsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => ticketStepsIn(get, new Set([environmentId]))).pipe(
+    Atom.withLabel(`mobile:harness:ticket-steps:${environmentId}`),
+  ),
+);
 
 /** The computers whose cards, notices or setup on Waiting can't be read, though they are there. */
 export const unreadComputersAtom = Atom.make((get) =>
@@ -391,7 +428,7 @@ const widgetAccounts = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime
 export const widgetNewsAtom = Atom.make((get) =>
   widgetNews({
     ready: get(workspaceConnections.isReadyAtom),
-    computers: get(computersAtom),
+    computers: get(tellingAtom),
     away: get(awayAtom),
     answer: get(stepsAnswerAtom),
     answers: get(answersAtom),
@@ -405,7 +442,7 @@ export const widgetNewsAtom = Atom.make((get) =>
 export const activityNewsAtom = Atom.make((get) =>
   activityNews({
     loaded: get(shellsLoadedAtom),
-    computers: get(environmentIdsAtom).length,
+    computers: get(tellingIdsAtom).length,
     shells: get(environmentThreadShells.quietThreadShellsAtom),
     tests: get(testsAtom),
   }),

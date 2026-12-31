@@ -45,7 +45,7 @@ import { mergeTested } from "./mergeTested.ts";
 import { notLiveIn, whyNotLive } from "./notLive.ts";
 import { questionFault } from "./questionFault.ts";
 import { securityHold } from "./securityHold.ts";
-import { cutTo, spelledOut } from "./spelledOut.ts";
+import { cutTo, quoted, spelledOut } from "./spelledOut.ts";
 import { acceptedWith, answeredLast, asksAbout, testQuestion } from "./testQuestions.ts";
 import { hasNewerTest, TestStore } from "./TestStore.ts";
 
@@ -528,18 +528,10 @@ export const takeBack = Effect.fn("HarnessTests.takeBack")(
   Effect.uninterruptible,
 );
 
-const QUOTED = 300;
 /** Of a command that no question can show whole: the chat has to write it anew. */
 const FENCED = 2_000;
 const CUT = "… (cut)";
 /** Its chat reads pages and logs of the live system: what it writes is told apart from the app's. */
-const quoted = (text: string) => {
-  const line = text
-    .replace(/[\s\p{C}]+/gu, " ")
-    .replace(/[“”„"]/gu, "'")
-    .trim();
-  return `“${cutTo(line, QUOTED)}”`;
-};
 const wrote = (text: string | null) =>
   text === null ? "" : ` Its chat wrote, which allows nothing: ${quoted(text)}.`;
 
@@ -576,7 +568,7 @@ const news = ({ ticket, computer: { name } }: LiveStep, report: HarnessLiveRepor
     case "done": {
       const next = {
         good: "Record it as good.",
-        owed: `Still owed, in its words: ${report.owed.map(quoted).join("; ")}. Record it as owed.`,
+        owed: `Still owed, in its words: ${report.owed.map((entry) => quoted(entry)).join("; ")}. Record it as owed.`,
         bad: "Record it as bad and stop: tell the owner what failed, and propose how to roll back.",
       }[report.result];
       const seen =

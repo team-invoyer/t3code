@@ -29,7 +29,7 @@ import { useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
-const DRAFT_TEXT = "Hi Loreta,\n<b>bold</b> <img src=x onerror=alert(1)> stays text.";
+const DRAFT_TEXT = "Hi Ann,\n<b>bold</b> <img src=x onerror=alert(1)> stays text.";
 
 const timeCard: HarnessOwnerCard = {
   id: "card-time",
@@ -139,7 +139,7 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
   }),
 ];
 
-function setup() {
+function setup(items = ITEMS) {
   const onCardAction = vi.fn(async () => {});
   const onApproveSettings = vi.fn(async () => {});
   const onDismissNotice = vi.fn(async () => {});
@@ -149,7 +149,7 @@ function setup() {
       chats={[waiting("coord", "ABC-042")]}
       aside={[]}
       settings={[]}
-      items={ITEMS}
+      items={items}
       now={NOW}
       onCardAction={onCardAction}
       onApproveSettings={onApproveSettings}
@@ -222,6 +222,38 @@ describe("Waiting on you", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Open in chat" }));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/env-1/thread-1"));
+  });
+
+  it("names what a screen would not draw wherever the owner lets a text out", async () => {
+    const odd = "Ask\u202Eann";
+    const proposal = {
+      kind: "task",
+      project: { id: 1, name: "Shop" },
+      parentCode: null,
+      title: odd,
+      description: odd,
+    };
+    const cards = [
+      { ...draftCard, proposal: { kind: "clientDraft", label: odd, text: odd } },
+      { ...draftCard, id: "card-task", proposal },
+    ] as ReadonlyArray<HarnessOwnerCard>;
+    const items = cards.map((card) =>
+      item({
+        id: card.id,
+        title: card.id,
+        action: { type: "card", label: `Open ${card.id}`, card },
+      }),
+    );
+    await using screen = await render(setup(items).ui);
+    for (const { id } of cards) {
+      await userEvent.click(screen.getByRole("button", { name: `Open ${id}` }));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("U+202E").first()).toBeVisible();
+      expect(dialog.getByText("U+202E").elements()).toHaveLength(2);
+      expect(dialog.element().textContent).not.toContain("\u202E");
+      await userEvent.click(dialog.getByRole("button", { name: "Dismiss" }));
+      await expect.element(dialog).not.toBeInTheDocument();
+    }
   });
 
   it("opens the folder of the sub-session that a ticket's chat asks for", async () => {

@@ -42,9 +42,15 @@ const TAKES_NEXT: ReadonlySet<string> = new Set([
   "--work-tree",
 ]);
 
-export function withoutNestedWork(args: ReadonlyArray<string>): ReadonlyArray<string> {
+/** Where the command stands, behind git's own options. */
+export const commandAt = (args: ReadonlyArray<string>): number => {
   let at = 0;
   while (args[at]?.startsWith("-") === true) at += TAKES_NEXT.has(args[at]!) ? 2 : 1;
+  return at;
+};
+
+export function withoutNestedWork(args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const at = commandAt(args);
   // It always goes inside, and may start nothing there.
   if (args[at] === "submodule") return ["-c", "core.fsmonitor=false", ...args];
   const switches = KEPT_OUT.get(args[at] ?? "");

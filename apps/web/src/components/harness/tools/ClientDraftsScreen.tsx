@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 import { steady } from "~/lib/steadyPresses";
 
 import { useChosenComputerId, useComputers } from "../computers";
+import { NamedText } from "../NamedText";
 import {
   ErrorLine,
   HarnessPage,
@@ -163,7 +164,7 @@ function DraftCard(props: {
           />
         ) : (
           <p className="max-w-190 text-harness-nav leading-4.5 whitespace-pre-wrap text-label-primary">
-            {text}
+            <NamedText text={text} />
           </p>
         )}
       </div>
@@ -175,9 +176,10 @@ function DraftCard(props: {
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <div className="flex items-center gap-2">
         <PillButton
-          {...steady(draft.id)}
+          // It lets out what stands there in full, never what is still being written.
+          {...steady(`${draft.seen} ${text}`)}
           tone="primary"
-          disabled={busy || text.trim() === ""}
+          disabled={busy || editing || text.trim() === ""}
           onClick={approve}
         >
           {gt`Approve and post`}

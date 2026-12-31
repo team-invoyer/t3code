@@ -224,6 +224,19 @@ describe("reading a test's record", () => {
         faultsFixed: 0,
       });
       assert.deepStrictEqual(record.pullRequest, { number: 42, url: null });
+      // A part of a hash fits more than one content.
+      for (const [length, isWhole] of [
+        [12, false],
+        [39, false],
+        [40, true],
+        [41, false],
+        [64, true],
+      ] as const) {
+        const hash = "a".repeat(length);
+        yield* writeRecord(testRecord({ commit: hash, tree: hash }));
+        const { commit, tree } = (yield* store.read(AT))!.record!;
+        assert.deepStrictEqual([commit, tree], isWhole ? [hash, hash] : [null, null], `${length}`);
+      }
     }).pipe(Effect.scoped, Effect.provide(home)),
   );
 

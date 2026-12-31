@@ -84,6 +84,7 @@ import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
 import * as AccountRouter from "./harness/accounts/AccountRouter.ts";
 import * as TicketService from "./harness/tickets/TicketService.ts";
 import * as HarnessPushLeave from "./harness/push/leaveRoute.ts";
+import * as KnownRepositories from "./harness/projects/KnownRepositories.ts";
 import * as HarnessSessionRule from "./harness/tickets/sessionRule.ts";
 import * as HarnessLayers from "./harness/serverLayers.ts";
 import * as CouncilStore from "./harness/council/CouncilStore.ts";
@@ -1584,6 +1585,10 @@ export const layerApplication = Layer.unwrap(
       Layer.provideMerge(
         Layer.mergeAll(
           HarnessSessionRule.layer,
+          // Below all that looks for a project's repositories.
+          KnownRepositories.layer.pipe(
+            Layer.provide(ProjectStore.layer.pipe(Layer.provide(layerPersistence))),
+          ),
           HarnessLayers.layerCredentials.pipe(Layer.provide(layerServerSettings)),
           // One card store for agents' tools and the owner's screens.
           HarnessCards.layer,

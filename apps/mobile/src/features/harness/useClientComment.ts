@@ -72,6 +72,8 @@ export function useClientComment(
     if (now.posting || text === "" || !from.canPost) return;
     write({ ...EMPTY, text: now.text, posting: true });
     const settle = (result: AtomCommandResult<TicketWriteResult, unknown>) => {
+      // Its computer was removed meanwhile, and the text with it.
+      if (!read().posting) return;
       if (result._tag === "Failure" && !isAtomCommandOutcomeUnknown(result)) {
         const reason = atomCommandFailureMessage(result, m);
         write({

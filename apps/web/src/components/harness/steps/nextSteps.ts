@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Computer } from "@t3tools/client-runtime/harness/computers";
+import { type Computer, ownComputerIds } from "@t3tools/client-runtime/harness/computers";
 import {
   type ChatSteps,
   createNextStepAtoms,
   ownersChats,
   type StepsAnswer,
 } from "@t3tools/client-runtime/harness/next-steps";
+import { ticketStepsOn } from "@t3tools/client-runtime/harness/ticket-groups";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -19,7 +20,7 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { allEnvironmentShellsBootstrappedAtom } from "~/state/shell";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
-import { computersAtom } from "../computers";
+import { computersAtom, useListedComputers } from "../computers";
 
 /** Every computer, also one whose chats were never seen here: it may hold some that wait. */
 export const environmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
@@ -78,4 +79,13 @@ export const useChatStep = (threadRef: ScopedThreadRef | null): HarnessChatStep 
 
 export const useChatSteps = (): ChatSteps => useAtomValue(chatStepsAtom);
 
-export const useOwnersChats = () => ownersChats(useQuietThreadShells(), useChatSteps());
+export const useOwnersChats = () =>
+  ownersChats(useQuietThreadShells(), useChatSteps(), useListedComputers());
+
+/** What comes next for each ticket, on the owner's own computers. */
+export const useTicketSteps = () =>
+  ticketStepsOn(
+    ownComputerIds(useAtomValue(computersAtom)),
+    useQuietThreadShells(),
+    useChatSteps(),
+  );

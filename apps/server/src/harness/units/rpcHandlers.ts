@@ -3,10 +3,12 @@ import {
   HarnessUnitError,
   HarnessUnitRpcs,
   type HarnessParkedAnswer,
+  type HarnessUnitRow,
 } from "@t3tools/contracts/harnessUnits";
-import { ownerText } from "@t3tools/shared/ownerText";
+import { ownerText, withoutTokens } from "@t3tools/shared/ownerText";
 import * as Effect from "effect/Effect";
 
+import { quoted } from "../tests/spelledOut.ts";
 import { UnitBoard } from "./UnitBoard.ts";
 
 /**
@@ -20,16 +22,34 @@ export type DeliverOwnerMessage = (input: {
 
 const MAX_ANSWER = 4000;
 
-function parkedAnswersMessage(ticket: string, answers: ReadonlyArray<HarnessParkedAnswer>): string {
-  const lines = answers.map(
-    ({ question, answer }, index) =>
-      `${index + 1}. ${ownerText(question)}\n   ${
+/**
+ * It goes out as the owner's own words, so what agents wrote, a title or a question, stays inside a
+ * line that the app begins.
+ */
+function parkedAnswersMessage(
+  ticket: string,
+  answers: ReadonlyArray<HarnessParkedAnswer>,
+  units: ReadonlyArray<Pick<HarnessUnitRow, "id" | "title">>,
+): string {
+  const from = (unit: string | null) => {
+    if (unit === null) return "the ticket's handoff";
+    return quoted(ownerText(units.find(({ id }) => id === unit)?.title ?? unit));
+  };
+  let count = 0;
+  const parts = [...Map.groupBy(answers, ({ unit }) => unit)].flatMap(([unit, its]) => [
+    `From ${from(unit)}:`,
+    ...its.map(({ question, answer }) => {
+      count += 1;
+      const asked = ownerText(question).replace(/\s+/gu, " ").trim();
+      const said =
         answer === null
           ? "Skipped: decide inside the plan or ask again in Part 3."
-          : `Answer: ${answer.trim()}`
-      }`,
-  );
-  return `${ticket}: answers to the parked questions\n\n${lines.join("\n\n")}`;
+          : `Answer: ${answer.trim()}`;
+      return `${count}. ${asked}\n   ${said}`;
+    }),
+  ]);
+  // It goes in as the owner's own message, so nothing an agent wrote may sign something off in it.
+  return withoutTokens([`${ticket}: answers to the parked questions`, ...parts].join("\n\n"));
 }
 
 const failure = (operation: string, reason: HarnessUnitError["reason"], detail: string) =>
@@ -90,7 +110,7 @@ export const harnessUnitRpcHandlers = (deliver: DeliverOwnerMessage) =>
             }
             yield* deliver({
               threadId: found.coordinatorThreadId,
-              text: parkedAnswersMessage(code, answers),
+              text: parkedAnswersMessage(code, answers, found.units),
             }).pipe(
               Effect.mapError((error) => failure("answerParked", "not-delivered", error.message)),
             );

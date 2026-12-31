@@ -6,9 +6,8 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessLiveComputer } from "@t3tools/contracts/settings";
-import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -18,47 +17,31 @@ import { toastManager } from "~/components/ui/toast";
 import { environmentCatalog } from "~/connection/catalog";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { isElectron } from "~/env";
-import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { serverEnvironment } from "~/state/server";
+import { environmentSession } from "~/state/session";
 
 import { computersAtom } from "../computers";
+import { keepOwed, owedAtom } from "./owed";
 
-const OWED_KEY = "resolver:live-computer-owed:v1";
-const Owed = Schema.Array(EnvironmentId);
-
-function readOwed(): typeof Owed.Type {
-  try {
-    return getLocalStorageItem(OWED_KEY, Owed) ?? [];
-  } catch {
-    return [];
-  }
-}
-
-function keepOwed(owed: typeof Owed.Type): void {
-  try {
-    setLocalStorageItem(OWED_KEY, owed, Owed);
-  } catch {
-    // Then it is known only as long as the app runs.
-  }
-}
-
-export const owedAtom = Atom.make(readOwed()).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("harness:live-computer:owed"),
-);
-
+/** What a server says itself. After a reload the app first has what it remembers, maybe an older one. */
 const choiceAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) => get(serverEnvironment.settingsValueAtom(environmentId))?.harnessLiveComputer,
-  ).pipe(Atom.withLabel(`harness:live-computer:${environmentId}`)),
+  Atom.make((get) => {
+    const config = AsyncResult.getOrElse(
+      get(serverEnvironment.configProjection({ environmentId, input: {} })),
+      () => null,
+    );
+    const isRemembered =
+      config?.source === "cache" &&
+      get(environmentSession.initialConfigValueAtom(environmentId)) === null;
+    return isRemembered
+      ? undefined
+      : get(serverEnvironment.settingsValueAtom(environmentId))?.harnessLiveComputer;
+  }).pipe(Atom.withLabel(`harness:live-computer:${environmentId}`)),
 );
 
 const live = createLiveComputerAtoms({
-  // Without a server of its own, as on a website, the first computer's choice counts.
-  homeAtom: Atom.make(
-    (get) => get(localEnvironmentIdAtom) ?? get(computersAtom)[0]?.environmentId ?? null,
-  ),
+  homeAtom: localEnvironmentIdAtom,
   computersAtom,
   choiceAtom,
   owedAtom,

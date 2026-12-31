@@ -14,6 +14,8 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShellSelector } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 
+import { NamedText } from "./NamedText";
+
 export const ticketSessionsAtom = createTicketSessionsAtom(
   environmentThreadShells.quietThreadShellsAtom,
 );
@@ -50,7 +52,12 @@ export function TicketName({
   const name = (
     <>
       <span className="font-mono font-medium text-accent-text">{code}</span>
-      {title === null ? null : ` · ${title}`}
+      {title === null ? null : (
+        <>
+          {" · "}
+          <NamedText text={title} />
+        </>
+      )}
     </>
   );
   const line = cn("min-w-0 truncate text-xs text-label-secondary", className);

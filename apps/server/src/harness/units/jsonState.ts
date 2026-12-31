@@ -33,7 +33,8 @@ export const jsonState = Effect.fn("HarnessState.make")(function* <T, E>(
     new HarnessStateError({ file: name, operation, detail: cause.message });
 
   const read = Effect.gen(function* () {
-    if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false)))) return initial;
+    // One that can't be looked at is no first start: `initial` would then replace it.
+    if (!(yield* fileSystem.exists(file))) return initial;
     return yield* fileSystem.readFileString(file).pipe(Effect.flatMap(decode));
   }).pipe(Effect.mapError(fail("read")));
 

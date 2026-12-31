@@ -155,6 +155,25 @@ it("forgets the texts of a computer that is removed", () => {
   expect(sheet.now.text).toBe("");
 });
 
+it("brings no text of a removed computer back when its answer comes late", async () => {
+  using sheet = setup();
+  const late: ReadonlyArray<Answer> = [
+    AsyncResult.failure(
+      Cause.fail(
+        new TicketError({ operation: "comment", reason: "unreachable", detail: "Offline." }),
+      ),
+    ),
+    written("not_confirmed"),
+  ];
+  for (const answer of late) {
+    sheet.type("For the client.");
+    sheet.act(() => sheet.now.post!());
+    sheet.act(() => clearClientComments(sheet.registry, HOME));
+    await sheet.settle(answer);
+    expect(sheet.now).toMatchObject({ text: "", note: null, posting: false });
+  }
+});
+
 it("is never stuck on posting, and does not offer what may have been posted", async () => {
   using sheet = setup();
   sheet.type("Done today.");

@@ -47,7 +47,13 @@ export function useOpenSimulator(
   const start = async (): Promise<string | null> => {
     const opened = await from.open({
       environmentId,
-      input: { threadId, deviceId: simulator.device, platform: simulator.platform },
+      input: {
+        threadId,
+        deviceId: simulator.device,
+        platform: simulator.platform,
+        // An agent wrote the id.
+        virtualOnly: true,
+      },
     });
     if (opened._tag === "Failure") return simulatorFailure("device", opened, simulator, m);
     const { hostId, deviceId } = opened.value;

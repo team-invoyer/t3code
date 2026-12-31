@@ -1,8 +1,10 @@
 import type { followedTests } from "@t3tools/client-runtime/harness/widget-facts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it } from "vite-plus/test";
 
-import { makeTestActivities, type TestActivityProps } from "./testActivities";
+import { makeTestActivities, mayShowActivities, type TestActivityProps } from "./testActivities";
 
 type Followed = ReturnType<typeof followedTests>[number];
 const [A, B] = [EnvironmentId.make("env-a"), EnvironmentId.make("env-b")];
@@ -53,8 +55,8 @@ function setup(options: { readonly running?: number; readonly refuses?: () => bo
   });
   const tell = (
     tests: ReadonlyArray<Followed> | null,
-    { allowed = true as boolean | null, computers = [A, B] } = {},
-  ) => sync({ allowed, computers, followed: tests }, true, ({ key }) => `app://${key}`);
+    { allowed = true as boolean | null, active = true, computers = [A, B] } = {},
+  ) => sync({ active, allowed, computers, followed: tests }, true, ({ key }) => `app://${key}`);
   return {
     tell,
     sync: (...tests: ReadonlyArray<Followed>) => tell(tests),
@@ -132,4 +134,21 @@ it("shows none once the owner switched live activities off, and waits until that
   said();
   tell([followed("ABC-1")], { allowed: false });
   expect(said()).toEqual(["end ABC-1 immediate"]);
+});
+
+it("ends them also while the app is not in front once they are switched off, and changes nothing else then", () => {
+  const { tell, said } = setup();
+  tell([followed("ABC-1")]);
+  said();
+  tell([followed("ABC-1", "2 of 2 · 4 min"), followed("ABC-2")], { active: false });
+  expect(said()).toEqual([]);
+  tell([followed("ABC-1")], { active: false, allowed: false });
+  expect(said()).toEqual(["end ABC-1 immediate"]);
+});
+
+it("counts live activities as off while the choice can't be read, and waits for the first read", () => {
+  expect(mayShowActivities(AsyncResult.initial())).toBe(null);
+  expect(mayShowActivities(AsyncResult.success({}))).toBe(true);
+  expect(mayShowActivities(AsyncResult.success({ liveActivitiesEnabled: false }))).toBe(false);
+  expect(mayShowActivities(AsyncResult.failure(Cause.fail(new Error("locked"))))).toBe(false);
 });

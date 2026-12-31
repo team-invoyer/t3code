@@ -46,6 +46,7 @@ import {
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { withoutServerOnlyEnv } from "../harness/gate/serverOnlyEnv.ts";
+import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -143,6 +144,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const isResolver = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
   const claudeEnvironment = withoutServerOnlyEnv(
     yield* makeClaudeEnvironment(claudeSettings, environment),
   );
@@ -363,7 +365,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(investigate
+            ? ["--setting-sources", ""]
+            : // In Resolver an agent can write those of the folder it runs in.
+              isResolver
+              ? ["--setting-sources", "user"]
+              : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.

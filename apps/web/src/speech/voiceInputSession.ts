@@ -23,6 +23,7 @@ import type {
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts/speech";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
+import { WINDOW_CLOSES_EVENT } from "@t3tools/shared/windowCloses";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -454,6 +455,14 @@ export class VoiceInputSession {
 
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
+
+if (typeof window !== "undefined") {
+  window.addEventListener(WINDOW_CLOSES_EVENT, () => {
+    for (const session of sessions.keys()) {
+      if (voiceInputBlocksSubmission(session.state)) session.cancel();
+    }
+  });
+}
 
 export function hasActiveVoiceInput(ownerKey: string): boolean {
   for (const session of sessions.keys()) {

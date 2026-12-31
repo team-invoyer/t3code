@@ -22,20 +22,18 @@ import {
   harnessQueryOptions as queryOptions,
   BACKGROUND_TESTS,
   REGISTER_DEPLOY,
-  MAIN_SESSION_DISALLOWED_TOOLS,
-  PARK_IT,
   SESSION_RULES,
   type HarnessQueryFields,
   type LoginLaunch,
   writeAgentShell,
 } from "./queryOptions.ts";
+import { isMainSession, MAIN_SESSION_DISALLOWED_TOOLS, PARK_IT } from "./refusedTools.ts";
 import { SharedHomeViolation } from "./sharedHome.ts";
 import {
   harnessGateOrRefuse,
   harnessOwnerMessage,
   harnessTakenIn,
   harnessThreadQueryOptions as threadQueryOptions,
-  isMainSession,
   threadNeeds,
   threadTicketCode,
 } from "./threadQueryOptions.ts";
@@ -126,6 +124,11 @@ it.effect(
         "mcp__t3-code__pull_request_create",
         "mcp__t3-code__pull_request_update",
         "mcp__t3-code__ci_rerun",
+        "mcp__t3-code__t3_project_create",
+        "mcp__t3-code__t3_project_update",
+        "mcp__t3-code__t3_project_delete",
+        "mcp__t3-code__t3_project_clone",
+        "mcp__t3-code__t3_mcp_server_update",
         ...LOGIN_FILE_RULES,
       ]);
       assert.deepStrictEqual(options.extraArgs, {
@@ -553,13 +556,14 @@ it.effect("the owner's turn withdraws that thread's PushNotification wait, nothi
 );
 
 it.effect(
-  "every Resolver session starts with the folders of the native host and of the push key denied",
+  "every Resolver session starts with the folders of the native host and of the server's keys denied",
   () =>
     Effect.gen(function* () {
       const hostFolders = [
         `${HOME}/Library/Application Support/Harness/native-host`,
         `${HOME}/.harness/run`,
         `${HOME}/.harness/keys`,
+        `${HOME}/.harness/userdata/secrets`,
       ];
       for (const mainSession of [true, false]) {
         const options = yield* harnessQueryOptions(
@@ -587,7 +591,10 @@ it.effect(
               "/ro",
               `${HOME}/.harness/run`,
               `${HOME}/.harness/keys`,
+              `${HOME}/.harness/userdata/secrets`,
+              `${HOME}/.harness/workflows`,
               `${HOME}/.claude-logins`,
+              `${HOME}/.claude/smoke-gate`,
             ],
             allowWrite: ["/w"],
           },
@@ -604,7 +611,14 @@ it.effect(
       assert.deepStrictEqual(bare.sandbox, {
         filesystem: {
           denyRead: [...hostFolders, ...LOGIN_SECRETS],
-          denyWrite: [`${HOME}/.harness/run`, `${HOME}/.harness/keys`, `${HOME}/.claude-logins`],
+          denyWrite: [
+            `${HOME}/.harness/run`,
+            `${HOME}/.harness/keys`,
+            `${HOME}/.harness/userdata/secrets`,
+            `${HOME}/.harness/workflows`,
+            `${HOME}/.claude-logins`,
+            `${HOME}/.claude/smoke-gate`,
+          ],
         },
       });
     }),
@@ -1146,12 +1160,19 @@ it.effect("a chat in a project with one repository writes neither its settings n
     git(main, "init", "-q");
     git(main, "commit", "-q", "--allow-empty", "-m", "one");
     git(main, "worktree", "add", "-q", worktree);
-    for (const cwd of [main, NodePath.join(main, "src"), worktree]) {
+    const shared = ["config", "config.worktree", "commondir", "hooks", "smoke-gate"].map(
+      (name) => `${main}/.git/${name}`,
+    );
+    for (const cwd of [main, NodePath.join(main, "src")]) {
+      assert.sameMembers(yield* deniedIn(cwd), shared, cwd);
+    }
+    // The worktree has two of these of its own, and its `.git` says where they are.
+    const own = NodePath.join(main, ".git", "worktrees", "T-1");
+    NodeFS.mkdirSync(NodePath.join(worktree, "src"));
+    for (const cwd of [worktree, NodePath.join(worktree, "src")]) {
       assert.sameMembers(
         yield* deniedIn(cwd),
-        ["config", "config.worktree", "commondir", "hooks", "smoke-gate"].map(
-          (name) => `${main}/.git/${name}`,
-        ),
+        [...shared, `${own}/config.worktree`, `${own}/commondir`, `${worktree}/.git`],
         cwd,
       );
     }

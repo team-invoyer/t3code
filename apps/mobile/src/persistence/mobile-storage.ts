@@ -20,6 +20,7 @@ const decodeHarnessPushHolders = Schema.decodeUnknownOption(
   Schema.Array(
     Schema.Struct({
       environmentId: EnvironmentId,
+      leaveKey: Schema.optionalKey(Schema.String),
       token: Schema.String,
       older: Schema.optionalKey(Schema.Array(Schema.String)),
       addresses: Schema.Array(Schema.String),

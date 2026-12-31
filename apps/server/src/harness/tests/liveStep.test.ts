@@ -35,6 +35,7 @@ import {
   HERE,
   LIVE,
   reasonOf,
+  RUNNING,
   setup,
   TEST_OK,
   TICKET,
@@ -525,6 +526,32 @@ describe("a live step", () => {
         liveJob: { ...JOB, steps: ["ssh deploy@app.example.com 'rm -rf /srv'"] },
       });
       assert.deepStrictEqual((yield* live.claim()).steps, [UPLOAD, RESTART]);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("is what the owner answered to, also when that answer waited for its checks", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(AT);
+      const about = { title: "Hide one brand", goesLive: "The merge puts it live." };
+      const live = yield* setup({ live: LIVE, record: { ...about, liveJob: JOB } });
+      yield* live.on();
+      live.live.checks = RUNNING;
+      yield* say(live, 1, TEST_OK, ALL, A.notLiveYet);
+      const asked = yield* ask(2, WITH_COMMANDS, [A.goLive]);
+      assert.isTrue((yield* live.answer(asked, A.goLive)).held);
+      yield* Queue.clear(live.heldChanged);
+      yield* live.write({ title: "Another task", goesLive: "At once.", repo: "team/other" });
+      live.live.checks = [];
+      yield* timePasses(Queue.take(live.heldChanged), live.shown);
+      yield* ask(2, WITH_COMMANDS, [A.goLive], answeredWith(A.goLive));
+      yield* live.on();
+      const { repo } = yield* live.client[M.get]({ ticket: TICKET, run: RUN }).pipe(
+        Effect.flatMap(({ record }) => Effect.fromNullishOr(record)),
+      );
+      assert.strictEqual(repo, "team/other");
+      const job = yield* live.claim();
+      assert.deepInclude(job, about);
+      assert.notStrictEqual(job.repo, "team/other");
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
@@ -1389,6 +1416,7 @@ describe("a live step", () => {
             return { ...live, tries: Effect.option(live.claim()) };
           }
           const asked = yield* ask(1, TEST_OK, ALL);
+          yield* live.look(asked);
           const answering = Effect.option(live.answer(asked, WHEN_ON));
           return { ...live, tries: Effect.as(answering, Option.none()) };
         });

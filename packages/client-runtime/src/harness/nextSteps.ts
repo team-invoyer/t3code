@@ -8,6 +8,7 @@ import {
   type HarnessSubSessionApproval,
 } from "@t3tools/contracts/harnessSessions";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -22,6 +23,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import { threadKey } from "../state/entities.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../state/runtime.ts";
+import { isRefused, lastAnswer } from "./computers.ts";
 import { asksAboutStop, isForOwner, isLiveBroken, liveRank, waitsForOwner } from "./stepCopy.ts";
 
 export type ChatSteps = ReadonlyMap<string, HarnessChatStep>;
@@ -174,7 +176,7 @@ export function createNextStepAtoms<R, ER>(
   const chatStepsAtom = Atom.make((get): ChatSteps => {
     const all = new Map<string, HarnessChatStep>();
     for (const environmentId of get(from.environmentIdsAtom)) {
-      const live = AsyncResult.value(liveOf(get, environmentId));
+      const live = lastAnswer(liveOf(get, environmentId));
       if (Option.isNone(live)) continue;
       for (const chat of live.value.steps.values()) {
         all.set(
@@ -199,6 +201,15 @@ export function createNextStepAtoms<R, ER>(
         }),
       ),
   ).pipe(Atom.withLabel("environment-data:harness-sessions:answers"));
+
+  /** Those that no longer let this device read, unlike one that is only lost. */
+  const refusedAtom = Atom.make(
+    (get): ReadonlySet<EnvironmentId> =>
+      new Set(get(from.environmentIdsAtom).filter((id) => isRefused(liveOf(get, id)))),
+  ).pipe(
+    Atom.withEquality(Equal.equals),
+    Atom.withLabel("environment-data:harness-sessions:refused"),
+  );
 
   /** The worst answer of the computers that are not away; without any, nobody said a thing. */
   const stepsAnswerAtom = Atom.make((get): StepsAnswer => {
@@ -232,6 +243,7 @@ export function createNextStepAtoms<R, ER>(
     chatStepsAtom,
     stepsAnswerAtom,
     answersAtom,
+    refusedAtom,
     chatStepAtom,
     carriedAtom: (ref: ScopedThreadRef) => carriedAtom(threadKey(ref)),
   };
@@ -282,10 +294,16 @@ const urgencyOf = (step: HarnessNextStep) =>
  * The chats that wait on the owner, and those put aside: what needs the owner most first, and of
  * the same kind the longest wait. The widgets show only the first few of this list.
  */
-export function ownersChats(shells: ReadonlyArray<EnvironmentThreadShell>, steps: ChatSteps) {
+export function ownersChats(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  steps: ChatSteps,
+  /** The computers whose chats are listed beside them. */
+  computers: ReadonlySet<EnvironmentId>,
+) {
   const chats = shells
     .flatMap((shell): ReadonlyArray<ChatAtStep> => {
-      const chat = shell.archivedAt === null ? steps.get(keyOf(shell)) : undefined;
+      const isListed = shell.archivedAt === null && computers.has(shell.environmentId);
+      const chat = isListed ? steps.get(keyOf(shell)) : undefined;
       return chat === undefined ? [] : [{ shell, chat }];
     })
     .sort(

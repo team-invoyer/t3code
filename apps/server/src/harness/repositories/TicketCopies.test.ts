@@ -46,6 +46,7 @@ import {
 import { homeWithRules } from "../accounts/testHome.testkit.ts";
 import * as HarnessGate from "../gate/HarnessGate.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import * as KnownRepositories from "../projects/KnownRepositories.ts";
 import * as ProjectRepositories from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
 import * as HarnessSessionRule from "../tickets/sessionRule.ts";
@@ -671,7 +672,7 @@ describe("taking in a repository", () => {
   );
 
   it.live("a chat that has no ticket folder is told why it can't", () =>
-    withTicket(({ api, copies, chats, state }) =>
+    withTicket(({ api, copies, chats, state, path, tmp, fileSystem, local }) =>
       Effect.gen(function* () {
         const root = ThreadId.make("thread:root");
         chats.set(root, { worktreePath: null, branch: null });
@@ -683,6 +684,33 @@ describe("taking in a repository", () => {
         assert.strictEqual(
           yield* refusal(copies.add({ threadId: TICKET, repository: "apii" })),
           '"apii" is not a repository of this project. It has: api, web.',
+        );
+        yield* Effect.gen(function* () {
+          const isNew = (name: string, repository = name) =>
+            Effect.map(refusal(copies.add({ threadId: TICKET, repository })), (detail) =>
+              assert.strictEqual(
+                detail,
+                `${name} is new in this project. The owner adds it under Projects first.`,
+              ),
+            );
+          state.workspaceRoot = path.join(tmp, "empty");
+          yield* fileSystem.makeDirectory(state.workspaceRoot);
+          assert.include(
+            yield* refusal(copies.add({ threadId: TICKET, repository: "made" })),
+            "This project has one repository",
+          );
+          yield* local("empty/made");
+          yield* isNew("made");
+        }).pipe(
+          Effect.provide(
+            KnownRepositories.layer.pipe(
+              Layer.provide(
+                Layer.succeed(ProjectStore.ProjectStoreV2, {
+                  list: () => Effect.succeed([]),
+                } as never),
+              ),
+            ),
+          ),
         );
         state.workspaceRoot = api;
         assert.strictEqual(
@@ -1181,6 +1209,11 @@ describe("merged, archived, tidied", () => {
         yield* made.publish("shop/web", "someone-else.txt");
         assert.deepStrictEqual(yield* copies.tidy(TICKET), { removed: true, reasons: [] });
         assert.isFalse(yield* fileSystem.exists(folder));
+        // Which repositories it worked in is still known.
+        assert.sameMembers(
+          ((yield* copies.list(TICKET)) ?? []).map(({ repository }) => repository.name),
+          ["api", "web"],
+        );
         assert.strictEqual(
           yield* run(web, "branch", "--list", "--format=%(refname:short)", BRANCH),
           BRANCH,

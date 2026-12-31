@@ -123,6 +123,7 @@ export function CardSheet(
             <View className="flex-1">
               <Button
                 fullWidth
+                answers={shown?.seen}
                 label={gt`Dismiss`}
                 disabled={busy || act === null}
                 onPress={() => act?.("dismiss")}
@@ -148,12 +149,11 @@ export function CardSheet(
         <Notice tone="warning" message={gt`${{ computer: computer.name }} is not connected.`} />
       )}
       {shown !== null && write !== null ? (
-        <CardText proposal={write} unconfirmed={shown.unconfirmedAt !== null && message === null} />
+        <CardText proposal={write} unconfirmed={shown.unconfirmedAt !== null} />
       ) : suggestion !== undefined && !decided ? (
         <SuggestionText
           card={suggestion.card}
           computer={computers.length > 1 ? (computer?.name ?? null) : null}
-          warn={message === null}
         />
       ) : card.kind === "unread" ? (
         <Notice tone="danger" message={card.message} />
@@ -166,7 +166,7 @@ export function CardSheet(
   );
 }
 
-/** Written by an agent, so all of it is plain text. */
+/** Written by an agent and let go by the owner: word for word, whatever a screen would not draw. */
 function CardText({
   proposal,
   unconfirmed,
@@ -195,28 +195,21 @@ function CardText({
         />
       ) : null}
       {about === "" ? null : (
-        <AppText selectable className="text-sm text-foreground-secondary">
-          {about}
-        </AppText>
+        <WholeText text={about} className="text-sm text-foreground-secondary" />
       )}
       {proposal.kind === "task" ? (
-        <AppText selectable className="text-base font-t3-bold text-foreground">
-          {proposal.title}
-        </AppText>
+        <WholeText text={proposal.title} className="text-base font-t3-bold text-foreground" />
       ) : null}
-      <AppText selectable className="text-base text-foreground">
-        {proposal.kind === "clientDraft" ? proposal.text : proposal.description}
-      </AppText>
+      <WholeText
+        text={proposal.kind === "clientDraft" ? proposal.text : proposal.description}
+        className="text-base text-foreground"
+      />
     </>
   );
 }
 
 /** The whole brief: exactly what Start hands over. Plain text too. */
-function SuggestionText(props: {
-  readonly card: SessionCard;
-  readonly computer: string | null;
-  readonly warn: boolean;
-}) {
+function SuggestionText(props: { readonly card: SessionCard; readonly computer: string | null }) {
   const gt = useGT();
   const { startsAt, worksOn } = props.card;
   const { title, why, prompt, repository } = props.card.proposal;
@@ -224,7 +217,7 @@ function SuggestionText(props: {
   const works = worksOn ?? repository;
   return (
     <>
-      {trouble === null || !props.warn ? null : <Notice tone="warning" message={trouble} />}
+      {trouble === null ? null : <Notice tone="warning" message={trouble} />}
       <AppText selectable className="text-sm text-foreground-secondary">
         {usePlace(props.card, props.computer)}
       </AppText>

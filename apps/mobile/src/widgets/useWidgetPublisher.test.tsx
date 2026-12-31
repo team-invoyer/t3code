@@ -72,7 +72,7 @@ function setup(start: Partial<Input>) {
 
 it("tells the widgets each change once", () => {
   const { render, told, unmount } = setup({});
-  expect(told()).toEqual([[0, "Nothing waits for you"]]);
+  expect(told()).toEqual([[0, "Nothing waits on you"]]);
   render({ news: news() });
   expect(told()).toEqual([]);
   render({ news: news("off") });
@@ -116,10 +116,10 @@ it("dates the news again while the app is in front, and a last time when it leav
   const { render, told, wait, unmount } = setup({});
   told();
   wait(WIDGET_RENEW_MS);
-  expect(told()).toEqual([[WIDGET_RENEW_MS, "Nothing waits for you"]]);
+  expect(told()).toEqual([[WIDGET_RENEW_MS, "Nothing waits on you"]]);
   wait(60_000);
   render({ active: false });
-  expect(told()).toEqual([[WIDGET_RENEW_MS + 60_000, "Nothing waits for you"]]);
+  expect(told()).toEqual([[WIDGET_RENEW_MS + 60_000, "Nothing waits on you"]]);
   // Coming back proves nothing yet: the connection may be gone.
   wait(60 * 60_000);
   render({ active: true });
@@ -132,6 +132,6 @@ it("writes the widgets again in another language", () => {
   told();
   const bracketed = (...args: Parameters<typeof mSource>) => `[${mSource(...args)}]`;
   render({ resolve: bracketed as typeof mSource });
-  expect(told()).toEqual([[0, "[Nothing waits for you]"]]);
+  expect(told()).toEqual([[0, "[Nothing waits on you]"]]);
   unmount();
 });

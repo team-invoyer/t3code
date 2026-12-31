@@ -5,10 +5,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { ServerConfig } from "../../config.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
+import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
+import * as KnownRepositories from "./KnownRepositories.ts";
 import * as ProjectRepositories from "./ProjectRepositories.ts";
+import { ProjectWorkspacesError } from "./ProjectWorkspaces.ts";
 import { layerTestGit, makeRepositories } from "./repositories.testkit.ts";
 
 const projectId = ProjectId.make("project-1");
@@ -20,7 +24,7 @@ const withShop = <A, E>(
       readonly repositories: ProjectRepositories.ProjectRepositories["Service"];
       readonly store: TaskFolderStore.TaskFolderStore["Service"];
     },
-  ) => Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E, Layer.Success<typeof layerTestGit>>,
 ) =>
   Effect.gen(function* () {
     const made = yield* makeRepositories;
@@ -54,6 +58,299 @@ const refusal = <A, E extends { readonly message: string }>(effect: Effect.Effec
     Effect.flip,
     Effect.map((error) => error.message),
   );
+
+describe("the repositories that count in a project", () => {
+  const ADDRESS = "https://github.com/team/api.git";
+  /** No chat of the project is at work, and no process of one is left. */
+  const free = Effect.succeed(true);
+  /** As Resolver's server runs: a list that outlives it. */
+  const server = <A, E, R>(
+    /** The folders of the projects there are when it starts. */
+    roots: ReadonlyArray<string>,
+    test: (known: KnownRepositories.KnownRepositories["Service"]) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.service(KnownRepositories.KnownRepositories).pipe(
+      Effect.flatMap(test),
+      Effect.provide(
+        KnownRepositories.layer.pipe(
+          Layer.provide(
+            Layer.succeed(ProjectStore.ProjectStoreV2, {
+              list: () => Effect.succeed(roots.map((workspaceRoot) => ({ workspaceRoot }))),
+            } as never),
+          ),
+        ),
+        { local: true },
+      ),
+    );
+
+  it.live("one that appears later counts nowhere until the owner adds it", () =>
+    withShop(({ path, shop, local, run, repositories }) =>
+      Effect.gen(function* () {
+        const web = yield* local("shop/web");
+        const names = repositories
+          .list(projectId)
+          .pipe(Effect.map((found) => found.map(({ name }) => name)));
+        const inT3 = projectFolders({ workspaceRoot: shop, trackedFolders: [] }).pipe(
+          Effect.map((found) => found.map((folder) => path.relative(shop, folder.path))),
+        );
+        yield* server([shop], () =>
+          Effect.map(names, (found) => assert.deepStrictEqual(found, ["web"])),
+        );
+        const made = yield* local("shop/made");
+        yield* run(made, "remote", "add", "origin", ADDRESS.replace("//", "//someone:word@"));
+        const shown = { name: "made", folder: made, remote: ADDRESS };
+        yield* server([shop], (known) =>
+          Effect.gen(function* () {
+            assert.deepStrictEqual(yield* names, ["web"]);
+            assert.deepStrictEqual(yield* inT3, ["web"]);
+            for (const named of ["made", made, path.join(made, "src")])
+              assert.strictEqual(
+                yield* refusal(repositories.resolve(projectId, named)),
+                "made is new in this project. The owner adds it under Projects first.",
+              );
+            assert.deepStrictEqual(yield* known.list(shop), [
+              { ...shown, known: false },
+              { name: "web", folder: web, remote: null, known: true },
+            ]);
+            const CHANGED = "made changed since it was shown to you. Look again.";
+            for (const other of [{ remote: null }, { folder: web }])
+              assert.strictEqual(
+                yield* refusal(known.add(shop, { ...shown, ...other }, free)),
+                CHANGED,
+              );
+            assert.deepStrictEqual(yield* names, ["web"]);
+            yield* known.add(shop, shown, free);
+            assert.deepStrictEqual(yield* names, ["made", "web"]);
+            assert.deepStrictEqual(yield* inT3, ["made", "web"]);
+          }),
+        );
+        yield* server([shop], () =>
+          Effect.map(names, (found) => assert.deepStrictEqual(found, ["made", "web"])),
+        );
+      }),
+    ),
+  );
+
+  it.live("is not added while a chat of the project is at work", () =>
+    withShop(({ shop, local, repositories }) =>
+      server([shop], (known) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(yield* repositories.list(projectId), []);
+          const folder = yield* local("shop/made");
+          const shown = { name: "made", folder, remote: null };
+          const names = repositories.list(projectId).pipe(Effect.orDie);
+          let seen = 0;
+          // A chat that starts while the others end has to start with it on the list.
+          const chats = <E>(areIdle: Effect.Effect<boolean, E>) =>
+            names.pipe(
+              Effect.tap((found) => Effect.sync(() => void (seen = found.length))),
+              Effect.andThen(areIdle),
+            );
+          assert.strictEqual(
+            yield* refusal(known.add(shop, shown, chats(Effect.succeed(false)))),
+            "A chat of this project is at work. Add it when it is done.",
+          );
+          assert.deepStrictEqual([seen, yield* names], [1, []]);
+          const lost = new ProjectWorkspacesError({ operation: "endIdleChats", detail: "lost" });
+          assert.include(yield* refusal(known.add(shop, shown, chats(Effect.fail(lost)))), "lost");
+          assert.deepStrictEqual(yield* names, []);
+          yield* known.add(shop, shown, chats(free));
+          assert.lengthOf(yield* names, 1);
+        }),
+      ),
+    ),
+  );
+
+  it.live("is not added while its git would run programs of its own", () =>
+    withShop(({ fileSystem, path, shop, local, run, repositories }) =>
+      server([shop], (known) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(yield* repositories.list(projectId), []);
+          const folder = yield* local("shop/made");
+          const shown = { name: "made", folder, remote: null };
+          const refused = (what: string) =>
+            Effect.map(refusal(known.add(shop, shown, free)), (detail) =>
+              assert.strictEqual(
+                detail,
+                `made has something of its own in its .git folder that could run programs: ${what}. Remove it first.`,
+              ),
+            );
+          for (const [name, value] of [
+            ["core.fsmonitor", "./watch"],
+            ["core.sshCommand", "./dial"],
+            ["filter.x.clean", "./clean"],
+            ["remote.origin.url", "ext::./dial"],
+            ["remote.origin.uploadpack", "./dial"],
+          ] as const) {
+            yield* run(folder, "config", name, value);
+            yield* refused(name.toLowerCase());
+            yield* run(folder, "config", "--unset", name);
+          }
+          const hook = path.join(folder, ".git/hooks/post-checkout");
+          yield* fileSystem.makeDirectory(path.dirname(hook), { recursive: true });
+          yield* fileSystem.writeFileString(hook, "#!/bin/sh\n");
+          yield* refused("hooks/post-checkout");
+          yield* fileSystem.remove(hook);
+          yield* run(folder, "config", "submodule.lib.url", "https://github.com/team/lib.git");
+          yield* known.add(shop, shown, free);
+          assert.lengthOf(yield* repositories.list(projectId), 1);
+        }),
+      ),
+    ),
+  );
+
+  it.live("the project's own folder is one of them", () =>
+    withShop(({ shop, local, repositories }) =>
+      server([shop], (known) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(yield* known.list(shop), []);
+          yield* local("shop");
+          assert.isNull(yield* repositories.mainFolder(projectId));
+          const shown = { name: ".", folder: shop, remote: null };
+          assert.deepStrictEqual(yield* known.list(shop), [{ ...shown, known: false }]);
+          yield* known.add(shop, shown, free);
+          assert.strictEqual(yield* repositories.mainFolder(projectId), shop);
+        }),
+      ),
+    ),
+  );
+
+  it.live("one that is a repository when it is first seen counts", () =>
+    withShop(({ shop, local, repositories }) =>
+      Effect.gen(function* () {
+        yield* local("shop");
+        yield* server([shop], () =>
+          Effect.map(repositories.mainFolder(projectId), (folder) =>
+            assert.strictEqual(folder, shop),
+          ),
+        );
+      }),
+    ),
+  );
+
+  it.live("a list is made at the server's start and by the owner, and by no look", () =>
+    withShop(({ path, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        yield* local("shop/web");
+        const names = Effect.map(repositories.list(projectId), (found) =>
+          found.map(({ name }) => name),
+        );
+        yield* server([], (known) =>
+          Effect.gen(function* () {
+            for (const look of [names, names]) assert.deepStrictEqual(yield* look, []);
+            assert.isFalse(yield* repositories.several(projectId));
+            assert.deepStrictEqual(
+              (yield* known.list(shop)).map(({ known: isKnown }) => isKnown),
+              [false],
+            );
+            assert.include(yield* refusal(repositories.resolve(projectId, "web")), "web is new");
+            yield* known.begin(shop);
+            assert.deepStrictEqual(yield* names, ["web"]);
+            yield* local("shop/later");
+            yield* known.begin(shop);
+            assert.deepStrictEqual(yield* names, ["web"]);
+          }),
+        );
+        yield* server([shop], () =>
+          Effect.map(names, (now) => assert.deepStrictEqual(now, ["web"])),
+        );
+        // The owner can add one by one, too, in a project that has no list yet.
+        const other = yield* local("other/api");
+        yield* server([], (known) =>
+          Effect.gen(function* () {
+            const folder = path.dirname(other);
+            yield* known.add(folder, { name: "api", folder: other, remote: null }, free);
+            assert.isTrue((yield* known.list(folder))[0]!.known);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.live("a folder that is not there makes no list", () =>
+    withShop(({ fileSystem, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.remove(shop, { recursive: true });
+        yield* server([shop], () =>
+          Effect.gen(function* () {
+            yield* local("shop/web");
+            assert.deepStrictEqual(yield* repositories.list(projectId), []);
+          }),
+        );
+        yield* server([shop], () =>
+          Effect.map(repositories.list(projectId), (found) => assert.lengthOf(found, 1)),
+        );
+      }),
+    ),
+  );
+
+  it.live("one that is gone leaves the list at the start and at the owner's look", () =>
+    withShop(({ fileSystem, path, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        const names = Effect.map(repositories.list(projectId), (found) =>
+          found.map(({ name }) => name),
+        );
+        const removed = (folder: string) => fileSystem.remove(folder, { recursive: true });
+        for (const name of ["api", "app", "web"]) yield* local(`shop/${name}`);
+        yield* server([shop], () => names);
+        yield* removed(path.join(shop, "api"));
+        yield* server([shop], (known) =>
+          Effect.gen(function* () {
+            yield* local("shop/api");
+            assert.deepStrictEqual(yield* names, ["app", "web"]);
+            // Whoever else looks takes nothing off.
+            yield* removed(path.join(shop, "web"));
+            assert.deepStrictEqual(yield* names, ["app"]);
+            yield* local("shop/web");
+            assert.deepStrictEqual(yield* names, ["app", "web"]);
+            yield* removed(path.join(shop, "web"));
+            yield* known.list(shop);
+            yield* local("shop/web");
+            assert.deepStrictEqual(yield* names, ["app"]);
+          }),
+        );
+        // A disk that is not there says nothing of what is gone.
+        const away = `${shop}-away`;
+        yield* fileSystem.rename(shop, away);
+        yield* server([shop], (known) => known.list(shop));
+        yield* fileSystem.rename(away, shop);
+        yield* server([shop], () =>
+          Effect.map(names, (now) => assert.deepStrictEqual(now, ["app"])),
+        );
+      }),
+    ),
+  );
+
+  it.live("a list that can't be read lets none count, and stays as it is", () =>
+    withShop(({ fileSystem, path, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig;
+        const web = yield* local("shop/web");
+        const file = path.join(stateDir, "harness-known-repositories.json");
+        yield* fileSystem.makeDirectory(stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(file, "[{");
+        yield* server([shop], (known) =>
+          Effect.gen(function* () {
+            assert.deepStrictEqual(yield* repositories.list(projectId), []);
+            const shown = { name: "web", folder: web, remote: null };
+            assert.include(yield* refusal(known.add(shop, shown, free)), "Nothing was added.");
+          }),
+        );
+        assert.strictEqual(yield* fileSystem.readFileString(file), "[{");
+        yield* fileSystem.remove(file);
+        // Not even whether there is a list can be seen: that is no first start.
+        yield* server([shop], () =>
+          Effect.map(repositories.list(projectId), (found) => assert.lengthOf(found, 1)),
+        );
+        yield* fileSystem.chmod(stateDir, 0);
+        yield* server([shop], () =>
+          Effect.map(repositories.list(projectId), (found) => assert.deepStrictEqual(found, [])),
+        ).pipe(Effect.ensuring(Effect.ignore(fileSystem.chmod(stateDir, 0o700))));
+        yield* fileSystem.remove(file);
+      }),
+    ),
+  );
+});
 
 describe("ProjectRepositories", () => {
   it.live("a plain folder with two repositories has several", () =>

@@ -15,13 +15,15 @@ type Taking =
   | { readonly state: "taken"; readonly said: string | null }
   | { readonly state: "refused"; readonly why: string };
 
-/** By question: the sheet for what is not right lies over the page that takes the yes back. */
-const takingAtom = Atom.family((requestId: RuntimeRequestId) =>
+/** By computer and question: the sheet for what is not right lies over the page that takes the yes back. */
+const takingAtoms = Atom.family((key: string) =>
   Atom.make<{ readonly since: string; readonly taking: Taking } | null>(null).pipe(
     Atom.keepAlive,
-    Atom.withLabel(`mobile:harness:taking-back:${requestId}`),
+    Atom.withLabel(`mobile:harness:taking-back:${key}`),
   ),
 );
+const takingAtom = (environmentId: EnvironmentId, requestId: RuntimeRequestId) =>
+  takingAtoms(JSON.stringify([environmentId, requestId]));
 
 export interface TakenBack {
   /** `said`: what the server says to it. */
@@ -35,8 +37,10 @@ const takenBack = (taking: Taking | undefined): TakenBack => ({
   error: taking?.state === "refused" ? taking.why : null,
 });
 
-export const useTakenBack = (requestId: RuntimeRequestId): TakenBack =>
-  takenBack(useAtomValue(takingAtom(requestId))?.taking);
+export const useTakenBack = (
+  environmentId: EnvironmentId,
+  requestId: RuntimeRequestId,
+): TakenBack => takenBack(useAtomValue(takingAtom(environmentId, requestId))?.taking);
 
 /** The owner's way out of a yes that still waits for the checks of its pull request. */
 export function useHeldAnswer(
@@ -65,7 +69,7 @@ export function useHeldAnswer(
 } {
   const m = useMessages();
   const registry = use(RegistryContext);
-  const atom = takingAtom(requestId);
+  const atom = takingAtom(environmentId, requestId);
   const last = useAtomValue(atom);
   // Another yes after it waits anew.
   const current = since === null || last?.since === since ? last?.taking : undefined;

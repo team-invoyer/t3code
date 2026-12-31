@@ -15,6 +15,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
 import { asideLabel } from "./asideLabel";
 import { useSuggestion } from "./useSuggestion";
+import { WholeText } from "./WholeText";
 
 /** What became of a Start that did not get through. */
 export function useTrouble({ unconfirmedAt, started }: SessionCard): string | null {
@@ -61,6 +62,7 @@ export function SuggestionAnswers(props: {
     size: "narrow" as const,
     loading: props.running === action,
     disabled: props.act === null && props.running !== action,
+    answers: card.seen,
     onPress: () => props.act?.(action),
   });
   return (
@@ -69,7 +71,6 @@ export function SuggestionAnswers(props: {
       {started === undefined ? (
         <Button
           {...answer("accept")}
-          answers={card.seen}
           tone="quiet"
           label={gt({ context: "verb, start a suggested session" })`Start`}
         />
@@ -135,8 +136,12 @@ export function SuggestionCard({
         unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
         className="gap-0.5 bg-grouped-card px-4 pt-3 pb-3"
       >
-        <AppText className="text-base font-t3-medium text-foreground">{title}</AppText>
-        <AppText className="text-sm text-foreground-secondary">{why}</AppText>
+        <WholeText
+          selectable={false}
+          text={title}
+          className="text-base font-t3-medium text-foreground"
+        />
+        <WholeText selectable={false} text={why} className="text-sm text-foreground-secondary" />
         <AppText className="text-xs text-foreground-secondary">{place}</AppText>
       </RowPressable>
       <View className="gap-2 px-4 pb-3">

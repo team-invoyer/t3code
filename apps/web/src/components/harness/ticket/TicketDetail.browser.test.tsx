@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { stageParts } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { HarnessTicketUnits } from "@t3tools/contracts/harnessUnits";
@@ -7,7 +8,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../../../test/render";
+import { knownComputers, MAC_B } from "../../../../test/computers";
+import { act, render } from "../../../../test/render";
+import { clearCommentDrafts } from "./commentDrafts";
 import type { PostOutcome } from "./TicketRail";
 import { useTodayListStageSync } from "./TicketDetailPage";
 import { TicketDetailView, type TicketDetailViewProps } from "./TicketDetailView";
@@ -84,6 +87,27 @@ describe("Ticket detail", () => {
     expect(screen.container.textContent).not.toContain("Posting…");
   });
 
+  it("keeps the words of a comment away once its computer was removed, and says who posts", async () => {
+    const settled = Promise.withResolvers<PostOutcome>();
+    const registry = knownComputers({ a: "connected", b: "connected" });
+    const at = { ...props({ onPost: () => settled.promise }), environmentId: MAC_B };
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <TicketDetailView {...at} />
+      </RegistryContext>,
+      { router: false },
+    );
+    await expect.element(page.getByText("Visible to client, posted from Mac B")).toBeVisible();
+    const box = page.getByRole("textbox", { name: "Comment to the client" });
+    await userEvent.type(box, "Quick question");
+    await userEvent.click(page.getByRole("button", { name: "Post", exact: true }));
+    await expect.element(box).toBeDisabled();
+    await act(() => clearCommentDrafts(registry, MAC_B));
+    await act(() => settled.resolve({ kind: "failed", message: "It is gone." }));
+    await expect.element(box).toHaveValue("");
+    expect(document.body.textContent).not.toContain("It is gone.");
+  });
+
   it("renders comment bodies as text, never as markup, and tags internal ones", async () => {
     const hostile =
       '<p>Hello &lt;script&gt;</p><img src="x" onerror="window.__ticketXss = 1"><script>window.__ticketXss = 2</script><p><b>bold</b> end</p>';
@@ -96,7 +120,7 @@ describe("Ticket detail", () => {
               id: 2,
               authorName: "Alex",
               internal: true,
-              body: "<p>VAT for Latvian sellers still open.</p>",
+              body: "<p>VAT for sellers abroad still open.</p>",
             }),
           ],
         })}

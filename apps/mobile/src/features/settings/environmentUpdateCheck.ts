@@ -1,5 +1,6 @@
 import {
   errorDisplayMessage,
+  errorI18nMessage,
   MarkedText,
   messageFromError,
   translatableMessage,
@@ -28,11 +29,12 @@ export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentU
   },
 ) {}
 
+/** Only words that were written to be read are shown; any other message can be a machine's. */
 const asError = (cause: unknown) =>
   new EnvironmentUpdateCheckError({
-    ...(cause instanceof Error
+    ...(cause instanceof Error && errorI18nMessage(cause) !== undefined
       ? messageFromError(cause)
-      : translatableMessage(msg("Could not check for updates."))),
+      : translatableMessage(msg("Could not check for updates. Try again."))),
     cause,
   });
 

@@ -23,6 +23,16 @@ export class BaseUnreadError extends Schema.TaggedError<BaseUnreadError>()("Base
   }
 }
 
+/** The owner reads it: with one address twice, nothing says whose the mark is. */
+export class SameRemoteError extends Schema.TaggedError<SameRemoteError>()("SameRemoteError", {
+  address: Schema.String,
+  names: Schema.Array(Schema.String),
+}) {
+  override get message(): string {
+    return `${this.names.join(" and ")} have the same address, ${this.address}. No security review counts until only one has it.`;
+  }
+}
+
 /**
  * What happened to a pull request's base since its branch left it. No host's API that Resolver
  * uses can say it, so git fetches the base and compares. It does so in the repository's main
@@ -35,8 +45,7 @@ export class BaseChanges extends Context.Service<
     readonly compare: (input: {
       /** The chat of the pull request, whose ticket folder can hold copies of repositories. */
       readonly threadId: ThreadId;
-      /** The project's folder, which can be the repository itself. */
-      readonly workspaceRoot: string;
+      readonly projectId: ProjectId;
       readonly host: string;
       readonly repository: string;
       readonly baseBranch: string;
@@ -57,18 +66,22 @@ export class BaseChanges extends Context.Service<
          */
         readonly isSameSince: (seen: string) => Effect.Effect<boolean>;
       },
-      BaseUnreadError
+      BaseUnreadError | SameRemoteError
     >;
     /**
-     * What the owner's gate keeps of the security review of exactly this content, in the main
-     * repository of every copy. A test's record says it too, but an agent writes that one. Null:
-     * there is no such mark, or none that can be read.
+     * What the owner's gate keeps of the security review of exactly this content, in the pull
+     * request's own repository: no folder is searched for one, since agents make folders too. A
+     * test's record says it as well, but an agent writes that one. Null: there is no such mark, or
+     * none that can be read.
      */
     readonly review: (input: {
+      readonly threadId: ThreadId;
       readonly projectId: ProjectId;
+      /** Null in a project without pull requests: any repository the chat works in counts then. */
+      readonly repository: { readonly host: string; readonly repository: string } | null;
       readonly tree: string;
       readonly commit: string;
-    }) => Effect.Effect<SecurityReview | null>;
+    }) => Effect.Effect<SecurityReview | null, SameRemoteError>;
   }
 >()("t3/harness/tickets/BaseChanges") {}
 
@@ -108,15 +121,51 @@ const make = Effect.gen(function* () {
       Effect.filterOrFail((mark) => mark.tree === tree && mark.commit === commit),
     );
 
+  const remoteOf = (folder: string) =>
+    identities.resolve(folder).pipe(
+      Effect.map((identity) => identity?.canonicalKey.toLowerCase() ?? null),
+      Effect.orElseSucceed(() => null),
+    );
+  /**
+   * The main folders of the chat's own copies, and the project's when that is a repository. Of a
+   * pull request the one that is its repository, by its remote. Their record outlives the copies.
+   * Only repositories that are known in the project count, and none whose remote another has too.
+   */
+  const foldersOf = Effect.fn("BaseChanges.foldersOf")(function* (
+    threadId: ThreadId,
+    projectId: ProjectId,
+    pullRequest: { readonly host: string; readonly repository: string } | null,
+  ) {
+    const own = yield* copies.list(threadId).pipe(Effect.orElseSucceed(() => null));
+    const project = yield* repositories.mainFolder(projectId);
+    const known = yield* Effect.forEach(yield* repositories.list(projectId), (repository) =>
+      Effect.map(remoteOf(repository.folder), (remote) => ({ ...repository, remote })),
+    );
+    const all = [
+      ...known.filter(({ folder }) => own?.some((copy) => copy.repository.folder === folder)),
+      ...(project === null
+        ? []
+        : [{ name: path.basename(project), folder: project, remote: yield* remoteOf(project) }]),
+    ];
+    const key =
+      pullRequest === null ? null : `${pullRequest.host}/${pullRequest.repository}`.toLowerCase();
+    const found = key === null ? all : all.filter(({ remote }) => remote === key).slice(0, 1);
+    for (const { remote } of found) {
+      const names = known.filter((other) => remote !== null && other.remote === remote);
+      if (remote !== null && names.length > 1) {
+        return yield* new SameRemoteError({
+          address: remote,
+          names: names.map(({ name }) => name),
+        });
+      }
+    }
+    return found.map(({ folder }) => folder);
+  });
+
   return BaseChanges.of({
     review: Effect.fn("BaseChanges.review")(
-      function* ({ projectId, tree, commit }) {
-        const folders = [
-          yield* repositories.mainFolder(projectId),
-          ...(yield* repositories.list(projectId)).map(({ folder }) => folder),
-        ];
-        for (const folder of folders) {
-          if (folder === null) continue;
+      function* ({ threadId, projectId, repository, tree, commit }) {
+        for (const folder of yield* foldersOf(threadId, projectId, repository)) {
           const mark = yield* Effect.option(markIn(folder, tree, commit));
           if (Option.isNone(mark)) continue;
           const { run, state, base, aside } = mark.value;
@@ -124,24 +173,14 @@ const make = Effect.gen(function* () {
         }
         return null;
       },
-      Effect.orElseSucceed(() => null),
+      Effect.catchTags({ ProjectRepositoriesError: () => Effect.succeed(null) }),
     ),
     compare: Effect.fn("BaseChanges.compare")(
-      function* ({ threadId, workspaceRoot, host, repository, baseBranch, headBranch, headSha }) {
-        const key = `${host}/${repository}`.toLowerCase();
-        const own = yield* copies.list(threadId).pipe(Effect.orElseSucceed(() => null));
-        const checkout = yield* Effect.findFirst(
-          [...(own ?? []).map((copy) => copy.repository.folder), workspaceRoot],
-          (folder) =>
-            identities.resolve(folder).pipe(
-              Effect.map((identity) => identity?.canonicalKey.toLowerCase() === key),
-              Effect.orElseSucceed(() => false),
-            ),
-        );
-        if (checkout._tag === "None") {
-          return yield* new BaseUnreadError({ detail: `No folder here is ${key}` });
+      function* ({ threadId, projectId, host, repository, baseBranch, headBranch, headSha }) {
+        const [cwd] = yield* foldersOf(threadId, projectId, { host, repository });
+        if (cwd === undefined) {
+          return yield* new BaseUnreadError({ detail: `No folder here is ${host}/${repository}` });
         }
-        const cwd = checkout.value;
         const remoteName = (yield* identities.resolve(cwd))!.locator.remoteName;
         const run = (...args: ReadonlyArray<string>) =>
           git
@@ -203,7 +242,9 @@ const make = Effect.gen(function* () {
         };
       },
       Effect.mapError((error) =>
-        error._tag === "BaseUnreadError" ? error : new BaseUnreadError({ detail: error.message }),
+        error._tag === "BaseUnreadError" || error._tag === "SameRemoteError"
+          ? error
+          : new BaseUnreadError({ detail: error.message }),
       ),
     ),
   });

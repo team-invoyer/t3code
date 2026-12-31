@@ -336,7 +336,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       <Text className="text-sm text-foreground-muted">
                         {checkedRelease.targetVersion
                           ? gt`Version ${{ version: checkedRelease.targetVersion }} is available.`
-                          : gt`You are up to date.`}
+                          : gt`No newer version`}
                       </Text>
                     ) : null}
                     {checkedRelease?.targetVersion &&

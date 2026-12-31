@@ -65,7 +65,7 @@ function ticket(code: string, stage: number, overrides: Partial<TicketSummary> =
 const TICKETS = [
   ticket("WXYZ-121", 4),
   ticket("ABC-001", 6, { authorizationConfirmed: true }),
-  ticket("INVOYER-021", 8, { authorizationConfirmed: true }),
+  ticket("ABC-021", 8, { authorizationConfirmed: true }),
   ticket("OPQ-042", 13),
   ticket("DEF-2497", 12, { finished: true }),
 ];
@@ -111,7 +111,7 @@ describe("Today", () => {
       [...screen.container.querySelectorAll("[data-harness-part] a")].map((row) =>
         row.getAttribute("href"),
       ),
-    ).toEqual(["/tickets/ABC-001", "/tickets/INVOYER-021"]);
+    ).toEqual(["/tickets/ABC-001", "/tickets/ABC-021"]);
 
     await screen.rerender(<TodayView {...props({ chats: [] })} />);
     await expect.element(page.getByText("Nothing waits on you")).toBeVisible();

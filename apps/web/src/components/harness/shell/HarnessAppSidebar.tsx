@@ -10,6 +10,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 
+import { useListedComputers } from "../computers";
 import { useChatSteps, useLostComputer, useStepsAnswer } from "../steps/nextSteps";
 import { useHarnessConnectionProblem } from "../waiting/harnessWaitingData";
 import { HarnessSidebar } from "./HarnessSidebar";
@@ -37,12 +38,15 @@ export function HarnessAppSidebar() {
         ? gt`No answer about your chats`
         : setupProblem;
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
-  const waiting = ownersChats(shells, steps).waiting.length;
-  const working = shells.filter((shell) => ownListStatus(shell) === "working").length;
+  const listed = useListedComputers();
+  const waiting = ownersChats(shells, steps, listed).waiting.length;
+  const working = shells.filter(
+    (shell) => listed.has(shell.environmentId) && ownListStatus(shell) === "working",
+  ).length;
   return (
     <HarnessSidebar
       badges={{ waiting, sessions: working }}
-      sessions={sidebarSessions(shells, steps)}
+      sessions={sidebarSessions(shells, steps, listed)}
       dots={hasMcpFailures ? { settings: "warning" } : {}}
       {...(connectionProblem === undefined ? {} : { status: { connectionProblem } })}
       titlebarInset={isElectron && isMacPlatform(navigator.platform)}

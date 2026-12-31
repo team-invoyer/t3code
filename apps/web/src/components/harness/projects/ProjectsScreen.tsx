@@ -1,4 +1,7 @@
-import type { HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
+import type {
+  HarnessProjectRepository,
+  HarnessProjectRow,
+} from "@t3tools/contracts/harnessProjects";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
@@ -13,8 +16,10 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
+import { NamedText } from "../NamedText";
 import {
   Dot,
   ErrorLine,
@@ -267,6 +272,11 @@ function SelectedProject(props: {
         ) : null}
       </div>
       {hasPlan ? props.children : null}
+      <NewRepositories
+        // A list read anew counts over what this one was told.
+        key={JSON.stringify(project.repositories ?? [])}
+        project={project}
+      />
       {running.length > 0 ? (
         <div className="flex flex-col gap-1 pt-2 text-xs">
           <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
@@ -279,6 +289,79 @@ function SelectedProject(props: {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * An agent can make one in the project's folder that pretends to be the real one, so it counts for
+ * nothing until the owner adds what stands in its row.
+ */
+function NewRepositories({ project }: { readonly project: HarnessProjectRow }) {
+  const gt = useGT();
+  const source = useHarnessSource();
+  const [told, setTold] = useState(project.repositories);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<{ readonly folder: string; readonly why: string } | null>(
+    null,
+  );
+  const { invoyerProjectId } = project;
+  const add = ({ folder, name, remote }: HarnessProjectRepository) => {
+    setBusy(true);
+    setRefused(null);
+    source
+      .addRepository({ invoyerProjectId, name, folder, remote })
+      .then(({ repositories }) => setTold(repositories))
+      .catch(async (failure: Error) => {
+        setRefused({ folder, why: failure.message });
+        // The reason stands over what is there by now.
+        const now = await source.projects().catch(() => null);
+        const row = now?.projects.find((other) => other.invoyerProjectId === invoyerProjectId);
+        if (row !== undefined) setTold(row.repositories);
+      })
+      .then(() => setBusy(false));
+  };
+  const added = (told ?? []).filter(({ known }) => !known);
+  if (added.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 pt-2 text-xs">
+      <p
+        id={`new-repositories-${invoyerProjectId}`}
+        className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary"
+      >{gt`New repositories`}</p>
+      <ul aria-labelledby={`new-repositories-${invoyerProjectId}`} className="flex flex-col gap-2">
+        {added.map((repository) => (
+          <li key={repository.folder} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="flex min-w-0 grow basis-60 flex-wrap gap-x-3 font-mono wrap-anywhere">
+              <span className="text-label-primary">
+                <NamedText text={repository.name === "." ? repository.folder : repository.name} />
+              </span>
+              <span className="text-label-secondary">
+                {repository.remote === null ? (
+                  gt`No remote address`
+                ) : (
+                  <NamedText text={repository.remote} />
+                )}
+              </span>
+            </p>
+            <PillButton
+              {...steady(`${repository.folder} ${repository.remote ?? ""}`)}
+              tone="outline"
+              disabled={busy}
+              onClick={() => add(repository)}
+            >
+              {gt({ context: "verb, adds a repository to a project" })`Add`}
+            </PillButton>
+            {refused?.folder === repository.folder ? (
+              <div className="w-full">
+                <ErrorLine>
+                  <NamedText text={refused.why} />
+                </ErrorLine>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

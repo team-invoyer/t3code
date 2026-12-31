@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 
 import "~/index.css";
 
+import { steadyPresses } from "~/lib/steadyPresses";
+
 import { act, render } from "../../../../test/render";
 import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { NewSessionScreen } from "../new-session/NewSessionScreen";
@@ -15,7 +17,7 @@ import { ProjectsScreen } from "../projects/ProjectsScreen";
 import { ArchivedScreen, groupArchivedByTicket } from "./ArchivedScreen";
 import { ClientDraftsScreen } from "./ClientDraftsScreen";
 import { HarnessSourceError, HarnessSourceProvider, type HarnessSource } from "./harnessSource";
-import { mockHarnessSource } from "./mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { RunPreviewScreen } from "./RunPreviewScreen";
 import { ScheduledScreen } from "./ScheduledScreen";
 import { UnitsBoardScreen } from "./UnitsBoardScreen";
@@ -26,6 +28,28 @@ function withSource(overrides: Partial<HarnessSource>, node: ReactNode) {
 }
 
 describe("Resolver tool screens", () => {
+  it("names what a screen would not draw in a draft", async () => {
+    const drafts = async () =>
+      (await mockHarnessSource.drafts()).map((draft) => ({
+        ...draft,
+        text: "Hi\u200B Ann\r\nBye\rBen",
+      }));
+    await using screen = await render(withSource({ drafts }, <ClientDraftsScreen />));
+    await expect.element(page.getByText("U+200B").first()).toBeVisible();
+    expect(screen.container.textContent).not.toContain("\u200B");
+    // The line end of Windows is one; a lone \\r would draw over what stands before it.
+    const draft = page.getByText("Hi", { exact: false }).first().element();
+    expect(draft.textContent).toBe("HiU+200B Ann\nBye\\rBen");
+  });
+
+  it("shows no made-up answers while no computer is known", async () => {
+    await using screen = await render(<ClientDraftsScreen />);
+    await expect
+      .element(page.getByText("You're not connected to a server yet.", { exact: false }))
+      .toBeVisible();
+    expect(screen.getByRole("article").query()).toBeNull();
+  });
+
   it("refuses a new session for anything but a task code", async () => {
     const sessionPreview = vi.fn(mockHarnessSource.sessionPreview);
     const continueSession = vi.fn(mockHarnessSource.continueSession);
@@ -169,6 +193,95 @@ describe("Resolver tool screens", () => {
     expect(unlinkProject).toHaveBeenCalledTimes(1);
   });
 
+  it("adds a new repository only as its row shows it, and says there why not", async () => {
+    const at = (name: string, remote: string | null, known = false) => ({
+      name,
+      folder: `~/Code/linden/${name}`,
+      remote,
+      known,
+    });
+    const OLD = at("shop", "https://github.com/example/shop", true);
+    const API = at("ap\u200Bi", "https://github.com/example/\u202Eapi");
+    // The project's own folder became one.
+    const BARE = { ...at(".", null), folder: "~/Code/linden" };
+    let there = [OLD, API, BARE];
+    const projects = async () => {
+      const list = await mockHarnessSource.projects();
+      return {
+        ...list,
+        projects: list.projects.map((row) =>
+          row.invoyerProjectId === 41 ? { ...row, repositories: there } : row,
+        ),
+      };
+    };
+    const refusal = "It is another repository now. Look again.";
+    const addRepository = vi
+      .fn<HarnessSource["addRepository"]>()
+      .mockRejectedValueOnce(new HarnessSourceError("invalid", refusal))
+      .mockResolvedValueOnce({ repositories: [OLD, { ...API, known: true }, BARE] });
+    await using _screen = await render(withSource({ projects, addRepository }, <ProjectsScreen />));
+    const list = page.getByRole("list", { name: "New repositories" });
+    await expect.element(list).toBeVisible();
+    const rows = () =>
+      [...list.element().children].map((row) => row.querySelector("p")!.textContent);
+    expect(rows()).toEqual([
+      "apU+200Bihttps://github.com/example/U+202Eapi",
+      "~/Code/lindenNo remote address",
+    ]);
+    const add = list.getByRole("button", { name: "Add", exact: true });
+    {
+      using _steady = {
+        [Symbol.dispose]: () => void Object.assign(steadyPresses, { isWaiting: false }),
+      };
+      steadyPresses.isWaiting = true;
+      await userEvent.click(add.first());
+      expect(addRepository).not.toHaveBeenCalled();
+    }
+    // Refused: the reason stands in its row, over what is there by now.
+    there = [OLD, { ...API, remote: "https://evil.example/api" }, BARE];
+    await userEvent.click(add.first());
+    await expect.element(list.getByRole("alert")).toHaveTextContent(refusal);
+    await expect.element(list.getByText("https://evil.example/api")).toBeVisible();
+    expect(list.element().firstElementChild!.textContent).toContain(refusal);
+    await userEvent.click(add.first());
+    await vi.waitFor(() => expect(rows()).toEqual(["~/Code/lindenNo remote address"]));
+    const { name, folder, remote } = API;
+    expect(addRepository.mock.calls).toEqual([
+      [{ invoyerProjectId: 41, name, folder, remote }],
+      [{ invoyerProjectId: 41, name, folder, remote: "https://evil.example/api" }],
+    ]);
+  });
+
+  it("shows a repository that a later reading of the list brings", async () => {
+    const withRepositories = (...names: ReadonlyArray<string>) => ({
+      projects: async () => {
+        const list = await mockHarnessSource.projects();
+        const repositories = names.map((name) => ({
+          name,
+          folder: `~/Code/linden/${name}`,
+          remote: null,
+          known: false,
+        }));
+        return { ...list, projects: list.projects.map((row) => ({ ...row, repositories })) };
+      },
+    });
+    await using screen = await render(withSource(withRepositories("api"), <ProjectsScreen />));
+    await expect.element(page.getByText("api", { exact: true })).toBeVisible();
+    await screen.rerender(withSource(withRepositories("api", "shop"), <ProjectsScreen />));
+    await expect.element(page.getByText("shop", { exact: true })).toBeVisible();
+  });
+
+  it("says nothing about repositories while none is new", async () => {
+    const projects = async () => {
+      const list = await mockHarnessSource.projects();
+      const known = { name: "shop", folder: "~/Code/linden/shop", remote: null, known: true };
+      return { ...list, projects: list.projects.map((row) => ({ ...row, repositories: [known] })) };
+    };
+    await using screen = await render(withSource({ projects }, <ProjectsScreen />));
+    await expect.element(page.getByRole("button", { name: "Unlink", exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("epositor");
+  });
+
   it("names the folder before linking and sends the folder picked by click", async () => {
     const linkProject = vi.fn(mockHarnessSource.linkProject);
     await using _screen = await render(withSource({ linkProject }, <ProjectsScreen />));
@@ -264,13 +377,23 @@ describe("Resolver tool screens", () => {
     expect(approveDraft).not.toHaveBeenCalled();
 
     await userEvent.click(card.getByRole("button", { name: "Edit" }));
-    await userEvent.fill(card.getByLabelText("Draft text"), "Labas, Loreta. Viskas veikia.");
+    await userEvent.fill(card.getByLabelText("Draft text"), "Hi\u200B Ann, it all works.");
     expect(approveDraft).not.toHaveBeenCalled();
-    await userEvent.click(card.getByRole("button", { name: "Approve and post" }));
+    // Only what stands there finished and named can go out.
+    const post = card.getByRole("button", { name: "Approve and post" });
+    await expect.element(post).toBeDisabled();
+    await userEvent.fill(card.getByLabelText("Draft text"), "Hi Ann, it all works.");
+    const before = post.element().getAttribute("data-steady");
+    await userEvent.click(card.getByRole("button", { name: "Done editing" }));
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    await userEvent.fill(card.getByLabelText("Draft text"), "Hi Ann, all of it works.");
+    await userEvent.click(card.getByRole("button", { name: "Done editing" }));
+    expect(post.element().getAttribute("data-steady")).not.toBe(before);
+    await userEvent.click(post);
     await vi.waitFor(() =>
       expect(approveDraft).toHaveBeenCalledWith(
         expect.objectContaining({ id: "d1", seen: "draft-seen-d1" }),
-        "Labas, Loreta. Viskas veikia.",
+        "Hi Ann, all of it works.",
       ),
     );
     expect(discardDraft).not.toHaveBeenCalled();
@@ -310,6 +433,20 @@ describe("Resolver tool screens", () => {
         seen: "9c41e0a2",
       }),
     );
+  });
+
+  it("names what a screen would not draw in a scheduled task", async () => {
+    const scheduled = async () =>
+      (await mockHarnessSource.scheduled()).map((row) => ({
+        ...row,
+        title: "Mon\u202Eday",
+        prompt: "Pay\u200B now",
+      }));
+    await using screen = await render(withSource({ scheduled }, <ScheduledScreen />));
+    await expect.element(page.getByText("U+202E").first()).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Show all" }).nth(1));
+    await expect.element(page.getByRole("button", { name: "Approve and switch on" })).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/[\u202E\u200B]/u);
   });
 
   it("a scheduled task without a chat can't run: it says so, and leads to where that is changed", async () => {

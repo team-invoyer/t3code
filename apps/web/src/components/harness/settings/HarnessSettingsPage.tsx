@@ -32,6 +32,7 @@ import {
 import { setAppearanceMode, useTheme } from "~/hooks/useTheme";
 import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
@@ -705,7 +706,7 @@ function LiveWorkSection() {
     setSaving(true);
     void chooseLiveComputer(
       registry,
-      computer === undefined ? null : liveComputerOf(computer, computers),
+      computer === undefined ? null : liveComputerOf(computer, chosen ?? null),
     ).then(() => setSaving(false));
   };
   return (
@@ -753,11 +754,13 @@ function LiveWorkSection() {
           </div>
         )}
       </Row>
-      {byName(notTaken).map((computer) => (
-        <Row key={computer.environmentId} label={computer.name} wraps>
-          <AllowLiveWork computer={computer} />
-        </Row>
-      ))}
+      {notTaken.length === 0 ? null : (
+        <div className="flex min-h-10 flex-wrap items-center justify-end gap-1.5 border-b border-border py-1.5 empty:hidden">
+          {byName(notTaken).map((computer) => (
+            <AllowLiveWork key={computer.environmentId} computer={computer} />
+          ))}
+        </div>
+      )}
       {later.length === 0 ? null : (
         <p className="border-b border-border py-2 text-warning">
           {gt`Not connected: ${{ computers: later.map(({ name }) => name).join(", ") }}. This is saved there at the next connection.`}
@@ -868,10 +871,13 @@ function AppearanceSection() {
 export function HarnessSettingsPage() {
   const gt = useGT();
   const [active, setActive] = useState<SectionId>("claude");
-  // With one computer there is nothing to choose.
+  // With one computer there is nothing to choose, and without a server here nowhere to keep it.
   const several = useSeveralComputers();
+  const hasServer = useAtomValue(localEnvironmentIdAtom) !== null;
   const { chosen } = useLiveComputer();
-  const sections = SECTIONS.filter((id) => id !== "live" || several || chosen != null);
+  const sections = SECTIONS.filter(
+    (id) => id !== "live" || (hasServer && (several || chosen != null)),
+  );
   const labels: Record<SectionId, string> = {
     claude: gt`Claude`,
     invoyer: gt`Invoyer`,

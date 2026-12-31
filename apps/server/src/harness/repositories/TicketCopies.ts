@@ -38,6 +38,7 @@ import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { prepareCopy } from "./copySetup.ts";
 import { isOwnCopy } from "./gitData.ts";
+import { quoted } from "../tests/spelledOut.ts";
 
 // A ticket's own copies of the repositories it needs, in its folder. They are worktrees of the
 // main folders, which stay as they are: nothing here checks out, commits or writes there.
@@ -503,6 +504,9 @@ const make = Effect.gen(function* () {
   const add: TicketCopies["Service"]["add"] = Effect.fn("TicketCopies.add")(function* (input) {
     const shell = yield* shellOf(input.threadId);
     if (!(yield* repositories.several(shell.projectId).pipe(Effect.mapError(failed)))) {
+      yield* repositories
+        .refuseNew(shell.projectId, input.repository)
+        .pipe(Effect.mapError(failed));
       return yield* refuse(
         "This project has one repository, and this chat works in it. There is nothing to take in.",
       );
@@ -814,7 +818,7 @@ export const tidyArchived = Effect.fn("TicketCopies.tidyArchived")(function* (
   const codeOf = (chat: typeof shell) => (chat === null ? null : ticketCodeOf(chat));
   const ticket = codeOf(shell) ?? codeOf(parent) ?? "the ticket";
   const [title, whose] = ownFolder
-    ? [`${ticket}: a sub-session's folder stays`, `“${shell?.title}”`]
+    ? [`${ticket}: a sub-session's folder stays`, quoted(shell?.title ?? "")]
     : [`${ticket}: its folder stays`, ticket];
   yield* notices.put({
     topic,

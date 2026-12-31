@@ -10,7 +10,6 @@ import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { ownerText } from "@t3tools/shared/ownerText";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -19,7 +18,7 @@ import { scopeThreadRef } from "../environment/scoped.ts";
 import { threadKey } from "../state/entities.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { createEnvironmentRpcQueryAtomFamily } from "../state/runtime.ts";
-import type { Computer } from "./computers.ts";
+import { type Computer, lastAnswer } from "./computers.ts";
 import { type ChatSteps, keyOf } from "./nextSteps.ts";
 import { isLiveBroken, liveRank, stepCopy } from "./stepCopy.ts";
 import { ticketCodeOf, titleWithoutCode } from "./ticketCode.ts";
@@ -693,8 +692,8 @@ export function createStatusAtoms<R, ER>(
       shells: get(from.shellsAtom),
       steps: get(from.chatStepsAtom),
       unitsOf: (environmentId, ticket) =>
-        Option.getOrNull(AsyncResult.value(get(units({ environmentId, input: { ticket } }))))
-          ?.units ?? NO_UNITS,
+        Option.getOrNull(lastAnswer(get(units({ environmentId, input: { ticket } }))))?.units ??
+        NO_UNITS,
       lost: get(lostAtom),
       ...(only === undefined ? {} : { only }),
     });

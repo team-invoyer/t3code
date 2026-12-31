@@ -9,16 +9,15 @@ import { leaveHarnessHost } from "./harnessPushLeave";
 
 const holder = {
   environmentId: EnvironmentId.make("mac-a"),
-  token: "token-1",
+  leaveKey: "key-1",
   addresses: ["http://10.0.0.2:3773", "https://mac-a.example.com"],
-  at: 0,
 };
 type Machine = { readonly id: string; readonly status?: number };
 
 /** What the machines at these addresses were asked, and whether the phone may forget the first. */
 const leave = Effect.fnUntraced(function* (
   machines: Readonly<Record<string, Machine>>,
-  older?: ReadonlyArray<string>,
+  addresses = holder.addresses,
 ) {
   const posts: Array<string> = [];
   const client = HttpClient.make((request, url) => {
@@ -42,7 +41,7 @@ const leave = Effect.fnUntraced(function* (
       HttpClientResponse.fromWeb(request, new Response(null, { status: machine.status ?? 204 })),
     );
   });
-  const left = yield* leaveHarnessHost({ ...holder, ...(older && { older }) }).pipe(
+  const left = yield* leaveHarnessHost({ ...holder, addresses }).pipe(
     Effect.provideService(HttpClient.HttpClient, client),
   );
   return { left, posts };
@@ -61,7 +60,7 @@ describe("leaving a computer that is gone from the app", () => {
     Effect.gen(function* () {
       expect(yield* leave({ "https://mac-a.example.com": { id: "mac-a" } })).toEqual({
         left: true,
-        posts: [`https://mac-a.example.com/api/harness/push/leave {"token":"token-1"}`],
+        posts: [`https://mac-a.example.com/api/harness/push/leave {"leaveKey":"key-1"}`],
       });
       expect(
         (yield* leave({
@@ -72,13 +71,23 @@ describe("leaving a computer that is gone from the app", () => {
     }),
   );
 
-  it.effect("names every token the computer may hold", () =>
+  it.effect("goes on asking after a word from an old plain address, which anyone could give", () =>
     Effect.gen(function* () {
-      const machines = { "https://mac-a.example.com": { id: "mac-a" } };
-      const url = "https://mac-a.example.com/api/harness/push/leave";
-      expect(yield* leave(machines, ["token-0"])).toEqual({
+      const [plain, secure] = holder.addresses as [string, string];
+      const other = "http://192.168.1.9:3773";
+      expect(yield* leave({ [plain]: { id: "mac-a" } }, [other, plain])).toMatchObject({
+        left: false,
+        posts: [expect.stringContaining(plain)],
+      });
+      expect(
+        yield* leave({ [plain]: { id: "mac-a" }, [secure]: { id: "mac-a" } }, [
+          other,
+          plain,
+          secure,
+        ]),
+      ).toMatchObject({
         left: true,
-        posts: [`${url} {"token":"token-1"}`, `${url} {"token":"token-0"}`],
+        posts: [expect.stringContaining(plain), expect.stringContaining(secure)],
       });
     }),
   );

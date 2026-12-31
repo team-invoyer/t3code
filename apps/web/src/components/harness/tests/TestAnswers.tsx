@@ -14,6 +14,7 @@ import { liveCommandsShownWhole } from "@t3tools/shared/ownerText";
 import { cn } from "~/lib/utils";
 
 import { AllowLiveWork, useNotAllowed } from "../live/AllowLiveWork";
+import { NamedText } from "../NamedText";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { TONE_TEXT } from "./CheckBar";
 import { afterCommands, LiveCommands } from "./LiveCommands";
@@ -152,7 +153,7 @@ export function TestAnswers({
         </p>
       )}
       {notAllowed === null ? null : (
-        <AllowLiveWork computer={notAllowed} className="h-6.5 self-start px-3" />
+        <AllowLiveWork computer={notAllowed} className="min-h-6.5 self-start px-3" />
       )}
       {card.securityHold === null ? null : (
         <p className={cn("text-xs", TONE_TEXT[card.securityHold.tone])}>{card.securityHold.text}</p>
@@ -178,7 +179,9 @@ export function TestAnswers({
       {off === null ? null : <p className="text-xs text-warning">{off}</p>}
       <div className="flex items-end justify-end gap-3 empty:hidden">
         {card.goesLive === null ? null : (
-          <p className="min-w-0 grow pt-0.5 text-xs text-label-secondary">{card.goesLive}</p>
+          <p className="min-w-0 grow pt-0.5 text-xs text-label-secondary">
+            <NamedText text={card.goesLive} />
+          </p>
         )}
         {beside}
       </div>

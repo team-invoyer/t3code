@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import {
   SYNTHETIC_CLAUDE_CAPABLE_MODEL,
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
@@ -210,6 +211,29 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
 
   // With --json-schema enforcing the shape, also asking for a JSON object makes Haiku put
   // a JSON string inside the "transcription" field.
+  const generatesBranchName = (args: { argsMustContain?: string; argsMustNotContain?: string }) =>
+    withFakeClaudeEnv(
+      { output: JSON.stringify({ structured_output: { branch: "tidy-the-menu" } }), ...args },
+      (textGeneration) =>
+        textGeneration.generateBranchName({
+          cwd: process.cwd(),
+          message: "Tidy the menu",
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+          },
+        }),
+    );
+
+  it.effect("reads the settings of the folder it works in only without Resolver", () =>
+    Effect.gen(function* () {
+      yield* generatesBranchName({ argsMustContain: "--setting-sources user" }).pipe(
+        Effect.provide(HarnessSessionRule.layer),
+      );
+      yield* generatesBranchName({ argsMustNotContain: "--setting-sources" });
+    }),
+  );
+
   it.effect("does not ask for a JSON object in voice cleanup when the schema enforces it", () =>
     withFakeClaudeEnv(
       {

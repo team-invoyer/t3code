@@ -44,7 +44,8 @@ export function useOpenSimulator(
 
   const start = async (): Promise<string | null> => {
     const { app, device, name, platform } = simulator;
-    const opened = await panel.open({ threadId, deviceId: device, platform });
+    // An agent wrote the id: it must not lead to a real phone.
+    const opened = await panel.open({ threadId, deviceId: device, platform, virtualOnly: true });
     if (opened._tag === "Failure") return simulatorFailure("device", opened, simulator, m);
     const { deviceId, hostId } = opened.value;
     const launched = await panel.act({ hostId, deviceId, type: "launchApp", appId: app });

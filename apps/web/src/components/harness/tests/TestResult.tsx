@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { NamedText } from "../NamedText";
 import { MoreBelow } from "../MoreBelow";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { useMoreBelow } from "../useMoreBelow";
@@ -119,7 +120,11 @@ function Open({
         </p>
       );
     case "none":
-      return <p className="w-full text-xs text-label-secondary">{open.reason}</p>;
+      return (
+        <p className="w-full text-xs wrap-anywhere text-label-secondary">
+          <NamedText text={open.reason} />
+        </p>
+      );
   }
 }
 
@@ -178,7 +183,7 @@ export function TestResult({
         {card.asksBesides === null ? null : (
           // In one column it stands first: the button that puts it live is always in reach there.
           <p className="text-harness-nav leading-4.5 wrap-anywhere whitespace-pre-wrap text-label-primary @max-[56rem]/test:order-first">
-            {card.asksBesides}
+            <NamedText text={card.asksBesides} />
           </p>
         )}
         {check === null ? null : (

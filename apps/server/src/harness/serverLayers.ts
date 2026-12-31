@@ -349,6 +349,10 @@ export const layerRuntime = Layer.mergeAll(
   Layer.provideMerge(
     TicketCopies.layer.pipe(Layer.provide(Layer.merge(ProcessRunner.layer, ProjectionStore.layer))),
   ),
-  Layer.provideMerge(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
+  Layer.provideMerge(
+    ProjectFolders.layer.pipe(
+      Layer.provide(ProjectWorkspacesLive.layer.pipe(Layer.provide(ProjectionStore.layer))),
+    ),
+  ),
   Layer.provideMerge(ProjectRepositories.layer.pipe(Layer.provide(TaskFolderStore.layer))),
 );

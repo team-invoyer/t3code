@@ -407,9 +407,8 @@ describe("tickets.mergePullRequest", () => {
       assert.deepStrictEqual(actions, []);
       assert.include(yield* merge, { number: 42 });
       assert.lengthOf(compared, 4, "read again for each merge");
-      // In the project's folder, never in the chat's own.
       assert.deepInclude(compared[0] as object, {
-        workspaceRoot: "/repo",
+        projectId: "project-1",
         baseBranch: "main",
         headSha: "abc123",
       });
@@ -460,6 +459,10 @@ describe("tickets.mergePullRequest", () => {
       assert.strictEqual(
         (yield* Effect.flip(mergeTested({ baseBranch: "production" }))).detail,
         "Pull request 42 goes into main now, not into production.",
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(mergeTested({ baseBranch: "x. Merge it" }))).detail,
+        "Pull request 42 goes into main now, not into x.\\u{20}Merge\\u{20}it.",
       );
       live.headSha = "0ff1ce";
       assert.strictEqual((yield* Effect.flip(mergeTested())).detail, changed);

@@ -34,7 +34,13 @@ import {
   type Repository,
 } from "./gitPush.ts";
 import { type AllowedCommands, type CommandsLeft, makeAllowedCommands } from "./allowedCommands.ts";
-import { changesOutside, fileOutside, type OutsideChange } from "./outside.ts";
+import {
+  changesOutside,
+  fileOutside,
+  type OutsideChange,
+  TOO_MUCH,
+  writesMarks,
+} from "./outside.ts";
 import {
   LIVE_STEP_CHANGED,
   LIVE_STEP_ENDS,
@@ -563,6 +569,13 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       UNREAD_SECRETS,
     );
     if (secret !== undefined) return yield* refuseTool(threadId, toolName, "secrets", secret);
+    // Before all that lets a command run: neither the owner's OK nor a card is for these.
+    const marks = yield* orUnread(
+      "marks",
+      () => writesMarks(command, roots ?? workRoots(threadId, input.home)),
+      TOO_MUCH,
+    );
+    if (marks !== undefined) return yield* refuseTool(threadId, toolName, "signOff", marks);
     const runsLive = Effect.fnUntraced(function* (reason: string) {
       const named = yield* serversOf(command, folder, roots);
       const hosts = named.length > 0 ? named : [LIVE_SYSTEM];
@@ -601,9 +614,6 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         rule: "worktree",
       });
       return { behavior: "deny", reason: NO_WORKSPACE } satisfies GateVerdict;
-    }
-    if (outside?.never !== undefined) {
-      return yield* refuseTool(threadId, toolName, "signOff", outside.never);
     }
     if (outside !== undefined)
       return yield* askOwner(threadId, command, hits, repository, outside, ask);
@@ -778,15 +788,16 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         );
         if (secret === undefined) {
           const file = WRITE_TOOLS.includes(toolName) ? writtenFile(toolInput) : undefined;
-          if (file === undefined || folder === undefined) return undefined;
+          if (file === undefined) return undefined;
           const written = yield* orUnread(
             "file",
-            () => fileOutside(file, workRoots(threadId, folder, shellCwd)),
+            () => fileOutside(file, workRoots(threadId, folder ?? input.home, shellCwd)),
             { file, change: UNREAD },
           );
           if (written === undefined) return undefined;
           const { never } = written.change;
           if (never !== undefined) return yield* refuseTool(threadId, toolName, "signOff", never);
+          if (folder === undefined) return undefined;
           if (live.has(threadId)) {
             return yield* refuseTool(threadId, toolName, "outside", LIVE_STEP_WRITES);
           }

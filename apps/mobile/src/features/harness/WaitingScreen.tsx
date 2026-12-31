@@ -291,6 +291,7 @@ function ItemRow({
                 label: gt`Dismiss`,
                 main: false,
                 disabled: busy || !connected || !mayDismiss,
+                answers: item.key,
                 onPress: dismiss,
               },
             ]}

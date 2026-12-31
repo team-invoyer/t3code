@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   type HarnessCardAction,
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/contracts/harnessWaiting";
 import type { TicketWriteResult } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -45,9 +47,13 @@ async function setup(input: { readonly canWrite?: boolean } = {}) {
     [macB, [timeEntry(1.5, "b-1")]],
   ]);
   let answersReads = true;
+  let failure: unknown = null;
   const cardsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(() => {
       const list = AsyncResult.success(lists.get(environmentId)!);
+      if (failure !== null) {
+        return AsyncResult.failure(Cause.fail(failure), { previousSuccess: Option.some(list) });
+      }
       return answersReads ? list : AsyncResult.waiting(list);
     }),
   );
@@ -105,6 +111,11 @@ async function setup(input: { readonly canWrite?: boolean } = {}) {
       if (next) await act(async () => registry.refresh(cardsAtom(macB)));
     },
     readAgain: () => act(async () => registry.refresh(cardsAtom(macB))),
+    /** The next reads fail like this. */
+    readFails: (error: unknown) => {
+      failure = error;
+      return act(async () => registry.refresh(cardsAtom(macB)));
+    },
     [Symbol.asyncDispose]: async () => {
       await act(async () => root.unmount());
       registry.dispose();
@@ -223,6 +234,21 @@ it("says to check first when the answer is lost, and repeats nothing", async () 
   expect(sheet.message()?.text).toContain("Check first whether it was done.");
   expect(sheet.sent).toHaveLength(1);
   expect(sheet.closed()).toBe(0);
+});
+
+it("takes the card away once the computer refuses to show it, not when the connection is lost", async () => {
+  await using sheet = await setup();
+  await sheet.readFails(new Error("The connection dropped."));
+  expect(sheet.seen()).toBe("b-1");
+  expect(sheet.canAct()).toBe(true);
+  await sheet.readFails(
+    new EnvironmentAuthorizationError({
+      message: "This phone may not read here.",
+      requiredScope: AuthOrchestrationReadScope,
+    }),
+  );
+  expect(sheet.seen()).toBe("unread");
+  expect(sheet.canAct()).toBe(false);
 });
 
 it("says that a card is gone", async () => {

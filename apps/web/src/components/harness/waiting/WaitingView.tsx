@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ChatAtStep, StepsAnswer } from "@t3tools/client-runtime/harness/next-steps";
 import { answerNote, waitingHeading } from "@t3tools/client-runtime/harness/step-copy";
 import {
@@ -16,6 +17,7 @@ import type {
   HarnessSettingsCard,
 } from "@t3tools/contracts/harnessWaiting";
 import { useNavigate } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -36,11 +38,13 @@ import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatAge } from "../formatAge";
 
-import { useOfflineComputer, usePickComputer } from "../computers";
+import { useIsRemoved, useOfflineComputer, usePickComputer } from "../computers";
+import { NamedText } from "../NamedText";
 import { SuggestionRow } from "../session/SuggestedSessions";
 import { ChatStepRows, ComputerName } from "../steps/ChatStepRows";
 import { useLostComputer } from "../steps/nextSteps";
 import { TicketName, useTicketTitle } from "../TicketName";
+import { cardsRefusedAtom } from "./harnessWaitingData";
 import { PlainText, SettingsDialogBody } from "./SettingsDialogBody";
 import { WaitingIconGlyph } from "./WaitingIcons";
 
@@ -94,6 +98,8 @@ type OpenDialog =
   | ({ readonly type: "settings"; readonly card: HarnessSettingsCard } & On)
   | null;
 
+const NOT_REFUSED = Atom.make(false);
+
 export function WaitingView({
   answer,
   away = [],
@@ -120,6 +126,11 @@ export function WaitingView({
   const lost = useLostComputer();
   // A dialog can outlive the connection to its computer.
   const offline = useOfflineComputer(dialog?.environmentId ?? null);
+  const isRefused = useAtomValue(
+    dialog?.environmentId === undefined ? NOT_REFUSED : cardsRefusedAtom(dialog.environmentId),
+  );
+  const isRemoved = useIsRemoved(dialog?.environmentId ?? null);
+  const shown = isRefused || isRemoved ? null : dialog;
   const age = (since: string | null) => (since === null ? "" : formatAge(since, now, m));
   const inGroup = (group: WaitingGroup) => items.filter((item) => item.group === group);
   const later = suggested.filter(({ state }) => state === "aside");
@@ -302,26 +313,26 @@ export function WaitingView({
         </p>
       )}
       <Dialog
-        open={dialog !== null}
+        open={shown !== null}
         onOpenChange={(open) => {
           if (!open) setDialog(null);
         }}
       >
-        {dialog?.type === "card" ? (
+        {shown?.type === "card" ? (
           <CardDialogBody
-            card={dialog.card}
-            where={whereOf(dialog)}
+            card={shown.card}
+            where={whereOf(shown)}
             busy={busy !== null || offline !== null}
             onAct={(action) =>
-              run(dialog.card.id, () => onCardAction(dialog.card, action, ...whereOf(dialog)))
+              run(shown.card.id, () => onCardAction(shown.card, action, ...whereOf(shown)))
             }
           />
-        ) : dialog?.type === "settings" ? (
+        ) : shown?.type === "settings" ? (
           <SettingsDialogBody
-            card={dialog.card}
+            card={shown.card}
             busy={busy !== null || offline !== null}
             onApprove={() =>
-              run(dialog.card.folder, () => onApproveSettings(dialog.card, ...whereOf(dialog)))
+              run(shown.card.folder, () => onApproveSettings(shown.card, ...whereOf(shown)))
             }
           />
         ) : null}
@@ -444,11 +455,23 @@ function ItemRow({
       </p>
       <div className="ms-auto flex shrink-0 justify-end gap-1.5 lg:min-w-52">
         {notice === undefined ? null : (
-          <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onDismiss(notice)}>
+          <Button
+            {...steady(`${item.environmentId ?? ""} ${notice}`)}
+            size="xs"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onDismiss(notice)}
+          >
             {gt`Dismiss`}
           </Button>
         )}
-        <Button size="xs" variant={setup ? "ghost" : "outline"} disabled={disabled} onClick={onAct}>
+        <Button
+          {...steady(`${item.environmentId ?? ""} ${item.id}`)}
+          size="xs"
+          variant={setup ? "ghost" : "outline"}
+          disabled={disabled}
+          onClick={onAct}
+        >
           {item.action.label}
         </Button>
       </div>
@@ -490,16 +513,22 @@ function CardDialogBody({
         <DialogTitle>{title}</DialogTitle>
         <TicketName code={card.ticketCode} title={ticketTitle} />
         <DialogDescription>
-          {proposal.kind === "clientDraft"
-            ? draftLabel(proposal.label)
-            : proposal.kind === "task"
-              ? `${proposal.project.name}${proposal.parentCode ? ` · ${proposal.parentCode}` : ""}`
-              : (proposal.chain ?? "")}
+          <NamedText
+            text={
+              proposal.kind === "clientDraft"
+                ? (draftLabel(proposal.label) ?? "")
+                : proposal.kind === "task"
+                  ? `${proposal.project.name}${proposal.parentCode ? ` · ${proposal.parentCode}` : ""}`
+                  : (proposal.chain ?? "")
+            }
+          />
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         {proposal.kind === "task" ? (
-          <p className="text-sm font-medium text-label-primary">{proposal.title}</p>
+          <p className="text-sm font-medium text-label-primary">
+            <NamedText text={proposal.title} />
+          </p>
         ) : null}
         {card.unconfirmedAt === null ? null : (
           <p
@@ -512,7 +541,12 @@ function CardDialogBody({
         <PlainText text={proposal.kind === "clientDraft" ? proposal.text : proposal.description} />
       </DialogPanel>
       <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={() => onAct("dismiss")}>
+        <Button
+          {...steady(card.seen)}
+          variant="outline"
+          disabled={busy}
+          onClick={() => onAct("dismiss")}
+        >
           <T>Dismiss</T>
         </Button>
         <Button {...steady(card.seen)} disabled={busy} onClick={() => onAct("accept")}>

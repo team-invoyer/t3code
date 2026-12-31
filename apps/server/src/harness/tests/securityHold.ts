@@ -1,5 +1,6 @@
-import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type HarnessTestRecord, HarnessTestsError } from "@t3tools/contracts/harnessTests";
+import { ownPullRequest } from "@t3tools/contracts/tickets";
 import * as Effect from "effect/Effect";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -35,11 +36,14 @@ const unexpected = Effect.mapError(
  */
 export const contentHold = Effect.fn("HarnessTests.contentHold")(function* (
   ticket: string,
-  content: { readonly projectId: ProjectId; readonly tree: string; readonly commit: string },
+  content: Parameters<BaseChanges["Service"]["review"]>[0],
   /** Whether what it goes into is still what `seen` was, once that was read for the merge. */
   isSameSince?: (seen: string) => Effect.Effect<boolean>,
 ) {
-  const mark = yield* (yield* BaseChanges).review(content);
+  const mark = yield* (yield* BaseChanges)
+    .review(content)
+    .pipe(Effect.catch((error) => Effect.succeed(error.message)));
+  if (typeof mark === "string") return mark;
   if (mark === null || mark.state === "notRun") return NOT_FINISHED;
   if (mark.state === "open") return OPEN;
   if (isSameSince !== undefined && !(yield* isSameSince(mark.base))) return ANOTHER_BASE;
@@ -51,15 +55,26 @@ export const securityHold = Effect.fn("HarnessTests.securityHold")(function* (
   ticket: string,
   /** The chat that asked. */
   threadId: string,
-  { security, tree, commit }: Pick<HarnessTestRecord, "security" | "tree" | "commit">,
+  {
+    security,
+    tree,
+    commit,
+    pullRequest,
+  }: Pick<HarnessTestRecord, "security" | "tree" | "commit" | "pullRequest">,
 ) {
   if (security?.state === "open") return OPEN;
   if (security?.state !== "clear" || tree === null || commit === null) return NOT_FINISHED;
   if (security.commit !== undefined && security.commit !== commit) return OF_ANOTHER;
-  const shell = yield* (yield* ThreadManagementService)
-    .getThreadShell(ThreadId.make(threadId))
-    .pipe(unexpected);
-  return shell === null
-    ? NOT_FINISHED
-    : yield* contentHold(ticket, { projectId: shell.projectId, tree, commit });
+  const chat = ThreadId.make(threadId);
+  const shell = yield* (yield* ThreadManagementService).getThreadShell(chat).pipe(unexpected);
+  if (shell === null) return NOT_FINISHED;
+  const link = pullRequest === null ? undefined : ownPullRequest(shell.pullRequests ?? []);
+  const repository = link === undefined ? null : { host: link.host, repository: link.repository };
+  return yield* contentHold(ticket, {
+    threadId: chat,
+    projectId: shell.projectId,
+    repository,
+    tree,
+    commit,
+  });
 });

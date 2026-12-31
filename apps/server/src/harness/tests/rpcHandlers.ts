@@ -81,10 +81,12 @@ interface Around {
   readonly stopped: ReadonlySet<string>;
 }
 
-const openAbout = ({ ticket, record }: StoredTest, open: ReadonlyArray<TestQuestion>) =>
+const allOpenAbout = ({ ticket, record }: StoredTest, open: ReadonlyArray<TestQuestion>) =>
   record === null
-    ? undefined
-    : open.find(({ asked, token }) => asked.ticketCode === ticket && asksAbout(token, record));
+    ? []
+    : open.filter(({ asked, token }) => asked.ticketCode === ticket && asksAbout(token, record));
+const openAbout = (test: StoredTest, open: ReadonlyArray<TestQuestion>) =>
+  allOpenAbout(test, open)[0];
 
 const questionFor = (
   test: StoredTest,
@@ -326,17 +328,19 @@ export const harnessTestsRpcHandlers = (currentSession: {
           for (const test of tests) {
             const found = openAbout(test, open);
             if (found === undefined || test.record === null) continue;
-            const { requestId, threadId } = found.asked;
-            if (!heldAnswers.shown.has(requestId)) {
-              const into = yield* goesInto(test.ticket, threadId, test.record).pipe(
+            // An older one is on screen too, in its chat.
+            for (const { asked } of allOpenAbout(test, open)) {
+              if (heldAnswers.shown.has(asked.requestId)) continue;
+              const into = yield* goesInto(test.ticket, asked.threadId, test.record).pipe(
                 Effect.provide(answerContext),
                 Effect.option,
               );
               // Another window can have been first meanwhile.
-              if (Option.isSome(into) && !heldAnswers.shown.has(requestId)) {
-                heldAnswers.shown.set(requestId, into.value);
+              if (Option.isSome(into) && !heldAnswers.shown.has(asked.requestId)) {
+                heldAnswers.shown.set(asked.requestId, into.value);
               }
             }
+            const { requestId, threadId } = found.asked;
             const hold = yield* securityHold(test.ticket, threadId, test.record).pipe(
               Effect.provide(answerContext),
             );

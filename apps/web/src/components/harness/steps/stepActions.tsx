@@ -127,7 +127,7 @@ function ChatTakeBack({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const { ticket, run, liveStep } = test;
   const hasStopped = liveStep.state === "stopped";
   const allow =
-    notAllowed === null ? null : <AllowLiveWork computer={notAllowed} className="h-6.5 px-3" />;
+    notAllowed === null ? null : <AllowLiveWork computer={notAllowed} className="min-h-6.5 px-3" />;
   if (!canTakeBack) return allow;
   return (
     <>

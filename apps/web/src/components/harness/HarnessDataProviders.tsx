@@ -137,6 +137,10 @@ const command = {
     label: label(HARNESS_PROJECT_WS_METHODS.unlink),
     tag: HARNESS_PROJECT_WS_METHODS.unlink,
   }),
+  projectsAddRepository: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.addRepository),
+    tag: HARNESS_PROJECT_WS_METHODS.addRepository,
+  }),
   projectsSetRoot: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_PROJECT_WS_METHODS.setRoot),
     tag: HARNESS_PROJECT_WS_METHODS.setRoot,
@@ -458,6 +462,7 @@ function makeSource(
         folder === undefined ? { invoyerProjectId } : { invoyerProjectId, folder },
       ),
     unlinkProject: (invoyerProjectId) => run(command.projectsUnlink, { invoyerProjectId }),
+    addRepository: (shown) => run(command.projectsAddRepository, shown),
     folderSessions: async (folder) => {
       const projectIds = new Set(
         live()

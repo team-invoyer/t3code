@@ -313,6 +313,7 @@ import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
+import { beginList } from "./workspace/knownRepositories.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
@@ -3523,7 +3524,7 @@ const layerWsRpc = (
     layerTerminalWsRpc,
     ticketRpcHandlers(currentSession),
     credentialsRpcHandlers,
-    harnessProjectRpcHandlers,
+    harnessProjectRpcHandlers(currentSession),
     layerHarnessUnitRpcs,
     harnessWaitingRpcHandlers(currentSession),
     harnessSessionsRpcHandlers,
@@ -3805,8 +3806,19 @@ const layerWsRpc = (
         const mutateProject = Effect.fn("ws.projects.mutate")(function* (
           mutation: ProjectMutation,
         ) {
-          return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
+          const project = yield* mutateProjectWithClone(
+            projectService,
+            projectCloneTracker,
+            mutation,
+          );
+          if (mutation.type !== "project.delete" && mutation.workspaceRoot !== undefined) {
+            yield* beginOwnersList(project.workspaceRoot);
+          }
+          return project;
         });
+        /** The owner made the project, so what it holds now counts for Resolver. */
+        const beginOwnersList = (folder: string) =>
+          mintOwnerConfirmation(currentSession) === null ? Effect.void : beginList(folder);
 
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.issuesList]: (input) => issues.list(input),
@@ -4725,6 +4737,7 @@ const layerWsRpc = (
                   ),
               onCloned: (clone) =>
                 projectService.finishClone(clone).pipe(
+                  Effect.tap((project) => beginOwnersList(project.workspaceRoot)),
                   Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
                   Effect.ignoreCause({ log: true }),
                 ),
@@ -4736,14 +4749,12 @@ const layerWsRpc = (
               ),
             ),
           [WS_METHODS.projectsCreateNew]: (input) =>
-            managedFolders
-              .createNamedProject(input)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationDispatchCommandError({ message: cause.message, cause }),
-                ),
+            managedFolders.createNamedProject(input).pipe(
+              Effect.tap(({ workspaceRoot }) => beginOwnersList(workspaceRoot)),
+              Effect.mapError(
+                (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
+            ),
           [WS_METHODS.threadsMoveWorkspace]: (input) =>
             threadWorkspace
               .moveWorkspace(input)

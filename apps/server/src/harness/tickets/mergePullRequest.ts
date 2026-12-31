@@ -19,6 +19,7 @@ import { type PullRequestError, PullRequestService } from "../../pullRequest/Pul
 import { leftTo, type LivePart } from "../tests/liveWay.ts";
 import { LiveSteps } from "../tests/LiveSteps.ts";
 import { contentHold } from "../tests/securityHold.ts";
+import { named } from "../tests/spelledOut.ts";
 import { answeredTestQuestions, ownersWord, wasSecond } from "../tests/testQuestions.ts";
 import { TestStore } from "../tests/TestStore.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -65,7 +66,7 @@ interface Shown {
 
 /** What the owner's OK was given for, when they answered a question about a test. */
 interface Tested {
-  /** The start of the content's tree, at least 12 characters of it. */
+  /** Its content's tree. */
   readonly tree: string;
   /** It was the second question, the one a risky change takes. */
   readonly secondOk: boolean;
@@ -198,7 +199,7 @@ const held = ({ reason, on }: BaseHold) =>
 /** The open pull request's commit, and what else its merge has to name or ends up moving. */
 const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
   const { number, host } = ref;
-  const { state, headSha, headBranch, baseBranch, checks, workspaceRoot } = yield* readNow(ref);
+  const { state, headSha, headBranch, baseBranch, checks } = yield* readNow(ref);
   if (state !== "open") {
     return yield* refuseUntil("other", `PR #${number} is ${state}, not open.`);
   }
@@ -230,7 +231,7 @@ const readOpen = Effect.fn("HarnessTickets.readOpen")(function* (ref: Ref) {
   const hold = baseHold({ number, baseBranch }, layers, [...others(ref), ...layers]);
   if (hold !== null) return yield* held(hold);
   const at = layers.findIndex((layer) => layer.number === number);
-  const now = { headSha, headBranch, baseBranch, workspaceRoot };
+  const now = { headSha, headBranch, baseBranch };
   if (stack === null || at < 0) return { ...now, layer: {}, above: [] };
   return {
     ...now,
@@ -291,13 +292,13 @@ const stillAsTested = Effect.fn("HarnessTickets.stillAsTested")(function* (
       ? refuse("The pull request goes to another branch now. Look again.")
       : refuseUntil(
           "other",
-          `Pull request ${number} goes into ${baseBranch} now, not into ${input.baseBranch}.`,
+          `Pull request ${number} goes into ${baseBranch} now, not into ${named(input.baseBranch)}.`,
         );
   }
   const { tree, onBoth, risks, isSameSince } = yield* (yield* BaseChanges)
     .compare({
       threadId: ThreadId.make(threadId),
-      workspaceRoot: open.workspaceRoot,
+      projectId: ref.projectId,
       host: ref.host,
       repository: ref.repository,
       baseBranch,
@@ -306,9 +307,11 @@ const stillAsTested = Effect.fn("HarnessTickets.stillAsTested")(function* (
     })
     .pipe(
       Effect.tapError((error) => Effect.logWarning("A pull request's base is unread", { error })),
-      Effect.mapError(() =>
+      Effect.mapError((error) =>
         refuse(
-          `What changed on ${baseBranch} could not be read. Nothing was merged.`,
+          error._tag === "SameRemoteError"
+            ? error.message
+            : `What changed on ${baseBranch} could not be read. Nothing was merged.`,
           "unreachable",
         ),
       ),
@@ -323,7 +326,7 @@ const stillAsTested = Effect.fn("HarnessTickets.stillAsTested")(function* (
           ),
       }),
     );
-  if (tested !== undefined && !tree.startsWith(tested.tree)) return yield* changed(number);
+  if (tested !== undefined && tree !== tested.tree) return yield* changed(number);
   if (onBoth.length > 0) {
     return yield* refuse(
       `${baseBranch} changed the same files. It is tested again first.`,
@@ -340,17 +343,20 @@ export const baseMoved = (branch: string) =>
 
 /**
  * A ticket with a test is merged by the owner's answer about it. The button repeats only such an
- * answer, their last one about exactly this commit. False for a ticket without a test.
+ * answer, their last one about exactly this commit and what it holds: an agent writes both into the
+ * record. False for a ticket without a test.
  */
 const answered = Effect.fn("HarnessTickets.answered")(
-  function* (ticket: string, commit: string, risks: ReadonlyArray<string>) {
+  function* (ticket: string, commit: string, tree: string, risks: ReadonlyArray<string>) {
     const test = (yield* (yield* TestStore).refresh).find((entry) => entry.ticket === ticket);
     if (test === undefined) return false;
     const { record } = test;
     const notByItsAnswer = refuse(
       `${ticket} has a test: it is merged with your answer to its question.`,
     );
-    if (record === null || record.commit !== commit) return yield* notByItsAnswer;
+    if (record === null || record.commit !== commit || record.tree !== tree) {
+      return yield* notByItsAnswer;
+    }
     const steps = yield* (yield* LiveSteps).all;
     const questions = yield* answeredTestQuestions;
     if (ownersWord(questions, ticket, record, steps) !== "goesLive") return yield* notByItsAnswer;
@@ -386,8 +392,14 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (input: MergeI
           ),
     ),
   );
-  if (tested !== undefined || (yield* answered(code, headSha, risks))) {
-    const content = { projectId: ref.projectId, tree, commit: headSha };
+  if (tested !== undefined || (yield* answered(code, headSha, tree, risks))) {
+    const content = {
+      threadId: ThreadId.make(threadId),
+      projectId: ref.projectId,
+      repository: { host: ref.host, repository: ref.repository },
+      tree,
+      commit: headSha,
+    };
     const held = yield* contentHold(code, content, isSameSince).pipe(
       Effect.mapError((error) => refuse(error.message, "unexpected")),
     );

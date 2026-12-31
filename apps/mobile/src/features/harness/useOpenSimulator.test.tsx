@@ -79,7 +79,10 @@ const gone = AsyncResult.failure<never, DeviceNotFoundError>(
 it("starts the device for the chat, then the app on it, then shows it", async () => {
   await using button = await setup();
   button.tap(2);
-  expect(button.asked).toEqual([["open", { threadId, deviceId: "UDID-1", platform: "ios" }]]);
+  // The agent named the device: never a real phone.
+  expect(button.asked).toEqual([
+    ["open", { threadId, deviceId: "UDID-1", platform: "ios", virtualOnly: true }],
+  ]);
   expect(button.now().busy).toBe(true);
   // An emulator gets another id when it starts.
   await button.opened(AsyncResult.success(session("started-1")));

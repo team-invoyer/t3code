@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { steadyPresses } from "~/lib/steadyPresses";
 import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
@@ -129,6 +130,18 @@ describe("suggested sessions in their chat", () => {
     expect(act.mock.calls.map(([, target]) => target)).toEqual([
       { environmentId: MAC_A, input: { id: "s1", action: "accept", seen: "seen s1" } },
     ]);
+  });
+
+  it("takes no press that was meant for what stood there before", async () => {
+    using act = vi.spyOn(actOnCardCommand, "run").mockReturnValue(Effect.succeed(null) as never);
+    await using _screen = await render(setup([card("s1")]));
+    await expect.element(button("Later")).toBeVisible();
+    using _steady = {
+      [Symbol.dispose]: () => void Object.assign(steadyPresses, { isWaiting: false }),
+    };
+    steadyPresses.isWaiting = true;
+    for (const name of ["Dismiss", "Later", "Start"]) await userEvent.click(button(name));
+    expect(act).not.toHaveBeenCalled();
   });
 
   it.each([{ startsAt: "view" as const }, { startsAt: undefined }])(

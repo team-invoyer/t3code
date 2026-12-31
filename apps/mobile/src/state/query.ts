@@ -50,6 +50,11 @@ export function lastAnswer<A, E>(
     : Option.getOrNull(result.previousSuccess);
 }
 
+/** The same of a list; empty when there is none. */
+export const lastList = <A, E>(
+  result: AsyncResult.AsyncResult<ReadonlyArray<A>, E>,
+): ReadonlyArray<A> => lastAnswer(result)?.value ?? [];
+
 export function useEnvironmentQuery<A, E>(
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null,
 ): EnvironmentQueryView<A> {

@@ -1,7 +1,6 @@
 import type { HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
 import { T, Var } from "gt-react";
 
-import { ApprovalParts, wholeText } from "~/components/chat/ApprovalText";
 import { Button } from "~/components/ui/button";
 import {
   DialogDescription,
@@ -13,6 +12,8 @@ import {
 } from "~/components/ui/dialog";
 import { steady } from "~/lib/steadyPresses";
 
+import { NamedText } from "../NamedText";
+
 /** Agent-written text that the owner agrees to: plain, whole, and nothing in it invisible. */
 export function PlainText({ text }: { readonly text: string }) {
   return (
@@ -20,7 +21,7 @@ export function PlainText({ text }: { readonly text: string }) {
       className="whitespace-pre-wrap wrap-break-word rounded-harness-card border border-border p-3 text-xs text-label-primary"
       data-harness-card-text=""
     >
-      <ApprovalParts parts={wholeText(text)} />
+      <NamedText text={text} />
     </p>
   );
 }
