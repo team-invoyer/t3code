@@ -232,7 +232,14 @@ function Created({
       )}
       <span className="min-w-0 grow truncate font-medium text-label-primary">{title}</span>
       {code === null ? null : (
-        <TicketSessionButton code={code} coordinator={null} tone="primary" onDone={() => {}} />
+        <TicketSessionButton
+          code={code}
+          coordinator={null}
+          tone="primary"
+          onDone={() => {}}
+          // It was created a moment ago.
+          finished={false}
+        />
       )}
     </div>
   );
