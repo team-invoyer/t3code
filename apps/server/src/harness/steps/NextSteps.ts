@@ -17,6 +17,13 @@ import {
 import { ownPullRequest, type TicketErrorReason } from "@t3tools/contracts/tickets";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
+import {
+  backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
+  isPullRequestWatchTask,
+  monitorHoldsWakeCompletion,
+  turnItemUpdateCanEndBackgroundWork,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -65,7 +72,13 @@ import {
   type OwnerNotice,
   OwnerNotices,
 } from "../waiting/OwnerNotices.ts";
-import { type ChatFacts, closesPlan, nextStepOf, type TicketStanding } from "./nextStep.ts";
+import {
+  type ChatFacts,
+  closesPlan,
+  nextStepOf,
+  openStep,
+  type TicketStanding,
+} from "./nextStep.ts";
 import { signoffIn, testTokenIn } from "./signoff.ts";
 
 // Every open chat's next step, kept in memory and worked out again only when a chat, its ticket,
@@ -205,6 +218,45 @@ function tasksOf({ plan, wrapUp }: Turn, isRunning: boolean) {
   return { done: plan.items.filter(({ status }) => status === "completed").length, of };
 }
 
+/**
+ * A command the agent did not mark as a wait may be a dev server that never ends. While the chat's
+ * task list is open it counts as a wait, but no longer than this after the turn.
+ */
+const UNMARKED_WAIT_MS = 60 * 60_000;
+const unmarkedUntil = (shell: Shell) =>
+  (shell.pendingBackgroundTasks ?? []).some(
+    (task) => task.kind === "command" && task.awaited !== true,
+  )
+    ? ms(shell.latestRunCompletedAt) + UNMARKED_WAIT_MS
+    : 0;
+
+/** What goes on in a chat whose turn ended well, and wakes it without the owner. */
+function backgroundOf(
+  shell: Shell,
+  turn: Turn | undefined,
+  shells: Known["shells"],
+  now: number,
+): ChatFacts["background"] {
+  const tasks = shell.pendingBackgroundTasks ?? [];
+  if (shell.status !== "completed" || backgroundWorkNeedsUserAction(tasks)) return null;
+  const own = tasks.filter((task) => {
+    if (task.kind !== "subagent" || task.childThreadId == null) return true;
+    // A sub-session counts by what it does itself, and one that is archived does nothing.
+    const child = shells.get(task.childThreadId);
+    return child !== undefined && !isSubSession(child);
+  });
+  const isOpen = unmarkedUntil(shell) > now && turn !== undefined && openStep(turn) !== null;
+  const wakes = own.filter(
+    (task) =>
+      backgroundWorkHoldsCompletion([task]) ||
+      monitorHoldsWakeCompletion({ ...shell, pendingBackgroundTasks: [task] }) ||
+      (isOpen && task.kind === "command"),
+  );
+  if (wakes.length === 0) return null;
+  const work = wakes.find((task) => !isPullRequestWatchTask(task));
+  return { name: (work ?? wakes[0]!).description ?? null, checks: work === undefined };
+}
+
 export function chatSteps(known: Known, now: number): ReadonlyMap<string, HarnessChatStep> {
   const { shells } = known;
   const chats = [...shells.values()].filter(isChat);
@@ -215,6 +267,15 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
   );
   const running = (shell: Shell) =>
     shell.activeRunId !== null || (shell.activityRunStatus ?? null) !== null;
+
+  const background = new Map(
+    chats.flatMap((shell) => {
+      const work = running(shell)
+        ? null
+        : backgroundOf(shell, known.turns.get(shell.id), shells, now);
+      return work === null ? [] : [[shell.id as string, work] as const];
+    }),
+  );
 
   /** The threads that ask in a chat: itself first, then Claude's own subagents under it. */
   const asking = new Map<string, ReadonlyArray<Shell>>();
@@ -229,7 +290,8 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
 
   const units = new Map<string, Array<string>>();
   for (const shell of chats) {
-    if (!isSubSession(shell) || !(running(shell) || known.holds(shell))) continue;
+    const isAtWork = running(shell) || background.has(shell.id) || known.holds(shell);
+    if (!isSubSession(shell) || !isAtWork) continue;
     const root = rootOf(shell, shells);
     const code = ticketCodeOf(root ?? shell);
     // A coordinator that moved to another account left them under the old chat.
@@ -388,6 +450,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
             ? "limit"
             : "unreachable",
         running: isRunning,
+        background: background.get(shell.id) ?? null,
         units: units.get(shell.id) ?? [],
         ownerActedAt,
         ticket:
@@ -546,8 +609,15 @@ interface Change {
 
 const CHAT_EVENT = /^(?:thread|run|runtime-request)\./u;
 
-function changeOf(event: OrchestrationV2DomainEvent): Change | null {
+function changeOf(
+  event: OrchestrationV2DomainEvent,
+  shells: ReadonlyMap<string, Shell>,
+): Change | null {
   const { threadId } = event;
+  // The list of a chat's background work changes between its turns, without an event of the chat.
+  if (event.type === "provider-thread.updated") {
+    return event.payload.status === "active" ? null : { threadId };
+  }
   if (event.type === "turn-item.updated") {
     const item = event.payload;
     if (item.type === "dynamic_tool") {
@@ -555,7 +625,10 @@ function changeOf(event: OrchestrationV2DomainEvent): Change | null {
         ? { threadId, item }
         : null;
     }
-    return turnItemCanChangeUserWait(item) ? { threadId } : null;
+    const endsWork =
+      turnItemUpdateCanEndBackgroundWork(item) &&
+      (shells.get(threadId)?.pendingBackgroundTasks ?? []).length > 0;
+    return endsWork || turnItemCanChangeUserWait(item) ? { threadId } : null;
   }
   if (event.type === "run.updated" && event.payload.status === "rolled_back") {
     return { threadId, reread: true };
@@ -564,6 +637,14 @@ function changeOf(event: OrchestrationV2DomainEvent): Change | null {
     ? { threadId }
     : null;
 }
+
+/**
+ * How long a chat that waited for its own work, or for its sub-sessions, keeps that step once the
+ * work is over: its wake starts moments later, and only without one is the owner needed.
+ */
+const WAKE_GAP_MS = 30_000;
+const waitedForWork = ({ step }: HarnessChatStep) =>
+  step.kind === "units" || (step.kind === "working" && step.background !== undefined);
 
 /** A burst of events is one change: the end of a turn alone writes several. */
 const COALESCE = Duration.millis(50);
@@ -952,6 +1033,9 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Until when a chat whose work is over keeps the step it waited with. */
+  const wakeGaps = new Map<string, number>();
+
   // Only this fiber writes the steps. A chat that stands as before keeps its entry, so what a
   // subscriber has yet to hear is found by comparing entries.
   const publish = Effect.fnUntraced(function* (now: number) {
@@ -960,6 +1044,15 @@ const make = Effect.gen(function* () {
     const after = new Map<string, HarnessChatStep>();
     for (const [id, chat] of chatSteps(known, now)) {
       const old = before?.get(id);
+      if (old !== undefined && waitedForWork(old) && chat.step.kind === "stage") {
+        const until = wakeGaps.get(id) ?? now + WAKE_GAP_MS;
+        wakeGaps.set(id, until);
+        if (until > now && !chat.step.failed) {
+          after.set(id, old);
+          continue;
+        }
+      }
+      wakeGaps.delete(id);
       const same = old !== undefined && sameStep(old, chat);
       after.set(id, same ? old : chat);
       changed ||= !same;
@@ -976,12 +1069,13 @@ const make = Effect.gen(function* () {
     yield* askTickets(now);
   });
 
-  /** How long until a "Later" ends or Invoyer is asked again. */
+  /** How long until a "Later" ends, a wait for work is over, or Invoyer is asked again. */
   const nextWake = Effect.fnUntraced(function* () {
     const now = yield* Clock.currentTimeMillis;
     const wakes = [...known.shells.values()].map((shell) => ms(shell.snoozedUntil));
     if (!reading) wakes.push(retry.at);
-    wakes.push(...paused.values());
+    wakes.push(...paused.values(), ...wakeGaps.values());
+    wakes.push(...[...known.shells.values()].map(unmarkedUntil));
     const due = wakes.filter((at) => at > now);
     return due.length === 0 ? null : Math.min(...due) - now;
   });
@@ -991,7 +1085,7 @@ const make = Effect.gen(function* () {
     const snapshot = yield* engine.getShellSnapshot({ location: "active" });
     yield* Queue.offer(queue, { all: snapshot.threads });
     yield* Stream.runForEach(engine.streamDomainEventsFrom(snapshot.snapshotSequence), (event) => {
-      const change = changeOf(event);
+      const change = changeOf(event, known.shells);
       return change === null ? Effect.void : Queue.offer(queue, change);
     });
     yield* Effect.logWarning("Resolver next steps: the watch ended, starting it again");

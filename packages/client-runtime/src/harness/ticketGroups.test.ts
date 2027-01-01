@@ -275,6 +275,16 @@ it("never lets another's chat head the owner's ticket, or stand among the ones a
   ]);
 });
 
+it("a chat whose command goes on is at work, though its thread stands still", () => {
+  const steps = chatStepMap([chatStep("waits", { ...WORKING, background: "Run the tests" })]);
+  const shells = [shell("waits"), shell("rests")];
+  expect(todaySessions(shells, steps, HERE).map(({ threadId }) => threadId)).toEqual(["waits"]);
+  expect(sidebarSessions(shells, steps, HERE).map(({ state }) => state)).toEqual([
+    "working",
+    "ready",
+  ]);
+});
+
 it("takes a ticket's next step from the computers that count alone, and from one chat's own", () => {
   const [a, b] = [EnvironmentId.make("env-a"), EnvironmentId.make("env-b")];
   const shells = [

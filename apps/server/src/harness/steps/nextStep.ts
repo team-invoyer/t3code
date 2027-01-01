@@ -33,6 +33,11 @@ export interface ChatFacts {
   readonly carried: StepOf<"request"> | StepOf<"stuck"> | null;
   readonly held: CutReason | null;
   readonly running: boolean;
+  /**
+   * Its turn ended, but work of its own goes on and wakes it: what that is called, if anything.
+   * `checks`: only the watch of its pull request, whose own step says more.
+   */
+  readonly background: { readonly name: string | null; readonly checks: boolean } | null;
   readonly plan: { readonly items: ReadonlyArray<CcdPlanItem>; readonly at: number } | null;
   /** The sessions it started that still work. */
   readonly units: ReadonlyArray<string>;
@@ -101,8 +106,11 @@ export interface ChatFacts {
 export const closesPlan = (plan: { readonly at: number }, wrapUp: ChatFacts["wrapUp"]): boolean =>
   wrapUp !== null && wrapUp.finished && wrapUp.at > plan.at;
 
-/** The pinned plan's step, as the chat's task list shows it. */
-function planStep({ plan, wrapUp }: ChatFacts): StepOf<"working">["plan"] {
+/** The open step of the pinned plan, as the chat's task list shows it. */
+export function openStep({
+  plan,
+  wrapUp,
+}: Pick<ChatFacts, "plan" | "wrapUp">): StepOf<"working">["plan"] {
   if (plan === null || closesPlan(plan, wrapUp)) return null;
   const active = plan.items.findIndex((item) => item.status === "in_progress");
   const at = active >= 0 ? active : plan.items.findIndex((item) => item.status === "pending");
@@ -212,12 +220,17 @@ function decide(facts: ChatFacts): HarnessNextStep {
   // Somebody merged it on its host after all.
   const notLive = facts.pullRequest?.state === "merged" ? null : (facts.test?.notLive ?? null);
   if (facts.running) {
-    const plan = planStep(facts);
+    const plan = openStep(facts);
     return { kind: "working", plan, ...(notLive === null ? {} : { why: whyNotLive(notLive) }) };
   }
   if (units.length > 0) return { kind: "units", titles: units };
+  const { background } = facts;
+  const wakes: HarnessNextStep | null =
+    background === null || ticket?.stage === TICKET_STAGE_BLOCKED
+      ? null
+      : { kind: "working", plan: openStep(facts), background: background.name };
   // Its report goes to the coordinator, whose own chat asks the owner.
-  if (unit !== null) return resting;
+  if (unit !== null) return wakes ?? resting;
   const merge = mergeStep(facts);
   const ask = wrapUp?.ask?.trim();
   if (wrapUp !== null && ask && (ownerActedAt === null || ownerActedAt < wrapUp.at)) {
@@ -229,7 +242,8 @@ function decide(facts: ChatFacts): HarnessNextStep {
       canMerge: merge?.kind === "merge",
     };
   }
-  if (ticket === null) return resting;
+  if (wakes !== null && background?.checks === false) return wakes;
+  if (ticket === null) return wakes ?? resting;
   const isStuck = facts.failed || ticket.stage === TICKET_STAGE_BLOCKED;
   // The owner says when: it is not among what waits on them.
   const commandsWait = facts.test?.commandsWait === true;
@@ -246,6 +260,7 @@ function decide(facts: ChatFacts): HarnessNextStep {
   if (facts.test === null && runsChecks(facts)) {
     return { ...resting, waitsForChecks: facts.pullRequest!.number };
   }
+  if (wakes !== null) return wakes;
   // Whether an open pull request can be merged depends on the stage too.
   if (ticket.stage === undefined && (ticket.carried || facts.pullRequest?.state === "open")) {
     return { kind: "unread", ticket: ticket.code, failed: ticket.failed };

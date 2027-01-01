@@ -10,6 +10,7 @@ const QUIET: ChatFacts = {
   carried: null,
   held: null,
   running: false,
+  background: null,
   plan: null,
   units: [],
   wrapUp: null,

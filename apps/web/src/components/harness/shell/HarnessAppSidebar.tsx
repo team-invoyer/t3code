@@ -42,7 +42,7 @@ export function HarnessAppSidebar() {
   const listed = useListedComputers();
   const waiting = ownersChats(shells, steps, listed).waiting.length;
   const working = shells.filter(
-    (shell) => listed.has(shell.environmentId) && ownListStatus(shell) === "working",
+    (shell) => listed.has(shell.environmentId) && ownListStatus(shell, steps) === "working",
   ).length;
   return (
     <HarnessSidebar

@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import type { HarnessCoordinatorState } from "@t3tools/contracts/harnessTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -69,7 +70,8 @@ const CLAUDE_DEFAULT_MODEL_SELECTION = {
 const coordinatorState = (shell: OrchestrationV2ThreadShell): HarnessCoordinatorState =>
   shell.pendingRuntimeRequest !== null
     ? "waiting"
-    : shell.activeRunId !== null
+    : shell.activeRunId !== null ||
+        backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
       ? "working"
       : "idle";
 

@@ -2,6 +2,7 @@ import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { GitCommandError } from "@t3tools/contracts/git";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { CcdPlanItem, CcdSessionRow, CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -47,7 +48,8 @@ const sessionRow = (shell: Shell): CcdSessionRow => ({
   state:
     shell.pendingRuntimeRequest !== null
       ? "needs_input"
-      : shell.activeRunId !== null
+      : shell.activeRunId !== null ||
+          backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
         ? "working"
         : "idle",
   branch: shell.branch,

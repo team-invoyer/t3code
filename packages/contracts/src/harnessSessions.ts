@@ -167,6 +167,11 @@ export const HarnessNextStep = Schema.Union([
     ),
     /** Why it works although the owner said OK: nothing was put live, and what it does about it. */
     why: Schema.optionalKey(Schema.String),
+    /**
+     * Its turn ended, and work it left running wakes it: that work's name, if it has one. Absent:
+     * a turn runs.
+     */
+    background: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   /** Idle until the sessions it started are done. */
   Schema.Struct({ kind: Schema.Literal("units"), ...Broken, titles: Schema.Array(Schema.String) }),

@@ -42,9 +42,16 @@ const openShells = (shells: Shells): ReadonlyMap<string, Shell> =>
     shells.filter((shell) => shell.archivedAt === null).map((shell) => [keyOf(shell), shell]),
   );
 
-/** What the session does itself, without the request it repeats for a sub-session. */
-export const ownListStatus = (shell: Shell): ThreadListStatus =>
-  resolveThreadListStatus({ ...shell, pendingSubagentRequest: null });
+/**
+ * What the session does itself, without the request it repeats for a sub-session. Its step also
+ * knows of a command left running that wakes it, which the thread's own status leaves out.
+ */
+export const ownListStatus = (shell: Shell, steps: ChatSteps): ThreadListStatus => {
+  const status = resolveThreadListStatus({ ...shell, pendingSubagentRequest: null });
+  return status === "ready" && steps.get(keyOf(shell))?.step.kind === "working"
+    ? "working"
+    : status;
+};
 
 export interface SidebarSession {
   readonly threadRef: ScopedThreadRef;
@@ -114,7 +121,7 @@ export function sidebarSessions(
       const listed =
         roots.length > 0
           ? rows
-          : rows.filter((row) => waits(row) || ownListStatus(row) !== "ready");
+          : rows.filter((row) => waits(row) || ownListStatus(row, steps) !== "ready");
       const coordinators = roots.filter((root) => root.lineage.parentThreadId === null);
       const left = listed.filter((row) => !isLiveStepChat(row));
       const candidates = [coordinators, roots, left, listed].find((some) => some.length > 0) ?? [];
@@ -125,7 +132,7 @@ export function sidebarSessions(
         threadRef: scopeThreadRef(shell.environmentId, shell.id),
         // Only the head's row shows the code, so a sub-session named by it alone keeps its name.
         title: titleWithoutCode(shell.title, code) || (shell === head ? "" : shell.title),
-        state: ownListStatus(shell),
+        state: ownListStatus(shell, steps),
         chat: chatOf(shell),
         waiting: waits(shell),
       });
@@ -296,7 +303,9 @@ export const todaySessions = (
   computers: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<TodaySession> =>
   shells
-    .filter((shell) => computers.has(shell.environmentId) && ownListStatus(shell) === "working")
+    .filter(
+      (shell) => computers.has(shell.environmentId) && ownListStatus(shell, steps) === "working",
+    )
     .map((shell) => ({
       environmentId: shell.environmentId,
       threadId: shell.id,

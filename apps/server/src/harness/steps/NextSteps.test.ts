@@ -388,6 +388,93 @@ describe("chatSteps", () => {
     assert.deepStrictEqual(kinds(shells), { coord: "stage", unit: "none" });
   });
 
+  describe("a chat that ended its turn while its own work goes on", () => {
+    const TESTS = { taskId: "bash-1", kind: "command", description: "Run the tests" } as const;
+    const work = (...tasks: ReadonlyArray<object>) => ({ pendingBackgroundTasks: tasks as never });
+    const ticketAt6 = {
+      tickets: new Map([
+        ["JKLM-1", { stage: 6, stageLabel: "In development", blockedReason: null }],
+      ]),
+    };
+    type States = Array<"completed" | "in_progress" | "pending">;
+    const turn = (...states: States) => ({
+      plan: {
+        items: states.map((status, index) => ({ content: `Step ${index + 1}`, status })),
+        at: DateTime.toEpochMillis(minute(1)),
+      },
+      wrapUp: null,
+    });
+    const at = (unit: object, known: Partial<Known> = {}) =>
+      kinds(
+        [shell("coord", { code: "JKLM-1" }), shell("unit", { parent: "coord", at: 30, ...unit })],
+        { ...ticketAt6, ...known },
+      );
+
+    it("works, and its coordinator waits for it instead of for the owner", () => {
+      const marked = { ...TESTS, awaited: true };
+      assert.deepStrictEqual(at(work(marked)), { coord: "units", unit: "working" });
+      assert.deepStrictEqual(kinds([shell("coord", { code: "JKLM-1", ...work(marked) })]), {
+        coord: "working",
+      });
+      // Nothing runs any more: the owner goes on with it.
+      assert.deepStrictEqual(at({}), { coord: "stage", unit: "none" });
+    });
+
+    it("an unmarked command counts for an hour, and only while the task list is open", () => {
+      const turns = (...states: States) => ({
+        turns: new Map([["unit", turn(...states)]]),
+      });
+      const open = turns("completed", "in_progress");
+      assert.deepStrictEqual(at(work(TESTS), open), { coord: "units", unit: "working" });
+      assert.deepStrictEqual(at({ ...work(TESTS), at: -2 }, open), {
+        coord: "stage",
+        unit: "none",
+      });
+      assert.deepStrictEqual(at(work(TESTS), turns("completed")), { coord: "stage", unit: "none" });
+      assert.deepStrictEqual(at(work(TESTS)), { coord: "stage", unit: "none" });
+    });
+
+    it("one that failed, was stopped or needs the owner does not work", () => {
+      const marked = { ...TESTS, awaited: true };
+      for (const status of ["failed", "interrupted", "cancelled"] as const) {
+        assert.strictEqual(at({ ...work(marked), status }).coord, "stage");
+      }
+      const signIn = { ...marked, needsUserAction: true };
+      assert.deepStrictEqual(at(work(signIn)), { coord: "request", unit: "none" });
+    });
+
+    it("a sub-session counts by what it does, not by the coordinator's own note of it", () => {
+      const note = { taskId: "task-1", kind: "subagent", childThreadId: "unit" };
+      const coordinator = shell("coord", { code: "JKLM-1", ...work(note) });
+      const unit = shell("unit", { parent: "coord" });
+      assert.strictEqual(kinds([coordinator, unit]).coord, "stage");
+      assert.strictEqual(kinds([coordinator]).coord, "stage");
+      // Claude's own subagent has no step of its own.
+      const own = shell("unit", { parent: "coord", creationSource: "provider" });
+      assert.strictEqual(kinds([coordinator, own]).coord, "working");
+    });
+
+    it("never hides a question, a merge or a blocked ticket", () => {
+      const marked = { ...TESTS, awaited: true };
+      const watch = {
+        ...marked,
+        taskId: "pull-request-watch:github.com/team/app#1",
+        kind: "monitor",
+      };
+      const chat = (rest: object, known: Partial<Known> = {}) =>
+        kinds([shell("coord", { code: "JKLM-1", ...rest })], known).coord;
+      const asked = { turns: new Map([["coord", wrapUp(1)]]) };
+      assert.strictEqual(chat(work(marked), asked), "ask");
+      assert.strictEqual(chat({ ...work(watch), ...pullRequest() }), "merge");
+      assert.strictEqual(chat(work(watch)), "working");
+      const blocked = { stage: 13, stageLabel: "Blocked", blockedReason: "A key is missing" };
+      assert.strictEqual(
+        chat(work(marked), { tickets: new Map([["JKLM-1", blocked]]) }),
+        "unblock",
+      );
+    });
+  });
+
   it("an approval one of Claude's own subagents asks for waits in the chat that shows it", () => {
     const shells = [
       shell("coord", { code: "JKLM-1", ...running() }),
@@ -1206,6 +1293,44 @@ describe("NextSteps", () => {
       // What an agent said in a turn that ended well is no reason why the chat stopped.
       yield* live.changed("coord", shell("coord", { code: "JKLM-1" }));
       assert.deepInclude(live.step("coord"), { kind: "stage", failed: false, note: null });
+    }).pipe(Effect.scoped, Effect.provide(layerStore)),
+  );
+
+  it.effect("between the end of its command and the turn that wakes nobody is asked", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const waits = shell("unit", {
+        parent: "coord",
+        at: 58,
+        pendingBackgroundTasks: [{ taskId: "bash-1", kind: "command", awaited: true }] as never,
+      });
+      const live = yield* start([shell("coord", { code: "JKLM-1" }), waits]);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(live.step("coord")?.kind, "units");
+
+      // The list of its background work changes without an event of the chat itself.
+      const ends = (next: OrchestrationV2ThreadShell) =>
+        Effect.sync(() => live.open.set("unit", next)).pipe(
+          Effect.andThen(
+            live.event({
+              type: "provider-thread.updated",
+              threadId: ThreadId.make("unit"),
+              payload: { status: "idle" },
+            } as never),
+          ),
+        );
+      yield* ends(shell("unit", { parent: "coord", at: 58 }));
+      assert.strictEqual(live.step("coord")?.kind, "units");
+      yield* live.changed("unit", shell("unit", { parent: "coord", ...running(59) }));
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(live.step("coord")?.kind, "units");
+
+      // Claude died with the command: no turn comes, and the owner gets their button.
+      yield* live.changed("unit", waits);
+      yield* ends(shell("unit", { parent: "coord", at: 58 }));
+      assert.strictEqual(live.step("coord")?.kind, "units");
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual(live.step("coord")?.kind, "stage");
     }).pipe(Effect.scoped, Effect.provide(layerStore)),
   );
 
