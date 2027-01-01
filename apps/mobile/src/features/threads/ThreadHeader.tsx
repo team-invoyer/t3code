@@ -2,6 +2,9 @@ import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { Platform, View } from "react-native";
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -11,9 +14,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { goesOnAlone } from "@t3tools/contracts/harnessSessions";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { chatStepAtom } from "../../state/harness";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -74,6 +79,9 @@ export function ThreadHeader(props: {
   const menu = thread && threadTitleActions(thread, now);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
+  const step = useAtomValue(
+    chatStepAtom(thread ? threadKey({ environmentId, threadId: thread.id }) : ""),
+  )?.step;
   const titleMenu: AppBarMenuItem[] = [];
   if (thread && menu && serverConfig) {
     const pin = menu.pin;
@@ -123,6 +131,18 @@ export function ThreadHeader(props: {
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (ticketCodeOf(thread) !== null) {
+      titleMenu.push({
+        id: "archive",
+        title: gt({ context: "verb, thread action" })`Archive`,
+        icon: "archivebox",
+        disabled: goesOnAlone(step) || !threadRuntimeCanArchive(thread.runtime),
+        onPress: () =>
+          void triage.archiveThread(thread).then((archived) => {
+            if (archived) goBack();
+          }),
+      });
+    }
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });

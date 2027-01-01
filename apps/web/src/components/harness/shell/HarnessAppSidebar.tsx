@@ -1,6 +1,10 @@
 import { ownersChats } from "@t3tools/client-runtime/harness/next-steps";
 import { connectionLost } from "@t3tools/client-runtime/harness/step-copy";
-import { ownListStatus, sidebarSessions } from "@t3tools/client-runtime/harness/ticket-groups";
+import {
+  openSessions,
+  ownListStatus,
+  sidebarSessions,
+} from "@t3tools/client-runtime/harness/ticket-groups";
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -47,7 +51,7 @@ export function HarnessAppSidebar() {
   return (
     <HarnessSidebar
       badges={{ waiting, sessions: working }}
-      sessions={sidebarSessions(shells, steps, listed)}
+      sessions={openSessions(sidebarSessions(shells, steps, listed))}
       notice={<NewComputers />}
       dots={hasMcpFailures ? { settings: "warning" } : {}}
       {...(connectionProblem === undefined ? {} : { status: { connectionProblem } })}

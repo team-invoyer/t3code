@@ -33,7 +33,7 @@ import { missingIn, useHeldConnection } from "./useHeldConnection";
 const isShown = ({ code, rows, own }: TicketStatus) =>
   code !== null &&
   rows.length > 0 &&
-  (own !== null || rows.some(({ state }) => state !== "merged"));
+  ((own !== null && own.state !== "done") || rows.some(({ state }) => state !== "merged"));
 
 /** Which computers' chats may be missing, and every ticket's sub-sessions, before the chats themselves. */
 export function TicketsStatus({

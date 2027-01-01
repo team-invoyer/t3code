@@ -9,6 +9,7 @@ import { chatShell, chatStep, chatStepMap } from "./fixtures.ts";
 import {
   groupBySeverity,
   isSession,
+  openSessions,
   sidebarSessions,
   ticketStepsOn,
   todaySessions,
@@ -273,6 +274,24 @@ it("never lets another's chat head the owner's ticket, or stand among the ones a
   expect(todaySessions([mine, theirs], NO_STEPS, HERE).map(({ threadId }) => threadId)).toEqual([
     "mine",
   ]);
+});
+
+it("a ticket that is verified live leaves the open sessions, unless something of it goes on", () => {
+  const shells = [
+    shell("live", { code: "JKLM-1" }),
+    shell("live-unit", { code: "JKLM-1", parent: "live" }),
+    shell("open", { code: "JKLM-2" }),
+  ];
+  const open = (rows: typeof shells, ...extra: ReadonlyArray<ReturnType<typeof chatStep>>) =>
+    openSessions(
+      sidebarSessions(rows, chatStepMap([chatStep("live", { kind: "done" }), ...extra]), HERE),
+    )
+      .map(({ ticketCode }) => ticketCode)
+      .toSorted();
+  expect(open(shells)).toEqual(["JKLM-2"]);
+  expect(open(shells, chatStep("live-unit", WORKING))).toEqual(["JKLM-1", "JKLM-2"]);
+  const broken = chatStep("live", { kind: "done", liveBroken: { why: null } });
+  expect(open(shells, broken)).toEqual(["JKLM-1", "JKLM-2"]);
 });
 
 it("a chat whose command goes on is at work, though its thread stands still", () => {

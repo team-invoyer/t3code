@@ -1187,6 +1187,11 @@ it("a finished chat is archived from its bar as with the command, and the app go
   ]);
   await expect.element(bar.getByText("Nothing to do here")).toBeVisible();
   await expect.element(archive).not.toBeInTheDocument();
+  // Any chat of a ticket can be archived from its title bar, but not while it works.
+  const inTitle = page.getByRole("button", { name: "Archive chat" });
+  await expect.element(inTitle).toBeEnabled();
+  updateSteps([chatStep(thread.id, { kind: "units", titles: ["Cart"] })]);
+  await expect.element(inTitle).toBeDisabled();
 
   updateSteps([chatStep(thread.id, { kind: "done" })]);
   await expect.element(bar.getByText("Verified live")).toBeVisible();

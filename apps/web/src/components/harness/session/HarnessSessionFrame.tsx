@@ -18,6 +18,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useChatStep } from "../steps/nextSteps";
 import { ticketAlert } from "../ticket/StatusDot";
 import { TicketRail } from "../ticket/TicketRail";
+import { ArchiveChatButton } from "./ArchiveChatButton";
 import "./harnessSession.css";
 import { SessionHeader, type SessionTab } from "./SessionHeader";
 import { SessionQuestionsTab, type SessionQuestionsTabId } from "./SessionQuestionsTab";
@@ -92,6 +93,7 @@ export function HarnessSessionFrame({
       test={test}
       isDone={step?.kind === "done"}
       panel={panel}
+      archive={threadRef === null ? null : <ArchiveChatButton threadRef={threadRef} icon />}
     >
       {children}
     </HarnessSessionView>
@@ -109,6 +111,7 @@ export function HarnessSessionView({
   test,
   isDone = false,
   panel,
+  archive,
   children,
 }: {
   readonly viewKey: string | null;
@@ -124,6 +127,7 @@ export function HarnessSessionView({
   /** The chat's next step says that all of it is live. */
   readonly isDone?: boolean;
   readonly panel: SessionPanel;
+  readonly archive?: ReactNode;
   readonly children: ReactNode;
 }) {
   const detail = ticket.ticket;
@@ -172,6 +176,7 @@ export function HarnessSessionView({
             setRailOpen(!railShown);
           }}
           panel={panel}
+          archive={archive}
         />
       ) : null}
       <div

@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
@@ -58,6 +59,7 @@ export function SessionHeader({
   alert,
   onToggleRail,
   panel,
+  archive,
 }: {
   readonly session: HarnessSessionInfo;
   /** Null while the ticket loads or when it is blocked. */
@@ -71,6 +73,8 @@ export function SessionHeader({
   readonly alert: TicketAlert | null;
   readonly onToggleRail: () => void;
   readonly panel: SessionPanel;
+  /** The button that archives the chat. */
+  readonly archive?: ReactNode;
 }) {
   const gt = useGT();
   const tabs: ReadonlyArray<{ readonly id: SessionTab; readonly label: string }> = [
@@ -156,6 +160,7 @@ export function SessionHeader({
         {gt`Ticket`}
         {told === null ? null : <StatusDot alert={told} />}
       </button>
+      {archive}
       <SharedTooltipTrigger
         render={<span className="flex shrink-0" />}
         label={

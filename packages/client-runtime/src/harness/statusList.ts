@@ -64,7 +64,7 @@ export interface TicketStatus {
   readonly code: string | null;
   readonly title: string;
   readonly rows: ReadonlyArray<StatusRow>;
-  /** What the chat itself does or asks; null while it has nothing to tell. */
+  /** What the chat itself does or asks, or that all of it is live; null while it has nothing to tell. */
   readonly own: StatusRow | null;
   /** 1 Brainstorm, 2 Coding, 3 Testing; null before the stage is read, blocked, or live. */
   readonly part: 1 | 2 | 3 | null;
@@ -264,18 +264,19 @@ function ownRow(
   const asks =
     step.liveStopped !== undefined ||
     (isOwnersStep(step) && !("from" in step && step.from !== undefined));
-  const busy = asks ? step : busyWith(chat);
+  const isDone = step.kind === "done";
+  const busy = asks || isDone ? step : busyWith(chat);
   if (busy === null) return null;
   return {
     key: threadKey(threadRef),
     threadRef,
     name: title,
-    state: asks ? "needsYou" : lost ? "lost" : "working",
+    state: asks ? "needsYou" : isDone ? "done" : lost ? "lost" : "working",
     // Which of its tasks it does says less than that the live version is broken.
     now: isLiveBroken(step) ? step : busy,
     tasks: chat.tasks ?? null,
     questions: 0,
-    workingSince: asks || lost ? null : chat.since,
+    workingSince: asks || isDone || lost ? null : chat.since,
     card: null,
   };
 }

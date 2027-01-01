@@ -183,6 +183,7 @@ function TicketSection({
   const { rows, merged } = shownRows(list.rows, { all: true, merged: mergedShown });
   const { own } = list;
   const asks = own?.state === "needsYou" ? rowCopy(own, 0, m).now : null;
+  const done = own?.state === "done" ? rowCopy(own, 0, m).now : null;
   const broken = own !== null && typeof own.now !== "string" && isLiveBroken(own.now);
   return (
     <section
@@ -195,6 +196,11 @@ function TicketSection({
           {asks === null ? null : (
             <span className={cn("font-semibold", broken ? "text-destructive" : "text-warning")}>
               {[gt`Needs you: ${{ step: asks }}`, line && " · "]}
+            </span>
+          )}
+          {done === null ? null : (
+            <span className={broken ? "text-destructive" : "text-success"}>
+              {[done, line && " · "]}
             </span>
           )}
           {line}

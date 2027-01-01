@@ -811,7 +811,7 @@ describe("the chats of all tickets", () => {
       live: "live | Live step on Mac B |  | Working, 10 min",
       off: null,
       idle: null,
-      done: null,
+      done: "done | Verified live |  | Done",
       aside: null,
     });
   });

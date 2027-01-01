@@ -16,7 +16,7 @@ import { threadKey } from "../state/entities.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { resolveThreadListStatus, type ThreadListStatus } from "../state/threadStatus.ts";
 import type { ChatSteps } from "./nextSteps.ts";
-import { liveRank, waitsForOwner } from "./stepCopy.ts";
+import { isLiveBroken, liveRank, waitsForOwner } from "./stepCopy.ts";
 import { sessionCodeOf, titleWithoutCode } from "./ticketCode.ts";
 
 type Shell = EnvironmentThreadShell;
@@ -161,6 +161,20 @@ export function sidebarSessions(
     )
     .map(({ group }) => group);
 }
+
+/**
+ * The groups that still are somebody's work. A ticket that is verified live and has nothing going on
+ * is not; the Sessions page keeps it until the owner archives its chat.
+ */
+export const openSessions = (
+  groups: ReadonlyArray<SidebarCoordinator>,
+): ReadonlyArray<SidebarCoordinator> =>
+  groups.filter(
+    ({ chat, children, state }) =>
+      chat?.step.kind !== "done" ||
+      isLiveBroken(chat.step) ||
+      [{ state, waiting: false }, ...children].some((row) => row.waiting || row.state !== "ready"),
+  );
 
 export type TicketDayState = "open" | "done" | "failed";
 

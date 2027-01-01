@@ -7,20 +7,16 @@ import {
   waitsForOwner,
 } from "@t3tools/client-runtime/harness/step-copy";
 import { testOfChat } from "@t3tools/client-runtime/harness/tests";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShellSelector } from "~/state/entities";
-import { useEnvironmentScope } from "~/state/session";
 
-import { HarnessPillButton } from "../session/HarnessPillButton";
+import { ArchiveChatButton } from "../session/ArchiveChatButton";
 import { testsAtom } from "../tests/testsData";
 import { useChatStep } from "./nextSteps";
 import { ChatStoppedAt, StepActions } from "./stepActions";
@@ -31,28 +27,6 @@ function AsideLabel({ until }: { readonly until: string }) {
   const now = `${useNowMinute()}:00.000Z`;
   if (isIndefiniteSnooze(until) || Date.parse(until) <= Date.parse(now)) return gt`Put aside`;
   return gt`Put aside, ${{ remaining: snoozeWakeLabel(until, { now }, messages) }} left`;
-}
-
-/** The menu's Archive thread. It also tidies the ticket's folder. */
-function ArchiveChatButton({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const gt = useGT();
-  const { readMenu } = useThreadActionMenu({ threadRef, projectCwd: null });
-  const mayOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  const [busy, setBusy] = useState(false);
-  return (
-    <HarnessPillButton
-      className="h-6.5 px-3"
-      disabled={busy || !mayOperate}
-      onClick={() => {
-        const menu = readMenu();
-        if (menu === null) return;
-        setBusy(true);
-        void menu.run("archive").finally(() => setBusy(false));
-      }}
-    >
-      {gt`Archive chat`}
-    </HarnessPillButton>
-  );
 }
 
 /**
