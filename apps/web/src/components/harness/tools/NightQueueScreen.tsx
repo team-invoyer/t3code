@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { TicketHome } from "@t3tools/client-runtime/harness/computers";
+import { isVerifiedLive } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { HarnessQueueStarted } from "@t3tools/contracts/harnessTools";
 import * as Atom from "effect/reactivity/Atom";
 import { part, plural, useGT } from "gt-react";
@@ -195,7 +196,12 @@ export function NightQueueScreen() {
                       : null}
                   </span>
                   {several && home?.kind === "on" ? (
-                    <OpenTicketButton code={row.code} home={home} tone="outline" />
+                    <OpenTicketButton
+                      code={row.code}
+                      home={home}
+                      tone="outline"
+                      finished={isVerifiedLive(row)}
+                    />
                   ) : null}
                   <span className="flex shrink-0 gap-x-3 max-xl:w-33 max-xl:flex-col-reverse xl:items-center">
                     <span
