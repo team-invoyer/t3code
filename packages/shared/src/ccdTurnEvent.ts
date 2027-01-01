@@ -1,5 +1,6 @@
 import {
   CCD_TOOL_NAMES,
+  type CcdPlanItem,
   CcdTurnEventResult,
   type CcdTurnEvent,
 } from "@t3tools/contracts/harnessCcd";
@@ -48,4 +49,22 @@ export function ccdTurnEventOf(item: ToolItemLike): CcdTurnEvent | undefined {
     return undefined;
   }
   return eventOf(item.output);
+}
+
+/**
+ * A task list after the wrap-up that followed it, the one rule for the server and every client: a
+ * wrap-up checks off the step in progress when that is the last one open. Steps the agent did not
+ * begin stay open, and so does all while it waits on the owner or its work `goesOn`.
+ */
+export function planAfterWrapUp(
+  items: ReadonlyArray<CcdPlanItem>,
+  wrapUp: { readonly blocked: boolean; readonly goesOn: boolean },
+): { readonly items: ReadonlyArray<CcdPlanItem>; readonly closed: boolean } {
+  const open = items.filter(({ status }) => status !== "completed");
+  const closed =
+    !wrapUp.blocked && !wrapUp.goesOn && open.length === 1 && open[0]!.status === "in_progress";
+  return {
+    items: closed ? items.map((item) => ({ ...item, status: "completed" })) : items,
+    closed,
+  };
 }

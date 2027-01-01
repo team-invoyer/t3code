@@ -140,7 +140,12 @@ const TABLE: ReadonlyArray<
   ],
   [
     "3 nor does one its wrap-up finished",
-    { running: true, plan: plan("completed", "in_progress"), wrapUp: wrapUp("Next?") },
+    {
+      running: true,
+      plan: plan("completed", "in_progress"),
+      wrapUp: wrapUp("Next?"),
+      ownerActedAt: 101,
+    },
     { kind: "working", plan: null },
     false,
   ],

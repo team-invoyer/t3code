@@ -4914,7 +4914,7 @@ it("Resolver session: its next step answers with a click, and only the owner's o
     [CCD_TOOL_NAMES.markChapter, { type: "turn.chapter", title: "Smoke fixes" }],
     [
       CCD_TOOL_NAMES.updatePlan,
-      { type: "turn.plan", items: [{ content: "Open the pull request", status: "pending" }] },
+      { type: "turn.plan", items: [{ content: "Open the pull request", status: "in_progress" }] },
     ],
     [CCD_TOOL_NAMES.wrapUp, { type: "turn.wrapUp", recap: "Built.", actions: [] }],
   ];

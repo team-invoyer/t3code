@@ -1,12 +1,27 @@
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ownerText } from "@t3tools/shared/ownerText";
 import { useGT } from "gt-react";
 import { CheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { useQuietThreadVisibleTurnItemsValue } from "~/state/entities";
 
 import type { pinnedPlan } from "../../ccdTurn";
+import { useChatStep } from "../harness/steps/nextSteps";
+import { selectPinnedPlan, selectPlanAtWork } from "./threadSelections";
 
 /** The pinned plan a Harness session keeps with `update_plan`, shown above the composer. */
+export function PinnedPlanCard({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
+  const tasks = useChatStep(threadRef)?.tasks;
+  // Only the server knows whether work in the background or in a sub-session goes on.
+  const goesOn = tasks !== undefined && tasks.done < tasks.of;
+  const plan = useQuietThreadVisibleTurnItemsValue(
+    threadRef,
+    goesOn ? selectPlanAtWork : selectPinnedPlan,
+  );
+  return plan === null ? null : <CcdPlanCard plan={plan} />;
+}
+
 export function CcdPlanCard({
   plan,
 }: {

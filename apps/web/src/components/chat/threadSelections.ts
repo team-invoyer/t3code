@@ -111,6 +111,9 @@ export const selectConversationRows = (rows: Rows) =>
   );
 
 export const selectPinnedPlan = (rows: Rows) => pinnedPlan(rows.filter(isCompleteTurnItemRow));
+/** While the chat or its sub-sessions still work on it. */
+export const selectPlanAtWork = (rows: Rows) =>
+  pinnedPlan(rows.filter(isCompleteTurnItemRow), true);
 
 export const selectCompactionRows = (rows: Rows) =>
   rows.filter((row) => row.item.type === "compaction");

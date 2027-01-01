@@ -1,5 +1,6 @@
 import type { ThreadPullRequestSnapshot } from "@t3tools/contracts/threadPullRequest";
 import type { CcdPlanItem } from "@t3tools/contracts/harnessCcd";
+import { planAfterWrapUp } from "@t3tools/shared/ccdTurnEvent";
 import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import {
   mergeStage,
@@ -45,7 +46,7 @@ export interface ChatFacts {
     readonly ask: string | null;
     readonly recap: string;
     readonly actions: ReadonlyArray<string>;
-    /** It finished the plan; one that says it is blocked leaves the plan open. */
+    /** Not one that says it is blocked. */
     readonly finished: boolean;
     readonly at: number;
   } | null;
@@ -102,24 +103,34 @@ export interface ChatFacts {
   readonly unit: { readonly reportsTo: string | null } | null;
 }
 
-/** Whether the wrap-up checked off what the plan had left. */
-export const closesPlan = (plan: { readonly at: number }, wrapUp: ChatFacts["wrapUp"]): boolean =>
-  wrapUp !== null && wrapUp.finished && wrapUp.at > plan.at;
+type Turn = Pick<ChatFacts, "plan" | "wrapUp">;
+
+/** The chat's task list as it stands now. `goesOn`: the work it is about is not over. */
+export function planNow({ plan, wrapUp }: Turn, goesOn: boolean) {
+  if (plan === null) return null;
+  return wrapUp === null || wrapUp.at <= plan.at
+    ? { items: plan.items, closed: false }
+    : planAfterWrapUp(plan.items, { blocked: !wrapUp.finished, goesOn });
+}
+
+/** Whether a turn that runs is still about what the last wrap-up said: nobody asked anew since. */
+export const stillAtIt = ({
+  wrapUp,
+  ownerActedAt,
+}: Pick<ChatFacts, "wrapUp" | "ownerActedAt">): boolean =>
+  wrapUp === null || ownerActedAt === null || ownerActedAt < wrapUp.at;
 
 /** The open step of the pinned plan, as the chat's task list shows it. */
-export function openStep({
-  plan,
-  wrapUp,
-}: Pick<ChatFacts, "plan" | "wrapUp">): StepOf<"working">["plan"] {
-  if (plan === null || closesPlan(plan, wrapUp)) return null;
-  const active = plan.items.findIndex((item) => item.status === "in_progress");
-  const at = active >= 0 ? active : plan.items.findIndex((item) => item.status === "pending");
+export function openStep(turn: Turn, goesOn: boolean): StepOf<"working">["plan"] {
+  const items = planNow(turn, goesOn)?.items ?? [];
+  const active = items.findIndex((item) => item.status === "in_progress");
+  const at = active >= 0 ? active : items.findIndex((item) => item.status === "pending");
   if (at < 0) return null;
-  const next = plan.items.find((item, index) => index > at && item.status === "pending");
+  const next = items.find((item, index) => index > at && item.status === "pending");
   return {
     step: at + 1,
-    of: plan.items.length,
-    name: plan.items[at]!.content,
+    of: items.length,
+    name: items[at]!.content,
     ...(next === undefined ? {} : { next: next.content }),
   };
 }
@@ -227,18 +238,18 @@ function decide(facts: ChatFacts): HarnessNextStep {
   // Somebody merged it on its host after all.
   const notLive = facts.pullRequest?.state === "merged" ? null : (facts.test?.notLive ?? null);
   if (facts.running) {
-    const plan = openStep(facts);
+    const plan = openStep(facts, stillAtIt(facts));
     return { kind: "working", plan, ...(notLive === null ? {} : { why: whyNotLive(notLive) }) };
   }
   if (units.length > 0) {
-    const plan = openStep(facts);
+    const plan = openStep(facts, true);
     return { kind: "units", titles: units, ...(plan === null ? {} : { plan }) };
   }
   const { background } = facts;
   const wakes: HarnessNextStep | null =
     background === null || ticket?.stage === TICKET_STAGE_BLOCKED
       ? null
-      : { kind: "working", plan: openStep(facts), background: background.name };
+      : { kind: "working", plan: openStep(facts, true), background: background.name };
   // Its report goes to the coordinator, whose own chat asks the owner.
   if (unit !== null) return wakes ?? resting;
   const merge = mergeStep(facts);

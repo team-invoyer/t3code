@@ -74,9 +74,10 @@ import {
 } from "../waiting/OwnerNotices.ts";
 import {
   type ChatFacts,
-  closesPlan,
   nextStepOf,
   openStep,
+  planNow,
+  stillAtIt,
   type TicketStanding,
 } from "./nextStep.ts";
 import { signoffIn, testTokenIn } from "./signoff.ts";
@@ -211,11 +212,11 @@ const pullRequestKey = (shell: Shell) => {
 };
 
 /** How far the chat's task list is. One that a wrap-up closed says nothing about a later turn. */
-function tasksOf({ plan, wrapUp }: Turn, isRunning: boolean) {
-  if (plan === null || plan.items.length === 0) return null;
-  const of = plan.items.length;
-  if (closesPlan(plan, wrapUp)) return isRunning ? null : { done: of, of };
-  return { done: plan.items.filter(({ status }) => status === "completed").length, of };
+function tasksOf(turn: Turn, isRunning: boolean, goesOn: boolean) {
+  const plan = planNow(turn, goesOn);
+  if (plan === null || plan.items.length === 0 || (plan.closed && isRunning)) return null;
+  const { items } = plan;
+  return { done: items.filter(({ status }) => status === "completed").length, of: items.length };
 }
 
 /**
@@ -245,7 +246,7 @@ function backgroundOf(
     const child = shells.get(task.childThreadId);
     return child !== undefined && !isSubSession(child);
   });
-  const isOpen = unmarkedUntil(shell) > now && turn !== undefined && openStep(turn) !== null;
+  const isOpen = unmarkedUntil(shell) > now && turn !== undefined && openStep(turn, false) !== null;
   const wakes = own.filter(
     (task) =>
       backgroundWorkHoldsCompletion([task]) ||
@@ -513,7 +514,11 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
       );
       const aside = isSnoozed(shell, now) && newest <= ms(shell.snoozedAt);
       const own = asks.get(shell.id);
-      const tasks = tasksOf(turn, isRunning);
+      const goesOn =
+        background.has(shell.id) ||
+        units.has(shell.id) ||
+        (isRunning && stillAtIt({ ...turn, ownerActedAt }));
+      const tasks = tasksOf(turn, isRunning, goesOn);
       const stage =
         code !== null && carriers.get(code) === shell ? standings.get(code)?.stage : undefined;
       return [

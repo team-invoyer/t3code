@@ -671,19 +671,57 @@ describe("chatSteps", () => {
     const half = plan(1, "completed", "completed", "completed", "in_progress", "pending");
     assert.deepStrictEqual(tasks({ plan: half }, running()), { done: 3, of: 5 });
     assert.isUndefined(tasks({}, running()));
-    // The wrap-up checks off what is left, unless it says that it is blocked.
+    // The wrap-up checks off the last step, unless it says that it is blocked.
     const { wrapUp: ended } = wrapUp(4, null);
-    assert.deepStrictEqual(tasks({ plan: half, wrapUp: ended }), { done: 5, of: 5 });
-    assert.deepStrictEqual(tasks({ plan: half, wrapUp: { ...ended, finished: false } }), {
-      done: 3,
-      of: 5,
+    const last = plan(1, "completed", "completed", "in_progress");
+    assert.deepStrictEqual(tasks({ plan: last, wrapUp: ended }), { done: 3, of: 3 });
+    assert.deepStrictEqual(tasks({ plan: last, wrapUp: { ...ended, finished: false } }), {
+      done: 2,
+      of: 3,
     });
+    // What the agent did not begin is not done.
+    assert.deepStrictEqual(tasks({ plan: half, wrapUp: ended }), { done: 3, of: 5 });
+    // The turn that wrapped up, or one its own work woke, still is at the last step.
+    assert.deepStrictEqual(tasks({ plan: last, wrapUp: ended }, running(4)), { done: 2, of: 3 });
     // Asked again, it works without a list until it makes a new one.
-    assert.isUndefined(tasks({ plan: half, wrapUp: ended }, running(5)));
+    const asked = { ...running(5), latestUserAuthoredMessageAt: minute(5) };
+    assert.isUndefined(tasks({ plan: last, wrapUp: ended }, asked));
     assert.deepStrictEqual(tasks({ plan: plan(6, "in_progress"), wrapUp: ended }, running(5)), {
       done: 0,
       of: 1,
     });
+  });
+
+  it("a wrap-up leaves the steps open that its sub-session still works towards", () => {
+    const items = Array.from({ length: 8 }, (_, index) => ({
+      content: `Step ${index + 1}`,
+      status: (["completed", "completed", "in_progress"] as const)[index] ?? ("pending" as const),
+    }));
+    const turn = (done: number) => ({
+      plan: {
+        items: items.map((item, index) =>
+          index < done ? { ...item, status: "completed" as const } : item,
+        ),
+        at: DateTime.toEpochMillis(minute(1)),
+      },
+      wrapUp: wrapUp(4, null).wrapUp,
+    });
+    const coord = (known: ReturnType<typeof turn>, unit: object) =>
+      stepsOf([shell("coord", { code: "JKLM-1" }), shell("unit", { parent: "coord", ...unit })], {
+        turns: new Map([["coord", known]]),
+      })[0]![1];
+    assert.deepStrictEqual(coord(turn(2), running()).tasks, { done: 2, of: 8 });
+    assert.deepStrictEqual(coord(turn(2), running()).step, {
+      kind: "units",
+      titles: ["unit"],
+      plan: { step: 3, of: 8, name: "Step 3", next: "Step 4" },
+    });
+    assert.deepStrictEqual(coord(turn(2), {}).tasks, { done: 2, of: 8 });
+    // At its last step too, nothing is done before the sub-session is.
+    const atLast = turn(7);
+    atLast.plan.items[7]!.status = "in_progress";
+    assert.deepStrictEqual(coord(atLast, running()).tasks, { done: 7, of: 8 });
+    assert.deepStrictEqual(coord(atLast, {}).tasks, { done: 8, of: 8 });
   });
 
   it("only the chat that carries a ticket says its stage", () => {

@@ -1,5 +1,5 @@
 import type { CcdTurnEvent } from "@t3tools/contracts/harnessCcd";
-import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
+import { ccdTurnEventOf, planAfterWrapUp } from "@t3tools/shared/ccdTurnEvent";
 
 type Plan = Extract<CcdTurnEvent, { readonly type: "turn.plan" }>;
 type WrapUp = Extract<CcdTurnEvent, { readonly type: "turn.wrapUp" }>;
@@ -11,8 +11,14 @@ interface TurnItemLike {
   readonly output?: unknown;
 }
 
-/** The latest plan, while it belongs to the current exchange or has items its wrap-up left open. */
-export function pinnedPlan(rows: ReadonlyArray<{ readonly item: TurnItemLike }>): Plan | null {
+/**
+ * The latest plan, while it belongs to the current exchange or has items its wrap-up left open.
+ * `goesOn`: the chat or its sub-sessions still work on it.
+ */
+export function pinnedPlan(
+  rows: ReadonlyArray<{ readonly item: TurnItemLike }>,
+  goesOn = false,
+): Plan | null {
   const users: Array<number> = [];
   const wrapUps: Array<{ event: WrapUp; ordinal: number }> = [];
   let plan: { event: Plan; ordinal: number } | null = null;
@@ -34,11 +40,10 @@ export function pinnedPlan(rows: ReadonlyArray<{ readonly item: TurnItemLike }>)
   const wrapUp = wrapUps
     .toSorted((a, b) => a.ordinal - b.ordinal)
     .findLast(({ ordinal }) => ordinal > planned && ordinal < nextUser);
-  // A wrap-up finishes the plan, as in Claude Code desktop, unless the work waits on the owner.
-  const items =
-    wrapUp === undefined || wrapUp.event.blocked === true
-      ? event.items
-      : event.items.map((item) => ({ ...item, status: "completed" as const }));
+  const { items } =
+    wrapUp === undefined
+      ? event
+      : planAfterWrapUp(event.items, { blocked: wrapUp.event.blocked === true, goesOn });
   return planned > Math.max(...users) || items.some((item) => item.status !== "completed")
     ? { ...event, items }
     : null;

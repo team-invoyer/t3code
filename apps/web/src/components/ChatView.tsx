@@ -12,7 +12,7 @@ import { useThreadTitle } from "../state/threadTitles";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { confirmDialogsFor, requestConfirmDialog } from "../confirmDialog";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
-import { CcdPlanCard } from "./chat/CcdPlanCard";
+import { PinnedPlanCard } from "./chat/CcdPlanCard";
 import { ChatStatusList } from "./harness/status/ChatStatusList";
 import { NextStepBar } from "./harness/steps/NextStepBar";
 import { childThreadApprovalsAtom, useChatStep } from "./harness/steps/nextSteps";
@@ -135,7 +135,6 @@ import {
   selectCompactionRows,
   selectConversationRows,
   selectHasDeferredTurnWork,
-  selectPinnedPlan,
   selectPendingBackgroundTasks,
   selectPendingHandoffSource,
   selectPendingRequests,
@@ -2339,7 +2338,6 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
-  const plan = useQuietThreadVisibleTurnItemsValue(routeThreadDetailRef, selectPinnedPlan);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
@@ -4531,7 +4529,7 @@ export default function ChatView(props: ChatViewProps) {
                     />
                     {embedded ? null : (
                       <>
-                        {plan === null ? null : <CcdPlanCard plan={plan} />}
+                        <PinnedPlanCard threadRef={routeThreadDetailRef} />
                         <NextStepBar threadRef={isServerThread ? activeThreadRef : null} />
                         {askedTest !== null || activeThreadShell === null ? null : (
                           <ChatKeptRemark chat={activeThreadShell} />
