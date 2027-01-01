@@ -5,6 +5,7 @@ import type { HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import {
   mergeStage,
   TICKET_STAGE_BLOCKED,
+  TICKET_STAGE_SHIPPED,
   TICKET_STAGE_VERIFIED_LIVE,
 } from "@t3tools/contracts/tickets";
 
@@ -88,6 +89,8 @@ export interface ChatFacts {
     readonly word: OwnersWord | null;
     /** The check of the live version failed, and with what words. */
     readonly liveBad: { readonly note: string | null } | null;
+    /** The live version was checked and is good; `at` is null where nobody wrote down when. */
+    readonly liveGood?: { readonly note: string | null; readonly at: number | null } | undefined;
     /** Its live step stopped at a command the owner did not allow. */
     readonly stopped?: NonNullable<HarnessNextStep["liveStopped"]> | undefined;
     /** Why their OK put nothing live, and what the chat does about it. */
@@ -204,6 +207,17 @@ function standingOf(
 }
 
 /**
+ * The live version was checked, so the chat has nothing left to do and would only say so again. The
+ * owner may still have to see what only they can, behind their sign-in.
+ */
+function lookOf({ test, ticket, wrapUp }: ChatFacts): StepOf<"stage">["look"] {
+  const good = test?.liveGood;
+  if (good === undefined || ticket?.stage !== TICKET_STAGE_SHIPPED) return undefined;
+  const isSaidSince = wrapUp !== null && wrapUp.at >= (good.at ?? 0);
+  return { what: isSaidSince ? wrapUp.recap : good.note };
+}
+
+/**
  * What stands beside every step of the chat that carries the ticket: its live version is broken,
  * until it is verified, or its live step stopped on the way.
  */
@@ -294,12 +308,16 @@ function decide(facts: ChatFacts): HarnessNextStep {
     return { kind: "unblock", reason: ticket.blockedReason ?? null };
   }
   if (ticket.stage === TICKET_STAGE_VERIFIED_LIVE) return { kind: "done" };
+  const standing = standingOf(facts, notLive);
+  const isLeft = facts.failed || standing.test !== undefined || standing.why !== undefined;
+  const look = isLeft ? undefined : lookOf(facts);
   return {
     kind: "stage",
     stage: ticket.stage,
     stageLabel: ticket.stageLabel ?? null,
     failed: facts.failed,
     note: facts.note,
-    ...standingOf(facts, notLive),
+    ...standing,
+    ...(look === undefined ? {} : { look }),
   };
 }

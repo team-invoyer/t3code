@@ -83,6 +83,8 @@ function setup(input: {
             : () => {
                 mergeOpened += 1;
               },
+        looksRight: () => command("looksRight")(null),
+        sayWrong: () => opened.push("what is wrong"),
         recordVisit: () => {
           visits += 1;
         },
@@ -119,6 +121,22 @@ function setup(input: {
     [Symbol.dispose]: () => act(() => root.unmount()),
   };
 }
+
+it.each(["chat", "row"] as const)(
+  "asks for the owner's look at the live version once, and again after an error (%s)",
+  async (place) => {
+    const look = { ...stage, stage: 11, look: { what: null } } satisfies HarnessNextStep;
+    using view = setup({ step: look, place });
+    expect(view.labels()).toEqual(["Something is wrong", "Looks right"]);
+    view.tap("Looks right", 2);
+    expect(view.sent.map(({ to }) => to)).toEqual(["looksRight"]);
+    await view.answer(AsyncResult.failure(Cause.fail(new Error("Invoyer did not answer."))));
+    expect(view.error()).toBe("Invoyer did not answer.");
+    expect(view.button("Looks right").disabled).toBe(false);
+    view.tap("Something is wrong");
+    expect(view.opened).toEqual(["what is wrong"]);
+  },
+);
 
 it("offers a list no answer about what is not live yet, or stopped on the way", () => {
   const notLiveYet: HarnessNextStep = {

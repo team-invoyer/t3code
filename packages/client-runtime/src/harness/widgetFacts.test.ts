@@ -536,6 +536,17 @@ describe("a locked phone", () => {
     [{ kind: "merge", pullRequest: 12, stage: 9, files: 1, lines: 1 }, "Merge"],
     [{ kind: "mergeBlocked", pullRequest: 12, reason: "buildsOn", on: 11 }, "Can’t merge yet"],
     [{ kind: "stage", stage: 7, stageLabel: null, failed: false, note: null }, "Start the test"],
+    [
+      {
+        kind: "stage",
+        stage: 11,
+        stageLabel: null,
+        failed: false,
+        note: null,
+        look: { what: SECRET },
+      },
+      "Your look",
+    ],
   ] satisfies ReadonlyArray<readonly [HarnessNextStep, string]>)(
     "says what the step %j needs: %s",
     (step, words) => {

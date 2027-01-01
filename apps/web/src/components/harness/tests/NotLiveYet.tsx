@@ -53,22 +53,26 @@ export function NotLiveYet({ ticket, chat, onTold }: Told & { readonly ticket: s
   const { asked, writing } = useAtomValue(remark);
   const rests = useRests(chat);
   /** Asked to go live, what they wrote before stays theirs to send. */
-  const told = (left: { readonly text?: string }) => {
-    changeRemark(registry, remark, { ...left, asked: null, writing: false });
+  const told = () => {
+    changeRemark(registry, remark, { asked: null, writing: false });
     onTold();
   };
   return writing && asked === NO_QUESTION ? (
-    <Remark ticket={ticket} chat={chat} onTold={() => told({ text: "" })} />
+    <ChatRemark ticket={ticket} chat={chat} onTold={onTold} />
   ) : (
-    <Answers key={rests} ticket={ticket} chat={chat} onTold={() => told({})} />
+    <Answers key={rests} ticket={ticket} chat={chat} onTold={told} />
   );
 }
 
-function Remark({ ticket, chat, onTold }: Told & { readonly ticket: string }) {
+/** What is not right, in the owner's words, for a chat that asks nothing. */
+export function ChatRemark({ ticket, chat, onTold }: Told & { readonly ticket: string }) {
   const registry = use(RegistryContext);
   const remark = remarkAtom(chat.environmentId, ticket);
   const { text } = useAtomValue(remark);
-  const { busy, tell } = useTellChat(chat, onTold);
+  const { busy, tell } = useTellChat(chat, () => {
+    changeRemark(registry, remark, { text: "", asked: null, writing: false });
+    onTold();
+  });
   return (
     <div className="flex w-full flex-col gap-2">
       <RemarkField

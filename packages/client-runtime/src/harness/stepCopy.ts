@@ -147,6 +147,13 @@ const PARKED = /\bparked questions?\b/iu;
 export const waitsForOwner = (chat: HarnessChatStep): boolean =>
   chat.step.liveStopped !== undefined || waitsOnOwner(chat);
 
+/** The owner can say what is wrong on the live version, or that it is right. */
+export const offersLook = (chat: HarnessChatStep | null): boolean =>
+  chat !== null &&
+  chat.asideUntil === null &&
+  chat.step.kind === "stage" &&
+  chat.step.look !== undefined;
+
 /** Its live step stopped, and the chat asks about that already: its card has the answers. */
 export const asksAboutStop = (step: HarnessNextStep): boolean =>
   step.liveStopped !== undefined && step.kind === "request" && step.signoff === "go-live";
@@ -353,14 +360,20 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
           ? resolve(msg`The live check failed`)
           : step.test === "notRight"
             ? resolve(msg`Go on with what is not right`)
-            : step.merged === true
-              ? resolve(msg`Continue shipping`)
-              : stageTitle(step.stage, resolve);
+            : step.look !== undefined
+              ? resolve(msg`Look at the live version`)
+              : step.merged === true
+                ? resolve(msg`Continue shipping`)
+                : stageTitle(step.stage, resolve);
       const failed = step.failed && !isLiveBroken(step);
       return {
         title,
-        short: title,
-        detail: step.why ?? step.note ?? (failed ? resolve(msg`Its last turn failed.`) : null),
+        short: step.look === undefined ? title : resolve(msg`Your look`),
+        detail:
+          step.look?.what ??
+          step.why ??
+          step.note ??
+          (failed ? resolve(msg`Its last turn failed.`) : null),
       };
     }
     case "done":

@@ -177,6 +177,11 @@ describe("a ticket's test in the next step", () => {
       short: "Waits for checks",
       detail: null,
     });
+    expect(read({ ...stage, stage: 11, look: { what: "The page." } })).toEqual({
+      title: "Look at the live version",
+      short: "Your look",
+      detail: "The page.",
+    });
     expect(read({ ...stage, stage: 8, test: "notRight" }).title).toBe(
       "Go on with what is not right",
     );

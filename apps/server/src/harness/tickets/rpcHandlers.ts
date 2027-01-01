@@ -137,10 +137,10 @@ export const ticketRpcHandlers = (currentSession: {
           owner("addTimeEntry").pipe(
             Effect.flatMap((confirmation) => tickets.addTimeEntry(confirmation, input)),
           ),
-        [TICKET_WS_METHODS.ticketsSetStage]: ({ code, stage, blockedReason }) =>
+        [TICKET_WS_METHODS.ticketsSetStage]: ({ code, stage, blockedReason, from }) =>
           owner("setStage").pipe(
             Effect.flatMap((confirmation) =>
-              tickets.setStage(confirmation, code, stage, blockedReason),
+              tickets.setStage(confirmation, code, stage, blockedReason, from),
             ),
           ),
         [TICKET_WS_METHODS.ticketsPullRequestHead]: (input) =>

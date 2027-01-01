@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { liveStepOf } from "@t3tools/client-runtime/harness/test-card";
 import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { ownerText } from "@t3tools/shared/ownerText";
@@ -8,6 +8,7 @@ import {
   stepRequest,
   subSessionToOpen,
 } from "@t3tools/client-runtime/harness/step-copy";
+import { looksRight } from "@t3tools/client-runtime/harness/ticket-detail";
 import { nextMorning, wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -19,7 +20,7 @@ import type { HarnessSettingsCard } from "@t3tools/contracts/harnessWaiting";
 import { ownPullRequest } from "@t3tools/contracts/tickets";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, use, useState } from "react";
 
 import { Dialog } from "~/components/ui/dialog";
 import { toastManager } from "~/components/ui/toast";
@@ -35,12 +36,15 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { StoppedCommands } from "../tests/LiveCommands";
 import { TakeBackButton } from "../tests/LiveStepNotice";
+import { ChatRemark } from "../tests/NotLiveYet";
+import { changeRemark, NO_QUESTION, remarkAtom } from "../tests/remarks";
 import { takeBackTest, useTestOfTicket } from "../tests/testsData";
 import { useOfflineComputer, usePickComputer } from "../computers";
 import { AllowLiveWork, useNotAllowed } from "../live/AllowLiveWork";
 import { HarnessPillButton } from "../session/HarnessPillButton";
 import { MergeButton } from "../session/MergeButton";
 import { useThreadMerge } from "../session/sessionData";
+import { ticketLooksRight } from "../ticket/ticketDetailData";
 import { settingsCardsQuery, useWaitingWrites } from "../waiting/harnessWaitingData";
 import { useRecordVisit } from "../useRecordVisit";
 import { SettingsDialogBody } from "../waiting/SettingsDialogBody";
@@ -158,6 +162,78 @@ function ChatTakeBack({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
 }
 
 /**
+ * The owner's word on the live version: that it is right, which sets the ticket to Verified live, or
+ * what is wrong, which goes to the chat. A list has no room to write, so it opens the chat for that.
+ */
+function LookAnswers({
+  threadRef,
+  ticket,
+  place,
+  off,
+  onTold,
+  ...button
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly ticket: string;
+  readonly place: "chat" | "row";
+  readonly off: boolean;
+  readonly onTold: () => void;
+} & Pick<ComponentProps<typeof HarnessPillButton>, "tone" | "className">) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const registry = use(RegistryContext);
+  const { environmentId } = threadRef;
+  const remark = remarkAtom(environmentId, ticket);
+  const { asked, writing } = useAtomValue(remark);
+  const mayVerify = useAtomValue(ticketLooksRight.permissionAtom(environmentId));
+  const setStage = useAtomCommand(ticketLooksRight, { reportFailure: false });
+  const click = useSingleClick();
+  const isOff = off || click.busy;
+  if (place === "chat" && writing && asked === NO_QUESTION) {
+    return (
+      <div className="w-96 max-w-full">
+        <ChatRemark ticket={ticket} chat={threadRef} onTold={onTold} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <HarnessPillButton
+        className={button.className}
+        disabled={isOff}
+        onClick={() => {
+          changeRemark(registry, remark, { asked: NO_QUESTION, writing: true });
+          if (place === "row") {
+            void navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(threadRef),
+            });
+          }
+        }}
+      >
+        {gt`Something is wrong`}
+      </HarnessPillButton>
+      {mayVerify ? (
+        <HarnessPillButton
+          {...button}
+          {...steady(`${threadKey(threadRef)} ${ticket} looks right`)}
+          disabled={isOff}
+          onClick={() =>
+            click.run(gt`Could not set it to Verified live`, async () => {
+              const result = await setStage({ environmentId, input: looksRight(ticket) });
+              if (result._tag === "Success") onTold();
+              return result;
+            })
+          }
+        >
+          {gt`Looks right`}
+        </HarnessPillButton>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * What the owner can do about a chat's step. `chat`: inside the chat, where opening it is no
  * action; `row`: in a list. Give it a key that changes with the step. A click sends its label as
  * a click, which the server never takes as an approval; only `MergeButton` merges.
@@ -199,6 +275,7 @@ export function StepActions({
   const { snoozeThread, unsnoozeThread } = useThreadActions();
   const mayOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const projectId = useQuietThreadShellSelector(threadRef, (shell) => shell?.projectId ?? null);
+  const ticket = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
   const pullRequest = useQuietThreadShellSelector(threadRef, (shell) =>
     shell === null ? null : (ownPullRequest(shell.pullRequests) ?? null),
   );
@@ -421,6 +498,19 @@ export function StepActions({
     case "unblock":
       return open(gt`Open chat`, main);
     case "stage":
+      if (step.look !== undefined && ticket !== null) {
+        return (
+          <LookAnswers
+            threadRef={threadRef}
+            ticket={ticket}
+            place={place}
+            off={off}
+            onTold={acted}
+            tone={main}
+            className={size}
+          />
+        );
+      }
       return (
         <>
           {later}

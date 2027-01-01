@@ -455,6 +455,51 @@ const TABLE: ReadonlyArray<
     true,
   ],
   [
+    "8 the live version was checked: the owner's look is left, in the words of who looked",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: "The page needs a sign-in.", at: 90 } }),
+    },
+    { ...stage(11), look: { what: "The page needs a sign-in." } } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 or of the chat, when it said something since",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: "The page needs a sign-in.", at: 90 } }),
+      wrapUp: wrapUp(null),
+    },
+    { ...stage(11), look: { what: wrapUp(null).recap } } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 not after a turn that failed",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: null, at: 90 } }),
+      failed: true,
+    },
+    { ...stage(11), failed: true } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 nor before it is shipped",
+    { ticket: ticket(10), test: tested("goesLive", { liveGood: { note: null, at: 90 } }) },
+    stage(10),
+    true,
+  ],
+  [
+    "4 nor while a sub-session works",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: null, at: 90 } }),
+      units: ["Cart"],
+    },
+    { kind: "units", titles: ["Cart"] },
+    false,
+  ],
+  [
     "7 the ticket is blocked with it: the live version is still broken",
     { ticket: ticket(13, "The live check failed"), test: BROKEN },
     { kind: "unblock", reason: "The live check failed", ...ERROR },

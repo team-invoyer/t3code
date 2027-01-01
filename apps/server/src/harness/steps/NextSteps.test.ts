@@ -1760,6 +1760,13 @@ describe("NextSteps", () => {
       const good = { state: "good", from: null, note: null, owed: [], at: iso(8) };
       yield* live.liveSteps([], [{ ...test, state: "live", record: { ...record, live: good } }]);
       assert.notProperty(live.step("coord"), "why", "it went live after all");
+      yield* live.reading("JKLM-1", 11);
+      yield* live.changed("coord", shell("coord", { code: "JKLM-1" }));
+      assert.deepInclude(live.step("coord"), { kind: "stage", stage: 11, look: { what: null } });
+      yield* live.reading("JKLM-1", 12);
+      assert.strictEqual(live.step("coord")?.kind, "done");
+      yield* live.reading("JKLM-1", 8);
+      yield* live.changed("coord", coord);
       yield* live.liveSteps([], [{ ...test, record }]);
       const live3 = yield* say(5, GO_LIVE, "Put it live");
       assert.notProperty(live3, "why");

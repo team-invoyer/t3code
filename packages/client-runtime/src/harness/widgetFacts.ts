@@ -176,7 +176,7 @@ function fewWords(step: HarnessNextStep, words: string, resolve: M): string {
   if (step.kind === "stage") {
     if (step.test === "notRight") return resolve(msg`Not right`);
     if (step.stage <= 4) return resolve(msg`Brainstorm`);
-    if (step.stage > 10) return resolve(msg`Live check`);
+    if (step.stage > 10 && step.look === undefined) return resolve(msg`Live check`);
   }
   if (step.kind === "request" && step.request === "guest") return resolve(msg`Guest message`);
   return words;

@@ -5,6 +5,8 @@ import type {
   HarnessUnitRow,
 } from "@t3tools/contracts/harnessUnits";
 import {
+  TICKET_STAGE_SHIPPED,
+  TICKET_STAGE_VERIFIED_LIVE,
   TICKET_WS_METHODS,
   TicketError,
   type TicketHandoff,
@@ -148,6 +150,25 @@ export const postCommentOnce =
           ),
       ),
     );
+
+type SetStage = EnvironmentRpcInput<typeof TICKET_WS_METHODS.ticketsSetStage>;
+
+/** What the owner's word that the live version is right makes of its ticket. */
+export const looksRight = (code: string): SetStage => ({
+  code,
+  stage: TICKET_STAGE_VERIFIED_LIVE,
+  from: TICKET_STAGE_SHIPPED,
+});
+
+export const setStageForSure = (input: SetStage) =>
+  requestGuarded(TICKET_WS_METHODS.ticketsSetStage, input).pipe(
+    // Sent again, it writes nothing twice, so what is not sure counts as not done.
+    Effect.filterOrFail(
+      ({ outcome }) => outcome === "confirmed",
+      ({ message }) =>
+        new TicketError({ operation: "setStage", reason: "unexpected", detail: message }),
+    ),
+  );
 
 const PARKED = /^Parked: /u;
 type UnitAtWork = Pick<HarnessUnitRow, "column" | "end" | "note">;

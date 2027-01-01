@@ -972,6 +972,14 @@ const make = Effect.gen(function* () {
             {
               word: word === "parked" && isLiveChecked(live) ? null : word,
               liveBad: live?.state === "bad" ? { note: live.note } : null,
+              ...(live?.state === "good"
+                ? {
+                    liveGood: {
+                      note: live.note,
+                      at: live.at === null ? null : Date.parse(live.at),
+                    },
+                  }
+                : {}),
               notLive: ended,
               commandsWait: commands === "wait" || commandsWait(step, live),
               change: testedChange(test, steps, commands !== null),

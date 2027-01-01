@@ -237,6 +237,12 @@ export const HarnessNextStep = Schema.Union([
      * owner's OK put nothing live. The chat stopped before it did anything about that.
      */
     why: Schema.optionalKey(Schema.String),
+    /**
+     * The live version was checked and is good, and the owner's own look is all that is left: they
+     * say that it is right, or what is wrong. `what`: in the chat's or the check's words. An older
+     * client offers Continue.
+     */
+    look: Schema.optionalKey(Schema.Struct({ what: Schema.NullOr(Schema.String) })),
   }),
   Schema.Struct({ kind: Schema.Literal("done"), ...Broken }),
   /** The ticket is not read yet, or with `failed` Invoyer did not give it. */

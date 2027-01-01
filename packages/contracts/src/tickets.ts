@@ -42,6 +42,7 @@ export const TICKET_RPC_SCOPES = {
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
 export const TICKET_STAGE_READY_FOR_TESTING = 7;
+export const TICKET_STAGE_SHIPPED = 11;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
 
@@ -207,6 +208,8 @@ export const TicketsSetStageInput = Schema.Struct({
   code: Schema.String,
   stage: TicketStage,
   blockedReason: Schema.optional(Schema.String),
+  /** Write only while the ticket is at this stage; one that is at `stage` already counts as written. */
+  from: Schema.optionalKey(TicketStage),
 });
 
 /** The pull request a session's Merge shows; refused once the session has a newer one. */

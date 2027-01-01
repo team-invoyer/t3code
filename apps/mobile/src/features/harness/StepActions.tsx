@@ -4,6 +4,8 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import { ownPullRequest } from "@t3tools/contracts/tickets";
+import { looksRight } from "@t3tools/client-runtime/harness/ticket-detail";
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
@@ -12,6 +14,8 @@ import { uuidv4 } from "../../lib/uuid";
 import { useNavigateToPullRequest } from "../../native/useOpenPullRequest";
 import { useQuietThreadShell } from "../../state/entities";
 import { connectedAtom, harnessCommands } from "../../state/harness";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { NO_QUESTION, testRemarkAtom, writeTestRemark } from "../../state/testRemarks";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -41,6 +45,9 @@ export function useChatStepActions(props: {
     pullRequest === undefined || !mayMerge
       ? null
       : () => navigation.navigate("HarnessMerge", { environmentId, threadId });
+  const ticket = shell === null ? null : ticketCodeOf(shell);
+  const mayVerify = useAtomValue(harnessCommands.looksRight.permissionAtom(environmentId));
+  const setStage = useAtomCommand(harnessCommands.looksRight, { reportFailure: false });
   const actions = useStepActions(
     { threadRef, step: chat, place: props.place },
     {
@@ -58,6 +65,22 @@ export function useChatStepActions(props: {
                 projectId: String(shell.projectId),
               }),
       openMerge,
+      looksRight:
+        ticket === null || !mayVerify
+          ? null
+          : () => setStage({ environmentId, input: looksRight(ticket) }),
+      sayWrong:
+        ticket === null
+          ? null
+          : () => {
+              // Written to a question that is gone, it goes on in the field that opens.
+              const { text } = appAtomRegistry.get(testRemarkAtom(environmentId, ticket));
+              writeTestRemark(environmentId, ticket, { text, asked: NO_QUESTION });
+              navigation.navigate("HarnessTestNotRight", {
+                environmentId: String(environmentId),
+                ticket,
+              });
+            },
       recordVisit: () => recordVisit(threadRef),
       openSubSession: (asker) =>
         openThread({ environmentId: String(environmentId), threadId: asker }),

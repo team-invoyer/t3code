@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ticketOfChat } from "@t3tools/client-runtime/harness/computers";
+import { offersLook } from "@t3tools/client-runtime/harness/step-copy";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessTestRow } from "@t3tools/contracts/harnessTests";
@@ -11,6 +12,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { cn } from "~/lib/utils";
 
 import { HarnessPillButton } from "../session/HarnessPillButton";
+import { useChatStep } from "../steps/nextSteps";
 import { changeRemark, NO_QUESTION, remarkAtom, saysTooLate, tooLateAtom } from "./remarks";
 import { useTestOfTicket } from "./testsData";
 
@@ -104,12 +106,14 @@ export function KeptRemark({
 export function ChatKeptRemark({ chat }: { readonly chat: Parameters<typeof ticketOfChat>[0] }) {
   const ticket = ticketOfChat(chat);
   const at = useTestOfTicket(chat.environmentId, ticket);
-  if (ticket === null) return null;
   const threadRef = scopeThreadRef(chat.environmentId, chat.id);
+  const next = useChatStep(threadRef);
+  if (ticket === null) return null;
   return (
     <KeptRemark
       environmentId={chat.environmentId}
       ticket={ticket}
+      hasField={offersLook(next)}
       // No test asks here, so no text field holds the words.
       test={at === null ? null : { ...at.test, question: null }}
       toChat={(text) => writeIntoChat(threadRef, text)}

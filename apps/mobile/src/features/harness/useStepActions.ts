@@ -62,6 +62,10 @@ export function useStepActions(
     readonly seeChanges: (() => void) | null;
     /** Null without a pull request, or where this phone may not merge. */
     readonly openMerge: (() => void) | null;
+    /** Sets the chat's ticket to Verified live. Null where this phone may not. */
+    readonly looksRight: (() => Promise<AtomCommandResult<unknown, unknown>>) | null;
+    /** Opens where the owner writes what is wrong. Null while the ticket is not known. */
+    readonly sayWrong: (() => void) | null;
     readonly recordVisit: () => void;
     readonly openSubSession: (threadId: string) => void;
     readonly newId: () => string;
@@ -155,6 +159,29 @@ export function useStepActions(
         return [...(second === undefined ? [] : reply(second, false)), ...reply(first, true)];
       }
       case "stage":
+        if (step.look !== undefined) {
+          const { looksRight, sayWrong } = from;
+          return [
+            ...(sayWrong === null
+              ? []
+              : [
+                  {
+                    label: gt`Something is wrong`,
+                    main: false,
+                    disabled: busy || !from.canWrite,
+                    onPress: sayWrong,
+                  },
+                ]),
+            ...(looksRight === null
+              ? []
+              : [
+                  {
+                    answers: `${threadId} looks right`,
+                    ...write(gt`Looks right`, true, looksRight),
+                  },
+                ]),
+          ];
+        }
         return [
           ...(place === "row" || later === null ? [] : [later]),
           ...reply(gt`Continue`, true, "Continue"),

@@ -1,4 +1,4 @@
-import { postCommentOnce } from "@t3tools/client-runtime/harness/ticket-detail";
+import { postCommentOnce, setStageForSure } from "@t3tools/client-runtime/harness/ticket-detail";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -31,6 +31,12 @@ export const ticketPostComment = createEnvironmentRpcCommand(connectionAtomRunti
   label: "environment-data:tickets:post-comment",
   tag: TICKET_WS_METHODS.ticketsPostComment,
   execute: postCommentOnce(getMessages),
+});
+
+export const ticketLooksRight = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:tickets:looks-right",
+  tag: TICKET_WS_METHODS.ticketsSetStage,
+  execute: setStageForSure,
 });
 
 export const ticketPullRequestHead = createEnvironmentRpcCommand(connectionAtomRuntime, {

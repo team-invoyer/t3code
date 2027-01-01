@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ticketOfChat } from "@t3tools/client-runtime/harness/computers";
+import { offersLook } from "@t3tools/client-runtime/harness/step-copy";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { HarnessTestQuestion } from "@t3tools/contracts/harnessTests";
@@ -12,6 +14,7 @@ import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
+import { chatStepAtom } from "../../state/harness";
 import { NO_QUESTION, testRemarkAtom, writeTestRemark } from "../../state/testRemarks";
 import { appendComposerDraftText, getComposerDraftSnapshot } from "../../state/use-composer-drafts";
 import { useChatTest } from "./TestAskCard";
@@ -75,6 +78,7 @@ export function ChatKeptRemark({ threadRef }: { readonly threadRef: ScopedThread
   const shell = useQuietThreadShell(threadRef);
   const asked = useChatTest(threadRef);
   const ticket = shell === null ? null : ticketOfChat(shell);
+  const hasField = useAtomValue(chatStepAtom(threadKey(threadRef)), offersLook);
   if (shell === null || ticket === null || asked !== null) return null;
   const chat = scopeThreadRef(shell.environmentId, shell.id);
   return (
@@ -82,6 +86,7 @@ export function ChatKeptRemark({ threadRef }: { readonly threadRef: ScopedThread
       environmentId={shell.environmentId}
       ticket={ticket}
       question={null}
+      hasField={hasField}
       toChat={(text) => writeIntoChat(chat, text)}
       className="mx-3 mb-2"
     />

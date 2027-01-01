@@ -69,6 +69,11 @@ describe("waitOf", () => {
     [{ kind: "stuck", reason: "Press Stop." }, "Is stuck and can't go on by itself", true],
     [ask, "Waits for your answer", false],
     [
+      { ...stage(11), look: { what: "A client's page" } } as HarnessNextStep,
+      "Waits for your look at the live version",
+      false,
+    ],
+    [
       { kind: "merge", pullRequest: 12, stage: 9, files: 1, lines: 2 },
       "Pull request 12 is ready to merge",
       false,

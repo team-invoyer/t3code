@@ -17,7 +17,7 @@ import {
   keyOf,
   ownersChats,
 } from "@t3tools/client-runtime/harness/next-steps";
-import { postCommentOnce } from "@t3tools/client-runtime/harness/ticket-detail";
+import { postCommentOnce, setStageForSure } from "@t3tools/client-runtime/harness/ticket-detail";
 import { createTicketSessionsAtom } from "@t3tools/client-runtime/harness/ticket-code";
 import { ticketStepsOn } from "@t3tools/client-runtime/harness/ticket-groups";
 import { createTestAtoms, testOfTicket } from "@t3tools/client-runtime/harness/tests";
@@ -324,6 +324,11 @@ export const harnessCommands = {
   mergePullRequest: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(TICKET_WS_METHODS.ticketsMergePullRequest),
     tag: TICKET_WS_METHODS.ticketsMergePullRequest,
+  }),
+  looksRight: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(TICKET_WS_METHODS.ticketsSetStage),
+    tag: TICKET_WS_METHODS.ticketsSetStage,
+    execute: setStageForSure,
   }),
   pullRequestHead: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(TICKET_WS_METHODS.ticketsPullRequestHead),

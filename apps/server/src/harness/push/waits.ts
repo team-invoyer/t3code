@@ -67,6 +67,7 @@ const stepText = (step: HarnessNextStep): string | null => {
     case "stage":
       if (step.failed) return "Its last turn failed";
       if (step.test === "liveBad") return "Its live check failed";
+      if (step.look !== undefined) return "Waits for your look at the live version";
       return step.stage === TICKET_STAGE_READY_FOR_TESTING
         ? "Ready for testing"
         : "Stopped and waits for you";

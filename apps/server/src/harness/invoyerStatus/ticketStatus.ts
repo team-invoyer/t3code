@@ -83,9 +83,12 @@ function requestWords(step: StepOf<"request">, question: string | null): string 
   }
 }
 
-function stageWords({ failed, note, stage, test }: StepOf<"stage">): string {
+function stageWords({ failed, look, note, stage, test }: StepOf<"stage">): string {
   if (failed) return note ?? "Its last turn failed";
   if (test === "notRight") return "Go on with what is not right";
+  if (look !== undefined) {
+    return ["Look at the live version", look.what].filter(Boolean).join(" · ");
+  }
   if (stage <= 4) return "Continue the brainstorm";
   if (stage <= 6) return "Continue coding";
   if (stage <= 8) return stage === 7 ? "Start the test" : "Continue the test";

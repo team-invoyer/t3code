@@ -181,6 +181,51 @@ describe("TicketService", () => {
     }),
   );
 
+  it.effect("sets a stage once from where it was, also for two clicks at the same time", () =>
+    Effect.gen(function* () {
+      let at = 11;
+      const { service, requests } = fakeInvoyer(({ method, body }) => {
+        if (method === "PUT") at = (body as { internal_stage: number }).internal_stage;
+        return Response.json({ success: true, data: { ...TASK, internal_stage: at } });
+      });
+      const tickets = yield* service;
+      const click = tickets.setStage(owner, "JKLM-595", 12, undefined, 11);
+      const both = yield* Effect.all([click, click], { concurrency: "unbounded" });
+      assert.deepStrictEqual(
+        both.map(({ outcome }) => outcome),
+        ["confirmed", "confirmed"],
+      );
+      assert.lengthOf(
+        requests.filter(({ method }) => method === "PUT"),
+        1,
+      );
+      at = 6;
+      assert.strictEqual(yield* reasonOf(click), "rejected");
+      assert.strictEqual(at, 6, "it went back meanwhile");
+    }),
+  );
+
+  it.effect("does not call a ticket verified that could not be read back", () =>
+    Effect.gen(function* () {
+      let written = false;
+      const { service } = fakeInvoyer(({ method }) => {
+        if (method === "PUT") written = true;
+        else if (written) return new Response("down", { status: 503 });
+        return Response.json({ success: true, data: { ...TASK, internal_stage: 11 } });
+      });
+      const tickets = yield* service;
+      const told: number[] = [];
+      yield* Effect.forkScoped(
+        Stream.runForEach(tickets.readings, ({ stage }) => Effect.sync(() => told.push(stage))),
+      );
+      yield* Effect.yieldNow;
+      const { outcome } = yield* tickets.setStage(owner, "JKLM-595", 12, undefined, 11);
+      yield* Effect.yieldNow;
+      assert.strictEqual(outcome, "not_confirmed");
+      assert.notInclude(told, 12);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("owner writes refuse anything the RPC layer did not mint", () =>
     Effect.gen(function* () {
       const { service, requests } = fakeInvoyer(() =>
@@ -190,6 +235,10 @@ describe("TicketService", () => {
       const forged = { _tag: "OwnerConfirmation", sessionId: "agent" } as OwnerConfirmation;
       assert.strictEqual(
         yield* reasonOf(tickets.postComment(forged, "JKLM-595", "<p>hi</p>")),
+        "owner-confirmation-required",
+      );
+      assert.strictEqual(
+        yield* reasonOf(tickets.setStage(forged, "JKLM-595", 12, undefined, 11)),
         "owner-confirmation-required",
       );
       assert.strictEqual(requests.length, 0);

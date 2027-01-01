@@ -3038,6 +3038,70 @@ it("Resolver: a test that waits for another computer is taken back where it wait
   await expect.element(putLive).toBeEnabled();
 });
 
+it("the owner's look at the live version ends the ticket, or says in its chat what is wrong", async () => {
+  const thread: FakeThread = {
+    ...harnessThread("thread-owners-look", "ABC-042"),
+    issues: [invoyerLink("ABC-042")],
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _styles = await appStyles();
+  const sent: unknown[] = [];
+  const said = { outcome: "not_confirmed", message: "Invoyer did not answer in time." };
+  using _stage = answerRpc(TICKET_WS_METHODS.ticketsSetStage, (input: unknown) => {
+    sent.push(input);
+    return Effect.succeed({ ...said, code: "ABC-042" } as TicketWriteResult);
+  });
+  const what = "Checked live. The customer's page is behind your sign-in.";
+  const look = {
+    kind: "stage",
+    stage: 11,
+    stageLabel: "Shipped",
+    failed: false,
+    note: null,
+    look: { what },
+  } as const;
+  updateSteps([chatStep(thread.id, look)]);
+  await using screen = await openApp("/waiting");
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("[data-harness-chat-step]")?.textContent).toContain(
+      `Look at the live version · ${what}`,
+    ),
+  );
+  // A list has no room to write in, so the chat opens with the field.
+  await userEvent.click(page.getByRole("button", { name: "Something is wrong" }));
+  const bar = page.getByRole("region", { name: "Next step" });
+  const remark = bar.getByRole("textbox", { name: "What is not right" });
+  await userEvent.fill(remark, "The price is missing.");
+  await userEvent.click(bar.getByRole("button", { name: "Cancel" }));
+
+  expect(page.getByText("Written, not sent").query()).toBeNull();
+  const right = bar.getByRole("button", { name: "Looks right" });
+  await userEvent.click(right);
+  await expect.element(page.getByText("Invoyer did not answer in time.")).toBeVisible();
+  await expect.element(right).toBeEnabled();
+  expect(sent).toEqual([{ code: "ABC-042", stage: 12, from: 11 }]);
+
+  await userEvent.click(bar.getByRole("button", { name: "Something is wrong" }));
+  await expect.element(remark).toHaveValue("The price is missing.");
+  await userEvent.click(bar.getByRole("button", { name: "Send", exact: true }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ threadId: thread.id, text: "Not right: The price is missing." }),
+    ),
+  );
+  await expect.element(remark).not.toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+
+  // The chat repaired it, and the owner looks again.
+  updateSteps([chatStep(thread.id, look, { since: "2026-12-29T14:20:00.000Z" })]);
+  said.outcome = "confirmed";
+  await userEvent.dblClick(right);
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await expect.element(right).toBeDisabled();
+  updateSteps([chatStep(thread.id, { kind: "done" })]);
+  await expect.element(bar.getByText("Verified live")).toBeVisible();
+});
+
 it("Resolver session: a test that waits for another computer is taken back in its chat too", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-waits-in-chat"),

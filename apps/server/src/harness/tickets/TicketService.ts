@@ -37,6 +37,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
@@ -126,6 +127,8 @@ export class TicketService extends Context.Service<
       code: string,
       stage: number,
       blockedReason?: string,
+      /** Only while the ticket is there; one at `stage` already is confirmed. */
+      from?: number,
     ) => Write;
     /** The agent's own progress report: stage (never 12), flowchart and handoff. */
     readonly updateTicket: (input: UpdateTicketInput) => Write;
@@ -381,6 +384,9 @@ export const make = Effect.gen(function* () {
     return { data };
   });
 
+  /** Two clicks at the same time make one change. */
+  const oneChange = yield* Semaphore.make(1);
+
   const isResult = (value: unknown): value is TicketWriteResult =>
     record(value)?.outcome !== undefined;
 
@@ -395,7 +401,8 @@ export const make = Effect.gen(function* () {
     const held = yield* readTask(operation, code).pipe(Effect.option);
     if (held._tag === "None") {
       const { internal_stage: stage, internal_stage_blocked_reason: reason } = fields;
-      if (typeof stage === "number") {
+      // Done is said only of a ticket that was read.
+      if (typeof stage === "number" && stage !== TICKET_STAGE_VERIFIED_LIVE) {
         const blockedReason = typeof reason === "string" ? reason : null;
         yield* learn([{ code, stage, stageLabel: null, blockedReason }]);
       }
@@ -622,15 +629,28 @@ export const make = Effect.gen(function* () {
       // No time-entry read route is known, so Invoyer's explicit success answer is the check.
       return confirmed("Invoyer booked the time entry.", code);
     }),
-    setStage: Effect.fn("TicketService.setStage")(function* (owner, raw, stage, reason) {
+    setStage: Effect.fn("TicketService.setStage")(function* (owner, raw, stage, reason, from) {
       yield* requireOwner("setStage", owner);
       const code = yield* validCode("setStage", raw);
       yield* validStage("setStage", stage);
       const blocked = yield* blockedReasonFor("setStage", stage, reason);
-      return yield* putTask("setStage", code, {
+      const put = putTask("setStage", code, {
         internal_stage: stage,
         ...(blocked === null ? {} : { internal_stage_blocked_reason: blocked }),
       });
+      if (from === undefined) return yield* put;
+      return yield* oneChange.withPermits(1)(
+        Effect.gen(function* () {
+          const { internal_stage: at } = yield* readTask("setStage", code);
+          if (at === stage) return confirmed("Invoyer has it already.", code);
+          if (at === from) return yield* put;
+          return yield* fail(
+            "setStage",
+            "rejected",
+            "The ticket's stage changed meanwhile, so nothing was written.",
+          );
+        }),
+      );
     }),
     updateTicket: Effect.fn("TicketService.updateTicket")(function* (input) {
       const code = yield* validCode("updateTicket", input.code);

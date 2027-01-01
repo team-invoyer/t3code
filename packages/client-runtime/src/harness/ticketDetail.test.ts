@@ -10,7 +10,14 @@ import { mSource } from "gt-i18n";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { RpcPermissionGuard } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { parkedQueue, postCommentOnce, unitNote, unitState } from "./ticketDetail.ts";
+import {
+  looksRight,
+  parkedQueue,
+  postCommentOnce,
+  setStageForSure,
+  unitNote,
+  unitState,
+} from "./ticketDetail.ts";
 
 const refused = new TicketError({
   operation: "postComment",
@@ -57,6 +64,33 @@ it.effect.each([
 it.effect("passes a refusal on: that comment was not posted", () =>
   Effect.gen(function* () {
     assert.strictEqual(yield* Effect.flip(post(Effect.fail(refused))), refused);
+  }),
+);
+
+it.effect("calls the live version right only when Invoyer kept it", () =>
+  Effect.gen(function* () {
+    const sent: unknown[] = [];
+    const say = Effect.fnUntraced(function* (outcome: TicketWriteResult["outcome"]) {
+      const session = {
+        client: {
+          [TICKET_WS_METHODS.ticketsSetStage]: (input: unknown) => {
+            sent.push(input);
+            return Effect.succeed({ outcome, message: "No answer in time.", code: "ABC-160" });
+          },
+        },
+      } as unknown as RpcSession;
+      const supervisor = {
+        target: { environmentId: "mac-a", label: "Mac A" },
+        session: yield* SubscriptionRef.make(Option.some(session)),
+      } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+      return yield* setStageForSure(looksRight("ABC-160")).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+      );
+    });
+    assert.strictEqual((yield* say("confirmed")).outcome, "confirmed");
+    assert.deepStrictEqual(sent, [{ code: "ABC-160", stage: 12, from: 11 }]);
+    assert.include(yield* Effect.flip(say("not_confirmed")), { detail: "No answer in time." });
   }),
 );
 
