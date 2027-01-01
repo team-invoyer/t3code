@@ -5650,32 +5650,51 @@ export function ownerAnswerFromDecision(response: {
   }
 }
 
-/** Why the owner is asked, in the card's words. */
+const SENDS_BY_WEB =
+  /^(?:curl|wget|https?|xhs?|open|python[\d.]*|node|nodejs|bun|deno|ruby|php|perl)$/;
+
+/** Why the owner is asked, in the card's words: what the command does that can't be taken back. */
 export function harnessGateReason({
   outside,
   strangers,
   hosts,
+  hits,
   destructive,
 }: GateQuestion): string {
-  const named = [...new Set(strangers.flatMap(({ host }) => (host === null ? [] : [host])))];
-  const tools = [...new Set(strangers.flatMap(({ tool, host }) => (host === null ? [tool] : [])))];
   const does = outside?.deletes ? "deletes" : "changes";
-  const reasons = [
-    ...(outside === undefined
+  const change =
+    outside === undefined
       ? []
-      : outside.path === undefined
-        ? [outside.says ?? "It deletes something, and the target can't be worked out."]
-        : outside.root
-          ? [`It ${does} the whole folder ${outside.path}.`]
-          : [`It ${does} ${outside.path}, outside the project.`]),
-    ...(named.length > 0 ? [`It contacts ${named.join(", ")}, which you haven't trusted.`] : []),
-    ...(tools.length > 0
-      ? [`It uses ${tools.join(", ")}, and the server can't be worked out.`]
-      : []),
-  ];
-  return reasons.length > 0
-    ? reasons.join(" ")
-    : `You trust ${hosts.join(", ")} for reading only, and ${destructive ?? "this may change it"}.`;
+      : [
+          outside.says ??
+            (outside.path === undefined
+              ? "It deletes something, and the app can't tell what."
+              : outside.root
+                ? `It ${does} the whole folder ${outside.path}.`
+                : `It ${does} ${outside.path}, outside this project.`),
+        ];
+  // a server the owner trusts for reading is asked about only when something is changed there
+  const reached =
+    strangers.length > 0 || outside !== undefined
+      ? strangers
+      : hosts.map((host) => ({ tool: hits[0]?.tool ?? "ssh", host }));
+  const servers = reached.map(({ tool, host, ...hit }) => {
+    if (tool === "git")
+      return host === null
+        ? "It connects git to a server, and the app can't tell which."
+        : `It connects git to ${host}, and not as a plain push of this chat's branch.`;
+    if (SENDS_BY_WEB.test(tool)) {
+      if ("runs" in hit) return `It runs what ${host ?? "a server"} sends.`;
+      return host === null
+        ? "It sends data, and the app can't tell where."
+        : `It sends data to ${host}.`;
+    }
+    const why = destructive ?? "the app can't tell that it only looks";
+    return host === null
+      ? `It can change a server the app can't name (${tool}): ${why}.`
+      : `It can change the live server ${host}: ${why}.`;
+  });
+  return [...new Set([...change, ...servers])].join(" ");
 }
 
 export function harnessGateHookOutput(verdict: GateVerdict | undefined): HookJSONOutput {
@@ -17377,6 +17396,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 turnInput.runtimePolicy.cwd ?? ".",
                 yield* ticketFolderOf(turnInput.threadId),
                 threadTicketCode(turnInput.appThread),
+                turnInput.appThread === undefined
+                  ? undefined
+                  : DateTime.toEpochMillis(turnInput.appThread.createdAt),
               )
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")));
           }

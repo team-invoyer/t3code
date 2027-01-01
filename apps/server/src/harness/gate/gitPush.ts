@@ -26,6 +26,8 @@ export interface Repository {
   readonly originByDefault: boolean;
   /** The copy a command names in a ticket's folder, as `realFolder` gives it. */
   readonly copy?: string;
+  /** That copy is a worktree of the session's own repository, such as the one of its coding session. */
+  readonly isSibling?: boolean;
 }
 
 /** Settings that send a push elsewhere than the remote's address says, or send more with it. */
@@ -200,6 +202,16 @@ function gitFolders(folder: string) {
   return { dot, own, common };
 }
 
+/** Git's list of the files it holds in the repository of `folder`, and that repository's top folder. */
+export function indexAt(folder: string) {
+  try {
+    const git = gitFolders(folder);
+    return git && { top: NodePath.dirname(git.dot), file: NodePath.join(git.own, "index") };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Settings that name no program and lead git to no other settings. */
 const PLAIN_SETTING =
   /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\..+\.(?:url|fetch|prune|tagopt|gh-resolved)|branch\..+\.(?:remote|merge|rebase|gh-merge-base|vscode-merge-base)|submodule\..+\.(?:url|active|branch)|submodule\.active|lfs\.repositoryformatversion|user\.(?:name|email))$/s;
@@ -332,7 +344,7 @@ export function repositoryAt(folder: string, home: string): Repository | undefin
 const NAMED =
   /^(?:(?:https?|ssh|git):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*([\w.~+@%/-]+?)(?:\.git)?\/*(?:[?#].*)?$/s;
 /** An address as the owner reads it: `github.com/team/shop`, without its sign-in, port and ending. */
-function repositoryName(address: string): string | undefined {
+export function repositoryName(address: string): string | undefined {
   const [, byUrl, byShell, path] = NAMED.exec(address) ?? [];
   return path === undefined ? undefined : `${(byUrl ?? byShell)!.toLowerCase()}/${path}`;
 }
@@ -510,8 +522,13 @@ export function repositoryOf(
   const [script, ...lines] = read(command);
   if (script === undefined || lines.length > 0 || saysMoved(command, script)) return undefined;
   const real = realFolder(folder);
-  const copy =
-    real !== undefined && topOf(real) === null ? namedCopy(script, where.cwd) : undefined;
+  const named = real === undefined ? undefined : namedCopy(script, where.cwd);
+  const isSibling =
+    real !== undefined &&
+    named !== undefined &&
+    topOf(real) !== null &&
+    isWorktreeOf(named, real, where);
+  const copy = isSibling || (real !== undefined && topOf(real) === null) ? named : undefined;
   const repository = repositoryAt(copy ?? where.cwd, where.home);
   if (repository === undefined) return undefined;
   let moved = false;
@@ -535,7 +552,38 @@ export function repositoryOf(
     )
       return undefined;
   }
-  return copy === undefined ? repository : { ...repository, copy };
+  if (copy === undefined) return repository;
+  return { ...repository, copy, ...(isSibling ? { isSibling } : {}) };
+}
+
+/** A worktree that the app made for a session of this project, from the repository in `folder`. */
+function isWorktreeOf(named: string, folder: string, where: WorkRoots): boolean {
+  const worktrees = where.roots[1] === undefined ? undefined : realFolder(where.roots[1]);
+  if (worktrees === undefined || named === worktrees || !within(named, worktrees)) return false;
+  const [own, main] = [headAt(named), headAt(folder)];
+  return (
+    own !== undefined &&
+    main !== undefined &&
+    own.repository === main.repository &&
+    own.dot === NodePath.join(named, ".git")
+  );
+}
+
+/** Whether every push of a command sends the branch that stands in `copy`, under its own name, and it is the ticket's. */
+export function pushesItsTicket(
+  command: string,
+  copy: string | undefined,
+  ticket: string | null,
+): boolean {
+  const branch = copy === undefined ? undefined : headAt(copy)?.branch;
+  if (branch === undefined || ticket === null || !/^[\w-]+$/.test(ticket)) return false;
+  if (!new RegExp(`(?<![A-Za-z0-9])${ticket}(?![0-9])`, "i").test(branch)) return false;
+  return read(command).every(({ commands }) =>
+    commands.filter(isPush).every(({ words }) => {
+      const given = words.slice(words.indexOf("push") + 1).filter((arg) => !PUSH_FLAGS.test(arg));
+      return given.length === 2 && given[1] === branch;
+    }),
+  );
 }
 
 /** The owner's hook finds every push that stands in this text as a command of its own. */

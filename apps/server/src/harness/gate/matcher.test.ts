@@ -1350,7 +1350,7 @@ describe("gate trust", () => {
     );
     assert.deepStrictEqual(
       gateHits("B=/usr/local/bin/mysql; $B -h db.example shop -e 'SELECT 1'"),
-      [hit("mysql", "db.example")],
+      [{ ...hit("mysql", "db.example"), free: true }],
     );
   });
 

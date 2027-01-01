@@ -13999,7 +13999,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       const hooks = (h.claude.latestOptions()?.hooks?.PreToolUse ?? []).flatMap((m) => m.hooks);
       assert.lengthOf(hooks, 1);
 
-      const denied = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-1").pipe(
+      const denied = yield* preToolUse(hooks, root, "ssh web1 reboot", "tool-gate-1").pipe(
         Effect.forkScoped,
       );
       const first = yield* h.harness.awaitRequest((r) => r.status === "pending");
@@ -14010,14 +14010,17 @@ describe("ClaudeAdapter Resolver gate", () => {
       );
       assert.equal(
         card.turnItem.type === "approval_request" ? card.turnItem.prompt : undefined,
-        "ssh web1 uptime",
+        "ssh web1 reboot",
       );
-      assert.include(JSON.stringify(card.turnItem), "It contacts web1, which you haven't trusted.");
+      assert.include(
+        JSON.stringify(card.turnItem),
+        "It can change the live server web1: it runs as another user or stops a process.",
+      );
       assert.deepEqual(
         card.turnItem.type === "approval_request"
           ? card.turnItem.options?.map((option) => option.decision)
           : undefined,
-        ["decline", "acceptAlways", "acceptForSession", "accept"],
+        ["decline", "acceptForSession", "accept"],
       );
       yield* h.runtime.respondToRuntimeRequest({
         requestId: first.id,
@@ -14032,7 +14035,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         },
       });
 
-      const allowed = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-2").pipe(
+      const allowed = yield* preToolUse(hooks, root, "ssh web1 reboot", "tool-gate-2").pipe(
         Effect.forkScoped,
       );
       const second = yield* h.harness.awaitRequest(
@@ -14044,6 +14047,13 @@ describe("ClaudeAdapter Resolver gate", () => {
       });
 
       assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
+      // These raised a card each before the rule was turned around.
+      for (const [at, command] of [
+        "ssh web1 'tail -n 20 app.log'",
+        "curl -X PUT -d @a.json https://invoyer.cloud/api/tasks/ABC-160",
+        'psql "$DATABASE_URL" -c "select 1"',
+      ].entries())
+        assert.deepEqual(yield* preToolUse(hooks, root, command, `tool-free-${at}`), {}, command);
       // A program that cannot be read raises no card.
       assert.deepEqual(yield* preToolUse(hooks, root, '"$PWD/run.sh"', "tool-gate-4"), {});
 
@@ -14058,7 +14068,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === third.id,
       );
       const item = outsideCard.turnItem;
-      assert.include(JSON.stringify(item), "It deletes /opt/x, outside the project.");
+      assert.include(JSON.stringify(item), "It deletes /opt/x, outside this project.");
       assert.notInclude(JSON.stringify(item), "acceptForSession");
       yield* h.runtime.respondToRuntimeRequest({ requestId: third.id, decision: "accept" });
       assert.deepEqual(yield* Fiber.join(outside), {
@@ -14075,7 +14085,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       );
       assert.include(
         JSON.stringify(unknownCard.turnItem),
-        "It deletes something, and the target can't be worked out.",
+        "It deletes something, and the app can't tell what.",
       );
     }).pipe(Effect.provide(withGate(root)));
   });
@@ -14148,21 +14158,24 @@ describe("ClaudeAdapter Resolver gate", () => {
     const web1 = { tool: "ssh", host: "web1" };
     assert.deepEqual(
       [
-        reason({
-          strangers: [web1, { tool: "scp", host: "web2" }],
-          destructive: "it can change files",
-        }),
-        reason({ strangers: [{ tool: "curl", host: null }] }),
-        reason({ hosts: ["web1"], destructive: "it can change files" }),
-        reason({ outside: { path: "/opt/x", deletes: false }, strangers: [web1] }),
+        reason({ strangers: [web1], destructive: "it can change files" }),
+        reason({ strangers: [{ tool: "psql", host: null }] }),
+        reason({ hits: [web1], hosts: ["web1"], destructive: "it can change files" }),
+        reason({ strangers: [{ tool: "curl", host: "web1" }] }),
+        reason({ strangers: [{ tool: "curl", host: "web1", runs: true }] }),
+        reason({ strangers: [{ tool: "git", host: "github.com/a/b (origin)" }] }),
+        reason({ outside: { path: "/opt/x", deletes: true } }),
         reason({ outside: { path: "/work/shop", deletes: true, root: true } }),
         reason({ outside: { path: undefined, deletes: false, says: "It erases a disk." } }),
       ],
       [
-        "It contacts web1, web2, which you haven't trusted.",
-        "It uses curl, and the server can't be worked out.",
-        "You trust web1 for reading only, and it can change files.",
-        "It changes /opt/x, outside the project. It contacts web1, which you haven't trusted.",
+        "It can change the live server web1: it can change files.",
+        "It can change a server the app can't name (psql): the app can't tell that it only looks.",
+        "It can change the live server web1: it can change files.",
+        "It sends data to web1.",
+        "It runs what web1 sends.",
+        "It connects git to github.com/a/b (origin), and not as a plain push of this chat's branch.",
+        "It deletes /opt/x, outside this project.",
         "It deletes the whole folder /work/shop.",
         "It erases a disk.",
       ],
@@ -14202,7 +14215,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: root } });
       yield* h.startTurn("Check the server.");
       const hooks = (h.claude.latestOptions()?.hooks?.PreToolUse ?? []).flatMap((m) => m.hooks);
-      const asked = yield* preToolUse(hooks, root, "ssh web1 uptime", "tool-gate-late").pipe(
+      const asked = yield* preToolUse(hooks, root, "ssh web1 reboot", "tool-gate-late").pipe(
         Effect.forkScoped,
       );
       const request = yield* h.harness.awaitRequest((r) => r.status === "pending");

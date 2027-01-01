@@ -15,6 +15,14 @@ export interface WorkRoots {
   readonly linked?: { readonly from: string; readonly to: string } | undefined;
   /** The ticket the server started the chat for, and the branches that were checked out then. */
   readonly own?: { readonly ticket: string | null; readonly branches: ReadonlySet<string> };
+  /** When the chat started, in milliseconds: what is older is not its own. */
+  readonly since?: number | undefined;
+  /** The session works in the owner's own checkout, where files of theirs can lie that git doesn't hold. */
+  readonly isOwners?: boolean;
+  /** The repositories it works in, as `github.com/team/shop`. */
+  readonly repositories?: ReadonlySet<string>;
+  /** A live step's chat: nothing outside its folders is let through. */
+  readonly isLive?: boolean;
 }
 
 const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
@@ -233,7 +241,9 @@ function tokenize(text: string, subs: Array<string>) {
       while (i < chars.length && chars[i] !== '"') {
         if (substitution()) continue;
         if (chars[i] === "\\" && i + 1 < chars.length) {
-          if (chars[i + 1] !== "\n") add(quoted(chars[i + 1]!));
+          // the shell takes only these for escapes there: `"\d"` keeps its backslash
+          if (chars[i + 1] !== "\n")
+            add(`${/["\\$`]/.test(chars[i + 1]!) ? "" : "\\"}${quoted(chars[i + 1]!)}`);
           i += 2;
         } else add(chars[i++]!);
       }

@@ -1,4 +1,5 @@
 import { CODE, codeReaches } from "./inlineCode.ts";
+import { onlyLooks, namesSecret, readsDatabase } from "./looking.ts";
 import {
   given,
   interpreted,
@@ -25,8 +26,12 @@ export interface GateHit {
   readonly host: string | null;
   /** It only fetches from the server, so a trusted one is not asked about. */
   readonly reads?: true;
+  /** Nothing is changed there and nothing sent, or it is the ticket itself: no question, trusted or not. */
+  readonly free?: true;
   /** Inline code sends something there, which the words of the command do not show. */
   readonly sends?: true;
+  /** What the server answers is run here. */
+  readonly runs?: true;
   /** The address `git` is given; without one `host` is the short name of a remote. */
   readonly address?: string;
   /** `git` takes the remote its settings say, `origin` where they say none. */
@@ -292,6 +297,10 @@ interface Place {
   readonly ran: boolean;
   /** No variable of its words was filled in. */
   readonly literal: boolean;
+  /** The words as the shell reads them: what it fills in itself differs from what it hands on. */
+  readonly raw: ReadonlyArray<string>;
+  /** What it reads, the same way; `undefined` when that is not all written out. */
+  readonly input: ReadonlyArray<string> | undefined;
 }
 
 const isDbClient = (word: string) =>
@@ -362,7 +371,11 @@ function scan(
           (_, index) =>
             /^\s*(?:which|command -v|type -p|echo)\s+([\w./-]+)\s*$/.exec(
               subs[Number(index)]!,
-            )?.[1] ?? SUBSTITUTED,
+            )?.[1] ??
+            // one that puts another's output together is no plain value
+            (/\$\(|`|\b(?:echo|printf)\b[^|;]*\$/.test(subs[Number(index)]!)
+              ? SUBSTITUTED + SUBSTITUTED
+              : SUBSTITUTED),
         ),
       );
     for (const simple of commands) remember(words(simple.words), values);
@@ -390,7 +403,13 @@ function scan(
         literal && READS_LESS.test(word) ? "GIT_CONFIG_NOSYSTEM=1" : word,
       );
       const written = harmless.map((word) => plain(word.replace(MARK, SUBSTITUTED))).join(" ");
-      for (const filled of fill(words(harmless), values))
+      const input =
+        simple.redirects.some(({ op }) => op === "<") ||
+        (simple.from !== undefined && given(simple).length === 0)
+          ? undefined
+          : given(simple);
+      for (const raw of fill(words(harmless), values)) {
+        const filled = raw.map(plain);
         run(
           filled,
           given(simple).map(plain),
@@ -400,9 +419,12 @@ function scan(
             strict: true,
             ran: isRun,
             literal: literal && filled.join(" ") === written,
+            raw,
+            input,
           },
           reading,
         );
+      }
     }
   }
 }
@@ -501,7 +523,7 @@ function fill(raw: ReadonlyArray<string>, values: Values): Array<ReadonlyArray<s
             ? value.replace(/\s+/g, BREAK)
             : value;
       });
-      return text.split(BREAK).flatMap((part) => (part === "" && word !== "" ? [] : [plain(part)]));
+      return text.split(BREAK).flatMap((part) => (part === "" && word !== "" ? [] : [part]));
     }),
   );
 }
@@ -515,11 +537,12 @@ function remember(raw: ReadonlyArray<string>, values: Values): void {
     );
   const { assigned, command } = split(raw);
   for (const { name, adds, value } of assigned)
-    for (const filled of fill([value], values)) keep(name, adds ? `$${name}` : filled.join(" "));
+    for (const filled of fill([value], values))
+      keep(name, adds ? `$${name}` : filled.map(plain).join(" "));
   const [tool = "", ...args] = command;
   if (tool === "for" && args[1] === "in")
     for (const filled of fill(args.slice(2), values))
-      for (const value of filled) keep(args[0]!, value);
+      for (const value of filled) keep(args[0]!, plain(value));
   if (["read", "mapfile", "readarray", "getopts", "unset", "printf"].includes(tool))
     for (const name of args) if (values.has(name)) keep(name, `$${name}`);
 }
@@ -543,6 +566,10 @@ function run(
   const proxyCommands: Array<string> = [];
   const again = (text: string) => scan(text, depth + 1, reading, place.ran, place.literal);
   let reads = false;
+  let free = false;
+  let answers = false;
+  /** The arguments as they stand, one for each of `args`. */
+  const rawArgs = args.length === 0 ? [] : place.raw.slice(-args.length);
   let remote: Pick<GateHit, "address" | "byDefault"> | undefined;
 
   // `command -v ssh` only looks it up
@@ -573,7 +600,12 @@ function run(
         !runner ||
         args.slice(0, at).every(startsWithDash) ||
         (at > 0 && ["exec", "dlx", "x", "--"].includes(args[at - 1]!));
-      run(args.slice(at), inputs, depth, { ...place, unwrap: false, strict }, reading);
+      // `xargs` and `find` put words behind it that are not written here
+      const input = ["xargs", "find", "parallel"].includes(tool) ? undefined : place.input;
+      const raw = ["xargs", "find", "parallel"].includes(tool)
+        ? [...rawArgs.slice(at), SUBSTITUTED]
+        : rawArgs.slice(at);
+      run(args.slice(at), inputs, depth, { ...place, unwrap: false, strict, raw, input }, reading);
     }
   } else if (SHELLS.includes(tool) || tool === "su") {
     const short = (a: string, letter: string) => shortFlag(a) && a.includes(letter);
@@ -615,6 +647,12 @@ function run(
       if (host !== null && isLocal(host)) again(positional.slice(1).join(" "));
     }
     if (hosts.length === 0 || !remoteOptionsSafe(tool, args)) hosts.push(null);
+    free =
+      hosts.length === 1 &&
+      hosts[0] !== null &&
+      place.raw.length === all.length &&
+      !place.ran &&
+      onlyReadsThere(tool, rawArgs, place.input, valueFlags);
     for (const [flag, value] of values) {
       const split = splitOnce(value, /[= ]/);
       const [key, setting] = split ?? [value, ""];
@@ -652,11 +690,18 @@ function run(
         else if (!remoteShellSafe(value)) hosts.push(null);
       }
     }
+    free =
+      hosts.length === 1 &&
+      hosts[0] !== null &&
+      place.raw.length === all.length &&
+      !place.ran &&
+      fetches(rawArgs);
   } else if (["forge", "envoy", "dep", "vapor"].includes(tool)) {
     hosts.push(null);
   } else if (tool === "git" && place.strict) {
     const git = gitReach(args, hosts);
     reads = git.reads;
+    free = git.free === true;
     remote = git.remote;
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
@@ -664,6 +709,9 @@ function run(
     const web = webReach(tool, args, place.ran);
     hosts.push(...web.hosts);
     reads = web.reads;
+    // a proxy reads along, and curl's own settings can add what it does
+    free = web.free && ![...reading.values.keys()].some((name) => /_proxy$|^CURL_/i.test(name));
+    answers = place.ran;
   } else if (["nc", "ncat", "netcat", "telnet", "ftp", "lftp"].includes(tool) && place.strict) {
     hosts.push(...rawNetwork(tool, args));
   } else if (tool === "open" && place.strict) {
@@ -684,12 +732,31 @@ function run(
     byVariable.push(...databaseReach(tool, args));
     if (byVariable.length > 0) hosts.push(byVariable.pop()!);
     byVariable.length = 0;
+    free =
+      !place.ran &&
+      place.input?.every((text) => !isOpen(text)) === true &&
+      place.raw.length === all.length &&
+      readsDatabase(tool, args, inputs) &&
+      // the code has to be written out; the address may come from a variable
+      !rawArgs.some((arg) => isOpen(arg) && !/^[$\u0003]\{?\w+\}?$/.test(arg)) &&
+      !rawArgs.some(
+        (arg, at) =>
+          isOpen(arg) && /^-\w*[ec]$|^--(?:execute|command)$/.test(rawArgs[at - 1] ?? ""),
+      );
   } else if (place.strict && runsScript(tool, program)) {
     // a script or an interpreter: only what the line itself shows is judged
     codeReach(tool, args, assigned, again, hits, inputs);
   }
 
-  for (const host of hosts) addHit(hits, { tool, host, ...(reads ? { reads } : {}), ...remote });
+  for (const host of hosts)
+    addHit(hits, {
+      tool,
+      host,
+      ...(reads ? { reads } : {}),
+      ...(free ? { free } : {}),
+      ...(answers ? { runs: true as const } : {}),
+      ...remote,
+    });
   // a database variable set for anything but a client: what runs behind it is not read here
   for (const host of byVariable) addHit(hits, { tool: "env", host });
   for (const proxy of proxyCommands) again(proxy);
@@ -705,7 +772,59 @@ function addHit(hits: Array<GateHit>, hit: GateHit) {
       known.byDefault === hit.byDefault,
   );
   if (at < 0) hits.push(hit);
-  else if (!hit.reads) hits[at] = hit;
+  // the one that does more stands for both
+  else if (!hit.reads || (!hit.free && hits[at]!.free)) hits[at] = hit;
+}
+
+/** The run still puts something in that the text does not show. */
+const isOpen = (word: string) => /[$\u0000\u0003]/.test(word);
+
+/** `ssh host '…'` with a line that only looks, or a copy from the server to here. */
+function onlyReadsThere(
+  tool: string,
+  raw: ReadonlyArray<string>,
+  input: ReadonlyArray<string> | undefined,
+  valueFlags: string,
+): boolean {
+  const [[host = "", ...rest]] = options(raw, valueFlags);
+  if (tool === "scp") {
+    const from = [host, ...rest.slice(0, -1)];
+    return (
+      rest.length > 0 &&
+      !isRemote(rest.at(-1)!) &&
+      from.every((one) => !isOpen(one) && isRemote(one) && !namesSecret(one))
+    );
+  }
+  if (tool !== "ssh") return false;
+  // `ssh host -p 22 uptime`: what follows the host may still be its option
+  if (rest[0]?.startsWith("-")) return false;
+  const at = raw.indexOf(host);
+  const line = raw.slice(at + 1);
+  if (line.some((word) => isOpen(word)) || line[0]?.startsWith("-")) return false;
+  if (line.length > 0) return onlyLooks(line.map(plain).join(" "));
+  return input?.length === 1 && !isOpen(input[0]!) && onlyLooks(plain(input[0]!));
+}
+
+/** An rsync that brings files from a server and takes none away there. */
+function fetches(raw: ReadonlyArray<string>): boolean {
+  const named: Array<string> = [];
+  for (let at = 0; at < raw.length; at++) {
+    const arg = raw[at]!;
+    if (isOpen(arg) && at < raw.length - 1) return false;
+    if (/^(?:-\w*e|--rsh|--exclude|--include|--bwlimit|--timeout)$/.test(arg)) at += 1;
+    else if (!arg.startsWith("-")) named.push(arg);
+    else if (
+      !/^(?:-[avzhrltpogDPnciqxHAXSuL]+|--(?:progress|stats|dry-run|archive|compress|verbose|partial|human-readable|itemize-changes|delete|ignore-existing)|--(?:exclude|include|info|rsh|bwlimit|timeout)=.*)$/s.test(
+        arg,
+      )
+    )
+      return false;
+  }
+  return (
+    named.length > 1 &&
+    !isRemote(named.at(-1)!) &&
+    named.slice(0, -1).every((one) => isRemote(one) && !namesSecret(one))
+  );
 }
 
 function pushReach(into: Array<string | null>, reach: Reach) {
@@ -844,7 +963,11 @@ function runsScript(tool: string, program: string): boolean {
 function gitReach(
   args: ReadonlyArray<string>,
   hosts: Array<string | null>,
-): { readonly reads: boolean; readonly remote?: Pick<GateHit, "address" | "byDefault"> } {
+): {
+  readonly reads: boolean;
+  readonly free?: boolean;
+  readonly remote?: Pick<GateHit, "address" | "byDefault">;
+} {
   // an alias may be a push, or a shell command, and an included file may hold one
   const connects = (setting: string) =>
     /core\.sshcommand|core\.gitproxy|(?:^|=)alias\.|^(?:--config-env=)?include(?:if)?\./.test(
@@ -875,8 +998,8 @@ function gitReach(
   }
   if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand))
     return { reads: false };
-  const reads = ["fetch", "pull", "ls-remote"].includes(subcommand);
   const rest = args.slice(at);
+  const reads = ["fetch", "pull", "ls-remote"].includes(subcommand);
   if (rest.some((arg) => /^--(?:all|multiple|mirror|repo(?:=.*)?)$/s.test(arg))) {
     hosts.push(null);
     return { reads };
@@ -907,7 +1030,16 @@ function gitReach(
     hosts.push(plainHost(repository));
     return plain;
   }
-  return { ...plain, remote: { address: repository } };
+  // a clone with nothing that could run a program of its own
+  const free =
+    subcommand === "clone" &&
+    at === 1 &&
+    /^(?:(?:https|ssh):\/\/|[\w.-]+@[\w.-]+:(?!:))/.test(repository) &&
+    !/[$\s]/.test(repository) &&
+    !rest.some((arg) =>
+      /^(?:-[cu]|--(?:config|upload-pack|template|recurse|recursive|reference))/.test(arg),
+    );
+  return { ...plain, free, remote: { address: repository } };
 }
 
 /** `docker -H ssh://…`, `--host`, `--context` and `docker context use` name another server. */
@@ -976,7 +1108,11 @@ function webReach(
   tool: string,
   args: ReadonlyArray<string>,
   ran: boolean,
-): { readonly hosts: Array<string | null>; readonly reads: boolean } {
+): {
+  readonly hosts: Array<string | null>;
+  readonly reads: boolean;
+  readonly free: boolean;
+} {
   const httpie = tool !== "curl" && tool !== "wget";
   const sends = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
   let writes = false;
@@ -1047,13 +1183,90 @@ function webReach(
       (arg.startsWith("@") && /^(?:-\w*H|--(?:proxy-)?header)$/.test(option))
     );
   });
-  if (addresses.length === 0) return { hosts: unknown || writes ? [null] : [], reads };
+  // it asks a server whose address only the run knows, and sends nothing along
+  const isPlainRead =
+    reads &&
+    !args.some(
+      (arg, at) =>
+        /^(?:-K|--config|--input-file)/.test(arg) ||
+        (tool === "wget" && arg === "-i") ||
+        holdsSecret(arg) ||
+        (arg.startsWith("@") && /^(?:-\w*H|--(?:proxy-)?header)$/.test(args[at - 1] ?? "")) ||
+        (arg.includes(SUBSTITUTED) &&
+          (arg !== SUBSTITUTED || WEB_VALUE_OPTIONS.includes(args[at - 1] ?? "")) &&
+          !KEPT_HERE.test(args[at - 1] ?? "") &&
+          !KEPT_HERE.test(arg)),
+    );
+  if (addresses.length === 0)
+    return { hosts: unknown || writes ? [null] : [], reads, free: isPlainRead };
   const hosts: Array<string | null> = [];
   for (const address of addresses) {
     const host = webHost(address);
     if (!reads || host === null || carries || holdsSecret(address)) pushReach(hosts, host);
   }
-  return { hosts, reads };
+  return { hosts, reads, free: !ran && tool === "curl" && isTicket(args, addresses, writes) };
+}
+
+/** What a ticket holds for the work itself. The rest of it, such as its status, the client sees. */
+const TICKET_FIELDS =
+  /^(?:internal_\w+|flowchart|description|gameplan|scope|acceptance_criteria|test_qa_plan|estimated_hours)$/;
+const INVOYER = "https://invoyer.cloud/api/";
+const TICKET = /^tasks\/[A-Za-z][A-Za-z0-9]*-\d+(?:-\d+)?$/;
+const CURL_PLAIN =
+  /^(?:-[sSfigvL]+|-[mowHdX]|-\w*[mowHdX]|--(?:silent|show-error|fail|fail-with-body|include|globoff|compressed|max-time|connect-timeout|retry|output|write-out|header|data|data-binary|data-raw|json|request)(?:=.*)?)$/s;
+
+/** A header can turn a change into a delete: `X-HTTP-Method-Override`. */
+const PLAIN_HEADER = /^(?:authorization|accept|accept-language|content-type|user-agent)\s*:/i;
+
+/** A look at Invoyer, or a change of one ticket's own fields there. */
+function isTicket(
+  args: ReadonlyArray<string>,
+  addresses: ReadonlyArray<string>,
+  writes: boolean,
+): boolean {
+  const paths = addresses.map((address) =>
+    address.startsWith(INVOYER) ? address.slice(INVOYER.length) : undefined,
+  );
+  if (
+    addresses.length === 0 ||
+    paths.some((path) => path === undefined || /\.\.|[$\\@{[]/.test(path))
+  )
+    return false;
+  let method: string | undefined;
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (!arg.startsWith("-")) continue;
+    if (!CURL_PLAIN.test(arg)) return false;
+    const [name, attached] = splitOnce(arg, "=") ?? [arg];
+    const takes =
+      /^-\w*[mowHdX]$|^--(?:max-time|connect-timeout|retry|output|write-out|header|data|data-binary|data-raw|json|request)$/.test(
+        name,
+      );
+    const value = attached ?? (takes ? (args[++at] ?? "") : "");
+    if (/^(?:-\w*H|--header)$/.test(name) && !PLAIN_HEADER.test(value)) return false;
+    if (/^(?:-\w*X|--request)$/.test(name)) method = value.toUpperCase();
+    if (/^(?:-\w*d|--(?:data|data-binary|data-raw|json))$/.test(name) && !isTicketBody(value))
+      return false;
+  }
+  return writes
+    ? /^(?:PUT|PATCH)$/.test(method ?? "") && paths.every((path) => TICKET.test(path!))
+    : method === undefined || method === "GET";
+}
+
+/** A body that is in a file is not read: what it holds the chat has written. */
+function isTicketBody(body: string): boolean {
+  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return true;
+  try {
+    const fields: unknown = JSON.parse(body);
+    return (
+      fields !== null &&
+      typeof fields === "object" &&
+      Object.keys(fields).every((field) => TICKET_FIELDS.test(field))
+    );
+  } catch {
+    const fields = [...body.matchAll(/"(\w+)"\s*:/g)];
+    return fields.length > 0 && fields.every(([, field]) => TICKET_FIELDS.test(field!));
+  }
 }
 
 /** nc, telnet and ftp name their server as the first word that is not an option. */

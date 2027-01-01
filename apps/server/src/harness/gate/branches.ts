@@ -65,6 +65,27 @@ const pushed = (rest: ReadonlyArray<string>) => {
   };
 };
 
+/** Whether a push forces or deletes, on a host: nobody is asked about that, the owner does it. */
+export function takesFromHost(rest: ReadonlyArray<string>): boolean {
+  const [remote = "", ...specs] = names(
+    rest,
+    /^(?:-o|--push-option|--receive-pack|--exec|--repo)$/,
+  );
+  return (
+    !/^(?:[./~]|file:)/.test(remote) &&
+    (has(
+      rest,
+      /^-[a-z]*[fd]/,
+      "--force",
+      "--force-with-lease",
+      "--mirror",
+      "--prune",
+      "--delete",
+    ) ||
+      specs.some((spec) => /^(?:\+|:.)/.test(spec)))
+  );
+}
+
 const CODE = /(?<![A-Z0-9])[A-Z]+-\d+(?![A-Z0-9])(?:-\d+(?![A-Z0-9]))?/gi;
 const codes = (text: string) => (text.match(CODE) ?? []).map((code) => code.toUpperCase());
 /** What the text of a command leaves open. */
