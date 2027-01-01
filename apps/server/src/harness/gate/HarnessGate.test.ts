@@ -626,7 +626,7 @@ describe("HarnessGate", () => {
       }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 
-  it.effect("an allowance for the session covers that session only, until it restarts", () =>
+  it.effect("an allowance for the session covers that session only, until the owner ends it", () =>
     Effect.gen(function* () {
       const gate = yield* HarnessGate;
       const allowing = owner({ type: "session" });
@@ -641,9 +641,9 @@ describe("HarnessGate", () => {
       assert.strictEqual(allowing.asked.length, 2, "the allowed pair passes");
       yield* gate.preToolUse({ threadId: "t2", ...bash("ssh web1 uptime"), ask: allowing.ask });
       assert.strictEqual(allowing.asked.length, 3, "another session is asked");
-      yield* gate.resetSession("t1");
+      yield* gate.revokeSession("t1");
       yield* gate.preToolUse({ threadId: "t1", ...bash("ssh web1 uptime"), ask: allowing.ask });
-      assert.strictEqual(allowing.asked.length, 4, "a restarted session is asked");
+      assert.strictEqual(allowing.asked.length, 4, "the owner took it back");
       const { rows } = yield* gate.report(7);
       assert.deepStrictEqual(
         rows.map(({ rule, count, asked, letThrough }) => [rule, count, asked, letThrough]),
@@ -691,6 +691,36 @@ describe("HarnessGate", () => {
         2,
         "a command that changes the server is still asked",
       );
+    }).pipe(Effect.provide(gateLayer(scratch()))),
+  );
+
+  it.effect("offers a lasting trust only for a command it will cover the next time", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const trusting = owner({ type: "always" });
+      const ask = (command: string) =>
+        gate.preToolUse({ threadId: "t1", ...bash(command), ask: trusting.ask });
+      const sends = "curl -X POST -d a=b https://web1/api/tasks";
+      for (const command of [sends, sends, "ssh web1 'systemctl restart nginx'", "ssh web1 'rm x'"])
+        yield* ask(command);
+      assert.deepStrictEqual(
+        trusting.asked.map(({ alwaysAllowed, sessionAllowed }) => [alwaysAllowed, sessionAllowed]),
+        [
+          [false, true],
+          [false, true],
+          [false, true],
+          [false, true],
+        ],
+      );
+      assert.deepStrictEqual((yield* gate.snapshot()).trusted, [], "it was not offered");
+
+      yield* ask("ssh web1 uptime");
+      assert.isTrue(trusting.asked.at(-1)?.alwaysAllowed);
+      yield* ask("ssh web1 df -h");
+      assert.lengthOf(trusting.asked, 5, "the same kind of command is not asked again");
+      // Where nothing lasting holds, neither is offered.
+      yield* ask("git push origin x");
+      assert.isFalse(trusting.asked.at(-1)?.alwaysAllowed);
     }).pipe(Effect.provide(gateLayer(scratch()))),
   );
 

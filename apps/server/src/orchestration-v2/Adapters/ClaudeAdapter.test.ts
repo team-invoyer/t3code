@@ -14080,6 +14080,57 @@ describe("ClaudeAdapter Resolver gate", () => {
     }).pipe(Effect.provide(withGate(root)));
   });
 
+  it.effect("an allowance for the session holds when the chat gets a new Claude process", () => {
+    const root = scratch();
+    const sends = "curl -d a=b https://web1/api";
+    const allow: ClaudeSdk.HookJSONOutput = {
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+    };
+    return Effect.gen(function* () {
+      const model = (name: string) => ({
+        modelSelection: { instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID, model: name },
+      });
+      const h = yield* makeClaudeHarness({
+        runtimePolicy: { cwd: root },
+        query: {
+          onSetModel: () =>
+            Effect.fail(
+              new ClaudeAdapter.ClaudeAgentSdkQueryRunnerError({
+                method: "setModel",
+                cause: new Error("This model needs a new process."),
+              }),
+            ),
+        },
+      });
+      const hooks = () =>
+        (h.claude.latestOptions()?.hooks?.PreToolUse ?? []).flatMap((entry) => entry.hooks);
+      yield* h.startTurn("Send it.", model("claude-opus-5-5"));
+      const asked = yield* preToolUse(hooks(), root, sends, "tool-send-1").pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest((r) => r.status === "pending");
+      const card = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === request.id,
+      );
+      // It sends data, so trusting the server for reading would not cover the next one.
+      assert.deepEqual(
+        card.turnItem.type === "approval_request"
+          ? card.turnItem.options?.map((option) => option.decision)
+          : undefined,
+        ["decline", "acceptForSession", "accept"],
+      );
+      yield* h.runtime.respondToRuntimeRequest({
+        requestId: request.id,
+        decision: "acceptForSession",
+      });
+      assert.deepEqual(yield* Fiber.join(asked), allow);
+      yield* h.finishTurn();
+
+      yield* h.startTurn("And once more.", model("claude-fable-5-2"));
+      assert.equal(h.claude.processCount(), 2);
+      assert.deepEqual(yield* preToolUse(hooks(), root, sends, "tool-send-2"), allow);
+    }).pipe(Effect.provide(withGate(root)));
+  });
+
   it("tells the owner the real reason a command is asked about", () => {
     const reason = (question: Partial<GateQuestion>) =>
       ClaudeAdapter.harnessGateReason({
@@ -14091,6 +14142,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         destructive: undefined,
         outside: undefined,
         sessionAllowed: false,
+        alwaysAllowed: false,
         ...question,
       });
     const web1 = { tool: "ssh", host: "web1" };

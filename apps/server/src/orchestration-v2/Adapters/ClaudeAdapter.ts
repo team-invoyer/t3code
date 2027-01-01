@@ -16374,7 +16374,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             presentation: {
               reason: harnessGateReason(question),
               options: question.sessionAllowed
-                ? HARNESS_GATE_OPTIONS
+                ? HARNESS_GATE_OPTIONS.filter(
+                    ({ decision }) => decision !== "acceptAlways" || question.alwaysAllowed,
+                  )
                 : CLAUDE_NO_STANDING_GRANT_OPTIONS,
             },
           });
@@ -17377,7 +17379,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 threadTicketCode(turnInput.appThread),
               )
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "harnessGate")));
-            yield* harnessGate.value.resetSession(turnInput.threadId);
           }
           let openedQuery: ClaudeAgentSdkQuerySession | undefined;
           const queryOptions = Option.isNone(harnessGate)

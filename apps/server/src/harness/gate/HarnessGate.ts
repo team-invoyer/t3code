@@ -129,6 +129,8 @@ export interface GateQuestion {
   readonly outside: OutsideChange | undefined;
   /** Whether "allow for this session" may be offered: no push, every host named, its SSH configuration plain. */
   readonly sessionAllowed: boolean;
+  /** Whether trusting its servers may be offered: the same kind of command is then not asked again. */
+  readonly alwaysAllowed: boolean;
 }
 
 export type OwnerAnswer =
@@ -245,8 +247,8 @@ export class HarnessGate extends Context.Service<
       readonly shellCwd?: string | undefined;
       readonly ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>;
     }) => Effect.Effect<GateVerdict | undefined>;
-    /** A new process of the session starts with no allowances. */
-    readonly resetSession: (threadId: string) => Effect.Effect<void>;
+    /** The owner takes back what they allowed a chat "for the session". */
+    readonly revokeSession: (threadId: string) => Effect.Effect<void>;
     /**
      * Fails while `cwd` holds Claude settings the owner has not approved as they are now. The first
      * call for a session also notes where its repository's remotes lead, or those of the copies in
@@ -335,6 +337,9 @@ const onceOnly = (hits: ReadonlyArray<GateHit>) =>
 /** Why a command is asked about even on a trusted host. */
 const changes = (command: string, hits: ReadonlyArray<GateHit>) =>
   hits.some(({ sends }) => sends) ? "it sends data" : destructive(command);
+/** A trusted host passes only these. */
+const onlyReads = (command: string, hits: ReadonlyArray<GateHit>) =>
+  hits.every((hit) => hit.reads) || changes(command, hits) === undefined;
 const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
@@ -374,7 +379,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       lock.withPermits(1),
     );
   const path = yield* Path.Path;
-  // An owner's "allow for this session" lives in this process only: nothing stored can stand for a click.
+  // By chat, what the owner allowed it "for the session". That outlives Claude's own processes, which
+  // the app replaces between turns, but not this one: nothing stored can stand for a click.
   const allows = new Map<string, Map<string, string>>();
   const waitingSettings = new Map<string, Set<string>>();
   /** Each session's repository as it was when the session started. */
@@ -570,8 +576,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       hits,
       named: ledTo(command, repository, roots),
       outside,
-      // a trusted host passes only commands that read; what a fetch writes here is judged as outside
-      reads: hits.every((hit) => hit.reads) || changes(command, hits) === undefined,
+      // what a fetch writes here is judged as outside
+      reads: onlyReads(command, hits),
     };
   };
 
@@ -706,6 +712,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     const hosts = hostsOf(hits.map(named));
     const strange = new Set(yield* strangersIn(hits));
     const rule = outside === undefined ? "servers" : "outside";
+    // an allowance names servers, so it cannot cover a change on this Mac
+    const lasts = outside === undefined && sessionAllowed(hits);
     const question: GateQuestion = {
       threadId,
       command,
@@ -718,8 +726,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       }),
       destructive: yield* orUnread("destructive", () => changes(command, hits), undefined),
       outside,
-      // an allowance names servers, so it cannot cover a change on this Mac
-      sessionAllowed: outside === undefined && sessionAllowed(hits),
+      sessionAllowed: lasts,
+      alwaysAllowed: lasts && (yield* orUnread("reads", () => onlyReads(command, hits), false)),
     };
     const answered = yield* ask(question).pipe(
       Effect.timeoutOption(PATIENCE_MS),
@@ -761,7 +769,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       } satisfies GateVerdict;
     }
     // a lasting answer is honoured only where it was offered; otherwise it counts once
-    if (answer.type === "always" && question.sessionAllowed) {
+    if (answer.type === "always" && question.alwaysAllowed) {
       yield* trust(hits).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("The gate could not keep a trusted host", { cause }),
@@ -898,7 +906,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
 
   return HarnessGate.of({
     preToolUse,
-    resetSession: Effect.fn("HarnessGate.resetSession")((threadId: string) =>
+    revokeSession: Effect.fn("HarnessGate.revokeSession")((threadId: string) =>
       Effect.sync(() => void allows.delete(threadId)),
     ),
     holdSettings: Effect.fn("HarnessGate.holdSettings")(function* (
