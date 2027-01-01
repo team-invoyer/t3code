@@ -1,6 +1,7 @@
 import {
   groupBySeverity,
   isoDateToLocal,
+  isVerifiedLive,
   shiftIsoDate,
   ticketDayState,
   ticketTotals,
@@ -413,6 +414,7 @@ function TicketRow({
           code={ticket.code}
           coordinator={coordinators.coordinatorOf(ticket.code)}
           onDone={coordinators.refresh}
+          finished={isVerifiedLive(ticket)}
         />
       </span>
     </div>

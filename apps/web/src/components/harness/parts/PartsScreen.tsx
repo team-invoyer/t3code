@@ -1,5 +1,6 @@
 import {
   groupByPart,
+  isVerifiedLive,
   localIsoDate,
   type TicketPart,
 } from "@t3tools/client-runtime/harness/ticket-groups";
@@ -85,7 +86,10 @@ export function PartsView(props: PartsViewProps) {
                 return (
                   <div
                     key={ticket.code}
-                    className="flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary max-xl:h-12"
+                    className={cn(
+                      "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary max-xl:h-12",
+                      isVerifiedLive(ticket) && "opacity-50",
+                    )}
                     data-harness-part-ticket={ticket.code}
                   >
                     <Link
@@ -122,6 +126,7 @@ export function PartsView(props: PartsViewProps) {
                         code={ticket.code}
                         coordinator={coordinator}
                         onDone={coordinators.refresh}
+                        finished={isVerifiedLive(ticket)}
                       />
                     </span>
                   </div>

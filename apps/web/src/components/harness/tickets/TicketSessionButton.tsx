@@ -64,7 +64,9 @@ interface TicketSessionButtonProps {
   readonly code: string;
   readonly coordinator: HarnessTicketCoordinator | null;
   readonly onDone: () => void;
-  readonly tone?: "primary" | "outline";
+  readonly tone?: "primary" | "outline" | undefined;
+  /** Nothing is left to do in the ticket: its chat can be opened, and is no main button. */
+  readonly finished: boolean;
 }
 
 /** Start or Continue a ticket, or open it on the computer it runs on. */
@@ -103,24 +105,26 @@ export function OpenTicketButton({
   code,
   home: { computer, threadId },
   tone = "primary",
+  finished = false,
 }: {
   readonly code: string;
   readonly home: Extract<TicketHome, { kind: "on" }>;
   readonly tone?: "primary" | "outline" | undefined;
+  readonly finished?: boolean;
 }) {
   const gt = useGT();
   const source = useHarnessSource();
   const here = usePrimaryEnvironmentId();
-  const waits = useWaitsElsewhere(computer.environmentId, threadId);
+  const opensOnly = useWaitsElsewhere(computer.environmentId, threadId) || finished;
   const label =
     computer.environmentId !== here
       ? gt`Open on ${{ computer: computer.name }}`
-      : waits
+      : opensOnly
         ? gt`Open chat`
         : gt`Continue`;
   const button = (
     <HarnessPillButton
-      tone={waits ? "outline" : tone}
+      tone={opensOnly ? "outline" : tone}
       className="max-w-full"
       aria-label={gt`${{ action: label }} ${{ code }}`}
       data-harness-session-button={code}
@@ -142,16 +146,18 @@ export function OpenTicketButton({
 }
 
 /** Only one computer may hold a ticket, so its open chat is opened and never started twice. */
-function SessionButtonOverComputers({ code, onDone, tone }: TicketSessionButtonProps) {
+function SessionButtonOverComputers({ code, onDone, tone, finished }: TicketSessionButtonProps) {
   const gt = useGT();
   const home = useAtomValue(useHarnessSource().ticketHomeAtom(code));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (home?.kind === "on") return <OpenTicketButton code={code} home={home} tone={tone} />;
+  if (home?.kind === "on") {
+    return <OpenTicketButton code={code} home={home} tone={tone} finished={finished} />;
+  }
   return (
     <>
       <HarnessPillButton
-        tone={tone ?? "outline"}
+        tone={finished ? "outline" : (tone ?? "outline")}
         disabled={home === null}
         aria-busy={home === null}
         aria-label={gt`${{ action: gt`Start` }} ${{ code }}`}
@@ -189,9 +195,9 @@ function OneComputerSessionButton(props: TicketSessionButtonProps) {
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const chatId = (props.coordinator?.threadId ?? null) as ThreadId | null;
-  const waits = useWaitsElsewhere(useChosenComputerId(), chatId);
+  const opensOnly = useWaitsElsewhere(useChosenComputerId(), chatId) || props.finished;
   const run = () => {
-    if (waits && chatId !== null) return source.openSession(chatId);
+    if (opensOnly && chatId !== null) return source.openSession(chatId);
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
@@ -215,11 +221,11 @@ function OneComputerSessionButton(props: TicketSessionButtonProps) {
       },
     );
   };
-  const label = waits ? gt`Open chat` : props.coordinator === null ? gt`Start` : gt`Continue`;
+  const label = props.coordinator === null ? gt`Start` : opensOnly ? gt`Open chat` : gt`Continue`;
   return (
     <HarnessPillButton
       tone={
-        waits ? "outline" : (props.tone ?? (props.coordinator === null ? "outline" : "primary"))
+        opensOnly ? "outline" : (props.tone ?? (props.coordinator === null ? "outline" : "primary"))
       }
       disabled={pending}
       aria-busy={pending}
