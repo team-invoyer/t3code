@@ -79,7 +79,12 @@ function setup({
   const ui = (
     <RegistryContext value={registry}>
       <HarnessSourceProvider source={source}>
-        <TicketSessionButton code={CODE} coordinator={coordinator} onDone={() => {}} />
+        <TicketSessionButton
+          code={CODE}
+          coordinator={coordinator}
+          onDone={() => {}}
+          finished={false}
+        />
       </HarnessSourceProvider>
     </RegistryContext>
   );

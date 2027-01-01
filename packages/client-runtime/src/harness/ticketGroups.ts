@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts/harnessSessions";
 import { ticketPart as routedPart } from "@t3tools/contracts/harnessTools";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
-import type { TicketSummary } from "@t3tools/contracts/tickets";
+import { TICKET_STAGE_VERIFIED_LIVE, type TicketSummary } from "@t3tools/contracts/tickets";
 
 import { scopeThreadRef } from "../environment/scoped.ts";
 import { threadKey } from "../state/entities.ts";
@@ -157,10 +157,14 @@ export function sidebarSessions(
 
 export type TicketDayState = "open" | "done" | "failed";
 
+/** Nothing is left to do in it, whatever the day's plan says of it. */
+export const isVerifiedLive = ({ stage }: Pick<TicketSummary, "stage">): boolean =>
+  stage === TICKET_STAGE_VERIFIED_LIVE;
+
 /** Failed is a daily status, not a flag, so it is read from Invoyer's label. */
 export function ticketDayState(ticket: TicketSummary): TicketDayState {
   if (ticket.dailyStatusLabel?.trim().toLowerCase() === "failed") return "failed";
-  return ticket.finished ? "done" : "open";
+  return ticket.finished || isVerifiedLive(ticket) ? "done" : "open";
 }
 
 export interface SeverityGroup {
@@ -260,12 +264,17 @@ export interface PartGroup {
   readonly tickets: ReadonlyArray<TicketSummary>;
 }
 
-/** Today's open tickets by part; finished and failed ones are the Tickets screen's history. */
+/**
+ * Today's tickets by part. What the day's plan calls finished or failed is the Tickets screen's
+ * history; one that is verified live stays until then.
+ */
 export function groupByPart(tickets: ReadonlyArray<TicketSummary>): PartGroup[] {
-  const open = tickets.filter((ticket) => ticketDayState(ticket) === "open");
+  const listed = tickets.filter(
+    (ticket) => !ticket.finished && ticketDayState(ticket) !== "failed",
+  );
   return PART_ORDER.map((part) => ({
     part,
-    tickets: open.filter(
+    tickets: listed.filter(
       (ticket) => ticketPartOf(ticket.stage, ticket.authorizationConfirmed === true) === part,
     ),
   })).filter((group) => group.tickets.length > 0);

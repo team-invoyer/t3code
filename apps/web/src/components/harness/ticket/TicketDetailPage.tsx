@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { askingUnits } from "@t3tools/client-runtime/harness/status-list";
-import { localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
+import { isVerifiedLive, localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
@@ -198,6 +198,7 @@ function TicketDetailLoaded(props: { readonly code: string; readonly place: Tick
             coordinator={coordinators.coordinatorOf(props.code)}
             onDone={coordinators.refresh}
             tone="primary"
+            finished={ticket !== null && isVerifiedLive(ticket)}
           />
         }
       />

@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/harness/step-copy";
 import {
   groupByPart,
+  isVerifiedLive,
   type TicketPart,
   type TodaySession,
 } from "@t3tools/client-runtime/harness/ticket-groups";
@@ -242,7 +243,10 @@ function PartGroupRows({
       {tickets.map((ticket) => (
         <div
           key={ticket.code}
-          className="flex h-9 shrink-0 items-center gap-3 border-b border-border pe-3 hover:bg-secondary max-xl:h-12"
+          className={cn(
+            "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-3 hover:bg-secondary max-xl:h-12",
+            isVerifiedLive(ticket) && "opacity-50",
+          )}
         >
           <Link
             to="/tickets/$code"
@@ -272,6 +276,7 @@ function PartGroupRows({
               code={ticket.code}
               coordinator={coordinators.coordinatorOf(ticket.code)}
               onDone={coordinators.refresh}
+              finished={isVerifiedLive(ticket)}
             />
           </span>
         </div>

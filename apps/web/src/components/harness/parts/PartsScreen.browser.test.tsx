@@ -197,6 +197,27 @@ describe("Part pages", () => {
     expect(coordinators.mock.calls.length).toBeGreaterThan(readsBefore);
   });
 
+  it("only opens the chat of a ticket that is verified live, and still lists it", async () => {
+    const coordinators = () =>
+      Promise.resolve([
+        { code: "SHIP-1", threadId: "thread-ship", state: "waiting" as const },
+        { code: "LIVE-1", threadId: "thread-live", state: "waiting" as const },
+      ]);
+    const continueSession = vi.fn(mockHarnessSource.continueSession);
+    const openSession = vi.fn();
+    await using screen = await render(
+      view(
+        { coordinators, continueSession, openSession },
+        { part: "testing", tickets: [ticket("SHIP-1", 11), ticket("LIVE-1", 12)] },
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Continue SHIP-1" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Open chat LIVE-1" }));
+    expect(openSession).toHaveBeenCalledWith("thread-live");
+    expect(continueSession).not.toHaveBeenCalled();
+    expect(listed(screen.container)).toEqual(["SHIP-1", "LIVE-1"]);
+  });
+
   it("reads the coordinators again when the window regains focus", async () => {
     const coordinators = vi.fn(() => Promise.resolve([]));
     await using _screen = await render(view({ coordinators }));

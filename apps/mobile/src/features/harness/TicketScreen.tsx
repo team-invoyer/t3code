@@ -15,6 +15,7 @@ import {
   unitNote,
   unitState,
 } from "@t3tools/client-runtime/harness/ticket-detail";
+import { isVerifiedLive } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HarnessNextStep, waitsElsewhere } from "@t3tools/contracts/harnessSessions";
@@ -207,7 +208,12 @@ function TicketPage(props: {
           <StageBar ticket={ticket.data} />
         </>
       )}
-      <Session code={code} computer={computer} chat={props.chat} />
+      <Session
+        code={code}
+        computer={computer}
+        chat={props.chat}
+        finished={ticket.data !== null && isVerifiedLive(ticket.data)}
+      />
       <Tested environmentId={environmentId} code={code} />
       {ticket.data === null || (units.data === null && units.error === null) ? null : (
         <Parked
@@ -352,6 +358,8 @@ function Session(props: {
   readonly code: string;
   readonly computer: Computer;
   readonly chat: ScopedThreadRef | null;
+  /** Nothing is left to do in the ticket, so neither button is a main one. */
+  readonly finished: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -364,7 +372,7 @@ function Session(props: {
     return (
       <Button
         fullWidth
-        tone="primary"
+        tone={props.finished ? "secondary" : "primary"}
         label={gt({ context: "verb, starts a session" })`Start`}
         onPress={() => navigation.navigate("HarnessNewSession", { code: props.code })}
       />
@@ -374,7 +382,7 @@ function Session(props: {
     <View className="gap-2">
       <Button
         fullWidth
-        tone={waitsElsewhere(step?.step) ? "secondary" : "primary"}
+        tone={props.finished || waitsElsewhere(step?.step) ? "secondary" : "primary"}
         label={gt`Open on ${{ computer: props.computer.name }}`}
         onPress={() =>
           openThread({

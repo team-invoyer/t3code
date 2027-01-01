@@ -26,9 +26,12 @@ import {
 } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import type { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -107,6 +110,8 @@ export class TicketService extends Context.Service<
     readonly get: (code: string) => Read<TicketDetail>;
     readonly comments: (code: string, page?: number) => Read<TicketCommentsPage>;
     readonly projects: () => Read<ReadonlyArray<TicketProject>>;
+    /** The clone addresses of a project's repositories, its primary one first; kept a while. */
+    readonly repositories: (projectId: number) => Read<ReadonlyArray<string>>;
     /** `html` posts as written, client-visible. */
     readonly postComment: (owner: OwnerConfirmation, code: string, html: string) => Write;
     readonly createTask: (owner: OwnerConfirmation, input: TicketsCreateTaskInput) => Write;
@@ -227,6 +232,14 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const api = yield* InvoyerApi.InvoyerApi;
+  // Invoyer's project list names none, so the Projects page asks once per project.
+  const repositories = yield* Cache.makeWith(
+    (projectId: number) => api.listRepositories(projectId).pipe(Effect.mapError(fromTracker)),
+    {
+      capacity: 500,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.zero),
+    },
+  );
   const readings = yield* PubSub.unbounded<TicketReading>();
   const shipped = yield* SubscriptionRef.make<ReadonlyMap<string, TicketReading>>(new Map());
   const learn = Effect.fnUntraced(function* (news: ReadonlyArray<TicketReading>) {
@@ -503,6 +516,9 @@ export const make = Effect.gen(function* () {
     projects: Effect.fn("TicketService.projects")(function* () {
       return yield* api.listProjects().pipe(Effect.mapError(fromTracker));
     }),
+    repositories: Effect.fn("TicketService.repositories")((projectId) =>
+      Cache.get(repositories, projectId),
+    ),
 
     postComment: Effect.fn("TicketService.postComment")(function* (owner, raw, html) {
       yield* requireOwner("postComment", owner);
