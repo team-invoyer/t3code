@@ -22,6 +22,7 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
 import { CardText } from "../harness/CardText";
+import { useMoreBelow } from "./useMoreBelow";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
@@ -170,19 +171,32 @@ function ApprovalTextScroll(props: {
   readonly parts: ReadonlyArray<ApprovalTextPart>;
   readonly fromEnd?: boolean;
 }) {
+  const gt = useGT();
   const box = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { more, place } = useMoreBelow((y) => box.current?.scrollTo({ y }));
   return (
-    <ScrollView
-      ref={box}
-      className="max-h-40 grow-0"
-      nestedScrollEnabled
-      alwaysBounceVertical={false}
-      onContentSizeChange={
-        props.fromEnd ? () => box.current?.scrollToEnd({ animated: false }) : undefined
-      }
-    >
-      <ApprovalTextParts parts={props.parts} />
-    </ScrollView>
+    <View className="gap-1.5">
+      {more === null ? null : (
+        <Pressable accessibilityRole="button" hitSlop={10} className="self-end" onPress={more}>
+          <Text className="text-sm font-t3-medium text-primary-text">{gt`More below`}</Text>
+        </Pressable>
+      )}
+      <ScrollView
+        ref={box}
+        className="max-h-40 grow-0"
+        nestedScrollEnabled
+        alwaysBounceVertical={false}
+        scrollEventThrottle={16}
+        onLayout={(event) => place({ height: event.nativeEvent.layout.height })}
+        onScroll={(event) => place({ offset: event.nativeEvent.contentOffset.y })}
+        onContentSizeChange={(_width, content) => {
+          place({ content });
+          if (props.fromEnd) box.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        <ApprovalTextParts parts={props.parts} />
+      </ScrollView>
+    </View>
   );
 }
 
