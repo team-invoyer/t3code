@@ -13,7 +13,7 @@ import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { plainText } from "../repositories/plainFile.ts";
 import { MARKS_FOLDER } from "../gate/outside.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
-import { isBound, packageRoots, riskReasons } from "./changedFiles.ts";
+import { riskReasons } from "./changedFiles.ts";
 
 export class BaseUnreadError extends Schema.TaggedError<BaseUnreadError>()("BaseUnreadError", {
   detail: Schema.String,
@@ -56,7 +56,7 @@ export class BaseChanges extends Context.Service<
       {
         /** The content of `headSha`. */
         readonly tree: string;
-        /** The files that both sides changed since they parted, without documents and tests. */
+        /** The files that both sides changed since they parted, tests and documents too. */
         readonly onBoth: ReadonlyArray<string>;
         /** Why the files of `headSha` make it risky, see `riskReasons`. */
         readonly risks: ReadonlyArray<string>;
@@ -216,25 +216,21 @@ const make = Effect.gen(function* () {
             side,
             "--",
           ).pipe(Effect.map(names));
-        const [tree, ours, theirs, before] = yield* Effect.all([
+        const [tree, ours, theirs] = yield* Effect.all([
           run("rev-parse", "--verify", "--end-of-options", `${headSha}^{tree}`),
           changed(parted, headSha),
           changed(parted, base),
-          // What a package is, says the commit they parted at: a change can't hide its own pages.
-          run("ls-tree", "-r", "-z", "--name-only", "--full-tree", parted).pipe(Effect.map(names)),
         ]);
         const onBase = new Set(theirs);
-        const roots = packageRoots(before);
-        const bound = ours.filter((name) => isBound(name, roots));
         return {
           tree: tree.trim(),
-          onBoth: bound.filter((name) => onBase.has(name)),
-          risks: riskReasons(bound),
+          onBoth: ours.filter((name) => onBase.has(name)),
+          risks: riskReasons(ours),
           isSameSince: Effect.fn("BaseChanges.isSameSince")(
             function* (seen: string) {
               if ((yield* run("merge-base", seen, base)).trim() !== seen) return false;
               const since = new Set(yield* changed(seen, base));
-              return !bound.some((name) => since.has(name));
+              return !ours.some((name) => since.has(name));
             },
             // A commit that nobody here has was no state of this base.
             Effect.orElseSucceed(() => false),

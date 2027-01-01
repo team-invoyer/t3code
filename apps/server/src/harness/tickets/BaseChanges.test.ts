@@ -14,7 +14,7 @@ import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { BaseChanges, layer } from "./BaseChanges.ts";
-import { isBound, PACKAGE_FILES, packageRoots, RISK_WORDS, riskReasons } from "./changedFiles.ts";
+import { RISK_WORDS, riskReasons } from "./changedFiles.ts";
 
 /** `shop/api` at team/api with a ticket's branch, and `shop/web` at team/web beside it. */
 const setup = Effect.gen(function* () {
@@ -121,111 +121,59 @@ const setup = Effect.gen(function* () {
   return { ...made, api, web, headSha, tree, compare, isSameSince, copied, review, own, names };
 });
 
-const PACKAGES = ["package.json", "shop/package.json", "app/composer.json", "src/menu.ts"];
-/**
- * Why a changed file is risky, null when it does not count at all: said here, so that it holds on a
- * computer without the gate too.
- */
-const JUDGED: Readonly<Record<string, ReadonlyArray<string> | null>> = {
+/** Why a changed file is risky: said here, so that it holds on a computer without the gate too. */
+const JUDGED: Readonly<Record<string, ReadonlyArray<string>>> = {
   "src/menu.ts": [],
-  "README.md": null,
-  CHANGELOG: null,
-  "docs/plan.html": null,
-  "docs/api/login.php": null,
-  "tests/CartTest.php": null,
-  "shop/tests/cart.php": null,
-  "vendor/lib/tests/run.php": null,
-  "src/cart.test.ts": null,
-  "src/cart.snap": null,
-  "src/tests/CartTest.php": null,
-  "src/tests/notes.txt": null,
-  // Served from there, whatever the folder is called.
-  "src/tests/run.php": [],
-  "src/docs/page.php": [],
-  "src/docs/.htaccess": [],
-  "src/CartTest.php": [],
-  "latest/cart.ts": [],
+  "README.md": [],
+  "src/cart.test.ts": [],
   ".github/workflows/ci.yml": [],
-  ".github/README.md": [],
   "src/Login.php": ["sign-in"],
   "src/author.ts": ["sign-in"],
   "app/Policies/OrderPolicy.php": ["permissions"],
   "database/migrations/1_roles.php": ["database change", "permissions"],
   "db/seed.sql": ["database change"],
   "src/checkout/Refund.ts": ["payments"],
+  // The name of a test, a document or somebody else's code hides nothing.
+  "database/migrations/1_add_notes.test.php": ["database change"],
+  "docs/api/login.php": ["sign-in"],
+  "tests/refund.json": ["payments"],
+  "vendor/lib/docs/payment.php": ["payments"],
 };
 
 it.each(Object.entries(JUDGED))("judges a changed %s", (file, risks) => {
-  assert.strictEqual(isBound(file, packageRoots(PACKAGES)), risks !== null);
-  if (risks === null) return;
   assert.deepStrictEqual(
     riskReasons([file]),
     risks.map((risk) => `${risk} (${file})`),
   );
 });
 
-/** Every folder with every name: where the two rules could differ, some pair shows it. */
-const PATHS = [
-  ["", "src/", "tests/", "docs/", "shop/tests/", "shop/src/test/", "src/docs/", "spec/", "Docs/"],
-  ["shop/docs/api/", "vendor/a/tests/", "node_modules/a/docs/", ".repos/a/test/", "__tests__/"],
-  [".github/", ".github/workflows/", "shop/.github/", "app/Policies/", "latest/", "bin/docs/"],
-]
-  .flat()
-  .flatMap((folder) =>
-    [
-      [
-        "page.php",
-        "PAGE.PHP",
-        "PageTest.php",
-        "a.phtml",
-        "a.inc",
-        ".htaccess",
-        ".user.ini",
-        "a.ini",
-      ],
-      ["a.ts", "a.test.ts", "a.spec.js", "a.test", "a.tsx", "a.vue", "a.html", "a.htm", "a.svg"],
-      ["README.md", "a.mdx", "CHANGELOG", "LICENSE.php", "a.snap", "a.txt", "a.png", "a.sql"],
-      ["login.ts", "Checkout.php", "roles.json", "1_migration.php", "refund.md", "a.pyc", "a.py"],
-    ]
-      .flat()
-      .map((name) => `${folder}${name}`),
-  )
-  .concat(Object.keys(JUDGED));
-const FILES = [...PACKAGES, "bin/config.xml", "src/package.jsonc"];
 const COMPARE = `
 import json, os, sys
 sys.path.insert(0, os.path.dirname(sys.argv[1]))
 import smoke_gate as gate
-asked = json.load(sys.stdin)
-roots = gate.REPO_ONLY | {os.path.dirname(f) for f in asked["files"] if os.path.basename(f) in gate.PACKAGE_FILES}
-bound = [p for p in asked["paths"] if gate.bound(p, roots)]
-print(json.dumps({"files": sorted(gate.PACKAGE_FILES), "words": list(gate.RISK_WORDS.items()), "bound": bound,
-                  "risks": [gate.risk_reasons([p]) for p in bound]}))
+print(json.dumps({"words": list(gate.RISK_WORDS.items()), "risks": [gate.risk_reasons([p]) for p in json.load(sys.stdin)]}))
 `;
-/** The owner's gate on this computer. An older one has another rule. */
+/** The owner's gate on this computer. */
 const GATE =
   process.env.HARNESS_OWNER_GATE ??
   NodePath.join(NodeOS.homedir(), ".claude", "hooks", "smoke_gate.py");
-const hasGate =
-  NodeFS.existsSync(GATE) && NodeFS.readFileSync(GATE, "utf8").includes("def package_roots");
 
-it.skipIf(!hasGate)("the owner's gate and Resolver judge a changed file alike", () => {
-  const said = JSON.parse(
-    // `-B`: nothing is written beside the owner's hooks.
-    NodeChildProcess.execFileSync("python3", ["-B", "-c", COMPARE, GATE], {
-      encoding: "utf8",
-      input: JSON.stringify({ paths: PATHS, files: FILES }),
-    }),
-  );
-  const roots = packageRoots(FILES);
-  const bound = PATHS.filter((path) => isBound(path, roots));
-  assert.deepStrictEqual(said, {
-    files: [...PACKAGE_FILES].toSorted(),
-    words: Object.entries(RISK_WORDS),
-    bound,
-    risks: bound.map((path) => riskReasons([path])),
-  });
-});
+it.skipIf(!NodeFS.existsSync(GATE))(
+  "the owner's gate and Resolver judge a changed file alike",
+  () => {
+    const said = JSON.parse(
+      // `-B`: nothing is written beside the owner's hooks.
+      NodeChildProcess.execFileSync("python3", ["-B", "-c", COMPARE, GATE], {
+        encoding: "utf8",
+        input: JSON.stringify(Object.keys(JUDGED)),
+      }),
+    );
+    assert.deepStrictEqual(said, {
+      words: Object.entries(RISK_WORDS),
+      risks: Object.keys(JUDGED).map((path) => riskReasons([path])),
+    });
+  },
+);
 
 const KEEP = `
 import os, sys
@@ -438,14 +386,10 @@ describe("what changed on the branch a pull request goes into", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
   );
 
-  it.live("counts what runs, wherever it lies, and no document or test", () =>
+  it.live("counts every file both sides changed, wherever it lies and whatever its name", () =>
     Effect.gen(function* () {
-      const { api, commit, compare, own, path, publish, run } = yield* setup;
-      yield* publish("shop/api", "shop/package.json");
-      yield* run(api, "pull", "--no-rebase", "--no-edit", "origin", "main");
-      // A change can't make a package of a folder to have its pages taken for tests.
-      yield* commit(api, "own/package.json");
-      const exempt = [
+      const { api, commit, compare, own, path, publish } = yield* setup;
+      const files = [
         "README.md",
         "docs/plan.html",
         "shop/tests/cart.php",
@@ -455,8 +399,6 @@ describe("what changed on the branch a pull request goes into", () => {
         "LICENSE.txt",
         "src/cart.test.ts",
         "src/cart.snap",
-      ];
-      const counted = [
         "src/docs/page.php",
         "own/tests/pay.php",
         "src/tests/settings.inc",
@@ -467,14 +409,14 @@ describe("what changed on the branch a pull request goes into", () => {
         "src/cart.mdx",
       ];
       let headSha = "";
-      for (const file of [...exempt, ...counted]) {
+      for (const file of files) {
         headSha = yield* commit(api, file, `ours ${file}\n`);
         yield* publish("shop/api", file, "main", `theirs ${file}\n`);
       }
-      assert.sameMembers([...(yield* compare({ headSha })).onBoth], counted);
+      assert.sameMembers([...(yield* compare({ headSha })).onBoth], files);
       own.main = path.join(api, "shop");
       const inside = { headSha, repository: "team/shop" };
-      assert.sameMembers([...(yield* compare(inside)).onBoth], counted);
+      assert.sameMembers([...(yield* compare(inside)).onBoth], files);
     }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
   );
 
@@ -482,18 +424,20 @@ describe("what changed on the branch a pull request goes into", () => {
     Effect.gen(function* () {
       const { api, commit, compare, publish, run } = yield* setup;
       assert.deepStrictEqual((yield* compare()).risks, []);
-      // Somebody else's change is not this one's risk, nor is a test.
+      // Somebody else's change is not this one's risk.
       yield* publish("shop/api", "src/login.ts");
-      yield* commit(api, "tests/login.php");
       yield* run(api, "mv", "menu.ts", "Billing.ts");
       yield* commit(api, "src/refund.ts");
-      const headSha = yield* commit(api, "database/migrations/1_roles.php");
+      // A test or a document by its name counts too.
+      yield* commit(api, "tests/login.php");
+      const headSha = yield* commit(api, "database/migrations/1_roles.test.php");
       assert.sameMembers(
         [...(yield* compare({ headSha })).risks],
         [
           "payments (Billing.ts)",
-          "database change (database/migrations/1_roles.php)",
-          "permissions (database/migrations/1_roles.php)",
+          "database change (database/migrations/1_roles.test.php)",
+          "permissions (database/migrations/1_roles.test.php)",
+          "sign-in (tests/login.php)",
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(layerTestGit)),
