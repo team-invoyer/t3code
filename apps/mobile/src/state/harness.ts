@@ -1,11 +1,13 @@
 import { createAskedAtoms } from "@t3tools/client-runtime/harness/asked-again";
 import {
   awayComputers,
+  confirmedEnvironments,
   createComputerAtoms,
   createUnreadRightsAtom,
   type Computer,
   isOwnComputer,
   listedComputerIds,
+  newEnvironments,
   ownComputerIds,
   unreadComputers,
 } from "@t3tools/client-runtime/harness/computers";
@@ -53,14 +55,19 @@ import {
 } from "./threads";
 import { workspaceConnections } from "./workspace";
 
-const enabledEnvironmentsAtom = Atom.make((get) =>
-  get(workspaceConnections.environmentsAtom).filter(({ isEnabled }) => isEnabled),
+const confirmedEnvironmentsAtom = Atom.make((get) =>
+  confirmedEnvironments(get(workspaceConnections.environmentsAtom)),
 );
+
+/** The paired computers that are asked nothing until the owner says that they are theirs. */
+export const newEnvironmentsAtom = Atom.make((get) =>
+  newEnvironments(get(workspaceConnections.environmentsAtom)),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:new-environments"));
 
 const unreadRightsAtom = createUnreadRightsAtom({
   connectedAtom: Atom.family((id: EnvironmentId) =>
     Atom.make((get) =>
-      get(enabledEnvironmentsAtom).some(
+      get(confirmedEnvironmentsAtom).some(
         ({ environmentId, connectionState }) =>
           environmentId === id && connectionState === "connected",
       ),
@@ -69,9 +76,9 @@ const unreadRightsAtom = createUnreadRightsAtom({
   sessionStateAtom: environmentSession.sessionStateAtom,
 });
 
-/** Every switched-on computer, under the name the rest of the app shows. */
+/** Every switched-on computer that the owner confirmed, under the name the rest of the app shows. */
 export const computersAtom = Atom.make((get): ReadonlyArray<Computer> =>
-  get(enabledEnvironmentsAtom).map(({ environmentId, environmentLabel, connectionState }) => {
+  get(confirmedEnvironmentsAtom).map(({ environmentId, environmentLabel, connectionState }) => {
     const isOwn = isOwnComputer(get(environmentSession.sessionStateAtom(environmentId)));
     const isUnread = isOwn === null && get(unreadRightsAtom(environmentId));
     return {
@@ -103,7 +110,7 @@ export const environmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> 
   get(computersAtom).map(({ environmentId }) => environmentId),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness:environments"));
 
-const awayAtom = Atom.make((get) => awayComputers(get(enabledEnvironmentsAtom))).pipe(
+const awayAtom = Atom.make((get) => awayComputers(get(confirmedEnvironmentsAtom))).pipe(
   Atom.withEquality(Equal.equals),
   Atom.withLabel("mobile:harness:away"),
 );

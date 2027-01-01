@@ -198,6 +198,13 @@ export class EnvironmentRegistry extends Context.Service<
       void,
       EnvironmentNotRegisteredError | Persistence.ConnectionPersistenceError
     >;
+    /** The user says that this computer is theirs. Removing it takes that back. */
+    readonly confirm: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<
+      void,
+      EnvironmentNotRegisteredError | Persistence.ConnectionPersistenceError
+    >;
     readonly setCompatibility: (
       environmentId: EnvironmentId,
       error: ConnectionBlockedError | null,
@@ -261,6 +268,7 @@ export const make = Effect.gen(function* () {
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
+  const initialConfirmedEnvironmentIds = new Set(yield* storage.listConfirmed);
   const initialLastConnectedRoutes = yield* storage.listLastConnectedRoutes;
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
@@ -299,6 +307,7 @@ export const make = Effect.gen(function* () {
               profile: first.profile,
               enabled: !disabledEnvironmentIds.has(environmentId),
               ...(initialPinnedEnvironmentIds.has(environmentId) ? { pinned: true } : {}),
+              ...(initialConfirmedEnvironmentIds.has(environmentId) ? { confirmed: true } : {}),
             },
             routes,
           ),
@@ -798,7 +807,11 @@ export const make = Effect.gen(function* () {
               pullRequestRoutingConnectionKey(registered)
               ? { ...labelled, ...unsupportedState(previous) }
               : labelled;
-          const entry: ConnectionCatalogEntry = pinned ? { ...baseEntry, pinned: true } : baseEntry;
+          const entry: ConnectionCatalogEntry = {
+            ...baseEntry,
+            confirmed: true,
+            ...(pinned ? { pinned: true } : {}),
+          };
           const persisted = (yield* Ref.get(persistedEnvironmentIds)).has(target.environmentId);
           if (
             persisted ||
@@ -1339,6 +1352,34 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** Changes what is kept about an environment without touching its connection. */
+  const replaceEntryLocked = Effect.fn("EnvironmentRegistry.replaceEntryLocked")(function* (
+    next: ConnectionCatalogEntry,
+  ) {
+    const environmentId = next.target.environmentId;
+    const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+    if (lease !== undefined) {
+      yield* SubscriptionRef.update(serviceScopes, (current) =>
+        new Map(current).set(environmentId, { ...lease, entry: next }),
+      );
+    }
+    yield* SubscriptionRef.update(entries, (current) => new Map(current).set(environmentId, next));
+  });
+
+  const confirm = Effect.fn("EnvironmentRegistry.confirm")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = yield* getEntry(environmentId);
+        if (entry.confirmed === true) return;
+        yield* registrations.confirm(environmentId);
+        yield* replaceEntryLocked({ ...entry, confirmed: true });
+      }).pipe(Effect.uninterruptible),
+    );
+  });
+
   const setPinned = Effect.fn("EnvironmentRegistry.setPinned")(function* (
     environmentId: EnvironmentId,
     pinned: boolean,
@@ -1358,20 +1399,7 @@ export const make = Effect.gen(function* () {
           return next;
         });
         const { pinned: _previousPinned, ...rest } = entry;
-        const next: ConnectionCatalogEntry = pinned ? { ...rest, pinned: true } : rest;
-        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
-        if (lease !== undefined) {
-          yield* SubscriptionRef.update(serviceScopes, (current) => {
-            const nextScopes = new Map(current);
-            nextScopes.set(environmentId, { ...lease, entry: next });
-            return nextScopes;
-          });
-        }
-        yield* SubscriptionRef.update(entries, (current) => {
-          const nextEntries = new Map(current);
-          nextEntries.set(environmentId, next);
-          return nextEntries;
-        });
+        yield* replaceEntryLocked(pinned ? { ...rest, pinned: true } : rest);
       }).pipe(Effect.uninterruptible),
     );
   });
@@ -1469,6 +1497,7 @@ export const make = Effect.gen(function* () {
     retryNow,
     setEnabled,
     setPinned,
+    confirm,
     setCompatibility,
     state,
     stateChanges,

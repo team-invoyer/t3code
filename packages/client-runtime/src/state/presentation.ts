@@ -264,6 +264,8 @@ export interface EnvironmentConnectionSummary {
   readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
   readonly isPinned: boolean;
+  /** The user said that it is theirs. */
+  readonly isConfirmed: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
   /** `connectionError` as marked text; display sites resolve it with `resolveMarkedText`. */
@@ -288,6 +290,7 @@ export function projectEnvironmentConnectionSummary(
     isRelayManaged: hasRelayRoute(environment.entry),
     isEnabled: environment.entry.enabled,
     isPinned: environment.entry.pinned === true,
+    isConfirmed: environment.entry.confirmed === true,
     connectionState: environment.connection.phase,
     connectionError: environment.connection.error,
     ...(environment.connection.i18nError === undefined

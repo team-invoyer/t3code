@@ -55,6 +55,8 @@ export interface HarnessSidebarProps {
   readonly badges?: Partial<Record<HarnessBadgeKey, number>>;
   readonly dots?: Partial<Record<HarnessDotKey, HarnessTone>>;
   readonly status?: HarnessSidebarStatus;
+  /** Stands above the status. */
+  readonly notice?: ReactNode;
   /** Open coordinators with their sub-sessions; the section is left out when there are none. */
   readonly sessions?: ReadonlyArray<SidebarCoordinator>;
   /** Second brand line, e.g. "alex · Mac A". */
@@ -478,6 +480,7 @@ export function HarnessSidebar({
   badges,
   dots,
   status,
+  notice,
   sessions = [],
   hostLabel,
   userName,
@@ -525,6 +528,7 @@ export function HarnessSidebar({
             />
           </div>
         </ScrollArea>
+        {notice}
         {status ? <StatusCard status={status} /> : null}
         <NavGroup items={HARNESS_FOOTER_NAV} activeId={activeId} badges={badges} dots={dots} />
         {userName ? (

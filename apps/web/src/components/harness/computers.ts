@@ -1,6 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   type Computer,
+  confirmedEnvironments,
   createComputerAtoms,
   createUnreadRightsAtom,
   isOwnComputer,
@@ -30,11 +31,10 @@ const unreadRightsAtom = createUnreadRightsAtom({
   sessionStateAtom: environmentSession.sessionStateAtom,
 });
 
-/** Every switched-on computer with Resolver, this one first. */
+/** Every switched-on computer with Resolver that the owner confirmed, this one first. */
 export const computersAtom = Atom.make((get): ReadonlyArray<Computer> => {
   const primary = get(primaryEnvironmentIdAtom);
-  return get(environmentSummaries.environmentsAtom)
-    .filter(({ isEnabled }) => isEnabled)
+  return confirmedEnvironments(get(environmentSummaries.environmentsAtom))
     .map(({ environmentId, environmentLabel, connectionState }) => {
       const isOwn =
         isOwnComputer(get(environmentSession.sessionStateAtom(environmentId))) ??

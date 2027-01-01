@@ -11,6 +11,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 
 import { useListedComputers } from "../computers";
+import { NewComputers } from "../live/NewComputers";
 import { useChatSteps, useLostComputer, useStepsAnswer } from "../steps/nextSteps";
 import { useHarnessConnectionProblem } from "../waiting/harnessWaitingData";
 import { HarnessSidebar } from "./HarnessSidebar";
@@ -47,6 +48,7 @@ export function HarnessAppSidebar() {
     <HarnessSidebar
       badges={{ waiting, sessions: working }}
       sessions={sidebarSessions(shells, steps, listed)}
+      notice={<NewComputers />}
       dots={hasMcpFailures ? { settings: "warning" } : {}}
       {...(connectionProblem === undefined ? {} : { status: { connectionProblem } })}
       titlebarInset={isElectron && isMacPlatform(navigator.platform)}

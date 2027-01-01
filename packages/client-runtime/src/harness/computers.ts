@@ -22,6 +22,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
+import type { EnvironmentConnectionSummary } from "../state/presentation.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -43,6 +44,24 @@ export interface Computer {
   /** `isOwn` is false only because its rights can't be read: nothing denied them. */
   readonly isUnread?: boolean;
 }
+
+/**
+ * The switched-on computers that the owner confirmed on this device. Only these become a
+ * `Computer`: a server says itself what this device may do there, so its word alone must not make
+ * it the owner's. Until then it is asked nothing about tickets and told none.
+ */
+export const confirmedEnvironments = <E extends EnvironmentState>(
+  environments: ReadonlyArray<E>,
+): ReadonlyArray<E> =>
+  environments.filter(({ isEnabled, isConfirmed }) => isEnabled && isConfirmed);
+
+/** The switched-on ones that wait for that word. */
+export const newEnvironments = <E extends EnvironmentState>(
+  environments: ReadonlyArray<E>,
+): ReadonlyArray<E> =>
+  environments.filter(({ isEnabled, isConfirmed }) => isEnabled && !isConfirmed);
+
+type EnvironmentState = Pick<EnvironmentConnectionSummary, "isEnabled" | "isConfirmed">;
 
 /** What `Computer.isOwn` says, from this device's session on that computer. */
 export const isOwnComputer = (

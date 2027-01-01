@@ -11,6 +11,8 @@ import {
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
+  confirmConnectionInCatalog,
+  confirmedInCatalog,
   setConnectionPinnedInCatalog,
   setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
@@ -860,6 +862,10 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((cause) => persistenceError("list-pinned-targets", cause)),
       ),
+      listConfirmed: catalog.read.pipe(
+        Effect.map(confirmedInCatalog),
+        Effect.mapError((cause) => persistenceError("list-targets", cause)),
+      ),
       listLastConnectedRoutes: catalog.read.pipe(
         Effect.map(lastConnectedRoutesFromCatalog),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
@@ -905,6 +911,13 @@ export const layer = Layer.effectContext(
           return catalog
             .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
             .pipe(Effect.mapError((cause) => persistenceError("set-connection-pinned", cause)));
+        },
+      ),
+      confirm: Effect.fn("Persistence.ConnectionRegistrationStore.confirm")(
+        function (environmentId) {
+          return catalog
+            .update((document) => confirmConnectionInCatalog(document, environmentId))
+            .pipe(Effect.mapError((cause) => persistenceError("register-connection", cause)));
         },
       ),
       setLastConnectedRoute: Effect.fn(

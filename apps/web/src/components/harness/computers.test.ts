@@ -17,12 +17,13 @@ const registryOf = (
   {
     picked = null as typeof MAC_A | null,
     enabledB = true,
+    confirmedB = true,
     /** Computers where this device may only look and chat. */
     others = [] as ReadonlyArray<typeof MAC_A>,
   } = {},
 ) => {
   const values = new Map<Atom.Atom<unknown>, unknown>([
-    ...computerValues(known, { enabledB }),
+    ...computerValues(known, { enabledB, confirmedB }),
     ...others.map((id) => rightsOn(id, false)),
     [pickedComputerAtom, picked],
   ]);
@@ -38,6 +39,21 @@ describe("the computers of the Mac app", () => {
     ]);
     const off = registryOf({ a: "connected", b: "available" }, { enabledB: false });
     expect(off.get(computersAtom).map(({ name }) => name)).toEqual(["Mac A"]);
+  });
+
+  it("asks a computer nothing until the owner confirmed it, whatever rights it reports", () => {
+    const registry = registryOf(
+      { a: "connected", b: "connected" },
+      { confirmedB: false, picked: MAC_B },
+    );
+    expect(registry.get(computersAtom).map(({ name }) => name)).toEqual(["Mac A"]);
+    expect(registry.get(chosenComputerAtom)).toBe(MAC_A);
+    expect(registry.get(invoyerReadersAtom)).toEqual([MAC_A]);
+    expect(registry.get(connectionsAtom).connected).toBe(MAC_A);
+    // Also when it is the only one there is.
+    const alone = registryOf({ b: "connected" }, { confirmedB: false });
+    expect(alone.get(computersAtom)).toEqual([]);
+    expect(alone.get(invoyerReadersAtom)).toEqual([]);
   });
 
   it("shows this computer until another one is picked, and again once that one is gone", () => {

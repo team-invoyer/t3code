@@ -29,6 +29,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import {
   computersAtom,
   harnessQueries,
+  newEnvironmentsAtom,
   ticketsDayAtom,
   ticketStepsAtom,
 } from "../../state/harness";
@@ -36,6 +37,7 @@ import { formatEnvironmentQueryError } from "../../state/query";
 import { usePullToRefresh } from "../../state/use-pull-to-refresh";
 import { useConnectionsReady } from "../../state/workspace";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
+import { NewComputers } from "./NewComputers";
 import { TicketRow } from "./TicketRow";
 
 /** Invoyer's plan for a day. */
@@ -54,6 +56,7 @@ export function TicketsScreen() {
   };
   const computers = useAtomValue(computersAtom);
   const computersReady = useConnectionsReady();
+  const hasNew = useAtomValue(newEnvironmentsAtom).length > 0;
   const day = useAtomValue(ticketsDayAtom(date));
   const pull = usePullToRefresh(
     day.computer === null
@@ -66,7 +69,7 @@ export function TicketsScreen() {
 
   const body = () => {
     if (computers.length === 0) {
-      return computersReady ? (
+      return computersReady && !hasNew ? (
         <EmptyState
           variant="plain"
           title={gt`No computer yet`}
@@ -126,6 +129,7 @@ export function TicketsScreen() {
             <RefreshControl refreshing={pull.refreshing} onRefresh={() => void pull.onRefresh()} />
           }
         >
+          <NewComputers />
           <DayPager
             date={date}
             onStep={step}

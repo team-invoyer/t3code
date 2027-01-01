@@ -60,6 +60,8 @@ export interface ConnectionCatalogEntry {
   readonly alternateRoutes?: ReadonlyArray<ConnectionRoute>;
   readonly enabled: boolean;
   readonly pinned?: boolean;
+  /** The user said that it is theirs, or this app runs it itself. */
+  readonly confirmed?: true;
   readonly unsupportedReason?: string;
   readonly serverUpdateRequired?: boolean;
 }

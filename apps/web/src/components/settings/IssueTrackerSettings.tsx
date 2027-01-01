@@ -19,6 +19,7 @@ import type { IssueTrackerConnection, IssueTrackerConnectionList } from "@t3tool
 import { useEnvironmentQuery } from "../../state/query";
 import { issueTrackerEnvironment } from "../../state/issueTrackers";
 import { useProjects, useServerConfigs } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { JiraIcon, LinearIcon } from "../Icons";
 import { cn } from "~/lib/utils";
@@ -125,7 +126,13 @@ function TrackerRow({
   const gt = useGT();
   const messages = useMessages();
   const Icon = TRACKER_ICONS[tracker.tracker];
-  const canEdit = useAtomValue(issueTrackerEnvironment.connect.permissionAtom(environmentId));
+  const mayConnect = useAtomValue(issueTrackerEnvironment.connect.permissionAtom(environmentId));
+  // No token goes to a computer before the user confirmed it as theirs.
+  const isConfirmed = useAtomValue(
+    environmentPresentations.presentationAtom(environmentId),
+    (presentation) => presentation?.entry.confirmed === true,
+  );
+  const canEdit = mayConnect && isConfirmed;
   const connect = useAtomCommand(issueTrackerEnvironment.connect, {
     label: `connect ${tracker.displayName}`,
   });

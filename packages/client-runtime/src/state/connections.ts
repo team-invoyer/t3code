@@ -199,6 +199,15 @@ export function createEnvironmentCatalogAtoms<R, E>(
         Effect.flatMap((registry) => registry.setPinned(input.environmentId, input.pinned)),
       ),
   });
+  const confirm = createRuntimeCommand(runtime, {
+    label: "environment-catalog:confirm",
+    scheduler: commandScheduler,
+    concurrency: serial,
+    execute: (environmentId: EnvironmentIdType) =>
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.flatMap((registry) => registry.confirm(environmentId)),
+      ),
+  });
   const removeRoute = createRuntimeCommand(runtime, {
     label: "environment-catalog:remove-route",
     scheduler: commandScheduler,
@@ -249,5 +258,6 @@ export function createEnvironmentCatalogAtoms<R, E>(
     checkHttpOrigin,
     setEnabled,
     setPinned,
+    confirm,
   };
 }

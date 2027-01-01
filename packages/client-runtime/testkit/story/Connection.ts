@@ -191,6 +191,12 @@ export const Connection = {
     );
   },
 
+  confirm(box: HostRef): StoryStep {
+    return doStep(`confirm ${box.environmentId}`, (state) =>
+      state.registry().confirm(box.environmentId),
+    );
+  },
+
   removeRoute(box: HostRef, connectionId: string): StoryStep {
     return doStep(`remove route ${connectionId} from ${box.environmentId}`, (state) =>
       state.registry().removeRoute(box.environmentId, connectionId),
@@ -553,6 +559,7 @@ export const Connection = {
       readonly present?: boolean;
       readonly enabled?: boolean;
       readonly pinned?: boolean;
+      readonly confirmed?: boolean;
       readonly label?: string;
       readonly targetTag?: ConnectionTarget["_tag"];
       readonly profileHttpBaseUrl?: string;
@@ -573,6 +580,8 @@ export const Connection = {
         if (entry === undefined) return;
         if (expected.enabled !== undefined) expect(entry.enabled).toBe(expected.enabled);
         if (expected.pinned !== undefined) expect(entry.pinned).toBe(expected.pinned);
+        if (expected.confirmed !== undefined)
+          expect(entry.confirmed === true).toBe(expected.confirmed);
         if (expected.label !== undefined) expect(entry.target.label).toBe(expected.label);
         if (expected.targetTag !== undefined) expect(entry.target._tag).toBe(expected.targetTag);
         if (expected.profileHttpBaseUrl !== undefined) {

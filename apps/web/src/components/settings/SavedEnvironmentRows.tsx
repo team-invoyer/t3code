@@ -81,6 +81,7 @@ import {
   ServerUpdateAction,
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
+import { ConfirmComputer } from "../harness/live/NewComputers";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 
@@ -432,6 +433,9 @@ export function SavedBackendListRow({
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
           appearance="icon"
         />
+      ) : null}
+      {enabled && environment.entry.confirmed !== true ? (
+        <ConfirmComputer environmentId={environmentId} />
       ) : null}
       <span className="group/pin inline-flex">
         <SharedTooltipTrigger

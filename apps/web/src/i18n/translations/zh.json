@@ -12284,6 +12284,8 @@
   "b74dbfef93591e1e": "No findings",
   "87d5a7a24efbb45c": ["不再接手 ", ["computer"], " 的工作"],
   "80f719edc04d93c4": ["允许来自 ", { "i": 1, "v": "v" }, " 的上线操作"],
+  "1ac630da69c52081": ["新电脑：", ["computer"]],
+  "9ad5f1b72ac9f749": "这是我的",
   "2658694e4e3791d5": "Rejected",
   "a67ff7ecad63957e": "Part 1 · spec and plan",
   "18ed4f190240dc72": "Part 2 · ticket diff",

@@ -35,6 +35,7 @@ import {
   connectionAtom,
   harnessCommands,
   harnessQueries,
+  newEnvironmentsAtom,
   ownersChatsAtom,
   unreadComputersAtom,
   waitingSourcesAtom,
@@ -52,6 +53,7 @@ import { makeRowSwipes } from "./rowSwipes";
 import { StepButtons } from "./StepActions";
 import { SuggestionCard } from "./SuggestionCard";
 import { useDismissNotice } from "./useDismissNotice";
+import { NewComputers } from "./NewComputers";
 import { useHeldConnection } from "./useHeldConnection";
 import { useRecordVisit } from "./useRecordVisit";
 import { useTestsList } from "./useTestsList";
@@ -64,6 +66,7 @@ export function WaitingScreen() {
   const workspace = useWorkspaceTabControls();
   const computers = useAtomValue(computersAtom);
   const connectionsReady = useConnectionsReady();
+  const hasNew = useAtomValue(newEnvironmentsAtom).length > 0;
   const clearance = Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0);
   return (
     <View className="flex-1 bg-screen">
@@ -79,9 +82,10 @@ export function WaitingScreen() {
             paddingBottom: Platform.OS === "ios" ? clearance - insets.bottom : clearance,
           }}
         >
+          <NewComputers />
           {computers.length > 0 ? (
             <Waiting computers={computers} />
-          ) : connectionsReady ? (
+          ) : connectionsReady && !hasNew ? (
             <EmptyState
               variant="plain"
               title={gt`No computer yet`}

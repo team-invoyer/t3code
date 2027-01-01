@@ -52,7 +52,7 @@ function useAllowing(computer: HarnessNamedComputer, allowed: boolean) {
  * Where this app reaches a computer: null for its own one, undefined where nothing but the other
  * server's own word says which one it is.
  */
-const addressAtom = Atom.family((id: EnvironmentId) =>
+export const addressAtom = Atom.family((id: EnvironmentId) =>
   Atom.make((get): string | null | undefined => {
     if (get(localEnvironmentIdAtom) === id) return null;
     const at = get(environmentSummaries.environmentsAtom).find(

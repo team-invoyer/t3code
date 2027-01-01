@@ -12487,6 +12487,8 @@
   "b74dbfef93591e1e": "No findings",
   "87d5a7a24efbb45c": [["computer"], "의 작업을 가져오지 않기"],
   "80f719edc04d93c4": [{ "i": 1, "v": "v" }, "의 라이브 작업 허용"],
+  "1ac630da69c52081": ["새 컴퓨터: ", ["computer"]],
+  "9ad5f1b72ac9f749": "내 컴퓨터입니다",
   "2658694e4e3791d5": "Rejected",
   "a67ff7ecad63957e": "Part 1 · spec and plan",
   "18ed4f190240dc72": "Part 2 · ticket diff",

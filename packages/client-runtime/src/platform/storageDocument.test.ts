@@ -29,6 +29,8 @@ import {
   registerConnectionInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
+  confirmConnectionInCatalog,
+  confirmedInCatalog,
   setConnectionPinnedInCatalog,
   setLastConnectedRouteInCatalog,
 } from "./storageDocument.ts";
@@ -219,6 +221,7 @@ describe("ConnectionCatalogDocument", () => {
     expect(removed).toEqual({
       ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
       removedEnvironmentIds: [ENVIRONMENT_ID],
+      confirmedEnvironmentIds: [],
     });
     expect(registerConnectionInCatalog(removed, registration).removedEnvironmentIds).toEqual([]);
   });
@@ -307,6 +310,40 @@ describe("ConnectionCatalogDocument", () => {
     expect(removeConnectionFromCatalog(withPlatform, ENVIRONMENT_ID).pinnedEnvironmentIds).toEqual([
       platformId,
     ]);
+  });
+
+  it("counts what was paired before the confirmed list existed, and nothing paired after it", () => {
+    const registration = (environmentId: EnvironmentId) =>
+      new RelayConnectionRegistration({
+        target: new RelayConnectionTarget({ environmentId, label: environmentId }),
+      });
+    const [old, other, added] = ["old", "other", "added"].map((id) => EnvironmentId.make(id));
+    const paired = [old!, other!].reduce(
+      (document, id) => registerConnectionInCatalog(document, registration(id)),
+      EMPTY_CONNECTION_CATALOG_DOCUMENT,
+    );
+    expect(confirmedInCatalog(paired)).toEqual([]);
+    const { confirmedEnvironmentIds: _list, ...before } = paired;
+    const upgraded = decodeCatalogDocument(before);
+    expect(confirmedInCatalog(upgraded)).toEqual([old, other]);
+
+    const withNew = registerConnectionInCatalog(upgraded, registration(added!));
+    expect(confirmedInCatalog(withNew)).toEqual([old, other]);
+    expect(confirmedInCatalog(registerConnectionInCatalog(withNew, registration(old!)))).toEqual([
+      old,
+      other,
+    ]);
+    const confirmed = confirmConnectionInCatalog(withNew, added!);
+    expect(confirmedInCatalog(confirmed)).toEqual([old, other, added]);
+    expect(confirmConnectionInCatalog(confirmed, EnvironmentId.make("unknown"))).toBe(confirmed);
+
+    // Paired again after it was removed, it is a new one. Also as the first change after the update.
+    for (const document of [confirmed, upgraded]) {
+      const removed = removeConnectionFromCatalog(document, old!);
+      const again = registerConnectionInCatalog(removed, registration(old!));
+      expect(confirmedInCatalog(again)).not.toContain(old);
+      expect(confirmedInCatalog(again)).toContain(other);
+    }
   });
 
   it("switches a saved environment off and back on without touching its records", () => {

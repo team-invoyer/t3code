@@ -419,7 +419,12 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.setEnabled(outdated, true),
         Story.Client.awaitConnected(outdated, { minGeneration: 1 }),
 
-        // In-place pinning and server rename keep active supervisor generation intact.
+        // A new computer is the user's only once they said so, and that word outlives a re-pair.
+        Connection.expectEntry(box, { confirmed: false }),
+        Connection.confirm(box),
+        Connection.expectEntry(box, { confirmed: true, pinned: true }),
+
+        // In-place confirming, pinning and server rename keep active supervisor generation intact.
         Connection.setPinned(box, false),
         Connection.setPinned(box, true),
         Story.Host.configure(box, 'rename host to "Alpha Renamed"', (host) => {
@@ -438,6 +443,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.registerBearer(box, { bearerToken: "token-v2", label: "Alpha Renamed" }),
         Story.Client.awaitConnected(box, { minGeneration: 1 }),
         Connection.expectTransport(box, { minSocketCount: 2 }),
+        Connection.expectEntry(box, { confirmed: true }),
         Connection.expectStorage(box, {
           bearerCredential: {
             connectionId: `bearer:${box.environmentId}:https://alpha.example.test`,

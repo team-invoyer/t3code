@@ -55,10 +55,13 @@ export const rightsOn = (environmentId: EnvironmentId, isOwner = true) =>
     }),
   ] as const;
 
-/** Mac A is this computer, the others are not; one that is left out is not known at all. */
+/**
+ * Mac A is this computer, the others are not; one that is left out is not known at all. The owner
+ * confirmed them, except Mac B where `confirmedB` is false.
+ */
 export function computerValues(
   known: { readonly a?: Phase; readonly b?: Phase; readonly c?: Phase },
-  { enabledB = true } = {},
+  { enabledB = true, confirmedB = true } = {},
 ): Seeds {
   const computers = [
     ...(known.b === undefined ? [] : [{ target: macB, phase: known.b, enabled: enabledB }]),
@@ -73,7 +76,12 @@ export function computerValues(
         entries: new Map(
           computers.map(({ target, enabled }) => [
             target.environmentId,
-            { target, profile: profileOf(target), enabled },
+            {
+              target,
+              profile: profileOf(target),
+              enabled,
+              ...(target === macB && !confirmedB ? {} : { confirmed: true }),
+            },
           ]),
         ),
       }),
@@ -95,8 +103,9 @@ type Seeds = ReadonlyArray<readonly [Atom.Atom<unknown>, unknown]>;
 export function knownComputers(
   known: Parameters<typeof computerValues>[0],
   answers: Seeds = [],
+  options?: Parameters<typeof computerValues>[1],
 ): AtomRegistry.AtomRegistry {
-  const values = [...computerValues(known), ...answers];
+  const values = [...computerValues(known, options), ...answers];
   const registry = AtomRegistry.make({
     // Without this the app's own connections would replace them once the screen is mounted.
     initialValues: values.map(([atom, value]) => [atom, value, { skipInitialRun: true }] as const),
