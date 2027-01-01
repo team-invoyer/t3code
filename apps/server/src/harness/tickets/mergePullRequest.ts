@@ -350,12 +350,18 @@ export const baseMoved = (branch: string) =>
  * A ticket with a test is merged by the owner's answer about it. The button repeats only such an
  * answer, their last one about exactly this commit and what it holds: an agent writes both into the
  * record, and can take it away: the server's own questions still say that there was one. False for a
- * ticket without a test.
+ * ticket without a test: nobody can give a second OK to that one, so nothing risky of it is merged.
  */
 const answered = Effect.fn("HarnessTickets.answered")(
   function* (ticket: string, commit: string, tree: string, risks: ReadonlyArray<string>) {
     const test = (yield* (yield* TestStore).refresh).find((entry) => entry.ticket === ticket);
-    if (test === undefined && !(yield* wasAskedAbout(ticket))) return false;
+    if (test === undefined && !(yield* wasAskedAbout(ticket))) {
+      if (risks.length === 0) return false;
+      return yield* refuseUntil(
+        "other",
+        `It is risky and has no test: ${risks.join("; ")}. Have its chat test it first.`,
+      );
+    }
     const record = test?.record ?? null;
     const notByItsAnswer = refuse(
       `${ticket} has a test: it is merged with your answer to its question.`,
@@ -398,18 +404,22 @@ const mergeOnce = Effect.fn("HarnessTickets.mergeOnce")(function* (input: MergeI
           ),
     ),
   );
-  if (tested !== undefined || (yield* answered(code, headSha, tree, risks))) {
-    const content = {
-      threadId: ThreadId.make(threadId),
-      projectId: ref.projectId,
-      repository: { host: ref.host, repository: ref.repository },
-      tree,
-      commit: headSha,
-    };
-    const held = yield* contentHold(code, content, isSameSince).pipe(
-      Effect.mapError((error) => refuse(error.message, "unexpected")),
+  const hasTest = tested !== undefined || (yield* answered(code, headSha, tree, risks));
+  const content = {
+    threadId: ThreadId.make(threadId),
+    projectId: ref.projectId,
+    repository: { host: ref.host, repository: ref.repository },
+    tree,
+    commit: headSha,
+  };
+  const held = yield* contentHold(code, content, isSameSince).pipe(
+    Effect.mapError((error) => refuse(error.message, "unexpected")),
+  );
+  if (held !== null) {
+    return yield* refuseUntil(
+      "security",
+      hasTest ? held : "It has no clear security review. Have its chat run one first.",
     );
-    if (held !== null) return yield* refuseUntil("security", held);
   }
   const { host, repository, number } = ref;
   const pullRequests = yield* PullRequestService;

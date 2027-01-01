@@ -342,13 +342,43 @@ describe("tickets.mergePullRequest", () => {
         detail: "JKLM-595 has a test: it is merged with your answer to its question.",
       });
       assert.deepStrictEqual(actions, []);
-      // A ticket that was tested step by step has no such question, and no such review.
-      live.review = null;
-      live.tests = [{ ticket: "JKLM-1", record: null }];
-      yield* merge;
-      assert.lengthOf(actions, 1);
     }).pipe(Effect.scoped);
   });
+
+  it.effect(
+    "the button merges a ticket without a test only when it is not risky and reviewed",
+    () => {
+      const { actions, live, merge } = setup({ stage: 9 });
+      return Effect.gen(function* () {
+        live.tests = [{ ticket: "JKLM-1", record: null }];
+        live.risks = ["payments (src/refund.ts)"];
+        assert.deepInclude(yield* Effect.flip(merge), {
+          reason: "rejected",
+          ends: "other",
+          detail:
+            "It is risky and has no test: payments (src/refund.ts). Have its chat test it first.",
+        });
+        live.risks = [];
+        const clear = live.review!;
+        for (const review of [
+          null,
+          { ...clear, state: "notRun" as const },
+          { ...clear, state: "open" as const },
+          { ...clear, base: "0".repeat(40) },
+        ]) {
+          live.review = review;
+          assert.deepInclude(yield* Effect.flip(merge), {
+            ends: "security",
+            detail: "It has no clear security review. Have its chat run one first.",
+          });
+        }
+        assert.deepStrictEqual(actions, []);
+        live.review = clear;
+        assert.include(yield* merge, { number: 42 });
+        assert.lengthOf(actions, 1);
+      }).pipe(Effect.scoped);
+    },
+  );
 
   it.effect("has the chat take main in when main changed the same files", () => {
     const { live, merge, recorded } = setup({ stage: 9 });
