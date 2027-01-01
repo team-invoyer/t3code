@@ -1,5 +1,8 @@
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
+import {
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
+  type OrchestrationV2RunStatus,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,
@@ -63,7 +66,13 @@ export function resolveBackgroundThreadRunStatus(thread: {
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
-  if (status === "failed" && thread.source.lastErrorCode === WAITS_FOR_PROVIDER_CODE) return null;
+  if (
+    status === "failed" &&
+    (thread.source.lastErrorCode === WAITS_FOR_PROVIDER_CODE ||
+      thread.source.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE)
+  ) {
+    return null;
+  }
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||

@@ -9,7 +9,6 @@ import {
 } from "@t3tools/client-runtime/work-log/user-input";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  HARNESS_SETTINGS_PENDING_ERROR_CODE,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2ThreadReference,
   type OrchestrationV2TurnItem,
@@ -561,13 +560,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
             {item.failure.message}
           </p>
-        ) : null}
-        {item.failure.code === HARNESS_SETTINGS_PENDING_ERROR_CODE ? (
-          <div className="ms-7.5 pb-1">
-            <Button size="xs" variant="outline" render={<Link to="/waiting" />}>
-              <T>Open Waiting on you</T>
-            </Button>
-          </div>
         ) : null}
         {verificationUrl !== undefined ? (
           <div className="ms-7.5 pb-1">

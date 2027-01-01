@@ -1,3 +1,4 @@
+import { HARNESS_SETTINGS_PENDING_ERROR_CODE } from "@t3tools/contracts/orchestrationV2";
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
@@ -109,6 +110,8 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
     if (thread.runtime.lastErrorClass === "usage_limit") return "limited";
+    // It goes on once the owner approved the folder's settings.
+    if (thread.runtime.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE) return "action";
     // The session lost its provider and goes on by itself, so nothing failed yet.
     if (
       thread.runtime.lastErrorCode === WAITS_FOR_PROVIDER_CODE &&

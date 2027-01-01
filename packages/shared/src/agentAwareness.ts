@@ -1,5 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
@@ -240,6 +241,7 @@ function resolveThreadAwarenessPhaseV2(
         ? "running"
         : "completed";
     case "failed":
+      if (thread.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE) return "waiting_for_input";
       return thread.lastErrorCode === WAITS_FOR_PROVIDER_CODE ? null : "failed";
     case "idle":
     case "queued":

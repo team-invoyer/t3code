@@ -110,6 +110,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
 } from "@t3tools/contracts/orchestrationV2";
@@ -1297,7 +1298,10 @@ export default function ChatView(props: ChatViewProps) {
     snoozedUntil: activeThreadShell?.snoozedUntil,
   });
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    // The bar above the message box asks for these two, and the chat goes on by itself after.
+    (limitRecoveryRun !== null ||
+      serverRuntime?.lastErrorCode === HARNESS_SETTINGS_PENDING_ERROR_CODE) &&
+    visibleThreadError === serverRuntime?.lastError
       ? null
       : visibleThreadError;
 

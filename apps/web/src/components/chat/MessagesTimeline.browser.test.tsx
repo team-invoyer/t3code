@@ -3038,8 +3038,7 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
   });
 });
 
-it("names unapproved Claude settings on a failed turn and links to Waiting on you", async () => {
-  setup();
+it("a turn that waits for the folder's settings shows no failure: its bar asks for them", () => {
   const threadId = ThreadId.make("settings-pending-thread");
   const runId = RunId.make("settings-pending-run");
   const at = DateTime.makeUnsafe("2026-09-20T12:00:00.000Z");
@@ -3079,24 +3078,7 @@ it("names unapproved Claude settings on a failed turn and links to Waiting on yo
     ],
     optimisticMessages: [],
   });
-  await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={entries}
-      latestRun={{
-        runId,
-        status: "failed",
-        startedAt: DateTime.formatIso(at),
-        completedAt: DateTime.formatIso(at),
-      }}
-      isWorking={false}
-    />,
-  );
-  await expect.element(screen.getByText(reason)).toBeVisible();
-  expect(screen.text()).not.toContain("could not start this turn");
-  const link = screen.getByRole("link", { name: "Open Waiting on you" });
-  await expect.element(link).toBeVisible();
-  expect(link.element().getAttribute("href")).toBe("/waiting");
+  expect(entries).toEqual([]);
 });
 
 it("keeps the selected minimap turn on assistive activation without pointer coordinates", async () => {

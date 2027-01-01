@@ -5,10 +5,11 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadFamily,
-  OrchestrationV2ThreadShell,
+import {
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadFamily,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
@@ -561,6 +562,7 @@ describe("v2 thread shell lists", () => {
       patch: {
         readonly latestRunStopRequested?: true;
         readonly lastErrorClass?: "usage_limit";
+        readonly lastErrorCode?: string;
       } = {},
     ) =>
       resolveThreadListStatus(
@@ -579,6 +581,8 @@ describe("v2 thread shell lists", () => {
     expect(cutOff({ latestRunStopRequested: true })).toBe("failed");
     // Claude answered, with a refusal: a limit stays a limit while its session waits.
     expect(cutOff({ lastErrorClass: "usage_limit" })).toBe("limited");
+    // Nothing failed: it goes on once the owner approved its folder.
+    expect(cutOff({ lastErrorCode: HARNESS_SETTINGS_PENDING_ERROR_CODE })).toBe("action");
   });
 
   it("asks for input while the agent waits on work only the user can finish", () => {
