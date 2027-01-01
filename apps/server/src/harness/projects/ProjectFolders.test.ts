@@ -13,6 +13,7 @@ import { ServerConfig } from "../../config.ts";
 import { layer as foldersLayer, ProjectFolders } from "./ProjectFolders.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
+import { TicketService } from "../tickets/TicketService.ts";
 import * as KnownRepositories from "./KnownRepositories.ts";
 import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
 import { pickFolderName, projectSlug, slugVariants } from "./slug.ts";
@@ -88,7 +89,9 @@ const fakeWorkspaces = () => {
   return { running, ensured, stopped, t3, chats, service };
 };
 
-const setup = Effect.gen(function* () {
+const setupWith = Effect.fnUntraced(function* (
+  repositories: Readonly<Record<number, ReadonlyArray<string>>>,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "harness-projects-home-" });
@@ -99,6 +102,11 @@ const setup = Effect.gen(function* () {
         Layer.provide(KnownRepositories.layer),
         Layer.provide(Layer.succeed(ProjectStoreV2, { list: () => Effect.succeed([]) } as never)),
         Layer.provide(Layer.succeed(ProjectWorkspaces, workspaces.service)),
+        Layer.provide(
+          Layer.succeed(TicketService, {
+            repositories: (id) => Effect.succeed(repositories[id] ?? []),
+          } as Partial<TicketService["Service"]> as TicketService["Service"]),
+        ),
         Layer.provide(Layer.succeed(HostProcess.HomeDirectory, home)),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "harness-projects-" })),
       ),
@@ -106,6 +114,7 @@ const setup = Effect.gen(function* () {
   );
   return { fileSystem, path, home, root: path.join(home, "Code"), workspaces, folders };
 });
+const setup = setupWith({});
 
 const it_ = it.layer(NodeServices.layer);
 
@@ -340,6 +349,57 @@ it_("ProjectFolders", (it) => {
           [path.join(root, "def-api"), [{ folder: path.join(root, "def-api"), existing: false }]],
         ],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("proposes the folder that holds the project's repository, whatever its name", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, root, folders } = yield* setupWith({
+        1: ["https://github.com/owner/acme-soft.git"],
+        2: ["https://github.com/owner/shop.git"],
+        3: ["https://github.com/owner/main.git", "https://github.com/owner/garden.git"],
+        4: ["https://github.com/owner/elsewhere.git"],
+      });
+      const holds = Effect.fnUntraced(function* (name: string, remote: string) {
+        const git = path.join(root, name, ".git");
+        yield* fileSystem.makeDirectory(git, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(git, "config"),
+          `[remote "origin"]\n\turl = ${remote}\n`,
+        );
+      });
+      yield* holds("acme-soft", "git@github.com:Owner/Acme-Soft.git");
+      yield* holds("a-copy", "https://github.com/owner/shop");
+      yield* holds("shop", "ssh://git@github.com/owner/shop.git");
+      yield* holds("lakeside", "https://someone@GitHub.com/owner/shop.git/");
+      yield* holds("garden", "https://github.com/owner/garden");
+      yield* holds("old", "https://github.com/owner/main");
+      yield* fileSystem.makeDirectory(path.join(root, "acme-soft", ".git", "worktrees", "acme"), {
+        recursive: true,
+      });
+      yield* fileSystem.makeDirectory(path.join(root, "wt"));
+      yield* fileSystem.writeFileString(
+        path.join(root, "wt", ".git"),
+        `gitdir: ${path.join(root, "acme-soft", ".git", "worktrees", "acme")}\n`,
+      );
+      yield* fileSystem.symlink(path.join(root, "acme-soft"), path.join(root, "a-link"));
+      const projects = [
+        { id: 1, name: "Acme" },
+        { id: 2, name: "Lakeside" },
+        { id: 3, name: "Garden" },
+        { id: 4, name: "Nowhere" },
+      ];
+      const offered = (yield* folders.list(projects)).projects.map(({ choices }) =>
+        choices.map(({ folder }) => path.basename(folder)),
+      );
+      assert.deepStrictEqual(offered, [
+        ["acme-soft"],
+        ["lakeside", "shop", "a-copy"],
+        ["old", "garden"],
+        ["nowhere"],
+      ]);
+      assert.strictEqual((yield* folders.link(projects[0]!)).folder, path.join(root, "acme-soft"));
+      assert.isFalse(yield* fileSystem.exists(path.join(root, "acme")));
     }).pipe(Effect.scoped),
   );
 

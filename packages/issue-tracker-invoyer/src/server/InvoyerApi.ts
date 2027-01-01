@@ -28,6 +28,7 @@ const REQUEST_TIMEOUT = "15 seconds";
 const Text = Schema.NullOr(Schema.String);
 const Project = Schema.Struct({ id: Schema.Number, name: Schema.String });
 type InvoyerProject = typeof Project.Type;
+const Repository = Schema.Struct({ clone_url: Schema.String, is_primary: Schema.Boolean });
 
 const TicketFields = {
   ticket_id: Schema.String,
@@ -166,6 +167,10 @@ export class InvoyerApi extends Context.Service<
     readonly listProjects: (
       credential?: IssueTrackerCredential,
     ) => Effect.Effect<ReadonlyArray<InvoyerProject>, IssueTrackerError>;
+    /** The clone addresses of a project's repositories, its primary one first. */
+    readonly listRepositories: (
+      projectId: number,
+    ) => Effect.Effect<ReadonlyArray<string>, IssueTrackerError>;
   }
 >()("@t3tools/issue-tracker-invoyer/server/InvoyerApi") {}
 
@@ -329,6 +334,16 @@ export const make = Effect.gen(function* () {
     }),
     listProjects: Effect.fn("InvoyerApi.listProjects")(function* (credential) {
       return yield* get("listProjects", Schema.Array(Project), "/api/projects", credential);
+    }),
+    listRepositories: Effect.fn("InvoyerApi.listRepositories")(function* (projectId) {
+      const { data } = yield* fetchJson(
+        "listRepositories",
+        Schema.Struct({ data: Schema.Array(Repository) }),
+        `/api/projects/${projectId}/repositories`,
+      );
+      return data
+        .toSorted((left, right) => Number(right.is_primary) - Number(left.is_primary))
+        .map(({ clone_url }) => clone_url);
     }),
   });
 });

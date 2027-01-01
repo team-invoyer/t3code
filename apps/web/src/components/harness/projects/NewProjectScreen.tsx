@@ -32,7 +32,7 @@ export function NewProjectScreen() {
     }
     setSending(true);
     setError(null);
-    source.linkProject(chosen.invoyerProjectId).then(
+    source.linkProject(chosen.invoyerProjectId, chosen.choices[0]?.folder).then(
       () => void navigate({ to: "/projects" }),
       (failure: Error) => {
         setSending(false);

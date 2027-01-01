@@ -323,6 +323,8 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
+const layerTickets = TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer));
+
 // The Harness ticket tools' services, real and in memory; listing tools never calls them.
 const layerHarness = Layer.mergeAll(
   HarnessCards.layer,
@@ -331,11 +333,13 @@ const layerHarness = Layer.mergeAll(
   CredentialsService.layer({ opPath: "", vaultId: "" }).pipe(
     Layer.provide(ExtensionBridge.layerUnavailable),
   ),
-  TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer)),
+  layerTickets,
   Layer.effect(HarnessEngine, EngineLive.make).pipe(
     Layer.provide(
       ProjectFolders.layer.pipe(
-        Layer.provide(Layer.merge(ProjectWorkspacesLive.layer, KnownRepositories.layer)),
+        Layer.provide(
+          Layer.mergeAll(ProjectWorkspacesLive.layer, KnownRepositories.layer, layerTickets),
+        ),
       ),
     ),
     Layer.provide(OwnerNotices.layer),

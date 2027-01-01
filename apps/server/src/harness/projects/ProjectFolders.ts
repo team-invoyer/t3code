@@ -13,15 +13,22 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { sourceControlDefinitions } from "../../sourceControl/sourceControlDefinitions.ts";
+import { plainRepository } from "../gate/gitPush.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
+import { TicketService } from "../tickets/TicketService.ts";
 import { jsonState } from "../units/jsonState.ts";
 import { isFilesystemRoot } from "../../worktreesDirectory.ts";
 import { KnownRepositories } from "./KnownRepositories.ts";
 import { ProjectWorkspaces } from "./ProjectWorkspaces.ts";
 import { pickFolderName, projectSlug, slugVariants } from "./slug.ts";
+
+const REPOSITORIES_CONCURRENCY = 8;
+const REPOSITORIES_WAIT = "10 seconds";
 
 // Every Invoyer project works in one folder: an existing repo folder for it (owner, 2026-12-20),
 // else one generated under one root (owner, 2026-12-18). A link is kept after unlinking
@@ -45,6 +52,8 @@ type Run<A> = Effect.Effect<A, HarnessProjectError>;
 type Scan = {
   readonly root: string;
   readonly onDisk: ReadonlyArray<string>;
+  /** The repository each of the root's folders is a clone of, by folder name; no worktrees. */
+  readonly clones: ReadonlyMap<string, string>;
   readonly t3Folders: ReadonlyArray<{ readonly folder: string; readonly title: string }>;
   /** realKey of each link's folder, by Invoyer project id. */
   readonly linkKeys: ReadonlyMap<number, string>;
@@ -89,6 +98,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const workspaces = yield* ProjectWorkspaces;
   const known = yield* KnownRepositories;
+  const tickets = yield* TicketService;
   const home = yield* HostProcess.HomeDirectory;
   const store = yield* jsonState("harness-projects.json", StateSchema, {
     root: null,
@@ -134,15 +144,46 @@ const make = Effect.gen(function* () {
         Effect.map(realKey(link.folder), (key) => [link.invoyerProjectId, key] as const),
       ),
     );
+    const clones = new Map(
+      onDisk.flatMap((name) => {
+        const { remote } = plainRepository(path.join(root, name));
+        return remote === null
+          ? []
+          : [[name, sourceControlDefinitions.repositoryKeyFromRemote(remote)] as const];
+      }),
+    );
     return {
       root,
       onDisk,
+      clones,
       t3Folders,
       linkKeys,
       rootKey: yield* realKey(root),
       homeKey: yield* realKey(home),
     };
   });
+
+  /** What Invoyer says each project's repositories are; one it does not tell goes by its name. */
+  const repositoriesOf = (projects: ReadonlyArray<TicketProject>) =>
+    Effect.forEach(
+      projects,
+      ({ id }) =>
+        tickets.repositories(id).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("A project's repositories could not be read", { id, error }).pipe(
+              Effect.as([]),
+            ),
+          ),
+          Effect.map((remotes): [number, ReadonlyArray<string>] => [
+            id,
+            remotes.map(sourceControlDefinitions.repositoryKeyFromRemote),
+          ]),
+        ),
+      { concurrency: REPOSITORIES_CONCURRENCY },
+    ).pipe(
+      Effect.timeoutOption(REPOSITORIES_WAIT),
+      Effect.map((all) => new Map(Option.getOrElse(all, () => []))),
+    );
 
   const isDirectory = (folder: string) =>
     fileSystem.stat(folder).pipe(
@@ -151,15 +192,16 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * The folders `project` may take, default first: repo folders for it (a T3 project's folder,
-   * then folders in the root named like it), then its kept folder from an earlier link, else a
-   * generated one. A folder another link holds is never offered. Under the store lock when
-   * linking, so two links cannot be handed the same folder.
+   * The folders `project` may take, default first: clones of its repositories in the root, then
+   * folders named like it (a T3 project's folder, then those in the root), then its kept folder
+   * from an earlier link, else a generated one. A folder another link holds is never offered.
+   * Under the store lock when linking, so two links cannot be handed the same folder.
    */
   const candidatesOf = Effect.fn("ProjectFolders.candidatesOf")(function* (
     state: State,
     project: TicketProject,
-    { root, onDisk, t3Folders, linkKeys, rootKey, homeKey }: Scan,
+    repositories: ReadonlyArray<string>,
+    { root, onDisk, clones, t3Folders, linkKeys, rootKey, homeKey }: Scan,
   ) {
     const own = state.links.find((link) => link.invoyerProjectId === project.id);
     const others = state.links.filter((link) => link.invoyerProjectId !== project.id);
@@ -175,6 +217,20 @@ const make = Effect.gen(function* () {
       choices.push({ folder, existing });
     });
 
+    for (const repository of repositories) {
+      const nameRank = (name: string) =>
+        variants.has(name.toLowerCase())
+          ? 0
+          : name.toLowerCase() === path.basename(repository)
+            ? 1
+            : 2;
+      const names = onDisk
+        .filter((name) => clones.get(name) === repository)
+        .toSorted((left, right) => nameRank(left) - nameRank(right) || left.localeCompare(right));
+      for (const name of names) {
+        if (yield* isPlainFolder(root, name)) yield* offer(path.join(root, name), true);
+      }
+    }
     for (const t3 of t3Folders) {
       const matches =
         variants.has(projectSlug(t3.title)) || variants.has(path.basename(t3.folder).toLowerCase());
@@ -251,6 +307,7 @@ const make = Effect.gen(function* () {
 
   const link: ProjectFolders["Service"]["link"] = Effect.fn("ProjectFolders.link")(
     function* (project, chosen) {
+      const repositories = (yield* repositoriesOf([project])).get(project.id) ?? [];
       const folder = yield* store
         .update((state) =>
           Effect.gen(function* () {
@@ -259,7 +316,7 @@ const make = Effect.gen(function* () {
             );
             const choices =
               own === undefined
-                ? yield* candidatesOf(state, project, yield* scan(state))
+                ? yield* candidatesOf(state, project, repositories, yield* scan(state))
                 : [{ folder: own.folder, existing: true }];
             const pick =
               chosen === undefined ? choices[0] : choices.find((c) => c.folder === chosen);
@@ -344,15 +401,25 @@ const make = Effect.gen(function* () {
       const orphans = state.links
         .filter((link) => link.linked && !listed.has(link.invoyerProjectId))
         .map((link) => ({ id: link.invoyerProjectId, name: link.name }));
+      const isLinked = new Set(
+        state.links.filter((link) => link.linked).map((link) => link.invoyerProjectId),
+      );
+      // Without a clone in the root there is nothing to compare, and nothing to ask.
+      const invoyerRepositories = yield* repositoriesOf(
+        scanned.clones.size === 0 ? [] : invoyerProjects.filter(({ id }) => !isLinked.has(id)),
+      );
       const projects = yield* Effect.forEach([...invoyerProjects, ...orphans], (project) =>
         Effect.gen(function* () {
           const linked = state.links.find(
             (link) => link.invoyerProjectId === project.id && link.linked,
           );
           if (linked === undefined) {
-            const choices = yield* candidatesOf(state, project, scanned).pipe(
-              Effect.orElseSucceed((): ReadonlyArray<HarnessProjectFolderChoice> => []),
-            );
+            const choices = yield* candidatesOf(
+              state,
+              project,
+              invoyerRepositories.get(project.id) ?? [],
+              scanned,
+            ).pipe(Effect.orElseSucceed((): ReadonlyArray<HarnessProjectFolderChoice> => []));
             return {
               invoyerProjectId: project.id,
               name: project.name,
