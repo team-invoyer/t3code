@@ -6,6 +6,7 @@ import {
   type ServerConfig,
   type ServerProvider,
 } from "@t3tools/contracts/server";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -354,22 +355,7 @@ export function createEnvironmentSummaryAtoms(input: {
       if (presentation === null) return null;
       const next = projectEnvironmentConnectionSummary(environmentId, presentation);
       const previous = Option.getOrNull(get.self<EnvironmentConnectionSummary | null>());
-      if (
-        previous !== null &&
-        previous.environmentId === next.environmentId &&
-        previous.environmentLabel === next.environmentLabel &&
-        previous.displayUrl === next.displayUrl &&
-        previous.isRelayManaged === next.isRelayManaged &&
-        previous.isEnabled === next.isEnabled &&
-        previous.isPinned === next.isPinned &&
-        previous.connectionState === next.connectionState &&
-        previous.connectionError === next.connectionError &&
-        previous.connectionErrorTraceId === next.connectionErrorTraceId &&
-        previous.awaitingApproval === next.awaitingApproval &&
-        previous.isExpectedOffline === next.isExpectedOffline
-      )
-        return previous;
-      return next;
+      return previous !== null && Equal.equals(previous, next) ? previous : next;
     }),
   );
   const environmentsAtom = Atom.make((get) => {

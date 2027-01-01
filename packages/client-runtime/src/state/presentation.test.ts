@@ -95,6 +95,31 @@ describe("environment summary subscriptions", () => {
       h.registry.dispose();
     }
   });
+
+  it("tells at once that a computer was confirmed, and nothing when nothing changed", () => {
+    const h = harness();
+    const stop = h.registry.subscribe(h.environmentsAtom, () => {});
+    const confirmed = (): EnvironmentCatalogState => ({
+      isReady: true,
+      entries: new Map([
+        [FIRST, { ...entry(FIRST), confirmed: true }],
+        [SECOND, entry(SECOND)],
+      ]),
+    });
+    try {
+      h.registry.set(h.catalog, confirmed());
+      const summaries = h.registry.get(h.environmentsAtom);
+      expect(summaries.map((env) => [env.environmentId, env.isConfirmed])).toEqual([
+        [FIRST, true],
+        [SECOND, false],
+      ]);
+      h.registry.set(h.catalog, confirmed());
+      expect(h.registry.get(h.environmentsAtom)).toBe(summaries);
+    } finally {
+      stop();
+      h.registry.dispose();
+    }
+  });
 });
 
 describe("presentations with providers", () => {
