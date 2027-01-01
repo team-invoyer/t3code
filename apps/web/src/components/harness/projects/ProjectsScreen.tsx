@@ -150,8 +150,11 @@ export function ProjectsScreen() {
                     {count === 0 ? null : count}
                   </span>
                   {row.linked ? (
-                    <span className="w-18 shrink-0 max-sm:w-13 text-right font-mono text-2xs text-label-secondary">
-                      {row.runningSessions === 0 ? null : row.runningSessions}
+                    <span className="flex w-18 shrink-0 items-baseline justify-end gap-2 max-sm:w-13 max-sm:flex-col max-sm:items-end max-sm:gap-0">
+                      <span className="font-mono text-2xs text-label-secondary">
+                        {row.runningSessions === 0 ? null : row.runningSessions}
+                      </span>
+                      {isSelected ? <UnlinkProject project={row} onUnlinked={reload} /> : null}
                     </span>
                   ) : (
                     <button
@@ -178,7 +181,6 @@ export function ProjectsScreen() {
             key={selected.invoyerProjectId}
             project={selected}
             hasPlan={planned(selected).length > 0}
-            onUnlinked={reload}
           >
             <ListBox>
               {planned(selected).map((ticket) => (
@@ -249,28 +251,27 @@ export function ProjectsScreen() {
   );
 }
 
+/** The sessions at work in a linked project's folder. */
+function useFolderSessions(project: HarnessProjectRow): ReadonlyArray<HarnessFolderSession> {
+  const [sessions] = useHarnessRead(`folderSessions:${project.folder}`, (read) =>
+    project.linked ? read.folderSessions(project.folder) : Promise.resolve([]),
+  );
+  return sessions.status === "ready" ? sessions.data : [];
+}
+
 /** What belongs to the marked row above it, which has its name. */
 function SelectedProject(props: {
   readonly project: HarnessProjectRow;
   readonly hasPlan: boolean;
-  readonly onUnlinked: () => void;
   /** The tickets of today's plan. */
   readonly children: ReactNode;
 }) {
   const gt = useGT();
   const { hasPlan, project } = props;
-  const [sessions] = useHarnessRead(`folderSessions:${project.folder}`, (read) =>
-    project.linked ? read.folderSessions(project.folder) : Promise.resolve([]),
-  );
-  const running = sessions.status === "ready" ? sessions.data : [];
+  const running = useFolderSessions(project);
   return (
     <section aria-label={project.name} className="flex flex-col gap-2">
-      <div className="flex items-center">
-        <div className="grow">{hasPlan ? <SectionHeading title={gt`Planned today`} /> : null}</div>
-        {project.linked ? (
-          <UnlinkProject project={project} sessions={running} onUnlinked={props.onUnlinked} />
-        ) : null}
-      </div>
+      {hasPlan ? <SectionHeading title={gt`Planned today`} /> : null}
       {hasPlan ? props.children : null}
       <NewRepositories
         // A list read anew counts over what this one was told.
@@ -365,10 +366,9 @@ function NewRepositories({ project }: { readonly project: HarnessProjectRow }) {
   );
 }
 
-/** G3c: unlinking stops the folder's sessions, so it asks first; Cancel changes nothing. */
+/** In the project's own row, as Link is. G3c: unlinking stops the folder's sessions, so it asks first; Cancel changes nothing. */
 function UnlinkProject(props: {
   readonly project: HarnessProjectRow;
-  readonly sessions: ReadonlyArray<HarnessFolderSession>;
   readonly onUnlinked: () => void;
 }) {
   const gt = useGT();
@@ -376,7 +376,8 @@ function UnlinkProject(props: {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { project, sessions } = props;
+  const { project } = props;
+  const sessions = useFolderSessions(project);
   const count = sessions.length;
 
   const confirm = () => {
@@ -397,9 +398,13 @@ function UnlinkProject(props: {
 
   return (
     <>
-      <PillButton tone="destructive" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="cursor-pointer text-xs font-medium text-destructive"
+        onClick={() => setOpen(true)}
+      >
         {gt({ context: "verb, unlinks a project" })`Unlink`}
-      </PillButton>
+      </button>
       <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
         <AlertDialogPopup>
           <AlertDialogHeader>
