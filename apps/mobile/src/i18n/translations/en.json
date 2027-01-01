@@ -462,6 +462,7 @@
   "9d28d58651b90271": "Mark unread",
   "be9c6f9e4e9bd781": "Turn into project",
   "b4ed06cfd051c3f4": "Wake thread",
+  "ee1513f6a4e357f7": "Open in Invoyer",
   "3bcac46e6636e88c": [["count", "plural", { "one": [["count"], " core"], "other": [["count"], " cores"] }]],
   "a2412ead2d9184c9": "Could not archive thread",
   "aaf8d3347f250eb2": "Could not delete thread",

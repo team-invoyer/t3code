@@ -462,6 +462,7 @@
   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
   "be9c6f9e4e9bd781": "Zamień w projekt",
   "b4ed06cfd051c3f4": "Obudź wątek",
+  "ee1513f6a4e357f7": "Otwórz w Invoyer",
   "3bcac46e6636e88c": [["count", "plural", { "few": [["count"], " rdzenie"], "many": [["count"], " rdzeni"], "one": [["count"], " rdzeń"], "other": [["count"], " rdzenia"] }]],
   "a2412ead2d9184c9": "Nie udało się zarchiwizować wątku",
   "aaf8d3347f250eb2": "Nie udało się usunąć wątku",

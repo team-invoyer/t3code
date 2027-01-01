@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { PanelRightIcon } from "lucide-react";
+import { ExternalLinkIcon, PanelRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -15,7 +15,7 @@ const PILL = "rounded-md bg-primary px-1.5 font-medium text-card";
 
 const toggleClass = (pressed: boolean) =>
   cn(
-    "flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
+    "flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium @max-xl:px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
     pressed
       ? "border-transparent bg-accent-subtle text-accent-text"
       : "border-input text-label-primary",
@@ -60,6 +60,7 @@ export function SessionHeader({
   onToggleRail,
   panel,
   archive,
+  invoyerUrl,
 }: {
   readonly session: HarnessSessionInfo;
   /** Null while the ticket loads or when it is blocked. */
@@ -75,6 +76,8 @@ export function SessionHeader({
   readonly panel: SessionPanel;
   /** The button that archives the chat. */
   readonly archive?: ReactNode;
+  /** The ticket's page in Invoyer, where that is known. */
+  readonly invoyerUrl?: string | undefined;
 }) {
   const gt = useGT();
   const tabs: ReadonlyArray<{ readonly id: SessionTab; readonly label: string }> = [
@@ -130,7 +133,7 @@ export function SessionHeader({
               role="tab"
               aria-selected={selected}
               className={cn(
-                "cursor-pointer rounded-full px-2.5 py-0.75 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                "cursor-pointer rounded-full px-2.5 py-0.75 text-xs @max-xl:px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                 selected
                   ? "bg-card font-medium text-label-primary shadow-xs"
                   : "text-label-secondary",
@@ -160,6 +163,23 @@ export function SessionHeader({
         {gt`Ticket`}
         {told === null ? null : <StatusDot alert={told} />}
       </button>
+      {invoyerUrl === undefined ? null : (
+        <SharedTooltipTrigger
+          render={<span className="flex shrink-0" />}
+          label={gt`Open in Invoyer`}
+          side="bottom"
+        >
+          <a
+            href={invoyerUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={gt`Open in Invoyer`}
+            className={toggleClass(false)}
+          >
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+          </a>
+        </SharedTooltipTrigger>
+      )}
       {archive}
       <SharedTooltipTrigger
         render={<span className="flex shrink-0" />}

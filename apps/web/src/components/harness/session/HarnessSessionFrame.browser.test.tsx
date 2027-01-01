@@ -412,6 +412,25 @@ describe("Session frame", () => {
     },
   );
 
+  it("leads to the ticket in Invoyer, and only to its start page while nobody knows where it is", async () => {
+    using _rail = openTicketRail();
+    const url = "https://invoyer.cloud/projects/a?ticket=b";
+    await using screen = await render(
+      frame({ ticket: { ...loaded, ticket: { ...ticket, url } } }),
+      { router: false },
+    );
+    const links = () =>
+      [...screen.container.querySelectorAll('a[target="_blank"]')].map((link) =>
+        link.getAttribute("href"),
+      );
+    await expect
+      .element(screen.getByRole("link", { name: "Open in Invoyer", exact: true }))
+      .toHaveAttribute("href", url);
+    expect(links()).toEqual([url, url]);
+    await screen.rerender(frame());
+    expect(links()).toEqual(["https://invoyer.cloud/"]);
+  });
+
   it("shows no panel controls over the answer box on Interview, where the panel is hidden", async () => {
     await using screen = await render(
       frame({ startTab: "interview", answerBox: true, chat: <OpenPanelRow /> }),

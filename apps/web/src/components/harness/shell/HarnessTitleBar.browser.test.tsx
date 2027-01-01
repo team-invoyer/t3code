@@ -43,6 +43,7 @@ it("moves the desktop window by its title bars but not by their controls", async
           alert={null}
           onToggleRail={() => {}}
           panel={{ open: false, shortcutLabel: null, onToggle: () => {} }}
+          invoyerUrl="https://invoyer.cloud/projects/a?ticket=b"
         />
       </div>
     </div>,
@@ -58,9 +59,12 @@ it("moves the desktop window by its title bars but not by their controls", async
   expect(region(document.elementFromPoint(left + width / 2, 1))).toBe("drag");
   expect(region(document.elementFromPoint(100, 1))).toBe("drag");
 
-  const controls = [...topBar.querySelectorAll("button"), ...sessionBar.querySelectorAll("button")];
-  // Search and the action; three tabs, the Ticket toggle and the panel's.
-  expect(controls).toHaveLength(7);
+  const controls = [
+    ...topBar.querySelectorAll("button"),
+    ...sessionBar.querySelectorAll("button, a"),
+  ];
+  // Search and the action; three tabs, the Ticket toggle, the link to Invoyer and the panel's.
+  expect(controls).toHaveLength(8);
   for (const control of controls) expect(region(control)).toBe("no-drag");
   expect(region(screen.container.querySelector('[data-harness-nav="today"]'))).not.toBe("drag");
 });

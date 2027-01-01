@@ -23,6 +23,7 @@ import {
   INVOYER_KIND,
   INVOYER_ORIGIN,
   taskCode,
+  ticketUrl,
 } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import type { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
@@ -47,6 +48,8 @@ const CONFIRMATION_TTL_MS = 60_000;
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
 
 const REQUEST_TIMEOUT = "15 seconds";
+/** A ticket is shown without its address rather than late. */
+const URL_TIMEOUT = "3 seconds";
 const MAX_HOURS = 24;
 const MAX_DESCRIPTION = 2_000;
 const MAX_COMMENT_PAGES = 50;
@@ -55,6 +58,7 @@ const Text = Schema.optional(Schema.NullOr(Schema.String));
 const Hours = Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String])));
 const InvoyerTask = Schema.Struct({
   ticket_id: Schema.String,
+  uuid: Text,
   title: Schema.String,
   internal_stage: Schema.Number,
   internal_stage_label: Text,
@@ -240,6 +244,19 @@ export const make = Effect.gen(function* () {
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.zero),
     },
   );
+  // It never changes, so each project is asked once.
+  const projectUuids = yield* Cache.makeWith(api.getProjectUuid, {
+    capacity: 500,
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.minutes(1)),
+  });
+  const urlOf = Effect.fn("TicketService.urlOf")(function* ({ uuid, project }: InvoyerTask) {
+    if (uuid == null || project == null) return null;
+    return yield* Cache.get(projectUuids, project.id).pipe(
+      Effect.timeout(URL_TIMEOUT),
+      Effect.map((projectUuid) => ticketUrl(projectUuid, uuid)),
+      Effect.orElseSucceed(() => null),
+    );
+  });
   const readings = yield* PubSub.unbounded<TicketReading>();
   const shipped = yield* SubscriptionRef.make<ReadonlyMap<string, TicketReading>>(new Map());
   const learn = Effect.fnUntraced(function* (news: ReadonlyArray<TicketReading>) {
@@ -495,7 +512,9 @@ export const make = Effect.gen(function* () {
     }),
     get: Effect.fn("TicketService.get")(function* (raw) {
       const code = yield* validCode("get", raw);
-      return toDetail(yield* readTask("get", code));
+      const task = yield* readTask("get", code);
+      const url = yield* urlOf(task);
+      return { ...toDetail(task), ...(url === null ? {} : { url }) };
     }),
     comments: Effect.fn("TicketService.comments")(function* (raw, page = 1) {
       const code = yield* validCode("comments", raw);

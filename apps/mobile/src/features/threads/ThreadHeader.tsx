@@ -2,6 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { Platform, View } from "react-native";
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
 import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -15,10 +16,13 @@ import {
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { goesOnAlone } from "@t3tools/contracts/harnessSessions";
+import type { TicketDetail } from "@t3tools/contracts/tickets";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { chatStepAtom } from "../../state/harness";
+import { chatStepAtom, harnessQueries } from "../../state/harness";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -26,6 +30,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
@@ -45,6 +50,8 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+
+const NO_TICKET = Atom.make(AsyncResult.initial<TicketDetail>());
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -79,6 +86,13 @@ export function ThreadHeader(props: {
   const menu = thread && threadTitleActions(thread, now);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
+  const ticketCode = thread ? ticketCodeOf(thread) : null;
+  const ticket = useAtomValue(
+    ticketCode === null
+      ? NO_TICKET
+      : harnessQueries.ticket({ environmentId, input: { code: ticketCode } }),
+  );
+  const invoyerUrl = Option.getOrNull(lastAnswer(ticket))?.url;
   const step = useAtomValue(
     chatStepAtom(thread ? threadKey({ environmentId, threadId: thread.id }) : ""),
   )?.step;
@@ -131,7 +145,15 @@ export function ThreadHeader(props: {
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
-    if (ticketCodeOf(thread) !== null) {
+    if (invoyerUrl !== undefined) {
+      titleMenu.push({
+        id: "invoyer",
+        title: gt`Open in Invoyer`,
+        icon: "arrow.up.right",
+        onPress: () => void tryOpenExternalUrl(invoyerUrl),
+      });
+    }
+    if (ticketCode !== null) {
       titleMenu.push({
         id: "archive",
         title: gt({ context: "verb, thread action" })`Archive`,

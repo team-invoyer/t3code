@@ -105,6 +105,8 @@ export const TicketDetail = Schema.Struct({
   estimatedHours: Schema.NullOr(Schema.Number),
   loggedHours: Schema.NullOr(Schema.Number),
   handoff: TicketHandoff,
+  /** Its page in Invoyer. Absent: an older server, or Invoyer did not say where it is. */
+  url: Schema.optionalKey(Schema.String),
 });
 export type TicketDetail = typeof TicketDetail.Type;
 

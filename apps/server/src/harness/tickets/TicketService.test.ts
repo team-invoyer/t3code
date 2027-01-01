@@ -67,6 +67,40 @@ const putThenRead = (held: Record<string, unknown>) => (seen: Seen) =>
     : Response.json({ data: { ...TASK, ...held } });
 
 describe("TicketService", () => {
+  it.effect("says where a ticket is in Invoyer, and asks for its project once", () =>
+    Effect.gen(function* () {
+      const uuid = (digit: string) => `${digit.repeat(8)}-1111-4111-8111-${digit.repeat(12)}`;
+      let project = (): Response => new Response("down", { status: 503 });
+      const { service, requests } = fakeInvoyer(({ url }) =>
+        url.includes("/api/projects/")
+          ? project()
+          : Response.json({ data: { ...TASK, uuid: uuid("a") } }),
+      );
+      const tickets = yield* service;
+      assert.isFalse("url" in (yield* tickets.get("JKLM-595")), "the ticket is there without it");
+      project = () => Response.json({ data: { id: 15, uuid: "../login" } });
+      yield* TestClock.adjust("1 minute");
+      assert.isFalse("url" in (yield* tickets.get("JKLM-595")), "no address is made from that");
+
+      project = () => Response.json({ data: { id: 15, uuid: uuid("b") } });
+      const other = fakeInvoyer(({ url }) =>
+        url.includes("/api/projects/")
+          ? project()
+          : Response.json({ data: { ...TASK, uuid: uuid("a") } }),
+      );
+      const fresh = yield* other.service;
+      for (let read = 0; read < 2; read++) {
+        assert.strictEqual(
+          (yield* fresh.get("JKLM-595")).url,
+          `https://invoyer.cloud/projects/${uuid("b")}?ticket=${uuid("a")}`,
+        );
+      }
+      const asked = (seen: typeof requests) =>
+        seen.filter(({ url }) => url === "https://invoyer.cloud/api/projects/15").length;
+      assert.deepStrictEqual([asked(requests), asked(other.requests)], [2, 1]);
+    }),
+  );
+
   it.effect("the agent cannot set stage 12", () =>
     Effect.gen(function* () {
       const { service, requests } = fakeInvoyer(putThenRead({ internal_stage: 12 }));

@@ -167,6 +167,8 @@ export class InvoyerApi extends Context.Service<
     readonly listProjects: (
       credential?: IssueTrackerCredential,
     ) => Effect.Effect<ReadonlyArray<InvoyerProject>, IssueTrackerError>;
+    /** The id a project has in Invoyer's own addresses; the list of projects leaves it out. */
+    readonly getProjectUuid: (projectId: number) => Effect.Effect<string, IssueTrackerError>;
     /** The clone addresses of a project's repositories, its primary one first. */
     readonly listRepositories: (
       projectId: number,
@@ -334,6 +336,14 @@ export const make = Effect.gen(function* () {
     }),
     listProjects: Effect.fn("InvoyerApi.listProjects")(function* (credential) {
       return yield* get("listProjects", Schema.Array(Project), "/api/projects", credential);
+    }),
+    getProjectUuid: Effect.fn("InvoyerApi.getProjectUuid")(function* (projectId) {
+      const project = yield* get(
+        "getProjectUuid",
+        Schema.Struct({ uuid: Schema.String }),
+        `/api/projects/${projectId}`,
+      );
+      return project.uuid;
     }),
     listRepositories: Effect.fn("InvoyerApi.listRepositories")(function* (projectId) {
       const { data } = yield* fetchJson(

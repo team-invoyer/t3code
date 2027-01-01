@@ -177,6 +177,7 @@ export function HarnessSessionView({
           }}
           panel={panel}
           archive={archive}
+          invoyerUrl={detail?.url}
         />
       ) : null}
       <div

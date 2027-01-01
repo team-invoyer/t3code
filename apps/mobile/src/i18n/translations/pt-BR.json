@@ -462,6 +462,7 @@
   "9d28d58651b90271": "Marcar como não lida",
   "be9c6f9e4e9bd781": "Transformar em projeto",
   "b4ed06cfd051c3f4": "Despertar thread",
+  "ee1513f6a4e357f7": "Abrir no Invoyer",
   "3bcac46e6636e88c": [["count", "plural", { "one": [["count"], " núcleo"], "other": [["count"], " núcleos"] }]],
   "a2412ead2d9184c9": "Não foi possível arquivar a thread",
   "aaf8d3347f250eb2": "Não foi possível excluir a thread",

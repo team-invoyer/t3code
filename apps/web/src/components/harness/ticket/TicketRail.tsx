@@ -15,6 +15,7 @@ import { StatusDot, ticketAlert } from "./StatusDot";
 import { commentText, htmlToBlocks } from "./ticketDetail.logic";
 
 // shortcut: Invoyer's task page URL is not in TicketDetail; links to the app root until it is.
+/** Where Invoyer did not say where the ticket is. */
 const INVOYER_URL = "https://invoyer.cloud/";
 
 export type PostOutcome =
@@ -107,7 +108,7 @@ function Description(props: { readonly ticket: TicketDetail }) {
           {blocks.length === 0 ? gt`No description` : gt`Description`}
         </h3>
         <a
-          href={INVOYER_URL}
+          href={props.ticket.url ?? INVOYER_URL}
           target="_blank"
           rel="noreferrer"
           className="text-xs text-accent-text underline decoration-1"

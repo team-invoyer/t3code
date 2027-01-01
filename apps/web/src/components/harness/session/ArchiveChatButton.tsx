@@ -37,7 +37,7 @@ export function ArchiveChatButton({
   const label = gt`Archive chat`;
   const button = (
     <HarnessPillButton
-      className={icon ? "h-6.5" : "h-6.5 px-3"}
+      className={icon ? "h-6.5 @max-xl:px-1.5" : "h-6.5 px-3"}
       aria-label={label}
       disabled={busy || !mayOperate || atWork || !canArchive}
       onClick={() => {
