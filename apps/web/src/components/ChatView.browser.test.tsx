@@ -2717,9 +2717,9 @@ it.each<readonly [string, HarnessNextStep]>([
     await using screen = await openApp(`/${ENVIRONMENT_ID}/${chat.id}`);
     const sample = document.body.appendChild(document.createElement("i"));
     using _sample = { [Symbol.dispose]: () => sample.remove() };
-    sample.className = "bg-destructive text-destructive";
+    sample.className = "text-destructive";
     const red = getComputedStyle(sample);
-    /** The color of the words themselves, and of the dot beside them if there is one. */
+    /** The color of the words themselves. */
     const colorsIn = (selector: string, words: string) => {
       const box = screen.container.querySelector(selector)!;
       const said = [...box.querySelectorAll("*")].findLast((part) =>
@@ -2738,9 +2738,7 @@ it.each<readonly [string, HarnessNextStep]>([
     await isRed(row, "Live check failed");
     const words = screen.container.querySelector(`${row} .truncate.text-xs`)!;
     expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
-    expect(
-      getComputedStyle(screen.container.querySelector(`${row} .size-2`)!).backgroundColor,
-    ).toBe(red.backgroundColor);
+    expect(screen.container.querySelector(`${row} [data-session-emoji="❌"]`)).not.toBeNull();
     await isRed("[data-harness-next-step]", "The live check failed");
     await isRed("[data-harness-next-step]", note);
     expect(page.getByRole("button", { name: "Later" }).query()).toBeNull();
@@ -5363,9 +5361,11 @@ it("a chat waiting for an account says so once, and asks for the owner once it n
   expect(bar.element().textContent).toBe("Waiting for an account with room");
   expect(bar.element().getBoundingClientRect().height).toBe(34);
   expect(bar.element().querySelector("button, a")).toBeNull();
-  const dot = () =>
-    screen.container.querySelector(`[data-harness-sidebar-session="${thread.id}"] .rounded-sm`);
-  expect(dot()?.classList).toContain("bg-label-tertiary");
+  const emoji = () =>
+    screen.container
+      .querySelector(`[data-harness-sidebar-session="${thread.id}"] [data-session-emoji]`)
+      ?.getAttribute("data-session-emoji");
+  expect(emoji()).toBe("⏳");
 
   // It does not end: the owner has to act, so nothing may promise that it goes on by itself.
   const held = chatStep(thread.id, { kind: "held", reason: "limit" });
@@ -5374,11 +5374,11 @@ it("a chat waiting for an account says so once, and asks for the owner once it n
   await expect.element(bar.getByText("This chat is stuck waiting")).toBeVisible();
   await expect.element(bar.getByText(reason)).toBeVisible();
   await expect.element(notice).not.toBeInTheDocument();
-  expect(dot()?.classList).toContain("bg-warning");
+  expect(emoji()).toBe("✋");
   updateSteps([held]);
   await expect.element(bar.getByText("Waiting for an account with room")).toBeVisible();
   await expect.element(notice).toBeVisible();
-  expect(dot()?.classList).toContain("bg-label-tertiary");
+  expect(emoji()).toBe("⏳");
 
   // The supervisor let it go: nothing may promise any more that it goes on by itself.
   const note = "It stopped · No account may run it now.";

@@ -3,6 +3,7 @@ import {
   keyOf,
   type StepsAnswer,
 } from "@t3tools/client-runtime/harness/next-steps";
+import { sessionEmoji } from "@t3tools/client-runtime/harness/session-emoji";
 import {
   answerNote,
   isLiveBroken,
@@ -30,6 +31,7 @@ import { cn } from "~/lib/utils";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
+import { SessionEmoji } from "../status/SessionEmoji";
 import { ChatStepRows } from "../steps/ChatStepRows";
 import { useLostComputer } from "../steps/nextSteps";
 import { TicketStep } from "../steps/TicketStep";
@@ -286,7 +288,8 @@ function PartGroupRows({
 }
 
 /** Also why, where the owner said yes and nothing went live. */
-function DoingNow({ step }: Pick<TodaySession, "step">) {
+function DoingNow({ chat }: Pick<TodaySession, "chat">) {
+  const step = chat?.step ?? null;
   const gt = useGT();
   const m = useMessages();
   const broken = step !== null && isLiveBroken(step);
@@ -342,7 +345,7 @@ function LiveSessions({ sessions }: { readonly sessions: ReadonlyArray<TodaySess
             className="flex h-9 shrink-0 items-center gap-3 border-b border-border last:border-b-0"
           >
             <span className="flex w-3.5 shrink-0 justify-center">
-              <span className="size-1.75 shrink-0 rounded-full bg-primary" />
+              <SessionEmoji emoji={sessionEmoji({ state: "working", chat: session.chat })} />
             </span>
             <Link
               to="/$environmentId/$threadId"
@@ -354,7 +357,7 @@ function LiveSessions({ sessions }: { readonly sessions: ReadonlyArray<TodaySess
             <span className="w-57.5 shrink-0 truncate font-mono text-2xs text-label-secondary">
               {session.branch}
             </span>
-            <DoingNow step={session.step} />
+            <DoingNow chat={session.chat} />
             <span className="w-16 shrink-0 text-right text-xs text-label-secondary">
               <RelativeTime timestamp={session.activeAt} />
             </span>

@@ -334,7 +334,7 @@ describe("Next step", () => {
     expect(texts(place("sidebar"), '[data-harness-nav="waiting"]')).toEqual(["Waiting on you1"]);
     const session = place("sidebar").querySelector('[data-harness-sidebar-session="paused"]');
     expect(session?.textContent).toBe("ABC-052Stuck waiting");
-    expect(session?.querySelector(".rounded-sm")?.classList).toContain("bg-warning");
+    expect(session?.querySelector('[data-session-emoji="✋"]')).not.toBeNull();
     expect(place("today").querySelector('[data-harness-ticket-step="stuck"]')).toBeNull();
     const bar = place("chat").querySelector("[data-harness-next-step]");
     expect(bar?.textContent).toBe(`This chat is stuck waiting${reason}`);

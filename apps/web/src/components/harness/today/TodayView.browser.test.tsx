@@ -43,7 +43,7 @@ const SESSIONS: ReadonlyArray<TodaySession> = [
     title: "ABC-001 U3 · Rows",
     branch: "abc-001-1-u3-rows",
     activeAt: "2026-12-14T09:41:00.000Z",
-    step: { kind: "working", plan: { step: 2, of: 4, name: "Rows" } },
+    chat: chatStep("t-3", { kind: "working", plan: { step: 2, of: 4, name: "Rows" } }),
   },
 ];
 
@@ -77,7 +77,7 @@ function props(overrides: Partial<TodayViewProps> = {}): TodayViewProps {
     chats: CHATS,
     steps: new Map([
       ...CHATS.map(({ chat: at, shell }) => [shell.issues![0]!.key, at] as const),
-      ["ABC-001", chatStep("t-3", SESSIONS[0]!.step!)] as const,
+      ["ABC-001", SESSIONS[0]!.chat!] as const,
     ]),
     sessions: SESSIONS,
     tickets: TICKETS,

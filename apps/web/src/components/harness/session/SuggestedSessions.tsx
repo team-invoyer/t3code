@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/harness/waiting-items";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { sessionEmoji } from "@t3tools/client-runtime/harness/session-emoji";
 import { waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
 import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { HarnessCardAction, HarnessOwnerCard } from "@t3tools/contracts/harnessWaiting";
@@ -32,6 +33,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { computersAtom, useOfflineComputer } from "../computers";
 import { NamedText } from "../NamedText";
+import { SessionEmoji } from "../status/SessionEmoji";
 import { ComputerName } from "../steps/ChatStepRows";
 import { useChatStep } from "../steps/nextSteps";
 import { actOnCardCommand, cardsOf, told, useWaitingWrites } from "../waiting/harnessWaitingData";
@@ -252,12 +254,6 @@ function SuggestionCard({
 }
 
 type Going = "working" | "waits" | "archived" | "started";
-const DOT: Record<Going, string> = {
-  working: "bg-primary",
-  waits: "bg-warning",
-  archived: "bg-label-tertiary",
-  started: "bg-label-tertiary",
-};
 const goingOf = (chat: HarnessChatStep | null): Going =>
   chat === null
     ? "started"
@@ -291,7 +287,7 @@ function StartedLine({
       data-harness-suggestion={card.id}
       data-harness-suggestion-started={going}
     >
-      <span className={cn("size-2 shrink-0 rounded-sm", DOT[going])} />
+      <SessionEmoji emoji={archived ? null : sessionEmoji({ state: "ready", chat: step })} />
       <span className="shrink-0 font-mono text-xs font-medium text-accent-text">
         {card.started?.code}
       </span>

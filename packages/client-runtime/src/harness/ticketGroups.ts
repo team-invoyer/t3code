@@ -3,7 +3,6 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type HarnessChatStep,
-  type HarnessNextStep,
   isLiveStepChat,
   isSubSession as isDelegated,
 } from "@t3tools/contracts/harnessSessions";
@@ -307,7 +306,8 @@ export interface TodaySession {
   readonly title: string;
   readonly branch: string | null;
   readonly activeAt: string;
-  readonly step: HarnessNextStep | null;
+  /** What comes next in it; null until the server has said. */
+  readonly chat: HarnessChatStep | null;
 }
 
 /** The sessions at work, the one that started last first. */
@@ -326,7 +326,7 @@ export const todaySessions = (
       title: shell.title,
       branch: shell.branch,
       activeAt: shell.updatedAt,
-      step: steps.get(keyOf(shell))?.step ?? null,
+      chat: steps.get(keyOf(shell)) ?? null,
     }))
     .sort((a, b) => b.activeAt.localeCompare(a.activeAt));
 

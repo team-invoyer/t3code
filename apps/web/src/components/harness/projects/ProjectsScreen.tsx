@@ -1,3 +1,4 @@
+import { SESSION_EMOJI } from "@t3tools/client-runtime/harness/session-emoji";
 import type {
   HarnessProjectRepository,
   HarnessProjectRow,
@@ -20,6 +21,7 @@ import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
 import { NamedText } from "../NamedText";
+import { SessionEmoji } from "../status/SessionEmoji";
 import {
   Dot,
   ErrorLine,
@@ -283,7 +285,7 @@ function SelectedProject(props: {
           <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
           {running.map((session) => (
             <div key={session.threadId} className="flex items-center gap-1.5">
-              <Dot tone="primary" />
+              <SessionEmoji emoji={SESSION_EMOJI.working} />
               <span className="min-w-0 grow wrap-anywhere text-label-primary">{session.title}</span>
             </div>
           ))}
@@ -421,7 +423,7 @@ function UnlinkProject(props: {
               <ul className="flex flex-col rounded-md bg-muted px-2 text-xs">
                 {sessions.map((session) => (
                   <li key={session.threadId} className="flex min-h-7 items-center gap-2 py-1">
-                    <Dot tone="primary" />
+                    <SessionEmoji emoji={SESSION_EMOJI.working} />
                     <span className="min-w-0 grow basis-1/2 wrap-anywhere text-label-primary">
                       {session.title}
                     </span>

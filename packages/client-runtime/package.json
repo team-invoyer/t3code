@@ -7,6 +7,7 @@
     "./harness/ticket-code": "./src/harness/ticketCode.ts",
     "./harness/next-steps": "./src/harness/nextSteps.ts",
     "./harness/status-list": "./src/harness/statusList.ts",
+    "./harness/session-emoji": "./src/harness/sessionEmoji.ts",
     "./harness/step-copy": "./src/harness/stepCopy.ts",
     "./harness/step-reply": "./src/harness/stepReply.ts",
     "./harness/test-card": "./src/harness/testCard.ts",

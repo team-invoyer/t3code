@@ -3,6 +3,7 @@ import {
   type StatusRow,
   type StatusState,
 } from "@t3tools/client-runtime/harness/status-list";
+import { rowEmoji } from "@t3tools/client-runtime/harness/session-emoji";
 import { isLiveBroken } from "@t3tools/client-runtime/harness/step-copy";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Link } from "@tanstack/react-router";
@@ -12,16 +13,8 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-const DOT: Record<StatusState, string> = {
-  needsYou: "bg-warning",
-  failed: "bg-destructive",
-  parked: "bg-warning",
-  stopped: "bg-warning",
-  working: "bg-primary",
-  lost: "bg-label-tertiary",
-  done: "bg-success",
-  merged: "bg-label-tertiary",
-};
+import { SessionEmoji } from "./SessionEmoji";
+
 const WORD: Partial<Record<StatusState, string>> = {
   needsYou: "font-semibold text-warning",
   failed: "font-medium text-destructive",
@@ -69,9 +62,7 @@ export function StatusRows({
               title={copy.now || undefined}
               className="group flex h-full min-w-0 grow items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
-              <span
-                className={cn("size-2 shrink-0 rounded-sm", broken ? DOT.failed : DOT[row.state])}
-              />
+              <SessionEmoji emoji={rowEmoji(row)} />
               <span
                 className={cn(
                   "flex min-w-16 gap-1 text-harness-nav text-label-primary",

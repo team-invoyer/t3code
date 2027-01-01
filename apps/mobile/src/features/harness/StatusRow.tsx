@@ -3,6 +3,7 @@ import {
   type StatusRow as Row,
   type StatusState,
 } from "@t3tools/client-runtime/harness/status-list";
+import { rowEmoji } from "@t3tools/client-runtime/harness/session-emoji";
 import { isLiveBroken } from "@t3tools/client-runtime/harness/step-copy";
 import { useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -13,16 +14,6 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { TONE_TEXT } from "./testTones";
 
-const DOT: Record<StatusState, string> = {
-  needsYou: "bg-warning-foreground",
-  failed: "bg-danger-foreground",
-  parked: "bg-warning-foreground",
-  stopped: "bg-warning-foreground",
-  working: "bg-primary",
-  lost: "bg-foreground-muted",
-  done: "bg-adaptive-emerald-600-400",
-  merged: "bg-foreground-muted",
-};
 const WORD: Partial<Record<StatusState, string>> = {
   needsYou: cn("font-t3-bold", TONE_TEXT.warning),
   failed: cn("font-t3-medium", TONE_TEXT.bad),
@@ -49,7 +40,15 @@ export function StatusRow({
       onPress={onPress}
       className="min-h-11 flex-row items-center gap-2.5 px-3.5 py-2.5"
     >
-      <View className={cn("size-2 shrink-0 rounded-full", DOT[looks])} />
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        className="-mx-1 w-4 shrink-0 items-center"
+      >
+        <AppText maxFontSizeMultiplier={1} numberOfLines={1} className="text-3xs">
+          {rowEmoji(row)}
+        </AppText>
+      </View>
       <View className="min-w-0 flex-1">
         <AppText className="text-base font-t3-medium text-foreground">{copy.name}</AppText>
         {copy.now === "" || hidesReason ? null : (

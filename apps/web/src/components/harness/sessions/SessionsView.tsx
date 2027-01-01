@@ -32,33 +32,6 @@ import { StatusRows } from "../status/StatusRows";
 import { lastSeenAtom } from "../status/statusData";
 import type { SessionsOverview, TicketSessions } from "./sessionsModel";
 
-type Tone = "primary" | "warning" | "destructive" | "muted";
-
-export function sessionStatusTone(status: ThreadListStatus): Tone {
-  switch (status) {
-    case "approval":
-    case "input":
-    case "action":
-    case "request":
-      return "warning";
-    case "failed":
-    case "limited":
-    case "offline":
-      return "destructive";
-    case "working":
-    case "preparing":
-      return "primary";
-    default:
-      return "muted";
-  }
-}
-
-export const SESSION_TONE_DOT: Record<Tone, string> = {
-  primary: "bg-primary",
-  warning: "bg-warning",
-  destructive: "bg-destructive",
-  muted: "bg-label-tertiary",
-};
 export function useSessionStatusLabels(): Record<ThreadListStatus, string> {
   const gt = useGT();
   return {

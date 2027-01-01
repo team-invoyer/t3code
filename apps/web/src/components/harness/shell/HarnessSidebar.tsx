@@ -1,3 +1,4 @@
+import { sessionEmoji } from "@t3tools/client-runtime/harness/session-emoji";
 import { isLiveBroken, stepCopy } from "@t3tools/client-runtime/harness/step-copy";
 import { testRow } from "@t3tools/client-runtime/harness/test-card";
 import type {
@@ -15,11 +16,8 @@ import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import {
-  SESSION_TONE_DOT,
-  sessionStatusTone,
-  useSessionStatusLabels,
-} from "../sessions/SessionsView";
+import { useSessionStatusLabels } from "../sessions/SessionsView";
+import { SessionEmoji } from "../status/SessionEmoji";
 import { useTestOfTicket } from "../tests/testsData";
 import { keepInSight, stayInSight } from "../keepInSight";
 import { useMoreBelow } from "../useMoreBelow";
@@ -245,19 +243,7 @@ function SessionRow({
       data-harness-sidebar-session={session.threadRef.threadId}
     >
       <span className="flex w-4 shrink-0 justify-center">
-        <span
-          className={cn(
-            "size-2 rounded-sm",
-            broken
-              ? "bg-destructive"
-              : waiting
-                ? "bg-warning"
-                : // On hold it goes on by itself: nothing failed.
-                  SESSION_TONE_DOT[
-                    chat?.step.kind === "held" ? "muted" : sessionStatusTone(session.state)
-                  ],
-          )}
-        />
+        <SessionEmoji emoji={sessionEmoji(session)} />
       </span>
       {ticketCode ? (
         <span className="w-18 shrink-0 truncate font-mono text-2xs font-medium text-accent-text">
