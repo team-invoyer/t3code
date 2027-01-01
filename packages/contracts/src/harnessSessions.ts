@@ -134,8 +134,8 @@ const PlanStep = Schema.Struct({
 
 /**
  * What comes next in a chat, decided once on the server; clients only word it. `ask`, `recap`,
- * `actions`, `name`, `next`, `background`, `reason`, `note` and `titles` can be an agent's words: clients render them as
- * plain text.
+ * `actions`, `name`, `next`, `background`, `reason`, `note` and `titles` can be an agent's words:
+ * clients render them as plain text.
  */
 export const HarnessNextStep = Schema.Union([
   /** The chat asks the owner something and has its own card for it. */

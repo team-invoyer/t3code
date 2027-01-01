@@ -235,7 +235,15 @@ export function NextStepBar({
           </AppText>
         </View>
         {copy.detail !== null && saysMore(step) ? (
-          <AppText className="text-sm text-foreground-secondary">{copy.detail}</AppText>
+          <AppText
+            // Why nothing went live is read whole.
+            numberOfLines={
+              step.kind === "units" || (step.kind === "working" && !step.why) ? 2 : undefined
+            }
+            className="text-sm text-foreground-secondary"
+          >
+            {copy.detail}
+          </AppText>
         ) : null}
       </View>
       {actions}

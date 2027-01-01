@@ -42,6 +42,8 @@ export interface ChatFacts {
   readonly plan: { readonly items: ReadonlyArray<CcdPlanItem>; readonly at: number } | null;
   /** The sessions it started that still work. */
   readonly units: ReadonlyArray<string>;
+  /** None of them is in a turn: each waits for work it left running, maybe a server without an end. */
+  readonly unitsRest: boolean;
   readonly wrapUp: {
     readonly ask: string | null;
     readonly recap: string;
@@ -241,15 +243,16 @@ function decide(facts: ChatFacts): HarnessNextStep {
     const plan = openStep(facts, stillAtIt(facts));
     return { kind: "working", plan, ...(notLive === null ? {} : { why: whyNotLive(notLive) }) };
   }
-  if (units.length > 0) {
-    const plan = openStep(facts, true);
-    return { kind: "units", titles: units, ...(plan === null ? {} : { plan }) };
-  }
   const { background } = facts;
-  const wakes: HarnessNextStep | null =
-    background === null || ticket?.stage === TICKET_STAGE_BLOCKED
-      ? null
-      : { kind: "working", plan: openStep(facts, true), background: background.name };
+  const plan = openStep(facts, true);
+  const waits: HarnessNextStep | null =
+    units.length > 0
+      ? { kind: "units", titles: units, ...(plan === null ? {} : { plan }) }
+      : background === null
+        ? null
+        : { kind: "working", plan, background: background.name };
+  if (units.length > 0 && !facts.unitsRest) return waits!;
+  const wakes = ticket?.stage === TICKET_STAGE_BLOCKED ? null : waits;
   // Its report goes to the coordinator, whose own chat asks the owner.
   if (unit !== null) return wakes ?? resting;
   const merge = mergeStep(facts);
@@ -263,7 +266,7 @@ function decide(facts: ChatFacts): HarnessNextStep {
       canMerge: merge?.kind === "merge",
     };
   }
-  if (wakes !== null && background?.checks === false) return wakes;
+  if (wakes !== null && (units.length > 0 || background?.checks === false)) return wakes;
   if (ticket === null) return wakes ?? resting;
   const isStuck = facts.failed || ticket.stage === TICKET_STAGE_BLOCKED;
   // The owner says when: it is not among what waits on them.

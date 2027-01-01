@@ -290,6 +290,8 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
   }
 
   const units = new Map<string, Array<string>>();
+  /** Those with a sub-session that is in a turn, or goes on with it by itself. */
+  const withTurn = new Set<string>();
   for (const shell of chats) {
     const isAtWork = running(shell) || background.has(shell.id) || known.holds(shell);
     if (!isSubSession(shell) || !isAtWork) continue;
@@ -297,7 +299,9 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
     const code = ticketCodeOf(root ?? shell);
     // A coordinator that moved to another account left them under the old chat.
     for (const home of new Set([root, code === null ? undefined : carriers.get(code)])) {
-      if (home !== undefined) units.set(home.id, [...(units.get(home.id) ?? []), shell.title]);
+      if (home === undefined) continue;
+      units.set(home.id, [...(units.get(home.id) ?? []), shell.title]);
+      if (!background.has(shell.id)) withTurn.add(home.id);
     }
   }
 
@@ -453,6 +457,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
         running: isRunning,
         background: background.get(shell.id) ?? null,
         units: units.get(shell.id) ?? [],
+        unitsRest: !withTurn.has(shell.id),
         ownerActedAt,
         ticket:
           code === null

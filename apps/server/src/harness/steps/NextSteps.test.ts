@@ -456,6 +456,17 @@ describe("chatSteps", () => {
 
     it("never hides a question, a merge or a blocked ticket", () => {
       const marked = { ...TESTS, awaited: true };
+      // A server a sub-session left running says nothing about the question of its coordinator.
+      const both = (unit: object, coord: object = wrapUp(1)) =>
+        at(unit, {
+          turns: new Map([
+            ["coord", coord as never],
+            ["unit", turn("completed", "in_progress")],
+          ]),
+        }).coord;
+      assert.strictEqual(both(work(TESTS)), "ask");
+      assert.strictEqual(both(work(TESTS), wrapUp(1, null)), "units");
+      assert.strictEqual(both(running(30)), "units");
       const watch = {
         ...marked,
         taskId: "pull-request-watch:github.com/team/app#1",

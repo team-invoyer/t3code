@@ -366,7 +366,10 @@ function NewRepositories({ project }: { readonly project: HarnessProjectRow }) {
   );
 }
 
-/** In the project's own row, as Link is. G3c: unlinking stops the folder's sessions, so it asks first; Cancel changes nothing. */
+/**
+ * In the project's own row, as Link is. G3c: unlinking stops the folder's sessions, so it asks
+ * first; Cancel changes nothing.
+ */
 function UnlinkProject(props: {
   readonly project: HarnessProjectRow;
   readonly onUnlinked: () => void;
