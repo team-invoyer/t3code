@@ -17,6 +17,7 @@ import {
 import { ownPullRequest, type TicketErrorReason } from "@t3tools/contracts/tickets";
 import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
+import { showsTasks } from "@t3tools/shared/sessionLook";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -536,7 +537,7 @@ export function chatSteps(known: Known, now: number): ReadonlyMap<string, Harnes
           ...(approvals.length === 0 ? {} : { approvals }),
           ...(asksIn === undefined ? {} : { asksIn: asksIn.id }),
           ...(own === undefined ? {} : { asks: { step: own.step, text: own.text } }),
-          ...(tasks === null ? {} : { tasks }),
+          ...(tasks === null || !showsTasks(step, tasks) ? {} : { tasks }),
           ...(stage === undefined ? {} : { stage }),
         },
       ] as const;

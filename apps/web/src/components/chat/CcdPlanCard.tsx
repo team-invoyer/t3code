@@ -1,5 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ownerText } from "@t3tools/shared/ownerText";
+import { showsTasks } from "@t3tools/shared/sessionLook";
 import { useGT } from "gt-react";
 import { CheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
 
@@ -10,25 +11,27 @@ import type { pinnedPlan } from "../../ccdTurn";
 import { useChatStep } from "../harness/steps/nextSteps";
 import { selectPinnedPlan, selectPlanAtWork } from "./threadSelections";
 
+type Plan = NonNullable<ReturnType<typeof pinnedPlan>>;
+const doneOf = ({ items }: Plan) => items.filter(({ status }) => status === "completed").length;
+
 /** The pinned plan a Harness session keeps with `update_plan`, shown above the composer. */
 export function PinnedPlanCard({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
-  const tasks = useChatStep(threadRef)?.tasks;
+  const chat = useChatStep(threadRef);
+  const tasks = chat?.tasks;
   // Only the server knows whether work in the background or in a sub-session goes on.
   const goesOn = tasks !== undefined && tasks.done < tasks.of;
   const plan = useQuietThreadVisibleTurnItemsValue(
     threadRef,
     goesOn ? selectPlanAtWork : selectPinnedPlan,
   );
-  return plan === null ? null : <CcdPlanCard plan={plan} />;
+  if (plan === null) return null;
+  const count = { done: doneOf(plan), of: plan.items.length };
+  return chat !== null && !showsTasks(chat.step, count) ? null : <CcdPlanCard plan={plan} />;
 }
 
-export function CcdPlanCard({
-  plan,
-}: {
-  readonly plan: NonNullable<ReturnType<typeof pinnedPlan>>;
-}) {
+export function CcdPlanCard({ plan }: { readonly plan: Plan }) {
   const gt = useGT();
-  const done = plan.items.filter((item) => item.status === "completed").length;
+  const done = doneOf(plan);
   return (
     <section
       aria-label={gt`Task list`}

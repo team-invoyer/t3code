@@ -703,6 +703,40 @@ describe("chatSteps", () => {
     });
   });
 
+  it("a chat that is done has no open task list, unless it works or its live version is broken", () => {
+    const items = (["completed", "in_progress", "pending"] as const).map((status) => ({
+      content: status,
+      status,
+    }));
+    const turn = { plan: { items, at: DateTime.toEpochMillis(minute(1)) }, wrapUp: null };
+    const standing = { stage: 12, stageLabel: "Verified live", blockedReason: null };
+    const stopped = { computer: "Mac B", command: "npm run deploy" };
+    const tasks = (known: object, rest: object = {}, unit: object = {}) => {
+      const shells = [
+        shell("coord", { code: "JKLM-1", ...rest }),
+        shell("unit", { parent: "coord", ...unit }),
+      ];
+      return stepsOf(shells, {
+        turns: new Map([["coord", turn]]),
+        tickets: new Map([["JKLM-1", standing]]),
+        ...known,
+      })[0]![1].tasks;
+    };
+    const open = { done: 1, of: 3 };
+    assert.isUndefined(tasks({}));
+    const all = items.map((item) => ({ ...item, status: "completed" }));
+    const finished = new Map([["coord", { ...turn, plan: { ...turn.plan, items: all } }]]);
+    assert.deepStrictEqual(tasks({ turns: finished }), { done: 3, of: 3 });
+    assert.deepStrictEqual(tasks({}, running()), open);
+    assert.deepStrictEqual(tasks({}, {}, running()), open);
+    assert.deepStrictEqual(
+      tasks({ tickets: new Map([["JKLM-1", { ...standing, stage: 11 }]]) }),
+      open,
+    );
+    const tested = { word: "goesLive", liveBad: null, notLive: null, commandsWait: false, stopped };
+    assert.deepStrictEqual(tasks({ tested: new Map([["JKLM-1", tested]]) }), open);
+  });
+
   it("a wrap-up leaves the steps open that its sub-session still works towards", () => {
     const items = Array.from({ length: 8 }, (_, index) => ({
       content: `Step ${index + 1}`,

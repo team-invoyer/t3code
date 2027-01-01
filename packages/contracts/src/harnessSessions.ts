@@ -304,7 +304,7 @@ export const HarnessChatStep = Schema.Struct({
       text: Schema.NullOr(Schema.String),
     }),
   ),
-  /** The finished steps of its task list, also once it is done. Absent: it keeps none. */
+  /** The finished steps of its task list. Absent: it keeps none, or is done and left some open. */
   tasks: Schema.optionalKey(Schema.Struct({ done: Schema.Int, of: Schema.Int })),
   /**
    * The stage of the ticket, on the one chat that carries it; of its newest pull request or test,

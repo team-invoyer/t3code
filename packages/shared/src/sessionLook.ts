@@ -36,6 +36,15 @@ export const liveRank = (step: HarnessNextStep): 0 | 1 | 2 =>
 /** Something is wrong on the live system: red wherever it stands, and nothing to put off. */
 export const isLiveBroken = (step: HarnessNextStep): boolean => liveRank(step) < 2;
 
+/**
+ * Whether a chat's task list is shown. What an agent left open in a chat that is done is nobody's
+ * to do; it is not checked off either.
+ */
+export const showsTasks = (
+  step: HarnessNextStep,
+  { done, of }: { readonly done: number; readonly of: number },
+): boolean => done === of || step.kind !== "done" || isLiveBroken(step);
+
 /** Null where the step says nothing of the state. */
 export function lookOfStep(step: HarnessNextStep): SessionLook | null {
   if (step.liveStopped !== undefined) return "stopped";

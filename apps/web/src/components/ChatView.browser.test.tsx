@@ -3038,6 +3038,29 @@ it("Resolver: a test that waits for another computer is taken back where it wait
   await expect.element(putLive).toBeEnabled();
 });
 
+it("a chat that is done hides the task list it left open, unless its live version is broken", async () => {
+  const items = (["completed", "pending", "pending"] as const).map((status, index) => ({
+    content: `Clean up ${index + 1}`,
+    status,
+  }));
+  const thread: FakeThread = withToolResult(
+    { ...harnessThread("thread-done-with-tasks", "ABC-042"), issues: [invoyerLink("ABC-042")] },
+    CCD_TOOL_NAMES.updatePlan,
+    { ok: true, event: { type: "turn.plan", items } },
+  );
+  using _environment = installFakeEnvironment([thread]);
+  using _styles = await appStyles();
+  updateSteps([chatStep(thread.id, { kind: "working", plan: null })]);
+  await using _screen = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const list = page.getByRole("region", { name: "Task list" });
+  await expect.element(list.getByText("1/3")).toBeVisible();
+  updateSteps([chatStep(thread.id, { kind: "done" })]);
+  await expect.element(list).not.toBeInTheDocument();
+  await expect.element(page.getByText("Verified live", { exact: true }).last()).toBeVisible();
+  updateSteps([chatStep(thread.id, { kind: "done", liveBroken: { why: null } })]);
+  await expect.element(list.getByText("1/3")).toBeVisible();
+});
+
 it("the owner's look at the live version ends the ticket, or says in its chat what is wrong", async () => {
   const thread: FakeThread = {
     ...harnessThread("thread-owners-look", "ABC-042"),
