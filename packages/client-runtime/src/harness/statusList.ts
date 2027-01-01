@@ -271,7 +271,15 @@ function ownRow(
     key: threadKey(threadRef),
     threadRef,
     name: title,
-    state: asks ? "needsYou" : isDone ? "done" : lost ? "lost" : "working",
+    state: asks
+      ? "needsYou"
+      : isDone
+        ? isLiveBroken(step)
+          ? "failed"
+          : "done"
+        : lost
+          ? "lost"
+          : "working",
     // Which of its tasks it does says less than that the live version is broken.
     now: isLiveBroken(step) ? step : busy,
     tasks: chat.tasks ?? null,

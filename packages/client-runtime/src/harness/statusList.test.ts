@@ -778,6 +778,7 @@ describe("the chats of all tickets", () => {
         chat("idle"),
         chat("done"),
         chat("aside"),
+        chat("broken"),
       ],
       [
         chatStep("asks", STAGE),
@@ -798,6 +799,7 @@ describe("the chats of all tickets", () => {
         chatStep("idle", { ...NONE, reportsTo: null }),
         chatStep("done", { kind: "done" }),
         chatStep("aside", STAGE, { asideUntil: at(50) }),
+        chatStep("broken", { kind: "done", liveBroken: { why: null } }),
       ],
     );
     expect(
@@ -813,6 +815,7 @@ describe("the chats of all tickets", () => {
       idle: null,
       done: "done | Verified live |  | Done",
       aside: null,
+      broken: "broken | The live check failed |  | Failed",
     });
   });
 
