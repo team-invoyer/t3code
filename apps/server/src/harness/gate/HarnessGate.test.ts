@@ -35,7 +35,7 @@ import {
   type GateQuestion,
   type OwnerAnswer,
 } from "./HarnessGate.ts";
-import { MARKS_FOLDER, SIGN_OFF_MARKS, TOO_MUCH } from "./outside.ts";
+import { MARKS_FOLDER, SIGN_OFF_MARKS, STOPS_BY_NAME, TOO_MUCH } from "./outside.ts";
 import { ASK_ITS_QUESTION } from "../steps/signoff.ts";
 import { LIVE_STEP_WRITES } from "./liveCommands.ts";
 import { harnessGateRpcHandlers } from "./rpcHandlers.ts";
@@ -2081,19 +2081,6 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
               "defaults write a b --help",
             ],
           ],
-          [
-            "It stops programs by name.",
-            [
-              "killall node",
-              "pkill -f node",
-              "sudo pkill -9 node",
-              "killall -SIGKILL node",
-              "killall node --help",
-              // what stands after a name is another name, and `pkill -l` prints what it stops
-              "killall node -s",
-              "pkill -l node",
-            ],
-          ],
           ["It stops every program you run.", ["kill -9 -1", "kill -s KILL -1", "kill -- -1"]],
           [
             "It erases a disk.",
@@ -2153,6 +2140,45 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         ])
           assert.isUndefined(yield* ask(command), command);
         assert.strictEqual(nobody.asked.length, asked);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("refuses to stop programs by name, and says what to do instead", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const allowing = owner({ type: "once" });
+        const ask = (command: string) =>
+          gate.preToolUse({ threadId: "t1", cwd: PROJECT, ...bash(command), ask: allowing.ask });
+        for (const command of [
+          "killall node",
+          "pkill -f node",
+          "sudo pkill -9 node",
+          "killall -SIGKILL node",
+          "killall node --help",
+          // what stands after a name is another name, and `pkill -l` prints what it stops
+          "killall node -s",
+          "pkill -l node",
+          // whatever stands beside it, also what the owner would be asked about
+          "npm run build; pkill -f node",
+          "rm -rf ~/other && pkill -f node",
+          "ssh web1 uptime; killall node",
+          "crontab -r; (cd x && bash -c 'pkill node')",
+          "echo $(pkill node)",
+          "pgrep node | xargs -n1 pkill",
+        ])
+          assert.deepStrictEqual(
+            yield* ask(command),
+            { behavior: "deny", reason: STOPS_BY_NAME },
+            command,
+          );
+        assert.lengthOf(allowing.asked, 0, "the owner is not asked");
+        for (const command of ["pkill -0 node", "killall -l", "pgrep -f node", "kill 123"])
+          assert.isUndefined(yield* ask(command), command);
+        assert.lengthOf(allowing.asked, 0);
+        yield* ask("kill -9 -1");
+        assert.lengthOf(allowing.asked, 1, "every program is the owner's to judge");
+        yield* ask("ssh web1 'pkill -f worker'");
+        assert.lengthOf(allowing.asked, 2, "so is another computer");
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 

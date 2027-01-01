@@ -105,7 +105,6 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
     "It changes background services on this Mac.",
   ],
   [/^defaults$/, /^(write|delete|rename|import)\b/, "It changes settings on this Mac."],
-  [/^(killall|pkill)$/, /^/, "It stops programs by name."],
   [/^kill$/, /(^|\s)-\S+ -1$/, "It stops every program you run."],
   [
     /^diskutil$/,
@@ -141,11 +140,22 @@ const PRINTS_HELP = /^(?:gh|npm|pnpm|yarn|bun|docker|podman|cargo|gem|twine|uv|p
 /** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
 const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
 
-function acts(tool: string, args: ReadonlyArray<string>): OutsideChange | undefined {
+const STOPS = /^(?:killall|pkill)$/;
+/** What an agent is told that stops programs by name: those can be the owner's or another chat's. */
+export const STOPS_BY_NAME =
+  "Programs are not stopped by name here: stop exactly the process you started, with `kill` and the number you kept when you started it (`command & echo $!`).";
+
+function acts(
+  tool: string,
+  args: ReadonlyArray<string>,
+  only: Only | undefined,
+): OutsideChange | undefined {
   // the value of an option is no question for help: `gh repo create x --description --help`
   const asksHelp = args.at(-1) === "--help" && !args.at(-2)?.startsWith("-");
   if ((PRINTS_HELP.test(tool) && asksHelp) || ONLY_LOOKS.test([tool, ...args].join(" ")))
     return undefined;
+  if (STOPS.test(tool)) return { path: undefined, deletes: false, never: STOPS_BY_NAME };
+  if (only === "stops") return undefined;
   const kept = args.filter(
     (arg, index) => !NAMES_PLACE.test(arg) && !NAMES_PLACE.test(args[index - 1] ?? ""),
   );
@@ -267,14 +277,17 @@ interface Deletes {
   readonly later: Array<(end: State) => OutsideChange | undefined>;
 }
 
+/** The marks of the sign-off gate, or the programs that stop others by name. */
+type Only = "marks" | "stops";
+
 interface Walk extends State {
   readonly deletes: Deletes;
   /** Reads a trap, which runs at the end. */
   readonly trapped: boolean;
   /** The text the command itself writes to a file, by its path. */
   readonly written: Map<string, string>;
-  /** Looks for the marks of the sign-off gate alone, past all else that it changes. */
-  readonly marksOnly?: true;
+  /** Looks for this alone, past all else that it changes. */
+  readonly only?: Only;
 }
 
 const real = (path: string) => {
@@ -364,11 +377,15 @@ export const TOO_MUCH =
   "This command is too long or too nested to be looked through. Split it into smaller ones.";
 /** Why no chat may run this command, whatever else it does: some part of it writes the marks. */
 export const writesMarks = (command: string, where: WorkRoots): string | undefined => {
-  const { deletes, found } = walked(command, where, { marksOnly: true });
+  const { deletes, found } = walked(command, where, "marks");
   return found?.never ?? (deletes.whole.cut ? TOO_MUCH : undefined);
 };
 
-function walked(command: string, where: WorkRoots, only: Pick<Walk, "marksOnly"> = {}) {
+/** Why no chat may run this command: some part of it stops programs by name. */
+export const stopsByName = (command: string, where: WorkRoots): string | undefined =>
+  walked(command, where, "stops").found?.never;
+
+function walked(command: string, where: WorkRoots, only?: Only) {
   const deletes: Deletes = { unknown: false, whole: { cut: false }, reads: 0, later: [] };
   const state: Walk = {
     where,
@@ -377,7 +394,7 @@ function walked(command: string, where: WorkRoots, only: Pick<Walk, "marksOnly">
     deletes,
     trapped: false,
     written: new Map(),
-    ...only,
+    ...(only === undefined ? {} : { only }),
   };
   const found = walk(command, state, 0) ?? first(deletes.later, (again) => again(state));
   return { deletes, found };
@@ -387,6 +404,8 @@ const marksAt = (path: string): OutsideChange | undefined =>
   MARKS.test(path) || MARKS.test(landing(path))
     ? { path, deletes: false, never: SIGN_OFF_MARKS }
     : undefined;
+
+const soughtAt = (only: Only, path: string) => (only === "marks" ? marksAt(path) : undefined);
 
 /** The file a tool call writes, when it lies outside the roots or rules this repository's git. */
 export function fileOutside(
@@ -497,7 +516,7 @@ function judge(
   const either = (word: string, find: (path: string) => OutsideChange | undefined) =>
     first([at, led], (to) => {
       const path = to(word);
-      return path === undefined ? undefined : state.marksOnly ? marksAt(path) : find(path);
+      return path === undefined ? undefined : state.only ? soughtAt(state.only, path) : find(path);
     });
   const leaves = (word: string): OutsideChange | undefined =>
     either(word, (path) =>
@@ -540,7 +559,7 @@ function judge(
     return found && { ...found, deletes: true };
   };
   const ofBranch = (command: string, rest: ReadonlyArray<string>, folder: string | undefined) =>
-    state.marksOnly
+    state.only
       ? undefined
       : branchChange(
           command,
@@ -621,7 +640,7 @@ function judge(
   if (program === undefined) return undefined;
   // this Mac's file system ignores case, so RM runs rm
   const tool = NodePath.basename(program).toLowerCase();
-  const act = state.marksOnly ? undefined : acts(tool, args.map(plain));
+  const act = state.only === "marks" ? undefined : acts(tool, args.map(plain), state.only);
   if (act !== undefined) return act;
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
   const paths = CHANGES_PATHS.includes(tool) ? files.flatMap(braces) : [];
@@ -877,7 +896,7 @@ function codeChanges(
     const named = `${literal}${more ? "…" : ""}`.replace(/^~(?=\/|$)/, state.where.home);
     return first([NodePath.resolve, physically], (resolved) => {
       const path = resolved(state.cwd ?? "/", named);
-      if (state.marksOnly) return marksAt(path);
+      if (state.only) return soughtAt(state.only, path);
       const rules = rulesGit(state.where, path, !deletes);
       if (rules !== undefined) return rules;
       if (isDevice(path)) return undefined;

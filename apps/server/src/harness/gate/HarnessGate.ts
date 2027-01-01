@@ -39,6 +39,7 @@ import {
   changesOutside,
   fileOutside,
   type OutsideChange,
+  stopsByName,
   TOO_MUCH,
   writesMarks,
 } from "./outside.ts";
@@ -615,6 +616,22 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     if (live.owns(threadId, command)) return yield* stopLive(threadId, command);
     if (yield* justAllowed.take(threadId, command)) {
       return yield* runsLive("allowed with the owner's OK to put it live");
+    }
+    const stops = yield* orUnread(
+      "stops",
+      () => stopsByName(command, roots ?? workRoots(threadId, input.home)),
+      undefined,
+    );
+    if (stops !== undefined) {
+      yield* record({
+        threadId,
+        command,
+        hosts: yield* serversOf(command, folder, roots),
+        status: "refused",
+        reason: stops,
+        rule: "outside",
+      });
+      return { behavior: "deny", reason: stops } satisfies GateVerdict;
     }
     const judged = yield* orUnread(
       "command",
