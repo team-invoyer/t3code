@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isLiveBroken, stepCopy, waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
+import {
+  isLiveBroken,
+  rowStep,
+  stepCopy,
+  waitsForOwner,
+} from "@t3tools/client-runtime/harness/step-copy";
 import { ticketDayState } from "@t3tools/client-runtime/harness/ticket-groups";
-import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
+import { goesOnAlone, type HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -33,7 +38,12 @@ export function TicketRow(props: {
   const home = useAtomValue(several ? lastTicketHomeAtom(ticket.code) : NO_HOME);
   const state = ticketDayState(ticket);
   // What is done says so with its stage.
-  const next = chat === null || chat.step.kind === "done" ? null : stepCopy(chat.step, m).short;
+  const next =
+    chat === null || chat.step.kind === "done"
+      ? null
+      : goesOnAlone(chat.step)
+        ? rowStep(chat.step, m)
+        : stepCopy(chat.step, m).short;
   const about = [
     ticket.project?.name,
     several && home?.kind === "on" ? home.computer.name : null,

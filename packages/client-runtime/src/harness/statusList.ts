@@ -106,9 +106,8 @@ const firstSentence = (text: string | null | undefined): string => {
 
 /** What a session is busy with; null for one that is not. */
 function busyWith({ step }: HarnessChatStep): StatusRow["now"] | null {
-  if (step.kind === "working")
-    return step.plan === null ? step : clip(plain(step.plan.name)) || step;
   const isAtWork =
+    step.kind === "working" ||
     step.kind === "held" ||
     step.kind === "units" ||
     (step.kind === "none" && step.waitsFor?.running === true);
@@ -473,10 +472,11 @@ export function rowCopy(row: StatusRow, nowMs: number, resolve: M): StatusRowCop
       ? row.now
       : isLiveBroken(row.now)
         ? stepCopy(row.now, resolve).title
-        : // Its state says that it works, and nothing does while nobody knows.
-          row.now.kind === "working" &&
-            (row.state === "lost" || (row.now.plan === null && row.now.why === undefined))
-          ? ""
+        : row.now.kind === "working"
+          ? // Its state says that it works. What follows from the owner's OK is old once it is lost.
+            row.state === "lost" && row.now.why !== undefined
+            ? ""
+            : clip(plain(stepCopy(row.now, resolve).detail ?? ""))
           : row.now.kind === "stuck"
             ? clip(plain(row.now.reason))
             : stepCopy(row.now, resolve).title;

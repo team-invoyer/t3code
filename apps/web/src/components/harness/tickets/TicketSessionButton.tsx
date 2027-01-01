@@ -2,7 +2,7 @@ import { useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { TicketHome } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { waitsElsewhere } from "@t3tools/contracts/harnessSessions";
+import { goesOnAlone } from "@t3tools/contracts/harnessSessions";
 import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
@@ -90,11 +90,8 @@ export function useTicketHome(code: string): TicketHome | null {
 export const useSessionButtonColumn = (): string | false => useSeveralComputers() && "w-32 xl:w-44";
 
 /** The chat goes on by itself, so its button only opens it and is no main one. */
-const useWaitsElsewhere = (
-  environmentId: EnvironmentId | null,
-  threadId: ThreadId | null,
-): boolean =>
-  waitsElsewhere(
+const useGoesOnAlone = (environmentId: EnvironmentId | null, threadId: ThreadId | null): boolean =>
+  goesOnAlone(
     useChatStep(
       environmentId === null || threadId === null ? null : scopeThreadRef(environmentId, threadId),
     )?.step,
@@ -115,7 +112,7 @@ export function OpenTicketButton({
   const gt = useGT();
   const source = useHarnessSource();
   const here = usePrimaryEnvironmentId();
-  const opensOnly = useWaitsElsewhere(computer.environmentId, threadId) || finished;
+  const opensOnly = useGoesOnAlone(computer.environmentId, threadId) || finished;
   const label =
     computer.environmentId !== here
       ? gt`Open on ${{ computer: computer.name }}`
@@ -195,7 +192,7 @@ function OneComputerSessionButton(props: TicketSessionButtonProps) {
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const chatId = (props.coordinator?.threadId ?? null) as ThreadId | null;
-  const opensOnly = useWaitsElsewhere(useChosenComputerId(), chatId) || props.finished;
+  const opensOnly = useGoesOnAlone(useChosenComputerId(), chatId) || props.finished;
   const run = () => {
     if (opensOnly && chatId !== null) return source.openSession(chatId);
     if (inFlight.current) return;

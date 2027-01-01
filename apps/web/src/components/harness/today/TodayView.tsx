@@ -6,7 +6,7 @@ import {
 import {
   answerNote,
   isLiveBroken,
-  stepCopy,
+  rowStep,
   waitingHeading,
 } from "@t3tools/client-runtime/harness/step-copy";
 import {
@@ -291,7 +291,7 @@ function DoingNow({ step }: Pick<TodaySession, "step">) {
   const m = useMessages();
   const broken = step !== null && isLiveBroken(step);
   const why = broken ? step.liveBroken?.why : step?.kind === "working" ? step.why : undefined;
-  const title = step === null ? gt`Working` : stepCopy(step, m).title;
+  const title = step === null ? gt`Working` : rowStep(step, m);
   const words = broken ? [title, why].filter(Boolean).join(" · ") : (why ?? title);
   return (
     <Tooltip>

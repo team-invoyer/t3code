@@ -69,11 +69,11 @@ function useLiveStepOfChat(threadRef: ScopedThreadRef) {
   return test === undefined || step === null ? null : { test, step };
 }
 
-/** The owner said yes and nothing went live, or what follows from it can't be seen now. */
-const saysWhy = (step: HarnessNextStep): boolean =>
-  step.kind === "working"
-    ? step.why !== undefined
-    : step.kind === "none" && (step.commandsWait === true || step.waitsFor?.on === false);
+/** Whether the quiet bar has a second line: what works and comes next, or what the title leaves out. */
+const saysMore = (step: HarnessNextStep): boolean =>
+  step.kind === "working" ||
+  step.kind === "units" ||
+  (step.kind === "none" && (step.commandsWait === true || step.waitsFor?.on === false));
 
 /** What comes next in this chat, above its message box: amber when it is the owner's. */
 export function NextStepBar({
@@ -104,8 +104,8 @@ export function NextStepBar({
   const copy = stepCopy(step, m);
   // Said already by the chat itself, by the list of its sub-sessions, or by its test's card.
   const repeats =
-    (step.kind === "working" && step.plan === null && step.why === undefined) ||
-    (step.kind === "units" && listsSubSessions) ||
+    (step.kind === "working" && copy.detail === null) ||
+    (step.kind === "units" && listsSubSessions && step.plan?.next === undefined) ||
     (step.kind === "none" && step.waitsForChecks !== undefined && showsTest) ||
     saysNothing(step);
   // Another chat, or a new step, starts with fresh buttons.
@@ -234,7 +234,7 @@ export function NextStepBar({
             {copy.title}
           </AppText>
         </View>
-        {copy.detail !== null && saysWhy(step) ? (
+        {copy.detail !== null && saysMore(step) ? (
           <AppText className="text-sm text-foreground-secondary">{copy.detail}</AppText>
         ) : null}
       </View>

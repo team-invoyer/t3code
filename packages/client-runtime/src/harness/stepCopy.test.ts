@@ -7,6 +7,7 @@ import {
   answerNote,
   isLiveBroken,
   liveRank,
+  rowStep,
   stepCopy,
   stepRequest,
   subSessionToOpen,
@@ -63,6 +64,18 @@ it("tells every step in the owner's words, and shortens the question after that"
     detail: "Test NOT RUN.",
   });
   expect(read({ kind: "units", titles: ["Smoke fixes", "Cart"] }).detail).toBe("Test fixes · Cart");
+  const plan = { step: 3, of: 8, name: "Write the rules", next: "Open the pull request" };
+  expect(read({ kind: "units", titles: ["Cart"], plan }).detail).toBe(
+    "Cart · Next: Open the pull request",
+  );
+  expect(read({ kind: "working", plan, background: "Run the tests" })).toMatchObject({
+    title: "Working on step 3 of 8",
+    detail: "Write the rules · Next: Open the pull request",
+  });
+  expect(rowStep({ kind: "working", plan: null, background: "Run the tests" }, mSource)).toBe(
+    "Working · Run the tests",
+  );
+  expect(rowStep({ kind: "working", plan: null, background: null }, mSource)).toBe("Working");
   const waitsFor = (running: boolean): HarnessNextStep => ({
     kind: "none",
     recap: "PR 1 is merged.",

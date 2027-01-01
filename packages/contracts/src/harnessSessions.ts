@@ -124,9 +124,17 @@ const Broken = {
   ),
 };
 
+/** The pinned plan's current step, counted from 1, and the one after it, if any is left. */
+const PlanStep = Schema.Struct({
+  step: Schema.Number,
+  of: Schema.Number,
+  name: Schema.String,
+  next: Schema.optionalKey(Schema.String),
+});
+
 /**
  * What comes next in a chat, decided once on the server; clients only word it. `ask`, `recap`,
- * `actions`, `name`, `reason`, `note` and `titles` can be an agent's words: clients render them as
+ * `actions`, `name`, `next`, `background`, `reason`, `note` and `titles` can be an agent's words: clients render them as
  * plain text.
  */
 export const HarnessNextStep = Schema.Union([
@@ -161,10 +169,7 @@ export const HarnessNextStep = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("working"),
     ...Broken,
-    /** The pinned plan's current step, counted from 1. */
-    plan: Schema.NullOr(
-      Schema.Struct({ step: Schema.Number, of: Schema.Number, name: Schema.String }),
-    ),
+    plan: Schema.NullOr(PlanStep),
     /** Why it works although the owner said OK: nothing was put live, and what it does about it. */
     why: Schema.optionalKey(Schema.String),
     /**
@@ -174,7 +179,13 @@ export const HarnessNextStep = Schema.Union([
     background: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   /** Idle until the sessions it started are done. */
-  Schema.Struct({ kind: Schema.Literal("units"), ...Broken, titles: Schema.Array(Schema.String) }),
+  Schema.Struct({
+    kind: Schema.Literal("units"),
+    ...Broken,
+    titles: Schema.Array(Schema.String),
+    /** Of the chat's own plan. Absent: it has none that is open. */
+    plan: Schema.optionalKey(PlanStep),
+  }),
   /** Its last wrap-up asks something the owner has not answered. */
   Schema.Struct({
     kind: Schema.Literal("ask"),
@@ -310,9 +321,12 @@ const OWNERS_KINDS: ReadonlySet<HarnessNextStep["kind"]> = new Set([
 /** Whether the step is the owner's; otherwise there is nothing for them to do in the chat. */
 export const isOwnersStep = (step: HarnessNextStep): boolean => OWNERS_KINDS.has(step.kind);
 
-/** The ticket's live step is another computer's: the chat goes on without the owner. */
-export const waitsElsewhere = (step: HarnessNextStep | undefined): boolean =>
-  step?.kind === "none" && step.waitsFor !== undefined;
+/** The chat works, or waits for work that brings it on, such as another computer's live step. */
+export const goesOnAlone = (step: HarnessNextStep | undefined): boolean =>
+  step?.kind === "working" ||
+  step?.kind === "units" ||
+  step?.kind === "held" ||
+  (step?.kind === "none" && step.waitsFor !== undefined);
 
 /** Whether the chat stands still until the owner acts, and is not put aside. */
 export const waitsOnOwner = (chat: HarnessChatStep): boolean =>

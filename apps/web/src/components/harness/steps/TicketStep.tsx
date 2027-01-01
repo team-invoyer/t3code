@@ -1,7 +1,13 @@
-import { isLiveBroken, stepCopy, waitsForOwner } from "@t3tools/client-runtime/harness/step-copy";
+import {
+  isLiveBroken,
+  rowStep,
+  stepCopy,
+  waitsForOwner,
+} from "@t3tools/client-runtime/harness/step-copy";
 import { type HarnessChatStep, type HarnessNextStep } from "@t3tools/contracts/harnessSessions";
 import { useGT, useLocale, useMessages } from "gt-react";
 
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 /** "You: allow a command": the owner's step as every list of tickets and units words it. */
@@ -31,7 +37,15 @@ export function TicketStep({
   const ownersText = useOwnersStepText();
   const waits = chat !== null && waitsForOwner(chat);
   const broken = chat !== null && isLiveBroken(chat.step);
-  return (
+  const text =
+    chat === null
+      ? null
+      : chat.asideUntil !== null
+        ? gt`Put aside`
+        : waits
+          ? ownersText(chat.step)
+          : rowStep(chat.step, m);
+  const line = (
     <span
       className={cn(
         "shrink-0 truncate text-xs",
@@ -44,15 +58,14 @@ export function TicketStep({
       )}
       data-harness-ticket-step={chat?.step.kind ?? ""}
     >
-      {chat === null
-        ? null
-        : chat.asideUntil !== null
-          ? gt`Put aside`
-          : waits
-            ? ownersText(chat.step)
-            : !broken && chat.step.kind === "working" && chat.step.plan !== null
-              ? gt`Working · step ${{ step: chat.step.plan.step }} of ${{ of: chat.step.plan.of }}`
-              : stepCopy(chat.step, m).title}
+      {text}
     </span>
+  );
+  if (text === null) return line;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={line} />
+      <TooltipPopup className="max-w-100 whitespace-normal">{text}</TooltipPopup>
+    </Tooltip>
   );
 }

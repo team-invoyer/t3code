@@ -940,7 +940,7 @@ describe("the list a screen reads", () => {
         (list) => {
           Queue.offerUnsafe(
             heard,
-            (list?.rows ?? []).map(({ now, state }) => `${String(now)}: ${state}`),
+            (list?.rows ?? []).map((row) => `${rowCopy(row, 0, mSource).now}: ${row.state}`),
           );
         },
         { immediate: true },

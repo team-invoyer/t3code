@@ -18,7 +18,7 @@ import {
 import { isVerifiedLive } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { type HarnessNextStep, waitsElsewhere } from "@t3tools/contracts/harnessSessions";
+import { type HarnessNextStep, goesOnAlone } from "@t3tools/contracts/harnessSessions";
 import type { HarnessUnitRow } from "@t3tools/contracts/harnessUnits";
 import {
   TICKET_STAGE_BLOCKED,
@@ -382,7 +382,7 @@ function Session(props: {
     <View className="gap-2">
       <Button
         fullWidth
-        tone={props.finished || waitsElsewhere(step?.step) ? "secondary" : "primary"}
+        tone={props.finished || goesOnAlone(step?.step) ? "secondary" : "primary"}
         label={gt`Open on ${{ computer: props.computer.name }}`}
         onPress={() =>
           openThread({

@@ -99,7 +99,7 @@ describe("Today", () => {
       [...screen.container.querySelectorAll("[data-harness-ticket-step]")].map(
         (cell) => cell.textContent,
       ),
-    ).toEqual(["Working · step 2 of 4", ""]);
+    ).toEqual(["Working · Rows", ""]);
     expect(screen.container.querySelectorAll("[data-harness-waits] a")).toHaveLength(2);
     expect(
       [...screen.container.querySelectorAll<HTMLElement>("[data-harness-part]")].map(

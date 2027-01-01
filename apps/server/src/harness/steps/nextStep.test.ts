@@ -123,7 +123,7 @@ const TABLE: ReadonlyArray<
   [
     "3 a turn runs, with the plan's current step",
     { running: true, plan: plan("completed", "in_progress", "pending", "pending") },
-    { kind: "working", plan: { step: 2, of: 4, name: "Step 2" } },
+    { kind: "working", plan: { step: 2, of: 4, name: "Step 2", next: "Step 3" } },
     false,
   ],
   [
@@ -158,6 +158,16 @@ const TABLE: ReadonlyArray<
     "4 its sub-sessions work, even when the wrap-up asks",
     { units: ["Task A", "Task B"], wrapUp: wrapUp("Start the test now?"), ticket: ticket(6) },
     { kind: "units", titles: ["Task A", "Task B"] },
+    false,
+  ],
+  [
+    "4 and it says where its own plan goes on",
+    { units: ["Task A"], plan: plan("completed", "in_progress", "pending") },
+    {
+      kind: "units",
+      titles: ["Task A"],
+      plan: { step: 2, of: 3, name: "Step 2", next: "Step 3" },
+    },
     false,
   ],
   [

@@ -261,6 +261,28 @@ function brokenFirst(step: HarnessNextStep, copy: StepCopy, resolve: M): StepCop
   return { title, short: title, detail: detail || null };
 }
 
+type AtWork = Extract<HarnessNextStep, { readonly kind: "working" | "units" }>;
+
+/** What works now and, where the plan knows it, what comes after: "Write the rules · Next: Test". */
+function workDetail(step: AtWork, resolve: M): string | null {
+  if (step.kind === "working" && step.why !== undefined) return step.why;
+  const now = step.kind === "units" ? step.titles : [step.plan?.name ?? step.background];
+  const next = step.plan?.next;
+  return (
+    [...now, next === undefined ? null : resolve(msg`Next: ${{ step: next }}`)]
+      .filter(Boolean)
+      .join(" · ") || null
+  );
+}
+
+/** A step as a list of tickets has room for it: one that works says at what, and what comes next. */
+export function rowStep(step: HarnessNextStep, resolve: M): string {
+  const { title, short, detail } = stepCopy(step, resolve);
+  const isAtWork = (step.kind === "working" || step.kind === "units") && !isLiveBroken(step);
+  if (!isAtWork) return title;
+  return detail === null ? title : `${short} · ${detail}`;
+}
+
 function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
   switch (step.kind) {
     case "request":
@@ -291,7 +313,7 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
             ? resolve(msg`Working`)
             : resolve(msg`Working on step ${{ step: step.plan.step }} of ${{ of: step.plan.of }}`),
         short: resolve(msg`Working`),
-        detail: step.why ?? step.plan?.name ?? null,
+        detail: workDetail(step, resolve),
       };
     case "units": {
       const count = step.titles.length;
@@ -300,7 +322,7 @@ function writtenStepCopy(step: HarnessNextStep, resolve: M): StepCopy {
           msg`${plural({ count }, { one: part`Waiting for ${{ count }} coding session`, other: part`Waiting for ${{ count }} coding sessions` })}`,
         ),
         short: resolve(msg({ context: "a chat waits by itself" })`Waiting`),
-        detail: step.titles.join(" · "),
+        detail: workDetail(step, resolve),
       };
     }
     case "ask":

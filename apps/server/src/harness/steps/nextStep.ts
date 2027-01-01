@@ -114,7 +114,14 @@ export function openStep({
   if (plan === null || closesPlan(plan, wrapUp)) return null;
   const active = plan.items.findIndex((item) => item.status === "in_progress");
   const at = active >= 0 ? active : plan.items.findIndex((item) => item.status === "pending");
-  return at < 0 ? null : { step: at + 1, of: plan.items.length, name: plan.items[at]!.content };
+  if (at < 0) return null;
+  const next = plan.items.find((item, index) => index > at && item.status === "pending");
+  return {
+    step: at + 1,
+    of: plan.items.length,
+    name: plan.items[at]!.content,
+    ...(next === undefined ? {} : { next: next.content }),
+  };
 }
 
 const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/su.exec(text)?.[0] ?? text;
@@ -223,7 +230,10 @@ function decide(facts: ChatFacts): HarnessNextStep {
     const plan = openStep(facts);
     return { kind: "working", plan, ...(notLive === null ? {} : { why: whyNotLive(notLive) }) };
   }
-  if (units.length > 0) return { kind: "units", titles: units };
+  if (units.length > 0) {
+    const plan = openStep(facts);
+    return { kind: "units", titles: units, ...(plan === null ? {} : { plan }) };
+  }
   const { background } = facts;
   const wakes: HarnessNextStep | null =
     background === null || ticket?.stage === TICKET_STAGE_BLOCKED

@@ -228,7 +228,7 @@ describe("Next step", () => {
     // Those that wait stand in the top list alone.
     expect(texts(place("today"), "[data-harness-ticket-step]")).toEqual([
       "",
-      "Working · step 2 of 4",
+      "Working · Write the price rules",
     ]);
 
     const bars = [...place("chat").querySelectorAll<HTMLElement>("[data-harness-next-step]")];
