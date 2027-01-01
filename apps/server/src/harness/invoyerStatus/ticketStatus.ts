@@ -43,7 +43,8 @@ export function plainLine(text: string | null | undefined): string | null {
     .replace(CODE, (_, code: string) => (/\s/u.test(code.trim()) ? HIDDEN : code))
     .replace(ADDRESS, HIDDEN)
     .replace(PATH, HIDDEN)
-    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    // A zero-width joiner stays: it makes one emoji of several.
+    .replace(/(?:(?!\u200D)[\p{Cc}\p{Cf}\s])+/gu, " ")
     .replace(/\*\*|__/gu, "")
     .trim();
   if (!/[\p{L}\p{N}]/u.test(said)) return null;
@@ -53,7 +54,7 @@ export function plainLine(text: string | null | undefined): string | null {
     : `${letters
         .slice(0, MAX_TEXT - 1)
         .join("")
-        .trimEnd()}…`;
+        .replace(/[\s\u200D]+$/u, "")}…`;
 }
 
 type StepOf<K extends HarnessNextStep["kind"]> = Extract<HarnessNextStep, { readonly kind: K }>;

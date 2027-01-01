@@ -173,8 +173,13 @@ const make = Effect.gen(function* () {
       restUntil = now + RARELY_MS;
       return;
     }
+    // No answer is mostly this computer without a network: it must not look off long after that.
+    if (Option.isNone(answer)) {
+      restUntil = now + HEARTBEAT_MS;
+      return;
+    }
     failures += 1;
-    const asked = Option.isSome(answer) ? (answer.value.retryAfterMs ?? 0) : 0;
+    const asked = answer.value.retryAfterMs ?? 0;
     const backoff = HEARTBEAT_MS * 2 ** Math.min(failures - 1, 4);
     restUntil = now + Math.min(RARELY_MS, Math.max(backoff, asked));
   });

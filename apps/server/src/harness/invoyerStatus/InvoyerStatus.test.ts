@@ -383,6 +383,18 @@ describe("InvoyerStatus", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("asks every minute while Invoyer can't be reached, as after a night asleep", () =>
+    Effect.gen(function* () {
+      const live = yield* setup();
+      live.world.answer = () => null;
+      yield* live.chat("a", "ABC-1", WORKING);
+      yield* live.serve();
+      yield* live.seconds(10 * 60);
+      assert.isAtLeast(live.sent.length, 7);
+      assert.deepStrictEqual(live.warned, []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("shows a question, but never the command, path or secret in it", () =>
     Effect.gen(function* () {
       const live = yield* setup();
@@ -411,7 +423,9 @@ it("makes one plain line of at most 200 characters", () => {
     plainLine("**Test**\n the  `cart` and/or 12/24/2026"),
     "Test the cart and/or 12/24/2026",
   );
+  assert.strictEqual(plainLine("A 👨‍👩‍👧 \u202Eand 🏳️‍🌈\u200B!"), "A 👨‍👩‍👧 and 🏳️‍🌈 !");
   assert.strictEqual(plainLine("See https://a.test/x?t=1 and apps/web/src/a.ts"), "See … and …");
   assert.notInclude(plainLine("Use the token=abcdef123456 now"), "abcdef");
+  assert.isTrue(plainLine(`a${"👨\u200D".repeat(200)}`)!.endsWith("👨…"));
   assert.isNull(plainLine(" \n "));
 });
