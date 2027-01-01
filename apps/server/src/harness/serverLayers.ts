@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../config.ts";
+import * as IssueTrackerHostLive from "../issue/IssueTrackerHostLive.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -50,6 +51,7 @@ import * as EngineLive from "./units/engineLive.ts";
 import { HarnessEngine, HarnessEngineError } from "./units/HarnessEngine.ts";
 import { isInstalled, runFolder } from "./runFolder.ts";
 import * as HeldAnswers from "./tests/HeldAnswers.ts";
+import * as InvoyerStatus from "./invoyerStatus/InvoyerStatus.ts";
 import * as LiveRuns from "./tests/LiveRuns.ts";
 import * as LiveSteps from "./tests/LiveSteps.ts";
 import * as Supervisor from "./units/Supervisor.ts";
@@ -335,10 +337,10 @@ export const layerRuntime = Layer.mergeAll(
   layerUnitEnds,
   HarnessRuns.layer,
   UnitMerges.layer,
-  PushEvents.layer(macIdleSeconds).pipe(
-    Layer.provide(ProcessRunner.layer),
-    Layer.provideMerge(NextSteps.layer),
-  ),
+  Layer.merge(
+    PushEvents.layer(macIdleSeconds).pipe(Layer.provide(ProcessRunner.layer)),
+    InvoyerStatus.layer.pipe(Layer.provide(IssueTrackerHostLive.layer)),
+  ).pipe(Layer.provideMerge(NextSteps.layer)),
   AccountLogins.layer,
   OpenAiAccount.layer,
   TicketCopies.layerTidyArchived,

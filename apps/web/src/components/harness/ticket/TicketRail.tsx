@@ -14,7 +14,6 @@ import { type CommentDraft, commentDraftAtom, type PostState } from "./commentDr
 import { StatusDot, ticketAlert } from "./StatusDot";
 import { commentText, htmlToBlocks } from "./ticketDetail.logic";
 
-// shortcut: Invoyer's task page URL is not in TicketDetail; links to the app root until it is.
 /** Where Invoyer did not say where the ticket is. */
 const INVOYER_URL = "https://invoyer.cloud/";
 

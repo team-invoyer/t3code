@@ -3,13 +3,15 @@ import {
   type HarnessChatStep,
   type HarnessNextStep,
   type HarnessSignoff,
-  isOwnersStep,
   waitsOnOwner,
 } from "@t3tools/contracts/harnessSessions";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import type { StepsAnswer } from "./nextSteps.ts";
 import { ownerText } from "@t3tools/shared/ownerText";
+import { isForOwner, isLiveBroken, liveRank } from "@t3tools/shared/sessionLook";
+
+export { isForOwner, isLiveBroken, liveRank };
 
 export interface StepCopy {
   readonly title: string;
@@ -141,9 +143,6 @@ export const notRightMessage = (remark: string) => `Not right: ${remark.trim()}`
 /** Written by the coordinator into the ticket when only the owner's answers are missing. */
 const PARKED = /\bparked questions?\b/iu;
 
-/** Whether a step is the owner's. A live step that stopped is, whatever its chat does meanwhile. */
-export const isForOwner = (step: HarnessNextStep): boolean =>
-  step.liveStopped !== undefined || isOwnersStep(step);
 /** Whether a chat stands on the owner's list; one put aside does not, but for such a stop. */
 export const waitsForOwner = (chat: HarnessChatStep): boolean =>
   chat.step.liveStopped !== undefined || waitsOnOwner(chat);
@@ -193,22 +192,6 @@ export function stepRequest(
       }
     : null;
 }
-
-/**
- * How far in front a step stands: a live step that stopped halfway, then a live version that is
- * broken, then all others.
- */
-export const liveRank = (step: HarnessNextStep): 0 | 1 | 2 =>
-  step.liveStopped !== undefined
-    ? 0
-    : step.liveBroken !== undefined ||
-        // An older server says it only of this kind.
-        (step.kind === "stage" && step.test === "liveBad")
-      ? 1
-      : 2;
-
-/** Something is wrong on the live system: red wherever it stands, and nothing to put off. */
-export const isLiveBroken = (step: HarnessNextStep): boolean => liveRank(step) < 2;
 
 /** A chat at rest that has nothing to say either: its bar would only read that there is nothing. */
 export const saysNothing = (step: HarnessNextStep): boolean =>

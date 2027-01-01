@@ -5,6 +5,7 @@
   "exports": {
     "./directoryEntries": "./src/directoryEntries.ts",
     "./ccdTurnEvent": "./src/ccdTurnEvent.ts",
+    "./sessionLook": "./src/sessionLook.ts",
     "./ownerText": "./src/ownerText.ts",
     "./ownerMarkdown": "./src/ownerMarkdown.ts",
     "./read-aloud": "./src/readAloud.ts",

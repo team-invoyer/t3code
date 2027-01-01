@@ -121,6 +121,7 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
         changes: Stream.empty,
         refresh: Effect.void,
         asksIn: Effect.succeed,
+        questionOf: () => Effect.succeed(null),
         ticketChat: () => Effect.succeed(null),
         goesOn: () => Effect.succeed(true),
       }),

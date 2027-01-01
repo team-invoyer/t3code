@@ -701,6 +701,8 @@ export class NextSteps extends Context.Service<
     readonly refresh: Effect.Effect<void>;
     /** The chat the owner acts in for this one: a sub-session's is its ticket's. */
     readonly asksIn: (threadId: string) => Effect.Effect<string>;
+    /** The first line of what a chat asks the owner now, also for its sub-session; never a command. */
+    readonly questionOf: (threadId: string) => Effect.Effect<string | null>;
     /** The one chat a ticket has now, by the same rule; null without an open one. */
     readonly ticketChat: (code: string) => Effect.Effect<string | null>;
     /** Whether that chat goes on by itself. As long as its step is unknown nothing says otherwise. */
@@ -1158,6 +1160,12 @@ const make = Effect.gen(function* () {
     refresh: Queue.offer(queue, {}).pipe(Effect.asVoid),
     asksIn: Effect.fn("NextSteps.asksIn")(function* (threadId) {
       return (yield* SubscriptionRef.get(steps))?.get(threadId)?.asksIn ?? threadId;
+    }),
+    questionOf: Effect.fn("NextSteps.questionOf")(function* (threadId) {
+      const step = (yield* SubscriptionRef.get(steps))?.get(threadId)?.step;
+      if (step?.kind !== "request" || step.request !== "questions") return null;
+      const pending = pendingOf(known.shells.get(step.from?.threadId ?? threadId));
+      return pending === null ? null : (known.asked.get(pending.id)?.text ?? null);
     }),
     ticketChat: Effect.fn("NextSteps.ticketChat")(function* (code) {
       return yield* Effect.sync(() => ticketChats(known.shells).get(code)?.id ?? null);

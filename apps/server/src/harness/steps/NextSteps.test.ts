@@ -1079,6 +1079,7 @@ const start = Effect.fn("startNextSteps")(function* (
     heard,
     step: (id: string): HarnessNextStep | undefined => seen.get(id)?.step,
     asksIn: steps.asksIn,
+    questionOf: steps.questionOf,
     ticketChat: steps.ticketChat,
     goesOn: steps.goesOn,
     asks: (id: string) => seen.get(id)?.asks,
@@ -1313,6 +1314,7 @@ describe("NextSteps", () => {
       const text = Effect.fnUntraced(function* (question: string) {
         const live = yield* start(chats, { asking: [{ header: "List", question }] });
         yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* live.questionOf("coord"), live.asks("unit")?.text ?? null);
         return live.asks("unit")?.text;
       });
       assert.strictEqual(yield* text("\n Which list?\nThe long one has all."), "Which list?");
@@ -1690,8 +1692,10 @@ describe("NextSteps", () => {
       const coord = (rest: object) => shell("coord", { code: "JKLM-1", ...running(), ...rest });
       const once = live.book.refreshed;
       yield* live.changed("coord", coord(asks("user_input", 1)));
+      assert.strictEqual(yield* live.questionOf("coord"), "Which one?");
       yield* live.changed("coord", coord({}));
       yield* live.changed("coord", coord(asks("command", 2)));
+      assert.isNull(yield* live.questionOf("coord"));
       yield* live.changed("coord", coord({}));
       yield* live.changed("plain", shell("plain"));
       assert.strictEqual(live.book.refreshed, once);

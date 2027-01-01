@@ -231,6 +231,7 @@ export const setup = Effect.fnUntraced(function* (
       changes: Stream.fromQueue(steps),
       refresh: Effect.void,
       asksIn: Effect.succeed,
+      questionOf: () => Effect.succeed(null),
       ticketChat: () => Effect.succeed(null),
       goesOn: () => Effect.sync(() => chat.goesOn),
     }),

@@ -169,6 +169,7 @@ const leadsTo = (chats: Readonly<Record<string, string>>) =>
     changes: Stream.empty,
     refresh: Effect.void,
     asksIn: (id) => Effect.succeed(chats[id] ?? id),
+    questionOf: () => Effect.succeed(null),
     ticketChat: () => Effect.succeed(null),
     goesOn: () => Effect.succeed(true),
   });
