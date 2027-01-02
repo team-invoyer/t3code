@@ -1363,7 +1363,7 @@ const CURL_VALUED =
 /** A header can turn a change into a delete: `X-HTTP-Method-Override`. */
 const PLAIN_HEADER = /^(?:authorization|accept|accept-language|content-type|user-agent)\s*:/i;
 
-/** A look at Invoyer, or a change of one ticket's own fields there. Every word of it is understood. */
+/** A look at Invoyer, or a change of the chat's own ticket there. Every word of it is understood. */
 function isTicket(
   given: ReadonlyArray<{ readonly option: string; readonly value: string }>,
   writes: boolean,
@@ -1397,11 +1397,11 @@ function isTicket(
   ];
   return writes
     ? /^(?:PUT|PATCH)$/.test(method ?? "") &&
-        paths.every((path) => TICKET.test(path!)) &&
+        // what another ticket says, its own chat works by
+        isOwn &&
         bodies.length === 1 &&
         isTicketBody(
           bodies[0]!,
-          isOwn,
           types.length === 1 && /^content-type\s*:\s*application\/json\b/i.test(types[0]!),
         )
     : method === undefined || method === "GET";
@@ -1416,11 +1416,11 @@ function isOfTicket(path: string, ticket: string): boolean {
 }
 
 /**
- * A body with nothing but the work's own fields. For the chat's own ticket it may be in a file, or
- * hold values that only the run knows; for any other one all of it has to be written out.
+ * A body with nothing but the work's own fields. It may be in a file, or hold values that only the
+ * run knows.
  */
-function isTicketBody(body: string, isOwn: boolean, isJson: boolean): boolean {
-  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return isOwn;
+function isTicketBody(body: string, isJson: boolean): boolean {
+  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return true;
   // sent as a form, what stands behind a `&` is a field
   if (!isJson && body.includes("&")) return false;
   const isField = (field: string) => TICKET_FIELDS.test(field);
@@ -1430,13 +1430,11 @@ function isTicketBody(body: string, isOwn: boolean, isJson: boolean): boolean {
       fields !== null &&
       typeof fields === "object" &&
       !Array.isArray(fields) &&
-      (isOwn || !/[$\u0000\u0003]/.test(body)) &&
       Object.keys(fields).every(isField)
     );
   } catch {
     const fields = [...body.matchAll(/"(\w+)"\s*:/g)];
     return (
-      isOwn &&
       /^\s*\{[\s\S]*\}\s*$/.test(body) &&
       fields.length > 0 &&
       fields.every(([, field]) => isField(field!))

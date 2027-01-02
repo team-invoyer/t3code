@@ -5690,6 +5690,8 @@ export function harnessGateReason({
         ? "It sends data, and the app can't tell where."
         : `It sends data to ${host}.`;
     }
+    // a plain look is asked about only for where it goes
+    if ("free" in hit && host !== null) return `${host} is not one of your servers yet.`;
     const why = destructive ?? "the app can't tell that it only looks";
     return host === null
       ? `It can change a server the app can't name (${tool}): ${why}.`

@@ -1472,6 +1472,23 @@ describe("harnessTests.answer", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
+  it.effect("the ticket's Merge takes no first OK for a question that shows live commands", () =>
+    Effect.gen(function* () {
+      const live = yield* setup();
+      // The record names none of them: an agent writes it.
+      const shown = `Right?\nCommands on the live system:\n  ssh web1 deploy\n${TEST_OK}`;
+      yield* ask(1, shown, ALL, answeredWith(A.putLive));
+      assert.include(
+        (yield* Effect.flip(live.pressMerge)).message,
+        "it is merged with your answer to its question",
+      );
+      assert.deepStrictEqual(live.actions, []);
+      yield* ask(2, GO_LIVE, [A.goLive], answeredWith(A.goLive));
+      yield* live.pressMerge;
+      assert.lengthOf(live.actions, 1);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
   it.effect("the ticket's Merge asks for the same security review as the answer", () =>
     Effect.gen(function* () {
       const live = yield* setup();

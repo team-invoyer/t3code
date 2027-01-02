@@ -40,6 +40,9 @@ export const isDelegated = (thread: Pick<Kind, "id" | "lineage" | "delegatedFrom
 export const PARK_IT =
   'A sub-session does not ask the owner. Park it: finish the rest, and list it in your final message under the line "Parked:", one list item for each, with what, why, the options and your recommendation.';
 const BY_COMMAND = "Use git and gh for this in Resolver.";
+/** Jira and Linear have no command that is judged. */
+const ISSUES =
+  "Use gh for an issue of the repository. For any other tracker, give the owner the text.";
 /** Which projects there are and where, says what Resolver lets go live: see `KnownRepositories`. */
 const OWNERS_PROJECTS = "Only the owner changes projects in Resolver.";
 
@@ -57,7 +60,12 @@ const DISALLOWED: ReadonlyMap<string, string> = new Map([
   // These pass no hook: git and gh do the same and are judged.
   ["pull_request_create", BY_COMMAND],
   ["pull_request_update", BY_COMMAND],
+  ["pull_request_review", BY_COMMAND],
+  ["pull_request_respond", BY_COMMAND],
   ["ci_rerun", BY_COMMAND],
+  ["create_issue", ISSUES],
+  ["comment_on_issue", ISSUES],
+  ["set_issue_state", ISSUES],
   ["t3_project_create", OWNERS_PROJECTS],
   ["t3_project_update", OWNERS_PROJECTS],
   ["t3_project_delete", OWNERS_PROJECTS],

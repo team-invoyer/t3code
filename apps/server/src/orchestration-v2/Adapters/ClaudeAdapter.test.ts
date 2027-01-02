@@ -14052,6 +14052,11 @@ describe("ClaudeAdapter Resolver gate", () => {
       const unknown = yield* h.harness.awaitRequest(
         (r) => r.status === "pending" && r.id !== first.id && r.id !== second.id,
       );
+      const lookCard = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === unknown.id,
+      );
+      assert.include(JSON.stringify(lookCard.turnItem), "web1 is not one of your servers yet.");
       yield* h.runtime.respondToRuntimeRequest({ requestId: unknown.id, decision: "accept" });
       yield* Fiber.join(stranger);
       // Named in the owner's own SSH configuration, the server is theirs.
@@ -14060,7 +14065,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       // These raised a card each before the rule was turned around.
       for (const [at, command] of [
         look,
-        `curl -X PUT --json '{"internal_stage":6}' https://invoyer.cloud/api/tasks/ABC-160`,
+        "curl -s https://invoyer.cloud/api/tasks/ABC-160",
         'psql "$DATABASE_URL" -c "select 1"',
       ].entries())
         assert.deepEqual(yield* preToolUse(hooks, root, command, `tool-free-${at}`), {}, command);
@@ -14171,6 +14176,8 @@ describe("ClaudeAdapter Resolver gate", () => {
       [
         reason({ strangers: [web1], destructive: "it can change files" }),
         reason({ strangers: [{ tool: "psql", host: null }] }),
+        reason({ strangers: [{ tool: "ssh", host: "shop.example", free: true }] }),
+        reason({ strangers: [{ tool: "ssh", host: "shop.example" }] }),
         reason({ hits: [web1], hosts: ["web1"], destructive: "it can change files" }),
         reason({ strangers: [{ tool: "curl", host: "web1" }] }),
         reason({ strangers: [{ tool: "curl", host: "web1", runs: true }] }),
@@ -14182,6 +14189,8 @@ describe("ClaudeAdapter Resolver gate", () => {
       [
         "It can change the live server web1: it can change files.",
         "It can change a server the app can't name (psql): the app can't tell that it only looks.",
+        "shop.example is not one of your servers yet.",
+        "It can change the live server shop.example: the app can't tell that it only looks.",
         "It can change the live server web1: it can change files.",
         "It sends data to web1.",
         "It runs what web1 sends.",

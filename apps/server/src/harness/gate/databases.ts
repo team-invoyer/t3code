@@ -1,6 +1,11 @@
 // What a command deletes in a database on this Mac. A test database is one that says so by its name
 // or its file, or one that carries the chat's ticket in its name. That the chat ran `createdb` is no
 // sign: it fails when the owner has one of that name. For any other one the owner is asked first.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- looks at the settings of a framework, as the rest of the gate looks at the disk.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
+import * as NodePath from "node:path";
+
 import { isCut, plain, type WorkRoots } from "./shellText.ts";
 
 const TEST_WORD =
@@ -13,31 +18,54 @@ const VALUES: Readonly<Record<string, RegExp>> = {
   other: /^(?:-[hpnadu]|--(?:host|port|username|password|eval|file|user))$/,
 };
 
-/** What a line of SQL deletes: the databases it names, or `null` for data in the one it is connected to. */
-function deletedBy(sql: string, isSchema = false): ReadonlyArray<string | null> {
-  const text = sql.replace(/--[^\n]*|\/\*(?!!)[\s\S]*?\*\//g, " ");
+const QUOTED = /'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"/;
+const COMMENT = /--(?=\s|$)[^\n]*|\/\*(?!!)[\s\S]*?\*\//;
+const NOT_READ = new RegExp(`(${QUOTED.source})|${COMMENT.source}`, "g");
+/** Each statement by itself: what one of them names says nothing of the next. */
+function statementsOf(sql: string): ReadonlyArray<string> {
+  const text = sql.replace(NOT_READ, (_, kept?: string) => kept ?? " ");
+  const ends = [...text.matchAll(/\bdelimiter\s+(\S+)/gi)].map(([, end]) => end!);
+  return ends.reduce<ReadonlyArray<string>>(
+    (parts, end) => parts.flatMap((part) => part.split(end)),
+    text.split(/;|\\g\b|\n(?=\s*(?:use\b|\\|\.))/i),
+  );
+}
+
+const NAME = String.raw`["'\`]?[\w$-]+["'\`]?(?:\s*\.\s*["'\`]?[\w$-]+["'\`]?)?`;
+const NAMES = String.raw`(?:\s+if\s+exists)?(?:\s+only)?\s*((?:${NAME}(?:\s*,\s*${NAME})*)?)`;
+const TABLES = new RegExp(
+  String.raw`\b(?:drop\s+table|truncate(?:\s+table)?|(alter)\s+table)\b${NAMES}`,
+  "gi",
+);
+const DELETES = new RegExp(String.raw`^delete\b([\s\S]*?)\bfrom\b${NAMES}([\s\S]*)$`, "i");
+const DROPS_PART =
+  /\balter\s+table\b[\s\S]*\bdrop\s+(?!(?:constraint|index|key|primary|foreign|check|default|not|expression|identity)\b)/i;
+/** A condition, other than one that is always true. */
+const OF_SOME = /\bwhere\b(?!\s*(?:\(?\s*(?:true|1)\s*(?:=\s*1)?\s*\)?)\s*["')]*\s*$)/i;
+
+/** What one statement deletes: the databases it names, or `null` for data in the one it is connected to. */
+function lostBy(statement: string, isSchema = false): ReadonlyArray<string | null> {
   const found: Array<string | null> = [];
-  for (const [, name] of text.matchAll(
-    /\bdrop\s+(?:database|schema)\s+(?:if\s+exists\s+)?["'`]?([\w$.-]+)/gi,
+  for (const [, kind, name] of statement.matchAll(
+    /\bdrop\s+(database|schema)\s+(?:if\s+exists\s+)?["'`]?([\w$.-]+)/gi,
   ))
-    found.push(name!);
-  const rest =
-    /\bdrop\s+(?:table|column|owned|tablespace|materialized)\b|\btruncate\b|\balter\s+table\b[^;]*\bdrop\s+(?!(?:constraint|index|key|primary|foreign|check|default|not|expression|identity)\b)/i;
-  const all = text
-    .split(";")
-    .some(
-      (statement) =>
-        /\bdelete\b[\s\S]*\bfrom\b/i.test(statement) &&
-        !/\bwhere\b(?!\s*(?:\(?\s*(?:true|1)\s*(?:=\s*1)?\s*\)?)\s*["')]*\s*$)/i.test(statement),
-    );
-  if (rest.test(text) || all) {
-    // `drop table shop.orders` names the database itself
-    const named = [
-      ...text.matchAll(
-        /\b(?:table|truncate|from)\s+(?:if\s+exists\s+)?["'`]?([\w$-]+)["'`]?\.["'`]?\w/gi,
-      ),
-    ].map(([, name]) => name!);
-    found.push(...(named.length > 0 && !isSchema ? named : [null]));
+    // in PostgreSQL a schema is a part of the database
+    found.push(isSchema && /schema/i.test(kind!) ? null : name!);
+  // `drop table shop.orders` names the database itself
+  const ofTables = (names: string) =>
+    (names.trim() === "" ? [""] : names.split(",")).map((name) => {
+      const [, database] = /^\s*["'`]?([\w$-]+)["'`]?\s*\./.exec(name) ?? [];
+      return isSchema ? null : (database ?? null);
+    });
+  for (const [, alters, names] of statement.matchAll(TABLES))
+    if (alters === undefined || DROPS_PART.test(statement)) found.push(...ofTables(names!));
+  if (/\bdrop\s+(?:owned|tablespace|materialized)\b/i.test(statement)) found.push(null);
+  for (const part of statement.split(/(?=\bdelete\b)/i)) {
+    const [, of, names, rest] = DELETES.exec(part) ?? [];
+    if (rest === undefined || OF_SOME.test(rest)) continue;
+    // `delete a from test.b join a`: what is deleted stands before the `from`
+    const first = of!.replace(/\b(?:low_priority|quick|ignore)\b/gi, "").trim();
+    found.push(...ofTables(names!), ...(first === "" ? [] : ofTables(first)));
   }
   return found;
 }
@@ -77,6 +105,25 @@ export interface DatabaseLoss {
   readonly name: string | undefined;
 }
 
+const isThere = (folder: string, file: string) => NodeFS.existsSync(NodePath.join(folder, file));
+/** The database `.env.testing` names. Without that file Laravel and Symfony take the project's own settings. */
+function testingDatabase(folder: string): string | undefined {
+  try {
+    const text = NodeFS.readFileSync(NodePath.join(folder, ".env.testing"), "utf8");
+    const valueOf = (name: string) =>
+      new RegExp(
+        String.raw`^[^\S\n]*(?:export\s+)?(?:${name})[^\S\n]*=[^\S\n]*(["']?)([^\n"'#]+)\1`,
+        "m",
+      )
+        .exec(text)?.[2]
+        ?.trim();
+    const url = valueOf("DB_URL|DATABASE_URL");
+    return url === undefined ? valueOf("DB_DATABASE") : url.split("?")[0]!.split("/").at(-1);
+  } catch {
+    return undefined;
+  }
+}
+
 /** They take a command's name cut short: `migrate:fr`, `d:d:d`. */
 const NAMED = [
   "migrate:fresh",
@@ -101,6 +148,7 @@ const inFull = (word: string) => {
 
 /** Whether a database says by its name that it is for tests, or for the chat's ticket. */
 const isTest = (name: string, where: WorkRoots) => {
+  if (name === ":memory:") return true;
   const code = where.own?.ticket?.replace(/[^a-z0-9]/gi, "").toLowerCase();
   const lower = name.toLowerCase();
   return (
@@ -123,11 +171,13 @@ export function deletesData(
     readonly reads: boolean;
     /** Where a file of this name lies, when that is one of the chat's own folders. */
     readonly isOwnFile: (file: string) => boolean;
+    /** The folder it runs in, or that of the `artisan` it is. */
+    readonly folder: string | undefined;
     /** `PGDATABASE=x`, `DB_DATABASE=x` on the line or before it. */
-    readonly named: string | undefined;
+    readonly set: (name: string) => string | undefined;
   },
 ): DatabaseLoss | undefined {
-  const { where, inputs, reads, isOwnFile, named } = input;
+  const { where, inputs, reads, isOwnFile, set } = input;
   const judge = (names: ReadonlyArray<string | undefined>) => {
     const left = names.find((name) => name === undefined || !isTest(name, where));
     return names.some((name) => name === undefined || name === left) ? { name: left } : undefined;
@@ -154,7 +204,20 @@ export function deletesData(
       );
     const places = valuesOf("--env");
     if (told.includes("--pretend") || told.includes("--help")) return undefined;
-    if (places.length > 0 && places.every((place) => place === "testing")) return undefined;
+    // only Laravel reads it by itself
+    const isLaravel = tool === "artisan" || /(?:^|\/)artisan$/.test(args[from] ?? "");
+    const named = isLaravel ? set("DB_DATABASE") : undefined;
+    if (/^(?:artisan|php[\d.]*|console|symfony)$/.test(tool)) {
+      const program = from < 0 ? "." : NodePath.dirname(args[from]!);
+      // `bin/console` stands one folder below the project
+      const home = /(?:^|\/)console$/.test(args[from] ?? "") ? NodePath.dirname(program) : program;
+      const folder = input.folder === undefined ? undefined : NodePath.resolve(input.folder, home);
+      // with its settings cached, Laravel reads neither a file nor a variable
+      if (isLaravel && folder !== undefined && isThere(folder, "bootstrap/cache/config.php"))
+        return judge([undefined]);
+      if (places.length > 0 && places.every((place) => place === "testing"))
+        return judge([named ?? (folder === undefined ? undefined : testingDatabase(folder))]);
+    }
     return judge([valuesOf("--database").at(-1) ?? named]);
   }
   const values = VALUES[tool === "mariadb" ? "mysql" : tool] ?? VALUES.other!;
@@ -167,8 +230,9 @@ export function deletesData(
     return judge(dropped.length === 0 ? [undefined] : dropped);
   }
   if (/^(?:mysql|mariadb)admin$|^mariadb-admin$/.test(tool)) {
-    const at = given.indexOf("drop");
-    return at < 0 ? undefined : judge([given[at + 1]]);
+    // it takes several commands, and their names cut short
+    const dropped = given.flatMap((word, at) => (/^dro?p?$/i.test(word) ? [given[at + 1]] : []));
+    return dropped.length === 0 ? undefined : judge(dropped);
   }
   if (/^redis-cli$|^valkey-cli$/.test(tool)) {
     const text = [...args, ...inputs].join(" ");
@@ -194,7 +258,9 @@ export function deletesData(
       ? settings === undefined
         ? connected
         : /(?:^|\s)dbname\s*=\s*'?([^\s']+)/.exec(settings)?.[1]
-      : /^[^?]*\/([^/?]+)(?:\?|$)/.exec(url.replace("://", ""))?.[1]) ?? named;
+      : (/[?&]dbname=([^&]+)/.exec(url)?.[1] ??
+        /^[^?]*\/([^/?]+)(?:\?|$)/.exec(url.replace("://", ""))?.[1])) ??
+    (/^(?:psql|pg_restore)$/.test(tool) ? set("PGDATABASE") : undefined);
   const isSqlite = tool === "sqlite3";
   const one = (name: string | undefined) =>
     isSqlite && name !== undefined && (name === ":memory:" || isOwnFile(name)) ? "test" : name;
@@ -208,34 +274,50 @@ export function deletesData(
       : undefined;
   if (!CLIENTS.test(tool)) return undefined;
   const texts = [...args, ...inputs].map(plain);
-  if (/^mongo(?:sh)?$/.test(tool))
-    return texts.some((text) => MONGO.test(text)) ? judge([one(database)]) : undefined;
-  const lost = texts.flatMap((text) => deletedBy(text, tool === "psql"));
+  if (/^mongo(?:sh)?$/.test(tool)) {
+    if (!texts.some((text) => MONGO.test(text))) return undefined;
+    // the script can go to another one
+    const others = [
+      ...texts
+        .join("\n")
+        .matchAll(
+          /\b(?:getSiblingDB|getDB|connect)\s*\(\s*(?:["']([^"']+)["'])?|^\s*use\s+(\S+)/gm,
+        ),
+    ].map(([, called, used]) => called?.split("/").at(-1) ?? used);
+    return judge([one(database), ...others]);
+  }
+  const first = one(database);
+  let here = first;
+  /** SQLite: other files by the names they are given. */
+  const attached = new Map<string, string | undefined>([["temp", "test"]]);
+  const lost: Array<string | undefined> = [];
+  for (const statement of texts.flatMap(statementsOf)) {
+    // `use x`, `\c x` and `.open x` lead what follows to another one
+    const [, led] =
+      /^[\s"']*(?:use|\\c(?:onnect)?|\.open)\s+["'`]?([^\s"'`]+)/i.exec(statement) ?? [];
+    if (led !== undefined) here = one(led);
+    const [, file, as] =
+      /\battach\s+(?:database\s+)?["']?([^\s"']+)["']?\s+as\s+["'`]?(\w+)/i.exec(statement) ?? [];
+    if (isSqlite && as !== undefined) attached.set(as.toLowerCase(), one(file));
+    for (const name of lostBy(statement, tool === "psql"))
+      lost.push(
+        name === null || (isSqlite && /^main$/i.test(name))
+          ? here
+          : isSqlite
+            ? attached.get(name.toLowerCase())
+            : name,
+      );
+    // a file of SQL mostly drops what it brings again
+    if (/(?:^|\s)(?:source|\\i|\\\.|\.read|\.restore)\s/.test(statement)) lost.push(here);
+  }
   // SQL that only the run knows: `-e "$(cat a.sql)"`
   const isHidden = args.some(
     (arg, at) =>
       /^\$\{?\w*\}?$/.test(arg) && /^(?:-\w*[ec]|--(?:execute|command))$/.test(args[at - 1] ?? ""),
   );
-  // `use x;` and `\c x` lead it to another one
-  const led = texts.flatMap((text) =>
-    [...text.matchAll(/(?:^|[;\n"'])\s*(?:use|\\c(?:onnect)?)\s+["'`]?([\w$-]+)/gi)].map(
-      ([, name]) => name!,
-    ),
-  );
-  const here = led.length > 0 ? led : [one(database)];
-  const file =
-    args.some((arg) => /^(?:-\w*f|--file(?:=.*)?)$/.test(arg)) ||
-    /(?:^|\s)(?:source|\\i|\\\.|\.read|\.restore)\s/.test(texts.join("\n"));
-  return judge([
-    ...lost.flatMap((name) =>
-      // in PostgreSQL a schema is a part of the database
-      name === null || (tool === "psql" && !/\bdrop\s+database\b/i.test(texts.join("\n")))
-        ? here
-        : [name],
-    ),
-    // a file of SQL mostly drops what it brings again
-    ...(reads || file || isHidden ? here : []),
-  ]);
+  if (reads || isHidden || args.some((arg) => /^(?:-\w*f|--file(?:=.*)?)$/.test(arg)))
+    lost.push(first ?? here, here);
+  return judge(lost);
 }
 
 /** A call that runs the SQL it is given, in Python, Node and PHP. */
@@ -266,15 +348,19 @@ function connectsToTest(code: string, where: WorkRoots, isFramework: boolean): b
 }
 
 /** Inline code that visibly deletes data, for a database it does not show to be a test. */
-export const codeDeletesData = (code: string, isPhp: boolean, where: WorkRoots): boolean =>
-  ([...code.matchAll(RUNS_SQL)]
+export function codeDeletesData(code: string, isPhp: boolean, where: WorkRoots): boolean {
+  const lost = [...code.matchAll(RUNS_SQL)]
     // `->` is PHP: in another language that is the text of a file it writes
     .filter(({ index }) => isPhp || code.slice(index - 2, index) !== "->")
     // the text can go on behind it: `'DELETE FROM ' . $table . ' WHERE …'`
     .flatMap((call) =>
-      deletedBy(`${call[2]}${/^[^;]*/.exec(code.slice(call.index + call[0].length))![0]}`),
+      statementsOf(`${call[2]}${/^[^;]*/.exec(code.slice(call.index + call[0].length))![0]}`),
     )
-    .some((name) => name === null || !isTest(name, where)) ||
-    CODE_DELETES.test(code) ||
-    (isPhp && PHP_DELETES.test(code))) &&
-  !connectsToTest(code, where, isPhp && PHP_DELETES.test(code));
+    .flatMap((statement) => lostBy(statement))
+    .filter((name) => name === null || !isTest(name, where));
+  const byFramework = isPhp && PHP_DELETES.test(code);
+  if (lost.length === 0 && !CODE_DELETES.test(code) && !byFramework) return false;
+  // in MySQL a name before the dot is another database than the one it is connected to
+  const isNamed = /mysql|maria/i.test(code) && lost.some((name) => name !== null);
+  return isNamed || !connectsToTest(code, where, byFramework);
+}

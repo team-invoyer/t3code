@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
-import { braces, optionsOf, within } from "./shellText.ts";
+import { braces, optionsOf, plain, within } from "./shellText.ts";
 
 export const HANDS_OUT =
   "Passwords, keys and sign-ins are not for a chat to read. Use what your session already has, such as its variables, or tell the owner what is missing.";
@@ -113,40 +113,139 @@ const SHOWS_NOTHING = new Set(
 /** Commands of git that print nothing of a file's content. */
 const GIT_SHOWS_NOTHING =
   /^(?:add|check-ignore|checkout|clean|commit|ls-files|mv|reset|restore|rm|stash|status|update-index)$/;
-/** An option that hands a program a file for its own work: `--env-file .env`, `--key server.key`. */
-const USES =
-  /^(?:-i|--?(?:[\w-]+-)?(?:env-?file|key|key-?file|cert|cert-?file|identity(?:-file)?))$/i;
+/** With these, a command of git prints what it changes. */
+const GIT_SHOWS = /^(?:--patch|--verbose|-[a-zA-Z]*[pv][a-zA-Z]*)$/;
+/** They take names out of a file, and print each line of it that is none. */
+const LISTS_NAMES = /^--files0?-from(?:=|$)/;
+/**
+ * The options that hand a program a file for its own work, by the programs that have them: in another
+ * one the same letter is a switch, and the word behind it a file it prints.
+ */
+const USES: ReadonlyArray<readonly [program: RegExp, option: RegExp]> = [
+  [/^(?:ssh|scp|sftp|autossh|ssh-copy-id)$/, /^-i$/],
+  [
+    /^(?:docker|podman|nerdctl|docker-compose|podman-compose|node|tsx|bun|deno|uv|act|wrangler)$/,
+    /^--env-?file(?:-if-exists)?$/,
+  ],
+  [
+    /^(?:curl|wget|https?|xhs?|grpcurl|websocat|mkcert|caddy|stunnel|ngrok|uvicorn|gunicorn|hypercorn|flask|http-server|serve|local-ssl-proxy|redis-cli|valkey-cli|mysql|mysqldump|mariadb|mariadb-dump|helm|ansible|ansible-playbook|age)$/,
+    /^--?(?:[\w-]+-)?(?:key|key-?file|cert|cert-?file|identity(?:-file)?)$/,
+  ],
+  [/^kubectl$/, /^--client-(?:key|certificate)$/],
+];
+const isUsed = (tool: string, option: string) =>
+  USES.some(([program, has]) => program.test(tool) && has.test(option));
 
 const SETTINGS_FILE = /^\.env(?!\.(?:example|sample|dist|template|tpl)$)(?:\.[\w.-]+)?$/i;
 const KEY_FILE =
   /^id_(?:rsa|dsa|ecdsa|ed25519)$|\.(?:key|p12|pfx)$|^(?!.*(?:cert|chain|ca)).*\.pem$/i;
 const SEARCHES = /^(?:[ef]?grep|rg|ag|ugrep)$/;
-const TAKES_PATTERN = /^(?:[ef]?grep|rg|ag|ugrep|sed|awk|gawk|mawk|jq|yq)$/;
-/** What they name is left out, or only narrows what is looked at. */
-const LEAVES_OUT = /^--(?:exclude|include|ignore)(?:-[\w-]+)?$/;
+/** What they name is left out. `sort --ignore-case` has no value. */
+const LEAVES_OUT = /^--(?:exclude|ignore)(?:-(?:dir|file|from|path|pattern))?$/;
+const CAN_LEAVE_OUT = /^(?:[ef]?grep|ugrep|ag|rsync|tar|zip|du|aws)$/;
+const SENDS_FILES = /^(?:curl|https?|xhs?)$/;
+/** They narrow a search to the files they name. */
+const LOOKS_IN = /^(?:--include|--i?glob|-g)$/;
+
+/** Short options of programs whose first word is what they look for: those with a value, and switches. */
+const PATTERN_FIRST: ReadonlyArray<readonly [program: RegExp, valued: string, switches: string]> = [
+  [/^[ef]?grep$/, "mABCdD", "EFGPivywxcLlqsoOnHhbaUzZTrRSIpVuXM0123456789"],
+  [/^rg$/, "ABCEMTdgjmrt", "FHILNPSUVachilnopqsuvwxz.0"],
+  [/^(?:ag|ugrep)$/, "", ""],
+  [/^sed$/, "", "nrEsuza"],
+  [/^[gm]?awk$/, "Fv", ""],
+  [/^jq$/, "", "nrcsSajCMR"],
+  [/^yq$/, "", "nrPCMNjy"],
+];
+const LONG_SWITCH =
+  /^--(?:count|color|colour|compact-output|extended-regexp|files|files-with-matches|files-without-match|fixed-strings|hidden|ignore-case|invert-match|line-number|no-filename|no-ignore|no-messages|null-input|only-matching|perl-regexp|quiet|raw-input|raw-output|recursive|silent|slurp|sort-keys|with-filename|word-regexp)$/;
+const LONG_VALUED =
+  /^--(?:after-context|arg|argjson|before-context|colou?r|context|exclude|exclude-dir|glob|iglob|include|include-dir|indent|max-count|max-depth|rawfile|slurpfile|type)(=|$)/;
+/**
+ * Where the word stands that says what to look for, which is no file. `undefined` when that is not
+ * certain: then every word can be one.
+ */
+function patternAt(tool: string, args: ReadonlyArray<string>): number | undefined {
+  const known = PATTERN_FIRST.find(([program]) => program.test(tool));
+  if (known === undefined) return undefined;
+  const [, valued, switches] = known;
+  const end = args.indexOf("--");
+  const options = (end < 0 ? args : args.slice(0, end)).filter((arg) => /^-./.test(arg));
+  // an option can give the pattern too, also behind the files
+  const isNamed = options.some((arg) =>
+    arg.startsWith("--")
+      ? !LONG_SWITCH.test(arg) && !LONG_VALUED.test(arg)
+      : /^-[a-zA-Z]*[ef]/.test(arg),
+  );
+  if (isNamed) return undefined;
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") return at + 1;
+    if (arg.startsWith("--")) {
+      // whether the next word is its value differs between the programs of one name
+      if (LONG_VALUED.exec(arg)?.[1] === "" && !LONG_SWITCH.test(arg)) return undefined;
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      const letters = arg.slice(1).split("");
+      const takes = letters.findIndex((letter) => valued.includes(letter));
+      const before = takes < 0 ? letters : letters.slice(0, takes);
+      if (!before.every((letter) => switches.includes(letter))) return undefined;
+      if (takes === letters.length - 1) at++;
+    }
+    // `yq a.yml` shows that file
+    else return tool === "yq" && at === args.length - 1 ? undefined : at;
+  }
+  return undefined;
+}
+
+/** Guarded files that a script of sed or awk reads itself. */
+function readByScript(tool: string, script: string): ReadonlyArray<string> {
+  const named =
+    tool === "sed"
+      ? script.matchAll(/(?:^|[;{}\n$\d/!])\s*[rR]\s*([^\s;}]+)/g)
+      : /awk$/.test(tool) && /getline|ARGV/.test(script)
+        ? script.matchAll(/["\s]([^"\s]+)(?=["\s])/g)
+        : [];
+  return [...named].flatMap(([, name]) => (isGuarded(NodePath.basename(name!)) ? [name!] : []));
+}
+
 /** The words that can be files: what a search looks for is none. */
 export function namesFiles(tool: string, args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const pattern = patternAt(tool, args);
+  const end = args.indexOf("--");
   const isLeftOut = (before: string) =>
-    LEAVES_OUT.test(before) || (tool === "zip" && before === "-x");
-  const words = args.flatMap((given, at) => {
+    (CAN_LEAVE_OUT.test(tool) && LEAVES_OUT.test(before)) ||
+    (tool === "zip" && before === "-x") ||
+    (tool === "rsync" && before === "--include");
+  const looksIn = (glob: string) =>
+    glob.startsWith("!")
+      ? []
+      : braces(glob).map((one) => (/[a-z]/i.test(one) && canName(one) ? ".env" : one));
+  return args.flatMap((given, at) => {
+    const held = readByScript(tool, plain(given));
+    if (at === pattern) return held;
     // `HEAD:.env` is the file in a commit
-    const arg = tool === "git" ? given.replace(/^[\w./^~@{}-]*:(?=.)/, "") : given;
+    const arg =
+      tool === "git"
+        ? given.replace(/^[\w./^~@{}-]*:(?=.)/, "")
+        : // `curl -d @.env`, `-F a=@.env`
+          SENDS_FILES.test(tool)
+          ? given.replace(/^(?:[\w-]+=)?@(?=.)/, "")
+          : given;
+    if (end >= 0 && at > end) return [...held, arg];
     const before = args[at - 1] ?? "";
     // `--file=x`, `if=x`
     const [, option, value] = /^(--?[\w-]+|if)=(.+)$/s.exec(arg) ?? [];
-    if (option !== undefined)
-      return isLeftOut(option) || (USES.test(option) && tool !== "openssl") ? [] : [value!];
-    return arg.startsWith("-") || isLeftOut(before) || (USES.test(before) && tool !== "openssl")
-      ? []
-      : [arg];
+    const isSearch = SEARCHES.test(tool);
+    if (option !== undefined) {
+      if (LEAVES_OUT.test(option) || isLeftOut(option) || isUsed(tool, option)) return held;
+      return [...held, ...(isSearch && LOOKS_IN.test(option) ? looksIn(value!) : [value!])];
+    }
+    // `-f.env`
+    if (arg.startsWith("-"))
+      return [...held, ...(/^-\w+?((?:\S*\/)?\.env[\w.-]*)$/.exec(arg)?.slice(1) ?? [])];
+    if (isLeftOut(before) || isUsed(tool, before)) return held;
+    return [...held, ...(isSearch && LOOKS_IN.test(before) ? looksIn(arg) : [arg])];
   });
-  if (
-    !TAKES_PATTERN.test(tool) ||
-    args.some((arg) => /^-[a-zA-Z]*[ef]|^--(?:regexp|file)/.test(arg))
-  )
-    return words;
-  const pattern = words.findIndex((word) => !/^\d+$/.test(word));
-  return words.filter((_, at) => at !== pattern);
 }
 
 /** A setting's name that says it is a password or holds one. */
@@ -208,6 +307,9 @@ function asksByName(tool: string, args: ReadonlyArray<string>): boolean {
 const isGuarded = (name: string) => SETTINGS_FILE.test(name) || KEY_FILE.test(name);
 /** They bring a file to another place, where it can have another name. */
 export const COPIES = /^(?:cp|install|ln|mv|ditto|rsync)$/;
+/** Whether these do so too: `git mv a b`, and `scp a b` with no server in it. */
+export const copiesHere = (tool: string, words: ReadonlyArray<string>) =>
+  tool === "git" ? words[0] === "mv" : tool === "scp" && !words.some((word) => word.includes(":"));
 /** Where a copy goes; `undefined` is a place that can't be told. */
 export interface CopiedTo {
   readonly to: string | undefined;
@@ -223,9 +325,15 @@ export function readsSecretFile(
   home: string,
   copy?: CopiedTo,
 ): string | undefined {
+  const isList =
+    args.some((arg) => LISTS_NAMES.test(arg)) ||
+    (tool === "file" && args.some((arg) => /^-[a-zA-Z]*f/.test(arg)));
   const isShown = !(
-    SHOWS_NOTHING.has(tool) ||
-    (tool === "git" && GIT_SHOWS_NOTHING.test(gitCommand(args))) ||
+    (SHOWS_NOTHING.has(tool) && !isList && copy === undefined) ||
+    (tool === "git" &&
+      copy === undefined &&
+      GIT_SHOWS_NOTHING.test(gitCommand(args)) &&
+      !args.some((arg) => GIT_SHOWS.test(arg))) ||
     // what it starts for each file is judged with what it is told to find
     tool === "find"
   );

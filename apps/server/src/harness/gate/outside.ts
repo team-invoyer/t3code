@@ -10,6 +10,7 @@ import {
   findsSecret,
   HANDS_OUT,
   isSignInStore,
+  copiesHere,
   namesFiles,
   printsSecret,
   readsSecretFile,
@@ -975,7 +976,11 @@ function judge(
     );
   };
   /** What a database program deletes, run here or in a container. */
-  const losesData = (run: string, told: ReadonlyArray<string>): OutsideChange | undefined => {
+  const losesData = (
+    run: string,
+    told: ReadonlyArray<string>,
+    folder = at("."),
+  ): OutsideChange | undefined => {
     const isRunner =
       /^(?:composer|npm|pnpm|yarn|bun|lerd|herd|sail|valet|ddev|lando|uv|poetry)$/.test(run);
     if (isRunner || /^(?:docker|podman|docker-compose|podman-compose|nerdctl)$/.test(run)) {
@@ -1019,7 +1024,8 @@ function judge(
           redirects.some(({ op }) => op === "<") ||
           (simple.from !== undefined && given(simple).length === 0),
         isOwnFile,
-        named: set("DB_DATABASE") ?? set("PGDATABASE") ?? set("MYSQL_DATABASE"),
+        folder,
+        set,
       },
     );
     return loss && losing(loss.name);
@@ -1062,7 +1068,10 @@ function judge(
     if (file !== undefined && !(texts.length > 0 && texts.every(readsSql)))
       return either(file, () => undefined);
   }
-  const database = state.only === undefined ? losesData(tool, args) : undefined;
+  const database =
+    state.only === undefined
+      ? losesData(tool, args, tool === "artisan" ? at(NodePath.dirname(program)) : at("."))
+      : undefined;
   if (database !== undefined) return database;
   if (state.only === "refused" && tool === "gh" && TAKES_BRANCH.test(args.map(plain).join(" ")))
     return { path: undefined, deletes: false, never: FORCED };
@@ -1074,7 +1083,9 @@ function judge(
           ({ option }) => option === "-t" || isCut(option, "--target-directory"),
         )?.value
       : undefined;
-    const isCopy = COPIES.test(tool) && (into !== undefined || words.length > 1);
+    const isCopy =
+      (COPIES.test(tool) && (into !== undefined || words.length > 1)) ||
+      (copiesHere(tool, words) && words.length > 1);
     const to = into ?? words.at(-1) ?? ".";
     const copy = isCopy
       ? {
