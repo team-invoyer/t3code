@@ -1,4 +1,5 @@
 import { CODE, codeReaches } from "./inlineCode.ts";
+import { areOwn, jsonFields } from "./ticketBody.ts";
 import { isCodeFolder, namesSecret, onlyLooks, readsDatabase } from "./looking.ts";
 import {
   given,
@@ -8,9 +9,11 @@ import {
   marks,
   MAX_DEPTH,
   MAX_READS,
+  MAX_TEXT,
   MAX_VALUE,
   optionsOf,
   plain,
+  functionsIn,
   read,
   SHELLS,
   split,
@@ -152,7 +155,25 @@ const REMOTE_WORDS = [
   "wrangler",
   "railway",
 ];
-const GIT_REMOTE_COMMANDS = ["push", "fetch", "pull", "clone", "ls-remote"];
+const GIT_REMOTE_COMMANDS = [
+  "push",
+  "send-pack",
+  "http-push",
+  "fetch",
+  "fetch-pack",
+  "pull",
+  "clone",
+  "ls-remote",
+];
+/** Options of git itself that take the word behind them, beside `-c` and `--config-env`. */
+const GIT_OWN_VALUES = [
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--attr-source",
+];
 const GIT_VALUE_OPTIONS = [
   "-o",
   "--push-option",
@@ -328,19 +349,23 @@ const words = (text: string) => text.split(/\s+/u).filter((word) => word.length 
 
 /**
  * `known`: which of the text's own commands are judged elsewhere, and are no hit. `tickets`: the codes
- * of those the chat works for.
+ * of those the chat works for. `sendsOwn`: whether what is sent from a file or a variable, which the
+ * text itself does not show, holds only the work's own fields.
  */
 export function gateHits(
   command: string,
   known: (simple: Simple) => boolean = () => false,
   tickets: ReadonlyArray<string> = [],
+  sendsOwn: () => boolean = () => false,
 ): Array<GateHit> {
   const reading: Reading = {
     values: new Map(),
     hits: [],
     reads: 0,
+    text: 0,
     known,
     tickets,
+    sendsOwn,
     asked: new Set(),
   };
   scan(command, 0, reading);
@@ -354,8 +379,10 @@ interface Reading {
   readonly values: Values;
   readonly hits: Array<GateHit>;
   reads: number;
+  text: number;
   readonly known: (simple: Simple) => boolean;
   readonly tickets: ReadonlyArray<string>;
+  readonly sendsOwn: () => boolean;
   /** The names that `read` and its like give a value the text does not show. */
   readonly asked: Set<string>;
 }
@@ -374,8 +401,14 @@ function scan(
   /** What runs the text hands its own input on, and that is not empty. */
   fed = false,
 ): void {
-  if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
   const { values, hits } = reading;
+  if ((reading.text += text.length) > MAX_TEXT) {
+    // what is left unread can reach any server
+    addHit(hits, { tool: "shell", host: null });
+    return;
+  }
+  if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
+  const functions = functionsIn(text);
   for (const { commands, subs } of read(text)) {
     // `$(which ssh)` is ssh
     const words = (raw: ReadonlyArray<string>) =>
@@ -387,7 +420,9 @@ function scan(
               subs[Number(index)]!,
             )?.[1] ??
             // one that puts another's output together is no plain value
-            (/\$\(|`|\b(?:echo|printf)\b[^|;]*\$/.test(subs[Number(index)]!)
+            (/\$\(|`|\b(?:echo|printf)\b(?:(?!\b(?:echo|printf)\b)[^|;$])*\$/.test(
+              subs[Number(index)]!,
+            )
               ? SUBSTITUTED + SUBSTITUTED
               : SUBSTITUTED),
         ),
@@ -399,7 +434,7 @@ function scan(
         for (const name of names) reading.asked.add(name);
     }
     const { outputs, names } = runs(commands);
-    const around = feeds(text, commands, fed);
+    const around = feeds(functions, commands, fed);
     for (const simple of commands) {
       const targets = simple.redirects.map(({ target }) => target);
       const isRun = ran || outputs.has(simple);
@@ -471,21 +506,22 @@ const OPENERS: Readonly<Record<string, RegExp>> = {
   "}": /^\{$/,
 };
 /** The commands that share an input with others: a block's, a function's, or what `exec` opened. */
-function feeds(text: string, commands: ReadonlyArray<Simple>, fed: boolean): ReadonlySet<Simple> {
+function feeds(
+  functions: ReadonlySet<string>,
+  commands: ReadonlyArray<Simple>,
+  fed: boolean,
+): ReadonlySet<Simple> {
   if (fed) return new Set(commands);
   const found = new Set<Simple>();
   const takesIn = (simple: Simple) =>
     simple.opens !== undefined || simple.redirects.some(({ op }) => op.startsWith("<"))
       ? inputOf(simple, false)?.length !== 0
       : false;
-  const functions = [...text.matchAll(/(?<![\w-])([\w-]+)\s*\(\s*\)|\bfunction\s+([\w-]+)/g)].map(
-    ([, bare, named]) => bare ?? named,
-  );
   for (const [at, simple] of commands.entries()) {
     const [word] = simple.words;
     if (
       (simple.from !== undefined || takesIn(simple)) &&
-      functions.includes(split(simple.words).command[0])
+      functions.has(split(simple.words).command[0] ?? "")
     )
       for (const each of commands) if (each.later) found.add(each);
     // the word behind `in` splits it, so what it reads is lost to the ones inside
@@ -1067,7 +1103,7 @@ function codeReach(
   for (const code of awk ? args : interpreted(tool, args).code) {
     const named = code
       .split(/[^A-Za-z0-9_.-]/)
-      .map((word) => asciiLower(word.replace(/^[.-]+|[.-]+$/g, "")));
+      .map((word) => asciiLower(word.replace(/^[.-]+|(?<![.-])[.-]+$/g, "")));
     const remote = named.find((word) => REMOTE_WORDS.includes(word));
     if (remote !== undefined) addHit(hits, { tool: remote, host: null });
     const client = named.find(isDbClient);
@@ -1115,11 +1151,7 @@ function gitReach(
     if (arg === "-c" || arg === "--config-env") {
       if (args[at] !== undefined && connects(args[at]!)) hosts.push(null);
       at += 1;
-    } else if (
-      ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path"].includes(
-        arg,
-      )
-    ) {
+    } else if (GIT_OWN_VALUES.includes(arg)) {
       at += 1;
     } else if (arg.startsWith("--config-env=") && connects(arg)) {
       hosts.push(null);
@@ -1130,6 +1162,9 @@ function gitReach(
       break;
     }
   }
+  // they push too, each in its own way
+  if (/^(?:subtree|lfs)$/.test(subcommand ?? "") && args.slice(at).includes("push"))
+    hosts.push(null);
   if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand))
     return { reads: false };
   const rest = args.slice(at);
@@ -1242,7 +1277,7 @@ const holdsSecret = (text: string) =>
 const carriesSecret = (address: string) => address.includes(SUBSTITUTED) || holdsSecret(address);
 
 /** `host:$PORT` is that host, when the line gives the name no value that only the run knows. */
-const OPEN_PORT = /:\$\{?(\w*port\w*)\}?$/i;
+const OPEN_PORT = /:\$\{?((?=\w*port)\w+)\}?$/i;
 /** The servers an address leads to; `null` stands for one that only the run knows. */
 function ledBy(address: string, asked: ReadonlySet<string>): Array<Reach> {
   const authority = (splitOnce(address, "://")?.[1] ?? address).split(/[/?#]/)[0]!;
@@ -1260,7 +1295,8 @@ function ledBy(address: string, asked: ReadonlySet<string>): Array<Reach> {
 function webReach(
   tool: string,
   args: ReadonlyArray<string>,
-  around: Pick<Place, "ran" | "input"> & Pick<Reading, "tickets" | "values" | "asked">,
+  around: Pick<Place, "ran" | "input" | "raw" | "unwrap"> &
+    Pick<Reading, "tickets" | "values" | "asked" | "sendsOwn">,
 ): {
   readonly hosts: Array<string | null>;
   readonly reads: boolean;
@@ -1289,7 +1325,7 @@ function webReach(
   );
   const address = (word: string) => {
     // `$BASE/x`; `localhost:$PORT/x` names its host all the same
-    const named = word.replace(/^[\w.-]+:\$\{?\w*port\w*\}?(?=\/|$)/i, "");
+    const named = word.replace(/^[\w.-]+:\$\{?(?=\w*port)\w+\}?(?=\/|$)/i, "");
     if (/^[^/]*\$/.test(named) && !word.includes("://")) unknown = true;
     else if (word !== "") addresses.push(word);
   };
@@ -1345,13 +1381,14 @@ function webReach(
   return {
     hosts,
     reads,
-    free: !ran && !unknown && tool === "curl" && isTicket(given, writes, tickets),
+    free:
+      !ran &&
+      !unknown &&
+      tool === "curl" &&
+      isTicket(given, writes, tickets, () => around.unwrap && around.sendsOwn()),
   };
 }
 
-/** What a ticket holds for the work itself. The rest of it, such as its status, the client sees. */
-const TICKET_FIELDS =
-  /^(?:internal_\w+|flowchart|description|gameplan|scope|acceptance_criteria|test_qa_plan|estimated_hours)$/;
 const INVOYER = "https://invoyer.cloud/api/";
 const TICKET = /^tasks\/[A-Za-z][A-Za-z0-9]*-\d+(?:-\d+)?$/;
 /** The options of curl that are understood where a ticket is written: these, and those with a value. */
@@ -1363,11 +1400,24 @@ const CURL_VALUED =
 /** A header can turn a change into a delete: `X-HTTP-Method-Override`. */
 const PLAIN_HEADER = /^(?:authorization|accept|accept-language|content-type|user-agent)\s*:/i;
 
+export const IS_JSON = /^content-type\s*:\s*application\/json\b/i;
+/** What curl is told to send as its body, and the addresses it is given. */
+export function webParts(args: ReadonlyArray<string>) {
+  const given = optionsOf(args, WEB.curl.letters, (long) => WEB.curl.longs.test(long));
+  const valuesOf = (names: RegExp) =>
+    given.flatMap(({ option, value }) => (names.test(option) ? [value] : []));
+  return {
+    bodies: valuesOf(/^(?:-d|--(?:data(?:-binary|-raw)?|json))$/),
+    addresses: valuesOf(/^(?:--url)?$/),
+  };
+}
+
 /** A look at Invoyer, or a change of the chat's own ticket there. Every word of it is understood. */
 function isTicket(
   given: ReadonlyArray<{ readonly option: string; readonly value: string }>,
   writes: boolean,
   tickets: ReadonlyArray<string>,
+  sendsOwn: () => boolean,
 ): boolean {
   const paths = given.flatMap(({ option, value }) =>
     option !== "" ? [] : [value.startsWith(INVOYER) ? value.slice(INVOYER.length) : undefined],
@@ -1400,10 +1450,10 @@ function isTicket(
         // what another ticket says, its own chat works by
         isOwn &&
         bodies.length === 1 &&
-        isTicketBody(
-          bodies[0]!,
-          types.length === 1 && /^content-type\s*:\s*application\/json\b/i.test(types[0]!),
-        )
+        // what stands elsewhere, or is put into it by the run
+        (/^@|\$/.test(bodies[0]!)
+          ? sendsOwn()
+          : isTicketBody(bodies[0]!, types.length === 1 && IS_JSON.test(types[0]!)))
     : method === undefined || method === "GET";
 }
 
@@ -1415,31 +1465,10 @@ function isOfTicket(path: string, ticket: string): boolean {
   return code === own || own.startsWith(`${code}-`) || code.startsWith(`${own}-`);
 }
 
-/**
- * A body with nothing but the work's own fields. It may be in a file, or hold values that only the
- * run knows.
- */
+/** A body with nothing but the work's own fields. */
 function isTicketBody(body: string, isJson: boolean): boolean {
-  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return true;
   // sent as a form, what stands behind a `&` is a field
-  if (!isJson && body.includes("&")) return false;
-  const isField = (field: string) => TICKET_FIELDS.test(field);
-  try {
-    const fields: unknown = JSON.parse(body);
-    return (
-      fields !== null &&
-      typeof fields === "object" &&
-      !Array.isArray(fields) &&
-      Object.keys(fields).every(isField)
-    );
-  } catch {
-    const fields = [...body.matchAll(/"(\w+)"\s*:/g)];
-    return (
-      /^\s*\{[\s\S]*\}\s*$/.test(body) &&
-      fields.length > 0 &&
-      fields.every(([, field]) => isField(field!))
-    );
-  }
+  return (isJson || !body.includes("&")) && areOwn(jsonFields(body));
 }
 
 /** nc, telnet and ftp name their server as the first word that is not an option. */
@@ -1934,7 +1963,7 @@ function reasonFor(
 function gitSubcommand(rest: ReadonlyArray<string>): string {
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!;
-    if (["-c", "-C", "--git-dir", "--work-tree"].includes(word)) i += 1;
+    if (["-c", "--config-env", ...GIT_OWN_VALUES].includes(word)) i += 1;
     else if (!startsWithDash(word)) return word;
   }
   return "";

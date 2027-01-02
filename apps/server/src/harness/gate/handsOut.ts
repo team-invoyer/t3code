@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
-import { braces, optionsOf, plain, within } from "./shellText.ts";
+import { braces, fits, optionsOf, plain, within, withoutValues } from "./shellText.ts";
 
 export const HANDS_OUT =
   "Passwords, keys and sign-ins are not for a chat to read. Use what your session already has, such as its variables, or tell the owner what is missing.";
@@ -36,7 +36,7 @@ const PROGRAMS: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
     /^aws$/,
     /(^| )(configure export-credentials|configure get (?!(\S+\.)?(region|output)( |$))|sts (get-(session|federation)-token|assume-role\S*)|secretsmanager (batch-)?get-secret-value|ecr(-public)? get-(login|authorization)\S*|eks get-token|codeartifact get-authorization-token|sso get-role-credentials|iam create-access-key)/,
   ],
-  [/^aws$/, /(^| )ssm get-param.* --with-decryption\b/],
+  [/^aws$/, /(^| )ssm get-param(?:(?! ssm ).)* --with-decryption\b/],
   [
     /^az$/,
     /(^| )(account get-access-token|keyvault (secret|key|certificate) (show|download))( |$)/,
@@ -49,11 +49,16 @@ const PROGRAMS: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
     /^(bw|lpass|gopass|pass|keyring|secret-tool|chamber)$/,
     /^(get|show|export|unlock|lookup|read|list)\b/,
   ],
+  // its entry alone is enough: `pass shop/db`
+  [
+    /^(pass|gopass)$/,
+    /^(?!(init|insert|add|new|create|edit|set|generate|rm|remove|delete|mv|rename|move|cp|copy|git|sync|help|version)\b)\S+( -\S+)*$/,
+  ],
   [/^doppler$/, /^(secrets|run)\b/],
   [/^sops$/, /(^| )(-d|--decrypt|decrypt|exec-env|exec-file)( |$)/],
   [/^ansible-vault$/, /^(view|decrypt)\b/],
   [/^gpg2?$/, /--export-secret/],
-  [/^kubectl$/, /^get secrets?\b.* (-o|--output|--template)/],
+  [/^kubectl$/, /^get (\S*,)?secrets?\b.* (-o|--output|--template)/],
 ];
 
 /** Whether a program's own output is a secret. */
@@ -62,11 +67,11 @@ export function printsSecret(tool: string, args: ReadonlyArray<string>): boolean
   const isPlace = (arg: string) =>
     tool === "gh" && /^(?:-h|-R|-u|--(?:hostname|repo|user))$/.test(arg);
   const kept = args.filter((_, at) => !isPlace(args[at - 1] ?? ""));
-  const told = [
-    ...kept.filter((arg) => !arg.startsWith("-")),
-    ...kept.filter((arg) => arg.startsWith("-")),
-  ].join(" ");
-  return PROGRAMS.some(([program, does]) => program.test(tool) && does.test(told));
+  const options = kept.filter((arg) => arg.startsWith("-"));
+  return [kept.filter((arg) => !arg.startsWith("-")), withoutValues(kept)].some((words) => {
+    const told = [...words, ...options].join(" ");
+    return PROGRAMS.some(([program, does]) => program.test(tool) && does.test(told));
+  });
 }
 
 /** Where programs keep their sign-ins below the home folder. Claude's sandbox hides most of them. */
@@ -114,7 +119,7 @@ const SHOWS_NOTHING = new Set(
 const GIT_SHOWS_NOTHING =
   /^(?:add|check-ignore|checkout|clean|commit|ls-files|mv|reset|restore|rm|stash|status|update-index)$/;
 /** With these, a command of git prints what it changes. */
-const GIT_SHOWS = /^(?:--patch|--verbose|-[a-zA-Z]*[pv][a-zA-Z]*)$/;
+const GIT_SHOWS = /^(?:--patch|--verbose|-(?=[a-zA-Z]*[pv])[a-zA-Z]*)$/;
 /** They take names out of a file, and print each line of it that is none. */
 const LISTS_NAMES = /^--files0?-from(?:=|$)/;
 /**
@@ -201,7 +206,7 @@ function patternAt(tool: string, args: ReadonlyArray<string>): number | undefine
 function readByScript(tool: string, script: string): ReadonlyArray<string> {
   const named =
     tool === "sed"
-      ? script.matchAll(/(?:^|[;{}\n$\d/!])\s*[rR]\s*([^\s;}]+)/g)
+      ? script.matchAll(/(?:^|[;{}\n$\d/!])[^\S\n]*[rR][^\S\n]*([^\s;}]+)/g)
       : /awk$/.test(tool) && /getline|ARGV/.test(script)
         ? script.matchAll(/["\s]([^"\s]+)(?=["\s])/g)
         : [];
@@ -242,7 +247,12 @@ export function namesFiles(tool: string, args: ReadonlyArray<string>): ReadonlyA
     }
     // `-f.env`
     if (arg.startsWith("-"))
-      return [...held, ...(/^-\w+?((?:\S*\/)?\.env[\w.-]*)$/.exec(arg)?.slice(1) ?? [])];
+      return [
+        ...held,
+        ...(/^-\w(\S*\/\.env[\w.-]*)$|^-\w+(\.env[\w.-]*)$/.exec(arg) ?? [])
+          .slice(1)
+          .flatMap((name) => name ?? []),
+      ];
     if (isLeftOut(before) || isUsed(tool, before)) return held;
     return [...held, ...(isSearch && LOOKS_IN.test(before) ? looksIn(arg) : [arg])];
   });
@@ -250,7 +260,7 @@ export function namesFiles(tool: string, args: ReadonlyArray<string>): ReadonlyA
 
 /** A setting's name that says it is a password or holds one. */
 const SECRET_SETTING =
-  /KEY|SECRET|PASS|PWD|TOKEN|CREDENTIAL|PRIVATE|SALT|AUTH|DSN|SID|(?:DATABASE|DB|REDIS|MONGO\w*|AMQP|MAILER)_UR[LI]/i;
+  /KEY|SECRET|PASS|PWD|TOKEN|CREDENTIAL|PRIVATE|SALT|AUTH|DSN|SID|(?:DATABASE|DB|REDIS|MONGO(?:(?!MONGO)\w)*|AMQP|MAILER)_UR[LI]/i;
 
 /** The end of a name that says so finds that name too: `WORD=` is in `DB_PASSWORD=`. */
 const SECRET_ENDS =
@@ -415,16 +425,15 @@ function isIgnored(folder: string, name: string): boolean {
   }
 }
 const matches = (pattern: string, name: string) =>
-  pattern !== "" &&
-  !pattern.startsWith("#") &&
-  NodePath.matchesGlob(name.replace(/^\./, "_"), pattern.replace(/^\./, "_"));
+  pattern !== "" && !pattern.startsWith("#") && fits(pattern, name);
 
 /** Why the chat's own search is refused: its `glob` can name a guarded file, or the folder holds one it would show. */
 export function secretToSearch(
   folder: string,
   { glob, output_mode }: Searched,
 ): string | undefined {
-  const globs = typeof glob === "string" ? glob.split(/[\s,]+(?![^{]*\})/).flatMap(braces) : [];
+  const globs =
+    typeof glob === "string" ? (glob.match(/(?:\{[^{}]*\}|[^\s,])+/g) ?? []).flatMap(braces) : [];
   const wanted = globs.filter((one) => one !== "" && !one.startsWith("!"));
   if (wanted.some((one) => canName(NodePath.basename(one)))) return SEARCHES_SETTINGS;
   if (wanted.length > 0 || output_mode !== "content") return undefined;

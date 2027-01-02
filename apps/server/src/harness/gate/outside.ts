@@ -4,7 +4,16 @@ import * as NodePath from "node:path";
 
 import { branchChange, takesFromHost } from "./branches.ts";
 import { codeDeletesData, type DatabaseLoss, deletesData, isDatabaseShell } from "./databases.ts";
-import { textFed, type Files, fileText, isFed, noFiles, notes, ran } from "./fed.ts";
+import {
+  textFed,
+  type Files,
+  fileText,
+  isFed,
+  noFiles,
+  notes,
+  ran,
+  sendsOwnFields,
+} from "./fed.ts";
 import {
   codeReadsSecret,
   COPIES,
@@ -17,13 +26,14 @@ import {
   readsSecretFile,
 } from "./handsOut.ts";
 import { CODE, strings, TAKEN } from "./inlineCode.ts";
-import { canGo, holdsOthersChanges, isNewSince, isOwnBackup } from "./keeps.ts";
+import { canGo, holdsOthersChanges, isNewSince, isOwnBackup, landing, taken } from "./keeps.ts";
 import { readsSql } from "./looking.ts";
-import { isLocal, options, SSH_VALUE_OPTIONS } from "./matcher.ts";
+import { IS_JSON, isLocal, options, SSH_VALUE_OPTIONS, webParts } from "./matcher.ts";
 import {
   braces,
   deletable,
   filledIn,
+  functionsIn,
   given,
   inside,
   interpreted,
@@ -33,6 +43,7 @@ import {
   marks,
   MAX_DEPTH,
   MAX_READS,
+  MAX_TEXT,
   MAX_VALUE,
   optionsOf,
   place,
@@ -43,6 +54,7 @@ import {
   split,
   SPLIT_DOLLAR,
   within,
+  withoutValues,
   type Simple,
   type State,
   type WorkRoots,
@@ -104,8 +116,8 @@ const IS_ADDRESS = new RegExp(`^${GIT_ADDRESS}`, "i");
 const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]> = [
   [/^gh$/, /^pr merge\b/, "It merges a pull request."],
   [/^gh$/, /^[\w-]+ delete\b/, "It deletes something on GitHub."],
-  [/^gh$/, /^gist (create|edit)\b/, "It publishes files as a gist on GitHub."],
-  [/^gh$/, /^repo create\b/, "It creates a repository on GitHub."],
+  [/^gh$/, /^gist (create|new|edit)\b/, "It publishes files as a gist on GitHub."],
+  [/^gh$/, /^repo (create|new)\b/, "It creates a repository on GitHub."],
   [
     /^gh$/,
     /^repo (edit|rename|archive|unarchive)\b/,
@@ -114,11 +126,11 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   // either can stand for any other command, or a program
   [
     /^gh$/,
-    /^(alias (set|import|delete)|(extension|ext) (install|upgrade|exec|create))\b/,
+    /^(alias (set|import|delete)|(extensions?|ext) (install|upgrade|exec|create))\b/,
     "It changes what `gh` runs on this Mac.",
   ],
   [/^gh$/, /^workflow (run|enable|disable)\b/, "It runs or changes a workflow on GitHub."],
-  [/^gh$/, /^release (create|edit|upload)\b/, "It publishes or changes a release on GitHub."],
+  [/^gh$/, /^release (create|new|edit|upload)\b/, "It publishes or changes a release on GitHub."],
   [/^gh$/, /^(secret|variable) (set|remove)\b/, "It changes secrets or variables on GitHub."],
   [
     /^gh$/,
@@ -135,14 +147,18 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   // `--dry-run` only tries, unless it is told `false`
   [
     /^(npm|pnpm|yarn|bun|cargo|uv|poetry|deno)$/,
-    /^(npm )?(un)?pub(l(i(sh?)?)?)?\b(?!(?!.*\bfalse\b).*\s--dry-run(\s|$))/s,
+    /^(\+\S+ )?((npm|recursive|multi|m) )?(un)?pub(l(i(sh?)?)?)?\b(?!(?!.*\bfalse\b).*\s--dry-run(\s|$))/s,
     "It publishes or withdraws a package.",
   ],
-  [/^(gem|cargo)$/, /^(push|yank)\b/, "It publishes or withdraws a package."],
-  [/^(twine|python[0-9.]*)$/, /^(twine )?upload( |$)/, "It publishes or withdraws a package."],
+  [/^(gem|cargo)$/, /^(\+\S+ )?(push|yank)\b/, "It publishes or withdraws a package."],
+  [
+    /^(twine|python[0-9.]*|uvx|pipx)$/,
+    /^(run )?(twine )?upload( |$)/,
+    "It publishes or withdraws a package.",
+  ],
   [
     /^(docker|podman)$/,
-    /^((image |manifest |compose (?!.*\b(exec|run)\b)(\S+ )*)?push\b|(buildx )?build\b.*\s--push\b)/s,
+    /^((image |manifest |compose (?!.*\b(exec|run)\b)(\S+ )*)?push\b|((buildx|builder|image) )?(build|bake|b)\b.*\s--push\b)/s,
     "It publishes a container image.",
   ],
   [/^crontab$/, /^/, "It changes your scheduled jobs."],
@@ -155,19 +171,23 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   [/^kill$/, /(^|\s)-\S+ -1$/, "It stops every program you run."],
   [
     /^diskutil$/,
-    /^(erase|secureErase|zeroDisk|randomDisk|reformat|partitionDisk|(apfs|cs|appleRAID) (erase|delete))/i,
+    /^(quiet )?(erase|secureErase|zeroDisk|randomDisk|reformat|partitionDisk|(apfs|ap|cs|coreStorage|appleRAID|ar) (erase|delete))/i,
     "It erases a disk.",
   ],
   [/^security$/, /^(add|create|delete|import|remove|set)\b/, "It changes your keychain."],
   [/^osascript$/, /^/, "It controls other apps on this Mac."],
-  [/^gh$/, /^(issue|discussion) (create|comment|edit|close|reopen|transfer)\b/, WRITES_TO_PEOPLE],
+  [
+    /^gh$/,
+    /^(issue|discussion) (create|new|comment|edit|close|reopen|transfer)\b/,
+    WRITES_TO_PEOPLE,
+  ],
   [/^(mail|mailx|s-nail|mutt|neomutt|himalaya)$/, /^(?!-[eHf]\b)./s, SENDS_MAIL],
   [/^(sendmail|msmtp|ssmtp|postdrop|mailsend|sendemail)$/, /^(?!-(bp|q)$)/, SENDS_MAIL],
   [/^swaks$/, /^/, SENDS_MAIL],
   [/^(imessage|imsg|signal-cli)$/, /\bsend\b/, "It sends a message."],
   [
     /^twilio$/,
-    /\b(messages|calls|verifications|messages:create|calls:create)\b.*\bcreate\b|:create\b/,
+    /\b(messages|calls|verifications)\b(?:(?!\b(?:messages|calls|verifications)\b).)*\bcreate\b|:create\b/,
     "It sends a message.",
   ],
   [
@@ -182,10 +202,14 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   ],
   [
     /^(docker|podman|docker-compose|podman-compose|nerdctl)$/,
-    /^(compose )?(.* )?down\b.*\s(-\w*v|--volumes)\b/s,
+    /^(?:(?:(?! down\b).)* )?down\b.*\s(-\w*v|--volumes)\b/s,
     DELETES_CONTAINERS,
   ],
-  [/^(docker|podman|nerdctl)$/, /^(container )?rm\b.*\s(-\w*v|--volumes)\b/s, DELETES_CONTAINERS],
+  [
+    /^(docker|podman|docker-compose|podman-compose|nerdctl)$/,
+    /^((container|compose) )?(rm|remove)\b.*\s(-\w*v|--volumes)\b/s,
+    DELETES_CONTAINERS,
+  ],
   [
     /^git$/,
     new RegExp(String.raw`^${GIT_VALUES}stash (clear|drop)\b`),
@@ -223,6 +247,7 @@ const PRINTS_HELP = /^(?:gh|npm|pnpm|yarn|bun|docker|podman|cargo|gem|twine|uv|p
 /** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
 const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
 
+const WRITES_PULL = /^(?:create|new|comment|review|edit|close|ready|reopen)$/;
 /**
  * Whether `gh pr comment` and the like write to a repository that is not the chat's own. Each one that
  * is named counts, whichever `gh` takes; without a name it is the folder's.
@@ -246,8 +271,14 @@ function writesElsewhere(
   const rest = args.filter(
     (arg, at) => !/^(?:-R|--repo)/.test(arg) && !/^(?:-R|--repo)$/.test(args[at - 1] ?? ""),
   );
+  // behind an option that stands first, any word can be the command
+  const words = rest.filter((arg) => !arg.startsWith("-"));
+  const isPlaced = rest.length > 1 && rest.slice(0, 2).every((arg) => !arg.startsWith("-"));
+  const writes = isPlaced
+    ? words[0] === "pr" && WRITES_PULL.test(words[1]!)
+    : words.includes("pr") && words.some((word) => WRITES_PULL.test(word));
   return (
-    /^pr (?:create|comment|review|edit|close|ready|reopen)$/.test(rest.slice(0, 2).join(" ")) &&
+    writes &&
     [...named, ...around].some((one) => {
       const name = one.replace(/^https:\/\//, "").toLowerCase();
       return !where.repositories?.has(name.split("/").length === 2 ? `github.com/${name}` : name);
@@ -271,6 +302,18 @@ function swaksLocally(args: ReadonlyArray<string>): boolean {
   return servers > 0;
 }
 
+/** What a program is told, its words first: as they stand, and without the values its options may have. */
+function toldTo(args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const kept = args.filter(
+    (arg, index) => !NAMES_PLACE.test(arg) && !NAMES_PLACE.test(args[index - 1] ?? ""),
+  );
+  const options = kept.filter((arg) => arg.startsWith("-"));
+  const words = kept.filter((arg) => !arg.startsWith("-"));
+  // `gh api -X GET`: there the value says what it does
+  const ways = kept[0] === "api" ? [words] : [words, withoutValues(kept)];
+  return ways.map((way) => [...way, ...options].join(" "));
+}
+
 const STOPS = /^(?:killall|pkill)$/;
 /** What an agent is told that stops programs by name: those can be the owner's or another chat's. */
 export const STOPS_BY_NAME =
@@ -288,16 +331,11 @@ function acts(
   if (tool === "swaks" && swaksLocally(args)) return undefined;
   if (STOPS.test(tool)) return { path: undefined, deletes: false, never: STOPS_BY_NAME };
   if (only === "stops") return undefined;
-  const kept = args.filter(
-    (arg, index) => !NAMES_PLACE.test(arg) && !NAMES_PLACE.test(args[index - 1] ?? ""),
-  );
-  const told = [
-    ...kept.filter((arg) => !arg.startsWith("-")),
-    ...kept.filter((arg) => arg.startsWith("-")),
-  ].join(" ");
+  const ways = toldTo(args);
   const says =
-    ACTS.find(([program, does]) => program.test(tool) && does.test(told))?.[2] ??
-    (tool === "git" && writesAddress(args) ? SENDS_ELSEWHERE : undefined);
+    ACTS.find(
+      ([program, does]) => program.test(tool) && ways.some((told) => does.test(told)),
+    )?.[2] ?? (tool === "git" && writesAddress(args) ? SENDS_ELSEWHERE : undefined);
   return says === undefined ? undefined : { path: undefined, deletes: false, says };
 }
 
@@ -318,7 +356,7 @@ function writesAddress(args: ReadonlyArray<string>): boolean {
 
 /** What `gh` is told when it deletes a branch on the host. */
 const TAKES_BRANCH =
-  /^api\b(?=.*(?:\b|X)DELETE\b).*\bgit\/refs?\b|^pr close\b.*\s(?:-d|--delete-branch)\b/s;
+  /^api\b(?=.*(?:\b|X)DELETE\b).*\bgit\/refs?\b|^pr close\b.*\s(?:-(?=\w*d)[dcR]+|--delete-branch)\b/s;
 const FORCED =
   "Force pushes and deleting a branch on the host are the owner's own to do. Push new commits instead.";
 const losing = ({ name, by, isUnseen }: DatabaseLoss): OutsideChange => {
@@ -458,7 +496,7 @@ export const SIGN_OFF_MARKS =
 interface Deletes {
   unknown: boolean;
   /** Longer or deeper than what is read: some of the command was not looked at. */
-  readonly whole: { cut: boolean };
+  readonly whole: { cut: boolean; text: number };
   reads: number;
   /** What a function or trap runs, judged again as the shell stands at the end. */
   readonly later: Array<(end: State) => OutsideChange | undefined>;
@@ -492,6 +530,8 @@ interface Walk extends State {
   readonly trapped: boolean;
   /** The text the command itself writes to a file, by its path. */
   readonly written: Map<string, string>;
+  /** The links the command itself makes, and where they lead. */
+  readonly links: Map<string, string>;
   /** All that the variable of a loop holds in turn: a database is judged for each of them. */
   readonly loops: Map<string, ReadonlyArray<string | undefined>>;
   /** What a shell or a block hands on to the commands in it: `bash -c 'mysql shop' < a.sql`. */
@@ -500,6 +540,10 @@ interface Walk extends State {
   readonly files: Files;
   /** Looks for this alone, past all else that it changes. */
   readonly only?: Only;
+  /** Whether each body for Invoyer so far holds only a ticket's own fields, where that is asked. */
+  readonly bodies?: { areOwn: boolean };
+  /** What the functions of the text are given first, wherever they are called. */
+  calls?: ReadonlyArray<string | undefined>;
 }
 
 const real = (path: string) => {
@@ -524,38 +568,6 @@ function physically(from: string, word: string): string {
   return at;
 }
 
-/** More links than any system follows. */
-const MAX_LINKS = 40;
-
-/** Where the system writes for `path`: every link on the way is followed, also one to what is not there yet. */
-export function landing(path: string): string {
-  if (path.length > MAX_VALUE) return path;
-  let at = "/";
-  let follows = 0;
-  const parts = path.split("/").toReversed();
-  for (let part = parts.pop(); part !== undefined; part = parts.pop()) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      at = NodePath.dirname(at);
-      continue;
-    }
-    const next = NodePath.join(at, part);
-    let link: string | undefined;
-    try {
-      link = NodeFS.readlinkSync(next);
-    } catch {
-      // no link, or not there
-    }
-    if (link === undefined || ++follows > MAX_LINKS) {
-      at = next;
-      continue;
-    }
-    if (link.startsWith("/")) at = "/";
-    parts.push(...link.split("/").toReversed());
-  }
-  return at;
-}
-
 /** A repository between `path` and the folder `top`. */
 const inRepository = (path: string, top: string): boolean =>
   within(path, top) &&
@@ -563,9 +575,7 @@ const inRepository = (path: string, top: string): boolean =>
 
 /** What changes when links lead a path of the roots elsewhere. A deleted or moved link is not followed itself. */
 function landed(where: WorkRoots, path: string, itself = false): OutsideChange | undefined {
-  const to = itself
-    ? NodePath.join(landing(NodePath.dirname(path)), NodePath.basename(path))
-    : landing(path);
+  const to = taken(path, !itself);
   if (to === path) return undefined;
   const real = { ...where, roots: [...where.roots, ...where.roots.map((root) => landing(root))] };
   const rules = rulesGit(real, to, !itself);
@@ -601,8 +611,15 @@ export const stopsByName = (command: string, where: WorkRoots): string | undefin
 export const isRefused = (command: string, where: WorkRoots): string | undefined =>
   walked(command, where, "refused").found?.never;
 
-function walked(command: string, where: WorkRoots, only?: Only) {
-  const deletes: Deletes = { unknown: false, whole: { cut: false }, reads: 0, later: [] };
+/** Whether all that the command sends to a ticket from a file or a variable is the work's own fields. */
+export function sendsOwn(command: string, where: WorkRoots): boolean {
+  const bodies = { areOwn: true };
+  const { deletes, found } = walked(command, where, undefined, bodies);
+  return bodies.areOwn && found === undefined && !deletes.whole.cut;
+}
+
+function walked(command: string, where: WorkRoots, only?: Only, bodies?: { areOwn: boolean }) {
+  const deletes: Deletes = { unknown: false, whole: { cut: false, text: 0 }, reads: 0, later: [] };
   const state: Walk = {
     where,
     cwd: where.cwd,
@@ -610,9 +627,11 @@ function walked(command: string, where: WorkRoots, only?: Only) {
     deletes,
     trapped: false,
     written: new Map(),
+    links: new Map(),
     loops: new Map(),
     files: noFiles(),
     ...(only === undefined ? {} : { only }),
+    ...(bodies === undefined ? {} : { bodies }),
   };
   const found = walk(command, state, 0) ?? first(deletes.later, (again) => again(state));
   return { deletes, found };
@@ -689,7 +708,7 @@ function mayWrite(where: WorkRoots, path: string, how: Writes): boolean {
     note === "note" ||
     (note === "rules" && how !== "replaces") ||
     isOwnBackup(path, where) ||
-    (isInMain(where, path) && canGo(path, where)) ||
+    (isInMain(where, path) && canGo(path, where, true)) ||
     (how === "folders" && isPlainFolder(where, path)) ||
     (isNewPaper(where, path) && isNewSince(path, where))
   );
@@ -707,12 +726,19 @@ const unlessHarmless = (
   mayWrite(where, found.path, how)
     ? undefined
     : found;
+/** A delete goes into the folder a link leads to when a `/` stands behind it. */
+const isFollowed = (word: string) => /\/\.?$/.test(word);
 /** What a delete takes that the chat didn't make itself. */
-const mayDelete = (where: WorkRoots, path: string) =>
-  where.isLive !== true && (isOwnBackup(path, where) || ownNote(where, path) === "note");
+const mayDelete = (where: WorkRoots, path: string, follows: boolean) =>
+  where.isLive !== true &&
+  (isOwnBackup(path, where, taken(path, follows)) || ownNote(where, path) === "note");
+const isInProject = (where: WorkRoots, path: string) =>
+  [where.roots[0] ?? "/", landing(where.roots[0] ?? "/")].some((root) => within(path, root));
 /** In the owner's own checkout: a file that git can't bring back. */
-const losesHere = (where: WorkRoots, path: string): OutsideChange | undefined =>
-  where.isOwners === true && within(path, where.roots[0] ?? "/") && !canGo(path, where)
+const losesHere = (where: WorkRoots, path: string, follows = false): OutsideChange | undefined =>
+  where.isOwners === true &&
+  isInProject(where, taken(path, follows)) &&
+  !canGo(path, where, follows)
     ? { path, deletes: true, says: `It deletes ${path}, and git can't bring that back.` }
     : undefined;
 
@@ -755,12 +781,19 @@ const rulesGit = (where: WorkRoots, path: string, written = true): OutsideChange
 
 function walk(text: string, state: Walk, depth: number): OutsideChange | undefined {
   const { deletes } = state;
-  if (depth > MAX_DEPTH || ++deletes.reads > MAX_READS) {
+  const isTooMuch = (deletes.whole.text += text.length) > MAX_TEXT || ++deletes.reads > MAX_READS;
+  if (depth > MAX_DEPTH || isTooMuch) {
     deletes.whole.cut = true;
-    deletes.unknown ||= deletes.reads > MAX_READS;
+    deletes.unknown ||= isTooMuch;
     return undefined;
   }
+  const names = state.bodies && functionsIn(text);
   for (const { commands, subs } of read(text)) {
+    const calls = commands.flatMap(({ words }) => {
+      const [name = "", given] = names?.size ? split(words).command : [];
+      return names?.has(name) ? [given] : [];
+    });
+    if (calls.length > 0) state.calls = calls;
     // what a subshell sets, its folder included, ends with it
     const shells = new Map<number, Walk>();
     for (const simple of commands) {
@@ -811,8 +844,20 @@ function judge(
   depth: number,
   final = false,
 ): OutsideChange | undefined {
-  const at = (word: string) => place(word, subs, state);
-  const led = (word: string) => place(word, subs, state, physically);
+  /** Where a link that this command made leads, which the disk does not know yet. */
+  const throughLinks = (word: string, path: string | undefined) => {
+    if (path === undefined || state.links.size === 0) return path;
+    const takesLink = /^(?:ln|rm|mv|unlink)$/.test(
+      NodePath.basename(split(simple.words).command[0] ?? ""),
+    );
+    let to = path;
+    for (const [link, target] of [...state.links].toReversed())
+      if (within(to, link) && (to !== link || !takesLink || isFollowed(word)))
+        to = NodePath.join(target, NodePath.relative(link, to));
+    return to;
+  };
+  const at = (word: string) => throughLinks(word, place(word, subs, state));
+  const led = (word: string) => throughLinks(word, place(word, subs, state, physically));
   /** What `find` says about the place a word names, as the text has it and as the system does. */
   const either = (word: string, find: (path: string) => OutsideChange | undefined, above = false) =>
     first([at, led], (to) => {
@@ -843,8 +888,8 @@ function judge(
       (path) =>
         rulesGit(state.where, path, false) ??
         (deletable(state.where, path)
-          ? landed(state.where, path, true)
-          : mayDelete(state.where, path)
+          ? landed(state.where, path, !isFollowed(word))
+          : mayDelete(state.where, path, isFollowed(word))
             ? undefined
             : { path, deletes: false, root: inside(state.where, path) }),
       true,
@@ -859,11 +904,15 @@ function judge(
       NodeFS.statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true;
     const from = sources.filter((source) => source !== into);
     return isFolder && from.length > 0
-      ? first(from, (source) =>
-          written("replaces")(
-            `${into}/${NodePath.basename(plain(filledIn(source, state)).replace(tool === "scp" ? /^[^/]+:/ : /^$/, ""))}`,
-          ),
-        )
+      ? first(from, (source) => {
+          const name = plain(filledIn(source, state)).replace(
+            tool === "scp" ? /^[^/]+:/ : /^$/,
+            "",
+          );
+          const to = `${into}/${NodePath.basename(name)}`;
+          // onto itself, through a link the command made, it changes nothing
+          return at(to) === at(source) ? undefined : written("replaces")(to);
+        })
       : written("replaces")(into);
   };
   /** `cp -r ../x/.git .` brings the repository's rules along. */
@@ -896,7 +945,8 @@ function judge(
           folder,
           state.where,
         );
-  const gone = (word: string) => either(word, (path) => losesHere(state.where, path));
+  const gone = (word: string) =>
+    either(word, (path) => losesHere(state.where, path, isFollowed(word)));
   const wiped = deleted((word) => moved(word) ?? gone(word));
   /** What is in the folder goes, not the folder. */
   const emptied = deleted(
@@ -989,7 +1039,10 @@ function judge(
   const isOwnFile = (file: string) => {
     const path = at(file);
     return (
-      path !== undefined && inside(state.where, path) && losesHere(state.where, path) === undefined
+      path !== undefined &&
+      inside(state.where, path) &&
+      landed(state.where, path) === undefined &&
+      losesHere(state.where, path, true) === undefined
     );
   };
   // a client that is told what to run reads nothing
@@ -1069,7 +1122,7 @@ function judge(
       (state.vars.has(name)
         ? NodePath.basename(lookup(name, state) ?? "") || undefined
         : undefined);
-    const own = isInside ? { ...state, files: { texts: new Map(), changed: true } } : state;
+    const own = isInside ? { ...state, files: { ...noFiles(), changed: true } } : state;
     const text = isFed(of) ? textFed(of, of === inherited?.of ? inherited.subs : subs, own) : "";
     const loss = deletesData(
       run,
@@ -1134,8 +1187,25 @@ function judge(
     if (file !== undefined && !(texts.length > 0 && texts.every(readsSql)))
       return either(file, () => undefined);
   }
-  const losesAny = () =>
-    losesData(tool, args, tool === "artisan" ? at(NodePath.dirname(program)) : at("."));
+  /** Judges what is sent to Invoyer; the run of a function is judged with what it is given. */
+  const checksBodies = () => {
+    const { bodies } = state;
+    if (bodies?.areOwn !== true || tool !== "curl" || (simple.later && !final)) return;
+    const told = webParts(args);
+    // one that only the run knows can be Invoyer's too
+    if (!told.addresses.some((one) => /invoyer\.cloud|[$\u0000]/.test(filledIn(one, state))))
+      return;
+    const isJson = args.some((arg) => arg === "--json" || IS_JSON.test(filledIn(arg, state)));
+    bodies.areOwn = told.bodies
+      .flatMap((body) => (/^[$\u0003]\{?1\}?$/.test(body) ? (state.calls ?? [undefined]) : [body]))
+      .every(
+        (body) => body !== undefined && sendsOwnFields(body, simple, subs, { ...state, isJson }),
+      );
+  };
+  const losesAny = () => {
+    checksBodies();
+    return losesData(tool, args, tool === "artisan" ? at(NodePath.dirname(program)) : at("."));
+  };
   const database =
     state.only === undefined
       ? (losesAny() ??
@@ -1157,8 +1227,12 @@ function judge(
       : undefined;
   if (database !== undefined) return database;
   if (state.only === undefined)
-    ran(tool, args, isDatabaseShell(tool, args.map(plain)), state.files);
-  if (state.only === "refused" && tool === "gh" && TAKES_BRANCH.test(args.map(plain).join(" ")))
+    ran(simple, subs, state, tool, args, isDatabaseShell(tool, args.map(plain)));
+  if (
+    state.only === "refused" &&
+    tool === "gh" &&
+    toldTo(args.map(plain)).some((told) => TAKES_BRANCH.test(told))
+  )
     return { path: undefined, deletes: false, never: FORCED };
   if (state.only === "refused") {
     const told = args.map((arg) => plain(filledIn(arg, state)));
@@ -1190,13 +1264,21 @@ function judge(
       .filter((word) => isSignInStore(at(word) ?? "/", state.where.home));
     const input = redirects.flatMap(({ op, target }) => (/^<>?$/.test(op) ? [at(target)] : []));
     const { home } = state.where;
+    const paths = [...read, ...stores].map(at);
     const why = printsSecret(tool, told)
       ? HANDS_OUT
-      : (readsSecretFile(tool, told, [...[...read, ...stores].map(at), ...input], home, copy) ??
-        // what it does with what it reads is not known
-        (/^(?:[ef]?grep|wc|ssh)$/.test(tool)
-          ? undefined
-          : readsSecretFile("cat", [], input, home)));
+      : // by its own name, and by where links lead it
+        first([(path: string) => path, landing], (way) => {
+          const go = (path: string | undefined) => path && way(path);
+          const [named, given] = [paths.map(go), input.map(go)];
+          return (
+            readsSecretFile(tool, told, [...named, ...given], home, copy) ??
+            // what it does with what it reads is not known
+            (/^(?:[ef]?grep|wc|ssh)$/.test(tool)
+              ? undefined
+              : readsSecretFile("cat", [], given, home))
+          );
+        });
     if (why !== undefined) return { path: undefined, deletes: false, never: why };
   }
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
@@ -1329,7 +1411,7 @@ function judge(
     const sources = into === undefined ? paths.slice(0, -1) : paths.filter((file) => file !== into);
     const to = into ?? paths.at(-1) ?? ".";
     // in the project it only has another name; in a temp folder it is as good as gone
-    const stays = within(at(to) ?? "", state.where.roots[0] ?? "/");
+    const stays = isInProject(state.where, landing(at(to) ?? ""));
     return (
       first(sources, (word) => moved(word) ?? (stays || state.only ? undefined : gone(word))) ??
       copied(sources, to)
@@ -1355,7 +1437,24 @@ function judge(
       return args.some((arg) => arg.startsWith("--remove-source"))
         ? first(paths.slice(0, -1), wiped)
         : emptied(into);
-    return copied(paths, into);
+    const isLink = tool === "ln" && args.some((arg) => /^-\w*s|^--s/.test(arg));
+    const found = copied(paths, into);
+    if (found !== undefined || !isLink) return found;
+    const isIn =
+      /(?:^|\/)\.{0,2}$/.test(plain(into)) ||
+      NodeFS.statSync(at(into) ?? "", { throwIfNoEntry: false })?.isDirectory() === true;
+    for (const source of paths.filter((one) => one !== into)) {
+      const to = filledIn(source, state);
+      // a folder that the command makes first takes the link in, and the disk doesn't show it yet
+      for (const word of [...(isIn ? [] : [into]), `${into}/${NodePath.basename(to)}`]) {
+        const link = at(word);
+        // a relative one starts where the link lies
+        const target = /^[/~$\u0000]/.test(to) ? at(source) : link && NodePath.join(link, "..", to);
+        if (link !== undefined && target !== undefined && target !== link)
+          state.links.set(link, target);
+      }
+    }
+    return undefined;
   }
   const writes = Object.hasOwn(WRITES_TO, tool) ? WRITES_TO[tool]! : undefined;
   if (writes !== undefined) {
@@ -1366,7 +1465,7 @@ function judge(
     const here =
       tool === "wget"
         ? files.length > 0
-        : tool === "curl" && args.some((arg) => /^(-\w*O\w*|--remote-name(-all)?)$/.test(arg));
+        : tool === "curl" && args.some((arg) => /^(-(?=\w*O)\w*|--remote-name(-all)?)$/.test(arg));
     // the others name a log or a list, and the page still lands where the shell stands
     const isPlaced = given.some(({ option }) =>
       tool === "wget"
@@ -1375,7 +1474,9 @@ function judge(
     );
     // `-w '%output{file}…'`
     const told =
-      tool === "curl" ? args.flatMap((arg) => [...arg.matchAll(/%output\{(?:>>)?([^}]*)\}/g)]) : [];
+      tool === "curl"
+        ? args.flatMap((arg) => [...arg.matchAll(/%output\{(?:>>)?((?:(?!%output\{)[^}])*)\}/g)])
+        : [];
     const named = [...given.map(({ value }) => value), ...told.map(([, file]) => file!)];
     const into = [...named, ...(here && !isPlaced ? ["."] : [])];
     return first(
@@ -1496,7 +1597,12 @@ function gitPlaces(
       last = value;
     }
     if (/^--(?:git-dir|work-tree)$/.test(args[at]!)) others.push(value);
-    if (/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))$/.test(args[at]!)) at += 1;
+    if (
+      /^(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source))$/.test(
+        args[at]!,
+      )
+    )
+      at += 1;
   }
   const [command = "", ...rest] = args.slice(at);
   const named = rest.filter((arg) => !arg.startsWith("-"));
@@ -1513,7 +1619,7 @@ function gitChanges(
   emptied: (word: string) => OutsideChange | undefined,
 ) {
   if (command === "init" || command === "clone") return first(places, changed);
-  if (command === "clean" && !rest.some((arg) => /^(-[a-z]*n[a-z]*|--dry-run)$/.test(arg)))
+  if (command === "clean" && !rest.some((arg) => /^(-(?=[a-z]*n)[a-z]*|--dry-run)$/.test(arg)))
     return first(places, emptied);
   const changes =
     GIT_CHANGES.includes(command) ||
@@ -1529,9 +1635,10 @@ function dropsOwners(
   folder: string,
   where: WorkRoots,
 ): OutsideChange | undefined {
-  if (!within(folder, where.roots[0] ?? "/") || !NodeFS.existsSync(folder)) return undefined;
+  if (!isInProject(where, landing(folder)) || !NodeFS.existsSync(folder)) return undefined;
   if (command === "clean")
-    return rest.some((arg) => /^(?:-[a-z]*n[a-z]*|--dry-run)$/.test(arg)) || canGo(folder, where)
+    return rest.some((arg) => /^(?:-(?=[a-z]*n)[a-z]*|--dry-run)$/.test(arg)) ||
+      canGo(folder, where)
       ? undefined
       : { path: undefined, deletes: false, says: "It deletes files that git doesn't hold." };
   const isForced = rest.some(
@@ -1603,12 +1710,13 @@ function codeChanges(
       if (rules !== undefined) return rules;
       if (isDevice(path)) return undefined;
       if (!(deletes ? deletable : inside)(state.where, path)) {
-        if (deletes && mayDelete(state.where, path)) return undefined;
+        if (deletes && mayDelete(state.where, path, isFollowed(literal))) return undefined;
         const change = { path, deletes, root: inside(state.where, path) };
         return writes === undefined ? change : unlessHarmless(state.where, change, writes);
       }
-      const change = landed(state.where, path, deletes);
-      if (change === undefined) return deletes ? losesHere(state.where, path) : undefined;
+      const change = landed(state.where, path, deletes && !isFollowed(literal));
+      if (change === undefined)
+        return deletes ? losesHere(state.where, path, isFollowed(literal)) : undefined;
       return deletes || writes === undefined
         ? { ...change, deletes }
         : unlessHarmless(state.where, change, writes);

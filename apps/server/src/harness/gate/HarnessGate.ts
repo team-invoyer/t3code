@@ -43,6 +43,7 @@ import {
   changesOutside,
   fileOutside,
   isRefused,
+  sendsOwn,
   type OutsideChange,
   stopsByName,
   TOO_MUCH,
@@ -58,6 +59,7 @@ import {
   type LiveCommands,
   makeLiveCommands,
 } from "./liveCommands.ts";
+import { landing } from "./keeps.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 import { type Searched, secretToRead, secretToSearch } from "./handsOut.ts";
 import {
@@ -634,7 +636,9 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       hookReads(command) &&
       originIsFree(threadId, toolName, folder, repository, command);
     const isLive = live.has(threadId);
-    const all = free ? gateHits(command, pushesOrigin, own) : reached;
+    const all = free
+      ? gateHits(command, pushesOrigin, own, () => roots !== undefined && sendsOwn(command, roots))
+      : reached;
     const hits = isLive ? (readsGitOnly(all) ? [] : all) : all.filter((hit) => !needsNobody(hit));
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
     return {
@@ -722,7 +726,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       // looked up only where it matters
       ...(/\binvoyer\.cloud\b/.test(command) ? yield* family : []),
     ];
-    const found = yield* orUnread("hits", () => gateHits(command, undefined, own), undefined);
+    const ownBody = () => roots !== undefined && sendsOwn(command, roots);
+    const found = yield* orUnread(
+      "hits",
+      () => gateHits(command, undefined, own, ownBody),
+      undefined,
+    );
     if (found === undefined) return yield* askOwner(threadId, command, [], AS_IT_IS, UNREAD, ask);
     const servers = yield* ownersServers(found);
     const judged = yield* orUnread(
@@ -933,6 +942,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             const at = path.resolve(from, (read ?? ".").replace(/^~(?=\/|$)/, input.home));
             return (
               secretToRead(at, input.home) ??
+              secretToRead(landing(at), input.home) ??
               (toolName === "Grep" ? secretToSearch(at, toolInput as Searched) : undefined)
             );
           },
