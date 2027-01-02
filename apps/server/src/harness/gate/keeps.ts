@@ -73,8 +73,15 @@ const look = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false })
 const bornSince = (stat: NodeFS.Stats, where: WorkRoots) =>
   where.since !== undefined && stat.birthtimeMs >= where.since;
 
+/** Nothing lies there yet, or what the chat put there itself. */
+export function isNewSince(path: string, where: WorkRoots): boolean {
+  if (/[*?[…]/.test(path)) return false;
+  const stat = look(path);
+  return stat === undefined || (!stat.isSymbolicLink() && bornSince(stat, where));
+}
+
 /** Whether nothing from before the chat is lost for good when what is at `path` goes. */
-export function canGo(path: string, where: WorkRoots, ownWork = true): boolean {
+export function canGo(path: string, where: WorkRoots): boolean {
   let left = MAX_FILES;
   const known = new Map<string, ReturnType<typeof indexes>>();
   const indexOf = (folder: string) => {
@@ -88,7 +95,7 @@ export function canGo(path: string, where: WorkRoots, ownWork = true): boolean {
     // below the project: a folder above it can have any name
     const inProject = where.roots.find((root) => within(at, root));
     const name = inProject === undefined ? "" : `/${NodePath.relative(inProject, at)}`;
-    if (ownWork && (MADE_AGAIN.test(name) || bornSince(stat, where))) return true;
+    if (MADE_AGAIN.test(name) || bornSince(stat, where)) return true;
     if (--left < 0) return false;
     if (stat.isDirectory())
       return (
@@ -101,7 +108,7 @@ export function canGo(path: string, where: WorkRoots, ownWork = true): boolean {
     if (entry === undefined) return false;
     return (
       (entry.size === stat.size && entry.seconds === Math.floor(stat.mtimeMs / 1000)) ||
-      (ownWork && where.since !== undefined && stat.mtimeMs >= where.since)
+      (where.since !== undefined && stat.mtimeMs >= where.since)
     );
   };
   try {

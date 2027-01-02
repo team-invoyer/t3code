@@ -1088,6 +1088,11 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
       `${HOME}/.harness/run`,
       `${git("shop")}/config`,
       `${git("shop")}/hooks`,
+      // A submodule's git folder lies there, with settings and hooks of its own.
+      `${git("shop")}/modules/**/config`,
+      `${git("shop")}/modules/**/hooks`,
+      `${git("shop")}/worktrees/shop/modules/**/config`,
+      `${git("shop")}/worktrees/shop/modules/**/hooks`,
       // The owner's sign-off gate keeps there what was tested and reviewed.
       `${git("shop")}/smoke-gate`,
       `${git("shop")}/worktrees/shop/config.worktree`,
@@ -1109,6 +1114,10 @@ it.effect("a chat in a ticket folder may write its copies' git data, and nothing
   }),
 );
 
+const RULES_OF_GIT = ["config", "config.worktree", "commondir", "hooks"];
+const OF_A_SUBMODULE = RULES_OF_GIT.map((name) => `modules/**/${name}`);
+const OF_A_GIT_FOLDER = [...RULES_OF_GIT, ...OF_A_SUBMODULE];
+
 it.effect("a chat in the main folder of several repositories writes the settings of none", () =>
   Effect.gen(function* () {
     const cwd = "/Users/o/Code/acme.shop";
@@ -1127,9 +1136,7 @@ it.effect("a chat in the main folder of several repositories writes the settings
         // Every one of them leads git to settings, and so to programs, of the chat's choice.
         `${cwd}/.git`,
         ...mains.flatMap((git) =>
-          ["config", "config.worktree", "commondir", "hooks", "worktrees", "smoke-gate"].map(
-            (name) => `${git}/${name}`,
-          ),
+          [...OF_A_GIT_FOLDER, "worktrees", "smoke-gate"].map((name) => `${git}/${name}`),
         ),
       ],
     );
@@ -1162,9 +1169,7 @@ it.effect("a chat in a project with one repository writes neither its settings n
     git(main, "worktree", "add", "-q", worktree);
     git(main, "worktree", "add", "-q", NodePath.join(root, "T-2"));
     const worktrees = `${main}/.git/worktrees`;
-    const shared = ["config", "config.worktree", "commondir", "hooks", "smoke-gate"].map(
-      (name) => `${main}/.git/${name}`,
-    );
+    const shared = [...OF_A_GIT_FOLDER, "smoke-gate"].map((name) => `${main}/.git/${name}`);
     for (const cwd of [main, NodePath.join(main, "src")]) {
       assert.sameMembers(yield* deniedIn(cwd), [...shared, worktrees], cwd);
     }
@@ -1178,6 +1183,7 @@ it.effect("a chat in a project with one repository writes neither its settings n
           ...shared,
           `${own}/config.worktree`,
           `${own}/commondir`,
+          ...OF_A_SUBMODULE.map((name) => `${own}/${name}`),
           `${worktree}/.git`,
           // Every other worktree there is, and those that are made while the chat runs.
           `${worktrees}/T-2`,

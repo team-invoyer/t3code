@@ -28,6 +28,7 @@ import {
   hookReads,
   isAgents,
   ledTo,
+  mainFolderOf,
   pushesItsTicket,
   pushesOrigin,
   realFolder,
@@ -399,6 +400,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
   const copies = new Map<string, Map<string, Repository | undefined>>();
   /** Of each chat in a ticket's folder: the project whose plain files the app linked into it. */
   const linked = new Map<string, WorkRoots["linked"]>();
+  /** Of each chat in a worktree: the main folder of its repository. */
+  const mainFolders = new Map<string, string | undefined>();
   const tickets = new Map<string, string | null>();
   /** When each chat started. */
   const since = new Map<string, number>();
@@ -547,6 +550,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       tempDir: input.tempDir,
       home: input.home,
       linked: linked.get(threadId),
+      main: mainFolders.get(threadId),
       own: {
         ticket: tickets.get(threadId) ?? null,
         branches: branches.get(threadId) ?? new Set<string>(),
@@ -585,7 +589,8 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     folder: string | undefined,
     roots: WorkRoots | undefined,
   ) => {
-    const reached = gateHits(command);
+    const ticket = tickets.get(threadId) ?? null;
+    const reached = gateHits(command, undefined, ticket);
     const repository = repositoryIn(reached, command, folder, roots);
     const free =
       folder !== undefined &&
@@ -593,7 +598,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       hookReads(command) &&
       originIsFree(threadId, toolName, folder, repository, command);
     const isLive = live.has(threadId);
-    const all = free ? gateHits(command, pushesOrigin) : reached;
+    const all = free ? gateHits(command, pushesOrigin, ticket) : reached;
     const hits = isLive ? (readsGitOnly(all) ? [] : all) : all.filter((hit) => !needsNobody(hit));
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
     return {
@@ -967,6 +972,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         const strange =
           inWorktrees && own !== undefined && isAgents(workRoots(threadId, folder), own.folder);
         started.set(threadId, strange ? undefined : own);
+        if (!strange) mainFolders.set(threadId, mainFolderOf(folder));
         if (ticketFolder) {
           linked.set(threadId, { from: folder, to: ticketFolder.projectFolder });
           const mains = new Set(ticketFolder.gitData.map(({ common }) => common));

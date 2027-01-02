@@ -195,12 +195,17 @@ export const writeAgentShell = Effect.fn("HarnessAccounts.writeAgentShell")(func
 /** What the owner's scripts, which run outside the sandbox, keep in a repository's git folder. */
 const marksIn = (common: string) => `${common}/${MARKS_FOLDER}`;
 
+/** Each submodule's git folder below this one has settings and hooks of its own. */
+const neverInModules = (folder: string) =>
+  ["config", "config.worktree", "commondir", "hooks"].map((name) => `${folder}/modules/**/${name}`);
+
 /**
  * What no chat writes in a repository's git folder: each would run code outside the sandbox,
  * whatever else the owner's settings let it write. Git's settings and hooks, and the file that tells
  * git where those are. The marks say what was tested and reviewed.
  */
 const neverIn = (common: string) => [
+  ...neverInModules(common),
   `${common}/config`,
   `${common}/config.worktree`,
   `${common}/commondir`,
@@ -210,6 +215,7 @@ const neverIn = (common: string) => [
 
 /** A worktree's own two of these, and its `.git`, which names the folder they are in. */
 const neverOfOwn = (own: string, dot: string) => [
+  ...neverInModules(own),
   `${own}/config.worktree`,
   `${own}/commondir`,
   dot,

@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import { branchChange, takesFromHost } from "./branches.ts";
 import { codeDeletesData, deletesData } from "./databases.ts";
 import { CODE, strings, TAKEN } from "./inlineCode.ts";
-import { canGo, holdsOthersChanges, isOwnBackup } from "./keeps.ts";
+import { canGo, holdsOthersChanges, isNewSince, isOwnBackup } from "./keeps.ts";
 import { readsSql } from "./looking.ts";
 import { isLocal, options, SSH_VALUE_OPTIONS } from "./matcher.ts";
 import {
@@ -55,7 +55,23 @@ const SENDS_MAIL = "It sends an email.";
 /** Inline code that hands an email to a mail server, unless that is this Mac's own catcher. */
 const MAILS = /\bsmtplib\.SMTP|\bcreateTransport\(|\bNet::SMTP\b|\bnew PHPMailer\b/;
 const PHP_MAILS = /(?<![\w>:$])mail\(\s*['"$]|\bMail::(?:to|send|raw|queue)\(|->notify\(/;
-const LOCAL_MAIL = /(?:127\.0\.0\.1|localhost)['"]?\s*,?[\s\S]{0,20}\b(?:1025|1026|2525)\b/;
+const CATCHER_HOST = String.raw`['"](?:127\.0\.0\.1|localhost)['"]`;
+const CATCHER_PORT = String.raw`['"]?(?:1025|1026|2525)\b`;
+/** A mail server that inline code connects to, with what it is told of it. */
+const MAIL_SERVERS =
+  /\b(?:smtplib\.SMTP\w*|createTransport|Net::SMTP\.(?:start|new))\(((?:[^()]|\([^()]*\))*)\)/g;
+const IS_CATCHER = new RegExp(
+  String.raw`^\s*(?:\{\s*)?(?:host\s*[:=]\s*)?${CATCHER_HOST}\s*,\s*(?:port\s*[:=]\s*)?${CATCHER_PORT}(?![\s\S]*\b(?:host|service|url)\b)`,
+);
+/** Whether inline code hands mail to anything but this Mac's own catcher. */
+function mailsOut(code: string, isPhp: boolean): boolean {
+  if (isPhp && PHP_MAILS.test(code)) return true;
+  if (!MAILS.test(code)) return false;
+  // another server can be named later
+  if (/\.connect\(/.test(code)) return true;
+  const servers = [...code.matchAll(MAIL_SERVERS)];
+  return servers.length === 0 || !servers.every(([, told]) => IS_CATCHER.test(told!));
+}
 const DELETES_CONTAINERS = "It deletes containers' data on this Mac.";
 const SENDS_ELSEWHERE = "It changes where git sends this project's code.";
 /** The values of git's own options, which stand before its command: `git -c a.b=c remote …`. */
@@ -79,6 +95,12 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
     /^gh$/,
     /^repo (edit|rename|archive|unarchive)\b/,
     "It changes a repository's settings on GitHub.",
+  ],
+  // either can stand for any other command, or a program
+  [
+    /^gh$/,
+    /^(alias (set|import|delete)|(extension|ext) (install|upgrade|exec|create))\b/,
+    "It changes what `gh` runs on this Mac.",
   ],
   [/^gh$/, /^workflow (run|enable|disable)\b/, "It runs or changes a workflow on GitHub."],
   [/^gh$/, /^release (create|edit|upload)\b/, "It publishes or changes a release on GitHub."],
@@ -124,13 +146,8 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   [/^security$/, /^(add|create|delete|import|remove|set)\b/, "It changes your keychain."],
   [/^osascript$/, /^/, "It controls other apps on this Mac."],
   [/^gh$/, /^(issue|discussion) (create|comment|edit|close|reopen|transfer)\b/, WRITES_TO_PEOPLE],
-  [
-    /^gh$/,
-    /^pr (create|comment|review|edit|close|ready|reopen)\b.*\s(-R|--repo)\b/s,
-    WRITES_TO_PEOPLE,
-  ],
   [/^(mail|mailx|s-nail|mutt|neomutt|himalaya)$/, /^(?!-[eHf]\b)./s, SENDS_MAIL],
-  [/^(sendmail|msmtp|ssmtp|postdrop|mailsend|sendemail)$/, /^(?!-(bp|q)\b)/, SENDS_MAIL],
+  [/^(sendmail|msmtp|ssmtp|postdrop|mailsend|sendemail)$/, /^(?!-(bp|q)$)/, SENDS_MAIL],
   [/^swaks$/, /^/, SENDS_MAIL],
   [/^(imessage|imsg|signal-cli)$/, /\bsend\b/, "It sends a message."],
   [
@@ -191,17 +208,52 @@ const PRINTS_HELP = /^(?:gh|npm|pnpm|yarn|bun|docker|podman|cargo|gem|twine|uv|p
 /** Options whose value could be taken for a word: `gh pr -R a/b merge`. */
 const NAMES_PLACE = /^(-R|--repo|-w|--workspace|--filter|-C|--dir|--prefix|-host)$/;
 
-/** `gh pr create -R team/shop`, named though it is the chat's own repository. */
-function isOwnPullRequest(args: ReadonlyArray<string>, where: WorkRoots): boolean {
-  const at = args.findIndex((arg) => /^(?:-R|--repo)(?:=|$)/.test(arg));
-  const named = args[at]?.split("=")[1] ?? args[at + 1] ?? "";
-  const rest = args.filter((_, index) => index !== at && index !== at + 1);
-  const name = named.replace(/^https:\/\//, "").toLowerCase();
-  return (
-    at >= 0 &&
-    /^pr (?:create|comment|review|edit|close|ready|reopen)$/.test(rest.slice(0, 2).join(" ")) &&
-    where.repositories?.has(name.split("/").length === 2 ? `github.com/${name}` : name) === true
+/**
+ * Whether `gh pr comment` and the like write to a repository that is not the chat's own. Each one that
+ * is named counts, whichever `gh` takes; without a name it is the folder's.
+ */
+function writesElsewhere(
+  args: ReadonlyArray<string>,
+  around: ReadonlyArray<string>,
+  where: WorkRoots,
+): boolean {
+  const named = args.flatMap((arg, at) => {
+    const option = /^(?:-R=?|--repo=)(.+)$/s.exec(arg)?.[1];
+    if (option !== undefined) return [option];
+    if (/^(?:-R|--repo)$/.test(arg)) return [args[at + 1] ?? ""];
+    // a text that only mentions an address is no place to write to
+    const isText = /^(?:-[bBtFTH]|--(?:body|title|body-file|template|base|head))$/.test(
+      args[at - 1] ?? "",
+    );
+    const link = /^https?:\/\/([\w.-]+\/[\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(arg)?.[1];
+    return link === undefined || isText ? [] : [link];
+  });
+  const rest = args.filter(
+    (arg, at) => !/^(?:-R|--repo)/.test(arg) && !/^(?:-R|--repo)$/.test(args[at - 1] ?? ""),
   );
+  return (
+    /^pr (?:create|comment|review|edit|close|ready|reopen)$/.test(rest.slice(0, 2).join(" ")) &&
+    [...named, ...around].some((one) => {
+      const name = one.replace(/^https:\/\//, "").toLowerCase();
+      return !where.repositories?.has(name.split("/").length === 2 ? `github.com/${name}` : name);
+    })
+  );
+}
+
+/** Options of `swaks` that say who and what, and not through which server. */
+const SWAKS_SAYS =
+  /^--?(?:t|to|f|from|helo|ehlo|h-\w+|header|body|add-header|attach|attach-\w+|hide-all|n|suppress-data)$/;
+/** Every server it is told is this Mac's mail catcher, and one is told. */
+function swaksLocally(args: ReadonlyArray<string>): boolean {
+  let servers = 0;
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (/^--?(?:s|server)$/.test(arg)) {
+      if (!/^(?:127\.0\.0\.1|localhost):(?:1025|1026|2525)$/.test(args[++at] ?? "")) return false;
+      servers += 1;
+    } else if (arg.startsWith("-") && !SWAKS_SAYS.test(arg)) return false;
+  }
+  return servers > 0;
 }
 
 const STOPS = /^(?:killall|pkill)$/;
@@ -218,9 +270,7 @@ function acts(
   const asksHelp = args.at(-1) === "--help" && !args.at(-2)?.startsWith("-");
   if ((PRINTS_HELP.test(tool) && asksHelp) || ONLY_LOOKS.test([tool, ...args].join(" ")))
     return undefined;
-  // this Mac's own mail catcher
-  const server = args[args.findIndex((arg) => /^(?:-s|--server)$/.test(arg)) + 1] ?? "";
-  if (tool === "swaks" && /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(server)) return undefined;
+  if (tool === "swaks" && swaksLocally(args)) return undefined;
   if (STOPS.test(tool)) return { path: undefined, deletes: false, never: STOPS_BY_NAME };
   if (only === "stops") return undefined;
   const kept = args.filter(
@@ -229,8 +279,6 @@ function acts(
   const told = [
     ...kept.filter((arg) => !arg.startsWith("-")),
     ...kept.filter((arg) => arg.startsWith("-")),
-    // whose repository it is matters where it writes to people
-    ...(tool === "gh" ? args.filter((arg) => /^(?:-R|--repo)/.test(arg)) : []),
   ].join(" ");
   const says =
     ACTS.find(([program, does]) => program.test(tool) && does.test(told))?.[2] ??
@@ -273,7 +321,7 @@ const CHANGERS = ["touch", "mkdir", "tee", "truncate"];
 /** Their first argument is a mode or an owner. */
 const MODES = ["chmod", "chown", "chgrp"];
 /** Only the last file they are given changes. */
-const COPIERS = ["cp", "ln", "install", "rsync", "ditto"];
+const COPIERS = ["cp", "ln", "install", "rsync", "ditto", "scp"];
 const CHANGES_PATHS = [...DELETERS, ...CHANGERS, ...MODES, ...COPIERS, "mv"];
 /** The options that name a file or folder a program writes to. */
 const WRITES_TO: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -518,33 +566,68 @@ const soughtAt = (only: Only, where: WorkRoots, path: string, above = false) =>
       ? resolversAt(where, path, above)
       : undefined;
 
-/** Claude's notes on a project, and the owner's rules for its tests: text that only chats read. */
-const NOTES = /^\.claude\/(?:projects\/[^/]+\/memory\/.|test-rules\/[^/]+\.md$)/;
 /** Folders of the home folder that hold programs or their settings. */
 const PROGRAMS = /^(?:library|applications|bin|sbin)(?:\/|$)/i;
-/** Where files of the owner lie that no program obeys. */
-function isPlainPlace(where: WorkRoots, path: string): boolean {
-  const [home, real] = [where.home, landing(path)];
-  return [path, real].every((at) => {
-    const root = within(at, home) ? home : landing(home);
-    if (!within(at, root) || at === root) return false;
-    const name = NodePath.relative(root, at);
-    return NOTES.test(name) || (!/(?:^|\/)\./.test(name) && !PROGRAMS.test(name));
+/** An empty folder runs nothing, but where programs look for their own. */
+const isPlainFolder = (where: WorkRoots, path: string) =>
+  [path, landing(path)].every((at) => {
+    const name = NodePath.relative(within(at, where.home) ? where.home : landing(where.home), at);
+    return name !== "" && !/(?:^|\/)\./.test(name) && !PROGRAMS.test(name);
   });
+/** Folders of the home folder for papers: what lies there is opened by hand, and no program obeys it. */
+const PAPERS = /^(?:backups|desktop|documents|downloads|movies|music|pictures)\/./i;
+/** A new file there: not hidden, and in no repository, whose programs could run it. */
+const isNewPaper = (where: WorkRoots, path: string) =>
+  [path, landing(path)].every((at) => {
+    const home = within(at, where.home) ? where.home : landing(where.home);
+    const name = NodePath.relative(home, at);
+    return (
+      PAPERS.test(name) && !/(?:^|\/)\./.test(name) && !inRepository(NodePath.dirname(at), home)
+    );
+  });
+
+/**
+ * In the main folder of the chat's own repository, where nothing is lost that git doesn't hold. Hidden
+ * files there are settings of git, of editors and of hooks.
+ */
+const isInMain = (where: WorkRoots, path: string) =>
+  where.main !== undefined &&
+  [path, landing(path)].every((at) => {
+    const main = within(at, where.main!) ? where.main! : landing(where.main!);
+    return within(at, main) && !/(?:^|\/)\./.test(NodePath.relative(main, at));
+  });
+
+/** Claude's notes on this chat's project, or the owner's rules for its tests: text that its chats read. */
+function ownNote(where: WorkRoots, path: string): "note" | "rules" | undefined {
+  const projects = [where.roots[0], where.linked?.to, where.main].flatMap((at) => at ?? []);
+  const folders = projects.map((at) => at.replace(/[^a-zA-Z0-9]/gu, "-"));
+  const names = [
+    ...projects.map((at) => NodePath.basename(at)),
+    ...[...(where.repositories ?? [])].map((at) => NodePath.basename(at)),
+  ].map((name) => name.toLowerCase());
+  const kinds = [path, landing(path)].map((at) => {
+    const name = NodePath.relative(within(at, where.home) ? where.home : landing(where.home), at);
+    const [, folder] = /^\.claude\/projects\/([^/]+)\/memory\/[^/]+\.md$/.exec(name) ?? [];
+    if (folder !== undefined) return folders.includes(folder) ? "note" : undefined;
+    const [, rules] = /^\.claude\/test-rules\/([^/]+)\.md$/.exec(name) ?? [];
+    return rules !== undefined && names.includes(rules.toLowerCase()) ? "rules" : undefined;
+  });
+  return kinds[0] === kinds[1] ? kinds[0] : undefined;
 }
-const isNote = (where: WorkRoots, path: string) =>
-  [path, landing(path)].every((at) => NOTES.test(NodePath.relative(where.home, at)));
 
 /** What a command does to a file: brings a new one or adds to it, edits it, or puts another in its place. */
-type Writes = "adds" | "edits" | "replaces";
+type Writes = "folders" | "adds" | "edits" | "replaces";
 /** Whether a write outside the session's folders loses nothing and steers no program. */
 function mayWrite(where: WorkRoots, path: string, how: Writes): boolean {
-  if (where.isLive === true || !isPlainPlace(where, path)) return false;
+  if (where.isLive === true) return false;
+  const note = ownNote(where, path);
   return (
-    how === "adds" ||
-    isNote(where, path) ||
+    note === "note" ||
+    (note === "rules" && how !== "replaces") ||
     isOwnBackup(path, where) ||
-    canGo(path, where, how === "edits")
+    (isInMain(where, path) && canGo(path, where)) ||
+    (how === "folders" && isPlainFolder(where, path)) ||
+    (isNewPaper(where, path) && isNewSince(path, where))
   );
 }
 /** Takes away what needs no question. */
@@ -562,8 +645,7 @@ const unlessHarmless = (
     : found;
 /** What a delete takes that the chat didn't make itself. */
 const mayDelete = (where: WorkRoots, path: string) =>
-  where.isLive !== true &&
-  (isOwnBackup(path, where) || (isNote(where, path) && /\.md$/.test(path)));
+  where.isLive !== true && (isOwnBackup(path, where) || ownNote(where, path) === "note");
 /** In the owner's own checkout: a file that git can't bring back. */
 const losesHere = (where: WorkRoots, path: string): OutsideChange | undefined =>
   where.isOwners === true && within(path, where.roots[0] ?? "/") && !canGo(path, where)
@@ -730,7 +812,9 @@ function judge(
     const from = sources.filter((source) => source !== into);
     return isFolder && from.length > 0
       ? first(from, (source) =>
-          written("replaces")(`${into}/${NodePath.basename(plain(filledIn(source, state)))}`),
+          written("replaces")(
+            `${into}/${NodePath.basename(plain(filledIn(source, state)).replace(tool === "scp" ? /^[^/]+:/ : /^$/, ""))}`,
+          ),
         )
       : written("replaces")(into);
   };
@@ -902,8 +986,26 @@ function judge(
     state.only === undefined || state.only === "stops"
       ? acts(tool, args.map(plain), state.only)
       : undefined;
-  if (act !== undefined && !(tool === "gh" && isOwnPullRequest(args.map(plain), state.where)))
-    return act;
+  if (act !== undefined) return act;
+  if (tool === "gh" && state.only === undefined) {
+    const around = ["GH_REPO", "GH_HOST"].flatMap((name) => {
+      const set = simple.words.flatMap((word) =>
+        word.startsWith(`${name}=`) ? [plain(filledIn(word.slice(name.length + 1), state))] : [],
+      );
+      return state.vars.has(name) ? [...set, lookup(name, state) ?? "$"] : set;
+    });
+    const folder = at(".");
+    // outside its own folders it is another repository's
+    if (folder === undefined || !inside(state.where, folder)) around.push("$");
+    if (
+      writesElsewhere(
+        args.map((arg) => plain(filledIn(arg, state))),
+        around,
+        state.where,
+      )
+    )
+      return { path: undefined, deletes: false, says: WRITES_TO_PEOPLE };
+  }
   if (state.only === "refused" && tool === "sqlite3") {
     const [file, ...sql] = args.filter((arg) => !arg.startsWith("-"));
     const texts = [...sql, ...given(simple)].map(plain);
@@ -1007,14 +1109,7 @@ function judge(
       texts.some((text) => codeDeletesData(plain(text), tool === "php", state.where))
     )
       return losing(undefined);
-    if (
-      state.only === undefined &&
-      texts.some(
-        (text) =>
-          (MAILS.test(plain(text)) || (tool === "php" && PHP_MAILS.test(plain(text)))) &&
-          !LOCAL_MAIL.test(plain(text)),
-      )
-    )
+    if (state.only === undefined && texts.some((text) => mailsOut(plain(text), tool === "php")))
       return { path: undefined, deletes: false, says: SENDS_MAIL };
     /** What it runs is judged for what it names; a target that only the code knows is not asked about. */
     const runs = (text: string) => {
@@ -1030,9 +1125,10 @@ function judge(
     return found ?? (fed ? unknownDelete() : undefined);
   }
   if (CHANGERS.includes(tool)) {
-    const isAdding =
-      tool === "touch" || tool === "mkdir" || args.some((arg) => /^-\w*a|^--append$/.test(arg));
-    return first(paths, written(tool !== "truncate" && isAdding ? "adds" : "replaces"));
+    const isAdding = tool === "touch" || args.some((arg) => /^-\w*a|^--append$/.test(arg));
+    const how =
+      tool === "mkdir" ? "folders" : tool !== "truncate" && isAdding ? "adds" : "replaces";
+    return first(paths, written(how));
   }
   if (MODES.includes(tool))
     return first(args.some((arg) => /^-[rwxXst]+$/.test(arg)) ? paths : paths.slice(1), changed);
@@ -1051,7 +1147,8 @@ function judge(
     const into =
       (tool === "rsync" ? undefined : valueOf("-t", "--target-directory")) ??
       (paths.length > 1 ? paths.at(-1) : undefined);
-    if (into === undefined || (tool === "rsync" && /^[^/]+:/.test(plain(into)))) return undefined;
+    if (into === undefined || (/^(?:rsync|scp)$/.test(tool) && /^[^/]+:/.test(plain(into))))
+      return undefined;
     if (tool === "rsync" && args.some((arg) => /^--(?:del|remove-source-files)/.test(arg)))
       return args.some((arg) => arg.startsWith("--remove-source"))
         ? first(paths.slice(0, -1), wiped)

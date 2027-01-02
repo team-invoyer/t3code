@@ -14050,7 +14050,7 @@ describe("ClaudeAdapter Resolver gate", () => {
       // These raised a card each before the rule was turned around.
       for (const [at, command] of [
         "ssh web1 'tail -n 20 app.log'",
-        "curl -X PUT -d @a.json https://invoyer.cloud/api/tasks/ABC-160",
+        `curl -X PUT --json '{"internal_stage":6}' https://invoyer.cloud/api/tasks/ABC-160`,
         'psql "$DATABASE_URL" -c "select 1"',
       ].entries())
         assert.deepEqual(yield* preToolUse(hooks, root, command, `tool-free-${at}`), {}, command);

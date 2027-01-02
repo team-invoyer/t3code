@@ -1,5 +1,5 @@
 import { CODE, codeReaches } from "./inlineCode.ts";
-import { onlyLooks, namesSecret, readsDatabase } from "./looking.ts";
+import { isCodeFolder, namesSecret, onlyLooks, readsDatabase } from "./looking.ts";
 import {
   given,
   interpreted,
@@ -290,6 +290,10 @@ const SAFE_OPTION_KEYS = [
 const REDIRECT_VARIABLES =
   /^(?:RSYNC_RSH|RSYNC_CONNECT_PROG|GIT_SSH|GIT_SSH_COMMAND|GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))$/;
 
+/** What a database client takes from around it, past who it is and where it connects. */
+const STEERS_CLIENT =
+  /^(?!PG(?:HOST|HOSTADDR|PORT|USER|PASSWORD|DATABASE|CONNECT_TIMEOUT|SSLMODE)$|MYSQL_(?:PWD|HOST|DATABASE|USER|PASSWORD)$)(?:PG|PSQL|MYSQL|MARIADB|LIBMYSQL|\w*PAGER$|EDITOR$|HOME$|PATH$|LD_|DYLD_)/;
+
 interface Place {
   readonly unwrap: boolean;
   readonly strict: boolean;
@@ -323,16 +327,22 @@ const startsWithDash = (word: string) => word.startsWith("-");
 const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--");
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
 
-/** `known`: which of the text's own commands are judged elsewhere, and are no hit. */
+/**
+ * `known`: which of the text's own commands are judged elsewhere, and are no hit. `ticket`: the code
+ * of the one the chat works for.
+ */
 export function gateHits(
   command: string,
   known: (simple: Simple) => boolean = () => false,
+  ticket: string | null = null,
 ): Array<GateHit> {
   const reading: Reading = {
     values: new Map(),
     hits: [],
     reads: 0,
     known,
+    ticket,
+    asked: new Set(),
   };
   scan(command, 0, reading);
   return reading.hits;
@@ -346,6 +356,9 @@ interface Reading {
   readonly hits: Array<GateHit>;
   reads: number;
   readonly known: (simple: Simple) => boolean;
+  readonly ticket: string | null;
+  /** The names that `read` and its like give a value the text does not show. */
+  readonly asked: Set<string>;
 }
 
 /** Git then reads less, and nothing else: the word as it is written, never what the run makes of it. */
@@ -378,7 +391,12 @@ function scan(
               : SUBSTITUTED),
         ),
       );
-    for (const simple of commands) remember(words(simple.words), values);
+    for (const simple of commands) {
+      remember(words(simple.words), values);
+      const [tool = "", ...names] = split(simple.words).command;
+      if (/^(?:read|mapfile|readarray|getopts|printf)$/.test(tool))
+        for (const name of names) reading.asked.add(name);
+    }
     const { outputs, names } = runs(commands);
     for (const simple of commands) {
       const targets = simple.redirects.map(({ target }) => target);
@@ -436,7 +454,7 @@ function runner(simple: Simple) {
   const at = command.findIndex(
     (word, index) =>
       (index === 0 || wrapped) &&
-      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|nodejs|bun|deno|lua|ruby|perl|php)$/i.test(
+      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|nodejs|bun|deno|lua|ruby|perl|php|parallel|make|at|batch)$/i.test(
         lastSegment(plain(word)),
       ),
   );
@@ -464,7 +482,11 @@ function runs(commands: ReadonlyArray<Simple>) {
     if (run === undefined) continue;
     const { code, file } = interpreted(run.tool, run.args);
     if (file !== undefined) files.add(lastSegment(file));
-    else if (code.length === 0)
+    // `xargs sh -c` puts what it reads into the code
+    if (
+      /^(?:xargs|parallel|make|at|batch)$/.test(lastSegment(program)) ||
+      (file === undefined && code.length === 0)
+    )
       for (let from = simple.from; from !== undefined; from = from.from) {
         outputs.add(from);
         uses(from);
@@ -490,7 +512,9 @@ function runs(commands: ReadonlyArray<Simple>) {
       ) &&
       runner(simple) === undefined
     )
-      outputs.add(simple);
+      // `curl … | tee x.sh; sh x.sh`
+      for (let from: Simple | undefined = simple; from !== undefined; from = from.from)
+        outputs.add(from);
   return { outputs, names };
 }
 
@@ -706,7 +730,7 @@ function run(
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
-    const web = webReach(tool, args, place.ran);
+    const web = webReach(tool, args, place.ran, reading.ticket);
     hosts.push(...web.hosts);
     reads = web.reads;
     // a proxy reads along, and curl's own settings can add what it does
@@ -737,12 +761,18 @@ function run(
       place.input?.every((text) => !isOpen(text)) === true &&
       place.raw.length === all.length &&
       readsDatabase(tool, args, inputs) &&
-      // the code has to be written out; the address may come from a variable
-      !rawArgs.some((arg) => isOpen(arg) && !/^[$\u0003]\{?\w+\}?$/.test(arg)) &&
+      // the address may come from a variable, in quotes; an address is one word without them too
+      !rawArgs.some((arg) => {
+        const name =
+          /^(?:-[hPpuUdD])?\$\{?(\w+)\}?$/.exec(arg)?.[1] ??
+          /^\u0003\{?(\w*(?:URL|URI|DSN))\}?$/.exec(arg)?.[1];
+        return isOpen(arg) && (name === undefined || reading.asked.has(name));
+      }) &&
       !rawArgs.some(
         (arg, at) =>
           isOpen(arg) && /^-\w*[ec]$|^--(?:execute|command)$/.test(rawArgs[at - 1] ?? ""),
-      );
+      ) &&
+      ![...reading.values.keys()].some((name) => STEERS_CLIENT.test(name));
   } else if (place.strict && runsScript(tool, program)) {
     // a script or an interpreter: only what the line itself shows is judged
     codeReach(tool, args, assigned, again, hits, inputs);
@@ -764,6 +794,7 @@ function run(
 
 function addHit(hits: Array<GateHit>, hit: GateHit) {
   if (hit.host !== null && isLocal(hit.host)) return;
+  // one entry stands for all that reach this server with this tool, so it is what the worst of them is
   const at = hits.findIndex(
     (known) =>
       known.tool === hit.tool &&
@@ -771,9 +802,19 @@ function addHit(hits: Array<GateHit>, hit: GateHit) {
       known.address === hit.address &&
       known.byDefault === hit.byDefault,
   );
-  if (at < 0) hits.push(hit);
-  // the one that does more stands for both
-  else if (!hit.reads || (!hit.free && hits[at]!.free)) hits[at] = hit;
+  const known = hits[at];
+  if (known === undefined) {
+    hits.push(hit);
+    return;
+  }
+  const { reads, free, sends, runs, ...same } = { ...known, ...hit };
+  hits[at] = {
+    ...same,
+    ...(known.reads && hit.reads ? { reads } : {}),
+    ...(known.free && hit.free ? { free } : {}),
+    ...(sends ? { sends } : {}),
+    ...(runs ? { runs } : {}),
+  };
 }
 
 /** The run still puts something in that the text does not show. */
@@ -792,7 +833,7 @@ function onlyReadsThere(
     return (
       rest.length > 0 &&
       !isRemote(rest.at(-1)!) &&
-      from.every((one) => !isOpen(one) && isRemote(one) && !namesSecret(one))
+      from.every((one) => !isOpen(one) && isRemote(one) && bringsNoSecret(one))
     );
   }
   if (tool !== "ssh") return false;
@@ -823,9 +864,19 @@ function fetches(raw: ReadonlyArray<string>): boolean {
   return (
     named.length > 1 &&
     !isRemote(named.at(-1)!) &&
-    named.slice(0, -1).every((one) => isRemote(one) && !namesSecret(one))
+    named.slice(0, -1).every((one) => isRemote(one) && bringsNoSecret(one))
   );
 }
+
+const PLAIN_FILE =
+  /\w\.(?:log|txt|csv|tsv|json|xml|sql|sqlite|gz|tgz|zip|tar|bz2|xz|php|[cm]?[jt]sx?|vue|css|scss|html?|tpl|twig|png|jpe?g|gif|webp|svg|ico|pdf|docx?|xlsx?)$/i;
+/** One file, or a folder that is not the whole application with its settings. */
+const bringsNoSecret = (from: string) => {
+  const path = from.slice(from.indexOf(":") + 1);
+  return (
+    !namesSecret(from) && (isCodeFolder(path) || (PLAIN_FILE.test(path) && !/[*?[]/.test(path)))
+  );
+};
 
 function pushReach(into: Array<string | null>, reach: Reach) {
   if (reach !== undefined) into.push(reach);
@@ -1108,6 +1159,7 @@ function webReach(
   tool: string,
   args: ReadonlyArray<string>,
   ran: boolean,
+  ticket: string | null,
 ): {
   readonly hosts: Array<string | null>;
   readonly reads: boolean;
@@ -1204,7 +1256,11 @@ function webReach(
     const host = webHost(address);
     if (!reads || host === null || carries || holdsSecret(address)) pushReach(hosts, host);
   }
-  return { hosts, reads, free: !ran && tool === "curl" && isTicket(args, addresses, writes) };
+  return {
+    hosts,
+    reads,
+    free: !ran && tool === "curl" && isTicket(args, addresses, writes, ticket),
+  };
 }
 
 /** What a ticket holds for the work itself. The rest of it, such as its status, the client sees. */
@@ -1223,6 +1279,7 @@ function isTicket(
   args: ReadonlyArray<string>,
   addresses: ReadonlyArray<string>,
   writes: boolean,
+  ticket: string | null,
 ): boolean {
   const paths = addresses.map((address) =>
     address.startsWith(INVOYER) ? address.slice(INVOYER.length) : undefined,
@@ -1232,7 +1289,10 @@ function isTicket(
     paths.some((path) => path === undefined || /\.\.|[$\\@{[]/.test(path))
   )
     return false;
+  const isOwn = paths.every((path) => isOfTicket(path!, ticket));
   let method: string | undefined;
+  const types: Array<string> = [];
+  const bodies: Array<string> = [];
   for (let at = 0; at < args.length; at++) {
     const arg = args[at]!;
     if (!arg.startsWith("-")) continue;
@@ -1244,28 +1304,59 @@ function isTicket(
       );
     const value = attached ?? (takes ? (args[++at] ?? "") : "");
     if (/^(?:-\w*H|--header)$/.test(name) && !PLAIN_HEADER.test(value)) return false;
+    // it can write its text to a file of its own: `%output{a}`
+    if (/^(?:-\w*w|--write-out)$/.test(name) && /%output|^@/.test(value)) return false;
     if (/^(?:-\w*X|--request)$/.test(name)) method = value.toUpperCase();
-    if (/^(?:-\w*d|--(?:data|data-binary|data-raw|json))$/.test(name) && !isTicketBody(value))
-      return false;
+    if (name === "--json") types.push("content-type: application/json");
+    if (/^content-type\s*:/i.test(value) && /^(?:-\w*H|--header)$/.test(name)) types.push(value);
+    if (/^(?:-\w*d|--(?:data|data-binary|data-raw|json))$/.test(name)) bodies.push(value);
   }
   return writes
-    ? /^(?:PUT|PATCH)$/.test(method ?? "") && paths.every((path) => TICKET.test(path!))
+    ? /^(?:PUT|PATCH)$/.test(method ?? "") &&
+        paths.every((path) => TICKET.test(path!)) &&
+        bodies.length === 1 &&
+        isTicketBody(
+          bodies[0]!,
+          isOwn,
+          types.length === 1 && /^content-type\s*:\s*application\/json\b/i.test(types[0]!),
+        )
     : method === undefined || method === "GET";
 }
 
-/** A body that is in a file is not read: what it holds the chat has written. */
-function isTicketBody(body: string): boolean {
-  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return true;
+/** Whether `tasks/<code>` is the chat's ticket, one it is a part of, or a part of it. */
+function isOfTicket(path: string, ticket: string | null): boolean {
+  if (ticket === null || !TICKET.test(path)) return false;
+  const code = path.slice("tasks/".length).toLowerCase();
+  const own = ticket.toLowerCase();
+  return code === own || own.startsWith(`${code}-`) || code.startsWith(`${own}-`);
+}
+
+/**
+ * A body with nothing but the work's own fields. For the chat's own ticket it may be in a file, or
+ * hold values that only the run knows; for any other one all of it has to be written out.
+ */
+function isTicketBody(body: string, isOwn: boolean, isJson: boolean): boolean {
+  if (/^(?:@|\$[\w{(]*[})]*$)/.test(body)) return isOwn;
+  // sent as a form, what stands behind a `&` is a field
+  if (!isJson && body.includes("&")) return false;
+  const isField = (field: string) => TICKET_FIELDS.test(field);
   try {
     const fields: unknown = JSON.parse(body);
     return (
       fields !== null &&
       typeof fields === "object" &&
-      Object.keys(fields).every((field) => TICKET_FIELDS.test(field))
+      !Array.isArray(fields) &&
+      (isOwn || !/[$\u0000\u0003]/.test(body)) &&
+      Object.keys(fields).every(isField)
     );
   } catch {
     const fields = [...body.matchAll(/"(\w+)"\s*:/g)];
-    return fields.length > 0 && fields.every(([, field]) => TICKET_FIELDS.test(field!));
+    return (
+      isOwn &&
+      /^\s*\{[\s\S]*\}\s*$/.test(body) &&
+      fields.length > 0 &&
+      fields.every(([, field]) => isField(field!))
+    );
   }
 }
 

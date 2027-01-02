@@ -190,8 +190,26 @@ const RUNS_SQL =
 const PHP_DELETES =
   /(?:::|->)(?:truncate|forceDelete)\(|\bDB::table\([^)]*\)->delete\(|::query\(\)->(?:forceD|d)elete\(|\bSchema::(?:drop|dropIfExists|dropAllTables)\(|\bArtisan::call\(\s*['"](?:migrate:(?:fresh|refresh|reset|rollback)|db:wipe)/i;
 const CODE_DELETES = /\b(?:dropDatabase|flushall|flushdb)\s*\(|\.deleteMany\(\s*(?:\{\s*\})?\s*\)/i;
-/** A connection in the code that names a test database. */
-const NAMES_TEST = /:memory:|[/'"=](?:\w+[_-])?(?:test|testing|e2e|tmp)(?:[_-]\w+)?(?=['"?])/i;
+/** A call that connects somewhere, or says to what: its arguments name the database. */
+const CONNECTS =
+  /\b(?:new\s+\\?(?:PDO|Client|Pool|Database\w*|SQLite3|mysqli|MongoClient|Redis)|connect|createConnection|createPool|create_engine|mysqli_connect|MongoClient|putenv|config)\s*\(((?:[^()]|\([^()]*\))*)\)/g;
+const NAMES_DATABASE =
+  /(?:\bdbname=|DB_DATABASE=|\b(?:database|dbname|db)['"]?\s*(?:=>|=|:)\s*['"]|\w:\/\/[^\s'"/]+\/)([\w.-]+)|['"](?:sqlite:\/*)?([\w./~-]*\.(?:sqlite3?|db)|:memory:)['"]/g;
+const COMMENTS = /\/\*[\s\S]*?\*\/|(?<![:\w'"])(?:\/\/|#)[^\n]*/g;
+
+/** A framework deletes where its settings say, wherever else the code connects. */
+const SETS = /^(?:config|putenv)\b/;
+/** Whether every connection the code makes names a test database. A name that stands elsewhere says nothing. */
+function connectsToTest(code: string, where: WorkRoots, isFramework: boolean): boolean {
+  const calls = [...code.replace(COMMENTS, " ").matchAll(CONNECTS)];
+  return (
+    calls.some(([call]) => !isFramework || SETS.test(call)) &&
+    calls.every(([, args]) => {
+      const names = [...args!.matchAll(NAMES_DATABASE)].map(([, name, file]) => name ?? file!);
+      return names.length > 0 && names.every((name) => name === ":memory:" || isTest(name, where));
+    })
+  );
+}
 
 /** Inline code that visibly deletes data, for a database it does not show to be a test. */
 export const codeDeletesData = (code: string, isPhp: boolean, where: WorkRoots): boolean =>
@@ -205,4 +223,4 @@ export const codeDeletesData = (code: string, isPhp: boolean, where: WorkRoots):
     .some((name) => name === null || !isTest(name, where)) ||
     CODE_DELETES.test(code) ||
     (isPhp && PHP_DELETES.test(code))) &&
-  !NAMES_TEST.test(code);
+  !connectsToTest(code, where, isPhp && PHP_DELETES.test(code));

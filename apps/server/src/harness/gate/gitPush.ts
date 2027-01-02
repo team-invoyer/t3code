@@ -202,6 +202,18 @@ function gitFolders(folder: string) {
   return { dot, own, common };
 }
 
+/** The main folder of the repository that `folder` is a worktree of, or `undefined`. */
+export function mainFolderOf(folder: string): string | undefined {
+  try {
+    const git = gitFolders(folder);
+    return git === undefined || git.own === git.common || NodePath.basename(git.common) !== ".git"
+      ? undefined
+      : NodePath.dirname(git.common);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Git's list of the files it holds in the repository of `folder`, and that repository's top folder. */
 export function indexAt(folder: string) {
   try {

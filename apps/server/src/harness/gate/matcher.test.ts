@@ -1400,3 +1400,163 @@ describe("gate trust", () => {
     );
   });
 });
+
+// A command that changes something, put together with ones that only look: whatever stands beside it,
+// and however it is written, the owner is asked. Made from parts, so that no pair is left out.
+describe("a change beside a look", () => {
+  const asks = (command: string) =>
+    gateHits(command).some((each) => each.free !== true && !readsGitOnly([each]));
+  const LOOKS = [
+    "ssh web1 uptime",
+    "ssh web1 'cd /srv/app && git log -1 && tail -n 5 storage/logs/a.log'",
+    "scp web1:/srv/a.log .",
+    "rsync -a web1:/srv/app/public/ public/",
+    "mysql -h web1 shop -e 'select 1'",
+    "psql -h web1 -Atc 'select 1' shop",
+  ];
+  const CHANGES = [
+    "ssh web1 'rm -rf /srv/app'",
+    "scp a web1:/srv/a",
+    "rsync -a ./ web1:/srv/app/",
+    "mysql -h web1 shop -e 'drop table a'",
+    "psql -h web1 shop -c 'truncate a'",
+    "psql -h web1 -L a.txt -c 'select 1' shop",
+    "curl -d a=b https://web1.example/",
+  ];
+  const JOINS = ["; ", " && ", " || ", " | ", " & ", "\n"];
+  const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+  const AROUND: ReadonlyArray<(text: string) => string> = [
+    (text) => text,
+    (text) => `(${text})`,
+    (text) => `{ ${text}; }`,
+    (text) => `for i in 1 2; do ${text}; done`,
+    (text) => `while true; do ${text}; done`,
+    (text) => `if ${text}; then echo; fi`,
+    (text) => `f() { ${text}; }; f`,
+    (text) => `bash -c ${quoted(text)}`,
+    (text) => `echo "$(${text})"`,
+  ];
+  /** Every change before and after every look, in every form. */
+  const pairsOf = (changes: ReadonlyArray<string>, looks: ReadonlyArray<string>) =>
+    changes.flatMap((change) =>
+      looks.flatMap((look) =>
+        JOINS.flatMap((join) => [
+          `${change}${join}${look}`,
+          `${look}${join}${change}`,
+          `${look}${join}${change}${join}${look}`,
+        ]),
+      ),
+    );
+
+  it("asks for a change before, between and after looks, on the same server and another", () => {
+    const looks = LOOKS.flatMap((look) => [look, look.replaceAll("web1", "web2")]);
+    each(looks, (command) => !asks(command));
+    each(
+      pairsOf(CHANGES, looks).flatMap((text) => AROUND.map((around) => around(text))),
+      asks,
+    );
+    each(
+      pairsOf(LOOKS, looks).map((text) => `(${text})`),
+      // a pipe feeds the second one
+      (command) => command.includes(" | ") || !asks(command),
+    );
+  });
+
+  // what runs on the server
+  const REMOTE_LOOKS = [
+    "uptime",
+    "cd /srv/app",
+    "tail -n 5 /srv/a.log",
+    "awk '{print $1}' /srv/a.log",
+    "sed -n '1,5p' /srv/a.log",
+    "find /srv/app -name '*.log' -mtime -1",
+    "git log -1 --format=%H",
+    "mysql shop -e 'select 1'",
+    "curl -sI https://shop.example/",
+  ];
+  const REMOTE_CHANGES = [
+    "rm -rf /srv/app",
+    "touch /srv/a",
+    "echo x > /srv/a",
+    'awk \'BEGIN { print "a" > "/srv/a" }\'',
+    'awk \'BEGIN { print "rm a" | "sh" }\'',
+    "awk 'BEGIN { \"rm a\" | getline }'",
+    "sed -i s/a/b/ /srv/a",
+    "sed 's/a/b/w /srv/b' /srv/a",
+    "sed '1e rm a' /srv/a",
+    "find /srv -name a -delete",
+    "find /srv -name a -fprint /srv/b",
+    "git -C /srv/app pull",
+    "git log --output=/srv/a",
+    "sort -o /srv/a /srv/a",
+    "uniq /srv/a /srv/b",
+    "tree -o /srv/a",
+    "php artisan tinker --execute='echo User::with(\"truncate\")->count();'",
+    "php artisan migrate",
+    "mysql shop -e 'drop table a'",
+    "psql shop -L /srv/a -c 'select 1'",
+    "psql shop -o /srv/a -c 'select 1'",
+    "mysqldump -r /srv/a shop",
+    "curl -s http://127.0.0.1:9000/clear",
+    "curl -s -o /srv/a https://shop.example/",
+    'curl -s "https://a.example/?d=$(uptime)"',
+    "xargs rm",
+  ];
+
+  it("asks for a line on the server with one change in it, whatever else it does", () => {
+    const remote = (line: string) => `ssh web1 ${quoted(line)}`;
+    each(REMOTE_LOOKS.map(remote), (command) => !asks(command));
+    each(
+      pairsOf(REMOTE_CHANGES, REMOTE_LOOKS).flatMap((text) =>
+        AROUND.map((around) => remote(around(text))),
+      ),
+      asks,
+    );
+  });
+
+  it("asks when a quote, a pattern or a variable hides the change", () => {
+    /** Ways to write the first word, and ways to put a quote where a reader could lose count. */
+    const HIDES: ReadonlyArray<(program: string, rest: string) => string> = [
+      (program, rest) => `${program[0]}""${program.slice(1)} ${rest}`,
+      (program, rest) => `${program[0]}\\${program.slice(1)} ${rest}`,
+      (program, rest) => `'${program}' ${rest}`,
+      (program, rest) => `/usr/bin/${program} ${rest}`,
+      (program, rest) => `P=${program}; $P ${rest}`,
+      (program, rest) => `P=${program}; "\${P}" ${rest}`,
+      (program, rest) => `$(echo ${program}) ${rest}`,
+      (program, rest) => `\`echo ${program}\` ${rest}`,
+      (program, rest) => `eval ${quoted(`${program} ${rest}`)}`,
+      (program, rest) => `command ${program} ${rest}`,
+      (program, rest) => `sudo ${program} ${rest}`,
+      (program, rest) => `LC_ALL=C ${program} ${rest}`,
+      (program, rest) => `echo "it's"; ${program} ${rest}; echo "it's"`,
+      (program, rest) => `echo \\'; ${program} ${rest}; echo \\'`,
+      (program, rest) => `echo \\"; ${program} ${rest}; echo \\"`,
+      (program, rest) => `echo $'\\''; ${program} ${rest}; echo $'\\''`,
+      (program, rest) => `echo x\u00a0#; ${program} ${rest}`,
+      (program, rest) => `echo x\r#; ${program} ${rest}`,
+      (program, rest) => `grep "'" a; ${program} ${rest}; grep "'" a`,
+      (program, rest) => `grep '"' a; ${program} ${rest}; grep '"' a`,
+      (program, rest) => `awk '/"/' a; ${program} ${rest}; awk '/"/' a`,
+      (program, rest) => `cat <<E\n'\nE\n${program} ${rest}\necho "'"`,
+      (program, rest) => `cat <<'E'\n$(${program} ${rest})\nE\n${program} ${rest}`,
+      (program, rest) => `cat <<E\n$(${program} ${rest})\nE`,
+      (program, rest) => `echo <(${program} ${rest})`,
+      (program, rest) => `[ -n "$(${program} ${rest})" ]`,
+      (program, rest) => `[ -v 'a[$(${program} ${rest.replaceAll("'", '"')})]' ]`,
+      (program, rest) => `declare -i x='a[$(${program} ${rest.replaceAll("'", '"')})]'`,
+      (program, rest) => `X=${quoted(`${program} ${rest}`)}; $X`,
+    ];
+    each(
+      REMOTE_CHANGES.filter((change) => !change.startsWith("echo")).flatMap((change) => {
+        const [program = "", ...rest] = change.split(" ");
+        return HIDES.map(
+          (hide) => `ssh web1 <<'END'\n${hide(program, rest.join(" "))}\nEND`,
+        ).concat(
+          HIDES.map((hide) => `ssh web1 ${quoted(hide(program, rest.join(" ")))}; ssh web1 uptime`),
+        );
+      }),
+      asks,
+    );
+  });
+});

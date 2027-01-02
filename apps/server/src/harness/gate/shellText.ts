@@ -13,6 +13,8 @@ export interface WorkRoots {
   readonly home: string;
   /** A ticket's folder and its project's: the app links the project's plain files and folders into it. */
   readonly linked?: { readonly from: string; readonly to: string } | undefined;
+  /** The main folder of the repository the session's folder is a worktree of. */
+  readonly main?: string | undefined;
   /** The ticket the server started the chat for, and the branches that were checked out then. */
   readonly own?: { readonly ticket: string | null; readonly branches: ReadonlySet<string> };
   /** When the chat started, in milliseconds: what is older is not its own. */
@@ -196,7 +198,7 @@ function tokenize(text: string, subs: Array<string>) {
       } else if (c === "'" || c === '"') quote = c;
       else if (c === "(") depth += 1;
       else if (c === ")" && --depth === 0) break;
-      else if (c === "#" && /\s/.test(chars[i - 1]!)) {
+      else if (c === "#" && /[ \t\n]/.test(chars[i - 1]!)) {
         while (i + 1 < chars.length && chars[i + 1] !== "\n") i += 1;
       } else if (c === "<" && chars[i + 1] === "<") {
         i += 2;
@@ -295,7 +297,8 @@ function tokenize(text: string, subs: Array<string>) {
         word = undefined;
       }
       tokens.push({ kind: "op", text: operator });
-    } else if (/\s/.test(c)) {
+    } else if (c === " " || c === "\t") {
+      // no other space ends a word for the shell
       flush();
       i += 1;
     } else {
