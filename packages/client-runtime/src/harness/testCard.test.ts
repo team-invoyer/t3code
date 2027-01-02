@@ -270,6 +270,13 @@ describe("a row of the list", () => {
     expect(card({ ...test("ready", asks()), notLive }).reason).toBeNull();
   });
 
+  it("offers no yes to commands that can't stand in their box", () => {
+    const labels = (text: string) =>
+      card(test("accepted", { ...COMMANDS, text })).answers.map(({ label }) => label);
+    expect(labels(COMMANDS.text)).toEqual(["Put it live", "Not yet"]);
+    expect(labels(COMMANDS.text.replace("?\n", "? Sign-off: "))).toEqual(["Not yet"]);
+  });
+
   it("names the computer that runs the commands of the second question", () => {
     const { runsOn } = card(test("accepted", { ...COMMANDS, runsOn: "Mac B" }));
     expect(runsOn).toBe("The commands run on Mac B.");

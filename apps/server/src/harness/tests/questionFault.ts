@@ -3,7 +3,12 @@ import {
   type HarnessTestQuestionKind,
   waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
-import { liveCommandsShownWhole, splitLiveCommands } from "@t3tools/shared/ownerText";
+import {
+  LIVE_COMMANDS_LINE,
+  liveCommandsShownWhole,
+  ownerText,
+  splitLiveCommands,
+} from "@t3tools/shared/ownerText";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -36,6 +41,14 @@ export function questionFault(asked: Question): string | null {
   const { commands } = splitLiveCommands(question);
   if (!liveCommandsShownWhole(commands)) {
     return "Not all of its commands can be shown: at most 20 lines of 1,000 characters, and nothing invisible.";
+  }
+  const shown = splitLiveCommands(ownerText(question)).commands;
+  if (
+    shown.length !== commands.length ||
+    shown.some((command, at) => command !== commands[at]) ||
+    splitLiveCommands(question).besides.includes(LIVE_COMMANDS_LINE)
+  ) {
+    return `Its commands can't be shown in their own box: “${LIVE_COMMANDS_LINE}” stands once, on a line of its own, with each command on a line below it behind two spaces.`;
   }
   if (!showsCommandsInOlder(question)) {
     return "An older app does not show its commands word for word: in them or right beside them something reads as a sign-off token or as its old word for a test, or three backticks stand in one.";

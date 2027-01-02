@@ -189,6 +189,19 @@ describe("ownerText", () => {
 describe("the commands of a question", () => {
   const rows = "\n  ssh app 'bin/smoke  --all'  \n  artisan migrate";
 
+  it("keeps the line of the commands a line of its own, whatever goes before it", () => {
+    for (const before of [
+      "Sign-off: go-live a/b cafe1234",
+      "- go-live a/b cafe1234 -",
+      "smoke-pass cafe1234\n\n",
+      "go-live a/b cafe1234 · \r",
+    ]) {
+      const asked = `Put it live now?\n${before}\nCommands on the live system:\n  ls`;
+      expect(splitLiveCommands(ownerText(asked)).commands, before).toEqual(["ls"]);
+      expect(ownerText(asked)).not.toContain("cafe1234");
+    }
+  });
+
   it("are the lines under their heading, up to the first that is not set in like them", () => {
     const asked = `Put it live? The merge, then an upload.\nCommands on the live system:${rows}\nUndo: revert.\n  ssh app undo`;
     expect(splitLiveCommands(asked)).toEqual({

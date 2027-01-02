@@ -18,7 +18,12 @@ import {
   type HarnessTestSimulator,
   waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
-import { isSignOffToken, ownerText, splitLiveCommands } from "@t3tools/shared/ownerText";
+import {
+  isSignOffToken,
+  LIVE_COMMANDS_LINE,
+  ownerText,
+  splitLiveCommands,
+} from "@t3tools/shared/ownerText";
 import { parseUrl } from "@t3tools/shared/url";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -639,13 +644,15 @@ function answersOf(
   { held, kind, noLive, options: offered, text }: HarnessTestQuestion,
   resolve: M,
 ): ReadonlyArray<TestAnswer> {
+  const hasCommands = kind === "go-live" && splitLiveCommands(text).commands.length > 0;
+  // Commands that can't stand in their box are not seen whole, so nothing here lets them run.
+  const isLost = !hasCommands && text.includes(LIVE_COMMANDS_LINE);
   // What they said stands above the buttons; those are for another answer.
-  const options = offered.filter((one) => one !== held?.label);
+  const options = offered.filter((one) => one !== held?.label && !(isLost && letsCommandsRun(one)));
   const main =
     kind === "go-live"
       ? goLive
       : (options.find(isMain) ?? (noLive === undefined ? undefined : notLiveYet));
-  const hasCommands = kind === "go-live" && splitLiveCommands(text).commands.length > 0;
   return options.map((label) => ({
     label,
     text: answerText(label, resolve),

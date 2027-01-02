@@ -163,10 +163,13 @@ export function ownerTextEdits(text: string): ReadonlyArray<OwnerTextEdit> {
     for (let at = codeAfter(index); at < code.length && code[at]!.start < end; at += 1) {
       if (edit.start > code[at]!.start || edit.end < code[at]!.end) return [];
     }
+    const start = Math.max(edit.start, commands[next - 1]?.end ?? 0);
+    // What is left of this line must not run into the line above the commands: that stands alone.
+    const isWholeLine = start === 0 || text[start - 1] === "\n";
     return {
       ...edit,
-      start: Math.max(edit.start, commands[next - 1]?.end ?? 0),
-      end: Math.min(edit.end, nextStart),
+      start,
+      end: Math.min(edit.end, isWholeLine ? nextStart : Math.max(end, nextStart - 1)),
     };
   });
   const kept = [tokens, commands, code].map((spans) => ({ spans, after: firstAfter(spans) }));

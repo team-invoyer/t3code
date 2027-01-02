@@ -43,7 +43,7 @@ export function showsCommandsInOlder(question: string): boolean {
     // Which separators go with it hangs on what else is in its paragraph: here both do.
     start -= LAST_SEPARATORS.exec(question.slice(Math.max(0, start - 200), start))?.[0].length ?? 0;
     end += LEADING_SEPARATOR.exec(question.slice(end))?.[0].length ?? 0;
-    if (start < block.end && end > block.start) return false;
+    if (start < block.end && end >= block.start) return false;
   }
   // In a chat it does not know them for commands, and words them as any other text.
   return ownerTextEdits(commands.join("\n")).length === 0;

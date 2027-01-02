@@ -1047,7 +1047,17 @@ describe("HarnessGate", () => {
         [[goLive("npm run smoke-test"), both], olderApp],
         // With a fence in the prose around it that app takes the rest for text again.
         [[goLive("echo '```'"), both], olderApp],
-        [[goLive(), ["Works", ...both]], "only these answers: “Put it live”, “Not yet”"],
+        // The owner would read these beside the box of the commands, or without one.
+        [[goLive(), both], "own box"],
+        [[`${goLive("npm run deploy")}\nAlso: Commands on the live system:`, both], "own box"],
+        [
+          [goLive("npm run deploy").replace("?\n", "?\nSign-off: go-live a/b cafe1234\n"), both],
+          olderApp,
+        ],
+        [
+          [goLive("npm run deploy"), ["Works", ...both]],
+          "only these answers: “Put it live”, “Not yet”",
+        ],
         [[testOk, [...first, "Put it live"]], "only these answers: “Works, put it live”"],
         [[testOk, ["Works (recommended)", "Not right"]], "only these answers"],
       ] as const) {
