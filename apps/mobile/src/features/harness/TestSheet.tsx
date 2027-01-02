@@ -483,6 +483,7 @@ function Answers({
     | "away"
     | "commands"
     | "held"
+    | "into"
     | "refused"
     | "risky"
     | "asksAgain"
@@ -570,6 +571,9 @@ function Answers({
       <LiveCommands commands={commands} first={first} scroller={scroller} />
       {card.runsOn === null ? null : (
         <AppText className="px-1 text-xs text-foreground-secondary">{card.runsOn}</AppText>
+      )}
+      {card.into === null ? null : (
+        <WholeText text={card.into} className="px-1 text-sm text-foreground" />
       )}
       {card.goesLive === null || question.away?.waits !== true ? null : (
         <WholeText text={card.goesLive} className="px-1 text-sm text-foreground-secondary" />

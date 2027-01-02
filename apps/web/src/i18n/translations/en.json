@@ -13149,6 +13149,7 @@
   "5ef805dafe90e5f7": "Goes live by itself once the checks are green.",
   "7f45de5490ea3cdd": "You are asked once more, with the commands.",
   "7a37175381ca6254": ["The commands run on ", ["computer"], "."],
+  "b7469df9247b3067": ["Into ", ["base"]],
   "aef1f2cda5d07411": ["Goes live when ", ["computer"], " is on"],
   "9f43c0e723e2d45f": "Waits on you",
   "9f6c523d5c8281ea": "In progress",

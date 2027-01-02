@@ -114,7 +114,10 @@ export type GitRun = (
   maxOutputBytes?: number,
 ) => Effect.Effect<{ readonly exitCode: number; readonly stdout: string }, GitCommandError>;
 
-/** Git for folders that agents work in: it runs no program that a folder's settings name to watch it. */
+/**
+ * Git for folders that agents work in: it runs no program that a folder's settings name to watch it
+ * or to fetch what is missing.
+ */
 export const copyGit =
   (git: GitVcsDriver.GitVcsDriver["Service"], operation: string): GitRun =>
   (cwd, args, maxOutputBytes) =>
@@ -122,6 +125,7 @@ export const copyGit =
       operation,
       cwd,
       args: [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, ...args],
+      env: { GIT_NO_LAZY_FETCH: "1" },
       allowNonZeroExit: true,
       ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
     });
@@ -700,7 +704,12 @@ const make = Effect.gen(function* () {
     parent: { readonly worktreePath: string | null; readonly archivedAt: unknown } | null,
   ) {
     if (parent !== null && parent.archivedAt === null) {
-      const branch = yield* checkedOutBranch(run, parent.worktreePath ?? mainFolder);
+      const at = parent.worktreePath ?? mainFolder;
+      const isMain =
+        (yield* fileSystem.realPath(at).pipe(Effect.orElseSucceed(() => null))) ===
+        (yield* fileSystem.realPath(mainFolder).pipe(Effect.orElseSucceed(() => mainFolder)));
+      const known = isMain || (yield* ownCopy(mainFolder, at));
+      const branch = known ? yield* checkedOutBranch(run, at) : null;
       return {
         in: branch === null ? null : `refs/heads/${branch}`,
         unsaved: `commits that are not on ${branch}`,
@@ -739,7 +748,10 @@ const make = Effect.gen(function* () {
       path.resolve(worktree),
       Effect.gen(function* () {
         if (yield* boundTo(worktree)) return stays([]);
-        const saved = yield* savedFor(worktree, mainFolder, parent);
+        const isOwn = yield* ownCopy(mainFolder, worktree);
+        const saved = isOwn
+          ? yield* savedFor(worktree, mainFolder, parent)
+          : { in: null, unsaved: "" };
         const holds = yield* copyHolds({
           run,
           copy: worktree,

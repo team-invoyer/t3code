@@ -30,6 +30,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import {
@@ -48,7 +49,7 @@ import * as HarnessGate from "../gate/HarnessGate.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import * as KnownRepositories from "../projects/KnownRepositories.ts";
 import * as ProjectRepositories from "../projects/ProjectRepositories.ts";
-import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
+import { layerTestGit, makeFetching, makeRepositories } from "../projects/repositories.testkit.ts";
 import * as HarnessSessionRule from "../tickets/sessionRule.ts";
 import { readyToArchive } from "../sessions/readyToArchive.ts";
 import * as EngineLive from "../units/engineLive.ts";
@@ -1449,6 +1450,58 @@ describe("merged, archived, tidied", () => {
         yield* run(api, "branch", "--force", "feature/one", "unit/two");
         assert.deepStrictEqual(yield* archivedByOwner(chats, unit), []);
         assert.isFalse(yield* fileSystem.exists(worktree));
+      }),
+    ),
+  );
+
+  it.live("no git runs in a sub-session's worktree that is another repository by now", () =>
+    withTicket(({ api, path, tmp, run, fileSystem, chats, state }) =>
+      Effect.gen(function* () {
+        state.workspaceRoot = api;
+        const coordinator = ThreadId.make("thread:coordinator");
+        chats.set(coordinator, { worktreePath: null, branch: "main", archived: true });
+        const worktree = path.join(tmp, "worktrees", "api", "unit");
+        yield* run(api, "worktree", "add", "-b", "unit/two", worktree);
+        const unit = ThreadId.make("thread:unit-two");
+        chats.set(unit, { worktreePath: worktree, branch: "unit/two", parent: coordinator });
+        const ran = yield* makeFetching({ run, fileSystem, path, tmp }, worktree);
+        assert.deepStrictEqual(
+          (yield* archivedByOwner(chats, unit)).map(({ body }) => body),
+          [`The folder of “Chat ${unit}” stays: it is not the copy that was made here.`],
+        );
+        assert.isFalse(yield* fileSystem.exists(ran));
+        const git = TicketCopies.copyGit(yield* GitVcsDriver.GitVcsDriver, "test");
+        yield* git(worktree, ["for-each-ref", "--contains", "HEAD"]);
+        assert.isFalse(yield* fileSystem.exists(ran), "and git there fetches nothing by itself");
+      }),
+    ),
+  );
+
+  it.live("a coordinator's worktree that is another repository by now says nothing is saved", () =>
+    withTicket(({ api, path, tmp, run, commit, fileSystem, chats, state }) =>
+      Effect.gen(function* () {
+        state.workspaceRoot = api;
+        const [own, worktree] = ["one", "unit"].map((name) =>
+          path.join(tmp, "worktrees", "api", name),
+        ) as [string, string];
+        yield* run(api, "worktree", "add", "-b", "feature/one", own);
+        yield* run(api, "worktree", "add", "-b", "unit/two", worktree);
+        const coordinator = ThreadId.make("thread:coordinator");
+        chats.set(coordinator, { worktreePath: own, branch: "feature/one" });
+        const unit = ThreadId.make("thread:unit-two");
+        chats.set(unit, { worktreePath: worktree, branch: "unit/two", parent: coordinator });
+        yield* commit(worktree, "unit-work.txt");
+        yield* fileSystem.remove(path.join(own, ".git"));
+        yield* run(own, "init", "-b", "unit/two");
+        yield* run(own, "config", "user.email", "x@example.test");
+        yield* run(own, "config", "user.name", "x");
+        yield* commit(own, "other.txt");
+        assert.deepStrictEqual(
+          (yield* archivedByOwner(chats, unit)).map(({ body }) => body),
+          [
+            `The folder of “Chat ${unit}” stays: it could not be compared with the ticket's branch.`,
+          ],
+        );
       }),
     ),
   );

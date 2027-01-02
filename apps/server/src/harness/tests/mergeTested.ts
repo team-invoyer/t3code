@@ -10,6 +10,7 @@ import { mergeTicketPullRequest, type PullRequestPlace } from "../tickets/mergeP
 import type { OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { hasCommands, type LivePart } from "./liveWay.ts";
 import { securityHold } from "./securityHold.ts";
+import { named } from "./spelledOut.ts";
 import { acceptedWith, type TestQuestion } from "./testQuestions.ts";
 
 const refuse = (reason: HarnessTestsError["reason"], detail: string) =>
@@ -20,6 +21,18 @@ const unexpected = Effect.mapError((error: { readonly message: string }) =>
 );
 const accepted = (...about: Parameters<typeof acceptedWith>) =>
   acceptedWith(...about).pipe(unexpected);
+
+/**
+ * Why a second question puts nothing live: its branch stands in a token that no app shows, and the
+ * card names the one of the record.
+ */
+export const otherBranch = (
+  token: TestQuestion["token"],
+  { base }: Pick<HarnessTestRecord, "base">,
+): string | null =>
+  token.kind !== "go-live" || token.branch === base
+    ? null
+    : `The question is about ${named(token.branch)}, and its test about ${base === null ? "no branch" : named(base)}.`;
 
 /**
  * Merges what the owner's answer was given for: their question says what that is, not the record.
@@ -41,8 +54,9 @@ export const mergeTested = Effect.fn("HarnessTests.mergeTested")(function* (
   if (token.kind === "go-live" && (yield* accepted(ticket, record)) === null) {
     return yield* refuse("needs-test-ok", "You have not said yet that this test is right.");
   }
-  const baseBranch = token.kind === "go-live" ? token.branch : base;
-  if (commit === null || tree === null || baseBranch === null) {
+  const other = otherBranch(token, record);
+  if (other !== null) return yield* refuse("merge-refused", other);
+  if (commit === null || tree === null || base === null) {
     return yield* refuse("merge-refused", "The test does not say which commit it is about.");
   }
   if (pullRequest === null) return null;
@@ -51,7 +65,7 @@ export const mergeTested = Effect.fn("HarnessTests.mergeTested")(function* (
     threadId: asked.threadId,
     number: pullRequest.number,
     headSha: commit,
-    baseBranch,
+    baseBranch: base,
     in: place,
     tested: {
       tree,

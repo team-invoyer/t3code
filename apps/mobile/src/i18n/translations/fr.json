@@ -8105,5 +8105,6 @@
   "68c009123fc1c6f2": "Pas mis en ligne",
   "dc1c433494bfced1": "Ce n’est pas en ligne",
   "7a37175381ca6254": ["Les commandes s’exécutent sur ", ["computer"], "."],
+  "b7469df9247b3067": ["Dans ", ["base"]],
   "aef1f2cda5d07411": ["Mise en production quand ", ["computer"], " est allumé"]
 }

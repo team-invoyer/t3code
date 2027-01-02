@@ -983,6 +983,7 @@ describe("a live step", () => {
       const open = { ...CLEAR, state: "open" };
       assert.strictEqual((yield* refusal(({ write }) => write({ security: open })))[0], "refused");
       assert.strictEqual((yield* refusal(({ write }) => write({ risky: true })))[0], "refused");
+      assert.strictEqual((yield* refusal(({ write }) => write({ liveJob: JOB })))[0], "refused");
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 

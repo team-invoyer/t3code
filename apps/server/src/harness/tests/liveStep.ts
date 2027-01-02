@@ -35,7 +35,7 @@ import {
   LiveSteps,
   tooOld,
 } from "./LiveSteps.ts";
-import { whenOn } from "./liveWay.ts";
+import { hasCommands, whenOn } from "./liveWay.ts";
 import { mergeTested } from "./mergeTested.ts";
 import { notLiveIn, whyNotLive } from "./notLive.ts";
 import { questionFault } from "./questionFault.ts";
@@ -173,6 +173,11 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
   if (step.merge) {
     if (record.risky && about.token.kind === "test-ok") {
       return yield* over("It is risky now, so it takes the second question.");
+    }
+    if (about.token.kind === "test-ok" && hasCommands({ commands: [] }, record)) {
+      return yield* over(
+        "It has commands for the live system now, so it takes the second question.",
+      );
     }
     // Only what was kept at the answer says what the owner allowed: the record and the chat's pull
     // request can be others since.

@@ -13678,6 +13678,7 @@
   "5ef805dafe90e5f7": "Se publica solo cuando las comprobaciones estén en verde.",
   "7f45de5490ea3cdd": "Se te pregunta una vez más, con los comandos.",
   "7a37175381ca6254": ["Los comandos se ejecutan en ", ["computer"], "."],
+  "b7469df9247b3067": ["En ", ["base"]],
   "aef1f2cda5d07411": ["Sale a producción cuando ", ["computer"], " esté encendido"],
   "9f43c0e723e2d45f": "Te espera",
   "9f6c523d5c8281ea": "En curso",

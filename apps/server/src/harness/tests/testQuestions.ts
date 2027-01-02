@@ -48,19 +48,16 @@ export const testQuestion = Effect.fn("HarnessTests.question")(function* (
   return rows.flatMap(aboutTest)[0] ?? null;
 });
 
+/** The answered ones, the last answer first: several are open at once, and answered in any order. */
+const lastAnswerFirst = (rows: ReadonlyArray<HarnessAskedQuestions>) =>
+  rows
+    .filter(({ status }) => status === "answered")
+    .toSorted((left, right) => (right.answeredAt ?? "").localeCompare(left.answeredAt ?? ""));
+
 /** Every question about a test that was answered, the last answer first. */
 export const answeredTestQuestions = Effect.suspend(() =>
   listAskedQuestions({ contains: TOKENS }),
-).pipe(
-  Effect.map(({ rows }) =>
-    rows
-      .filter(({ status }) => status === "answered")
-      .flatMap(aboutTest)
-      .toSorted((left, right) =>
-        (right.asked.answeredAt ?? "").localeCompare(left.asked.answeredAt ?? ""),
-      ),
-  ),
-);
+).pipe(Effect.map(({ rows }) => lastAnswerFirst(rows).flatMap(aboutTest)));
 
 /** Whether the owner was ever asked about a test of this ticket, whatever became of it. */
 export const wasAskedAbout = (ticket: string) =>
@@ -207,14 +204,13 @@ export const saidNoHole = Effect.fn("HarnessTests.saidNoHole")(function* (
   if (aside.length === 0) return true;
   const { rows } = yield* listAskedQuestions({ contains: [NOT_A_HOLE] });
   const last = new Map<string, string | undefined>();
-  for (const { answers, questions, status, ticketCode } of rows) {
+  for (const { answers, questions, ticketCode } of lastAnswerFirst(rows)) {
     const [question] = questions;
     if (question === undefined || questions.length > 1) continue;
-    if (status !== "answered" || ticketCode !== ticket) continue;
+    if (ticketCode !== ticket) continue;
     const about = Array.from(question.question.matchAll(NO_HOLE), ({ groups }) => groups!);
     const [only] = about;
     if (only === undefined || about.length > 1 || only["run"] !== run) continue;
-    // The newest comes first.
     const finding = only["finding"]!;
     if (!last.has(finding)) last.set(finding, answers?.[question.id]);
   }
@@ -236,14 +232,11 @@ export const acceptedWith = Effect.fn("HarnessTests.acceptedWith")(function* (
   record: Pick<HarnessTestRecord, "tree" | "commit">,
 ) {
   const { rows } = yield* listAskedQuestions({ contains: TEST_OK });
-  const last = rows
+  const last = lastAnswerFirst(rows)
     .flatMap(aboutTest)
     .find(
       ({ asked, token }) =>
-        asked.status === "answered" &&
-        asked.ticketCode === ticket &&
-        token.kind === "test-ok" &&
-        asksAbout(token, record),
+        asked.ticketCode === ticket && token.kind === "test-ok" && asksAbout(token, record),
     );
   const label = last?.asked.answers?.[last.question.id] ?? null;
   return label !== null && (ACCEPTS.has(label) || waitsForComputer(label) !== null) ? label : null;

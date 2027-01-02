@@ -36,6 +36,8 @@ const make = Effect.gen(function* () {
       .run({
         command: "git",
         args: [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "-C", folder, ...args],
+        // A ticket's folder is an agent's: git starts nothing there to fetch what is missing.
+        env: { GIT_NO_LAZY_FETCH: "1" },
         timeout: "5 seconds",
         maxOutputBytes: 64 * 1024,
       })

@@ -188,6 +188,8 @@ export interface TestCard extends TestRowCard {
   readonly asksAgain: string | null;
   /** On the second question of one with commands. */
   readonly runsOn: string | null;
+  /** "Into main": the branch an OK puts it on, by the record and never in an agent's own words. */
+  readonly into: string | null;
   readonly goesLive: string | null;
 }
 
@@ -901,6 +903,10 @@ export function testCard(test: HarnessTest, resolve: M): TestCard | null {
       (question.away?.waits === true && question.away.computer === question.runsOn)
         ? null
         : resolve(msg`The commands run on ${{ computer: question.runsOn }}.`),
+    into:
+      question === null || test.merged === true || record.base === null
+        ? null
+        : resolve(msg`Into ${{ base: record.base }}`),
     goesLive:
       goesLiveLater && question?.away !== undefined
         ? resolve(msg`Goes live when ${{ computer: question.away.computer }} is on`)

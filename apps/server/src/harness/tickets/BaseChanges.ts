@@ -103,7 +103,10 @@ export type SecurityReview = Pick<typeof ReviewMark.Type, "run" | "state" | "bas
 const decodeMark = Schema.decodeUnknownEffect(Schema.fromJsonString(ReviewMark));
 const MARK_BYTES = 64 * 1024;
 
-/** The names of a whole repository; the default is too little for a large one. */
+/**
+ * The names of a whole repository; the default is too little for a large one. Git output beyond it
+ * fails the call, so nothing is judged by a part of the list.
+ */
 const FILES_MAX_BYTES = 16 * 1024 * 1024;
 
 const make = Effect.gen(function* () {

@@ -77,3 +77,34 @@ export const makeRepositories = Effect.gen(function* () {
   });
   return { fileSystem, path, tmp, run, commit, local, cloned, publish, originOf };
 });
+
+type Repositories = Effect.Success<typeof makeRepositories>;
+/**
+ * Puts another repository in the place of `folder`, whose commit is missing: a git that looks for it
+ * there starts the program its settings name. Answers the file that program leaves behind.
+ */
+export const makeFetching = Effect.fnUntraced(function* (
+  { run, fileSystem, path, tmp }: Pick<Repositories, "run" | "fileSystem" | "path" | "tmp">,
+  folder: string,
+) {
+  const ran = path.join(tmp, "ran");
+  const program = path.join(tmp, "program");
+  yield* fileSystem.writeFileString(program, `#!/bin/sh\ntouch '${ran}'\nexit 1\n`);
+  yield* fileSystem.chmod(program, 0o755);
+  yield* fileSystem.remove(folder, { recursive: true, force: true });
+  yield* fileSystem.makeDirectory(folder, { recursive: true });
+  yield* run(folder, "init", "-b", "main");
+  for (const [name, value] of [
+    ["core.repositoryFormatVersion", "1"],
+    ["extensions.partialClone", "origin"],
+    ["remote.origin.url", tmp],
+    ["remote.origin.promisor", "true"],
+    ["remote.origin.uploadpack", program],
+  ] as const) {
+    yield* run(folder, "config", name, value);
+  }
+  const heads = path.join(folder, ".git", "refs", "heads");
+  yield* fileSystem.writeFileString(path.join(heads, "main"), `${"d".repeat(40)}\n`);
+  yield* fileSystem.writeFileString(path.join(heads, "other"), `${"e".repeat(40)}\n`);
+  return ran;
+});

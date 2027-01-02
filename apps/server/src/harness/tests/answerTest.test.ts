@@ -24,7 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import { ServerConfig } from "../../config.ts";
-import { question, seedQuestion, seedThread } from "../questions/askedQuestions.testkit.ts";
+import { at, question, seedQuestion, seedThread } from "../questions/askedQuestions.testkit.ts";
 import { BASE, link, MERGED } from "../tickets/mergePullRequest.testkit.ts";
 import {
   ALL,
@@ -403,14 +403,42 @@ describe("harnessTests.answer", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
-  it.effect("goes to the branch the second question named", () =>
+  it.effect("goes live only on the branch that the test and its card name", () =>
     Effect.gen(function* () {
-      const { answer, actions } = yield* setup();
+      const { answer, actions, answered, live } = yield* setup();
       yield* ask(1, TEST_OK, ALL, answeredWith(A.works));
-      const asked = yield* ask(2, GO_LIVE.replace("origin/main", "origin/next"), [A.goLive]);
+      const toNext = GO_LIVE.replace("origin/main", "origin/next");
+      const asked = yield* ask(2, toNext, [A.goLive, A.notYet]);
+      live.baseBranch = "next";
       const refused = yield* Effect.flip(answer(asked, A.goLive));
-      assert.include(refused.message, "Pull request 42 goes into main now, not into next.");
+      assert.include(refused.message, "The question is about next, and its test about main.");
       assert.deepStrictEqual(actions, []);
+      onlyNotes(answered);
+      yield* answer(asked, A.notYet);
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("counts the owner's last answer, also to a question asked earlier", () =>
+    Effect.gen(function* () {
+      const { answer, actions, live } = yield* setup();
+      const finding = "3-0123abcd";
+      live.review = { ...MARK, aside: [finding] };
+      const hole = `Is this a hole? not-a-hole ${RUN} ${finding}`;
+      const said = (label: string, minute: number) => ({
+        ...answeredWith(label),
+        resolvedAt: at(minute),
+      });
+      yield* ask(1, hole, ["Not a hole", "Fix it"], said("Fix it", 20));
+      yield* ask(2, hole, ["Not a hole", "Fix it"], said("Not a hole", 10));
+      yield* ask(3, TEST_OK, ALL, said("Not right: the menu", 20));
+      yield* ask(4, TEST_OK, ALL, said(A.works, 10));
+      const asked = yield* ask(5, GO_LIVE, [A.goLive]);
+      assert.strictEqual(yield* reasonOf(answer(asked, A.goLive)), "needs-security");
+      yield* ask(1, hole, ["Not a hole", "Fix it"], said("Fix it", 5));
+      assert.strictEqual(yield* reasonOf(answer(asked, A.goLive)), "needs-test-ok");
+      yield* ask(3, TEST_OK, ALL, said("Not right: the menu", 5));
+      assert.isNotNull((yield* answer(asked, A.goLive)).merged);
+      assert.lengthOf(actions, 1);
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
@@ -957,6 +985,31 @@ describe("harnessTests.answer", () => {
           assert.lengthOf(answered, 1);
           assert.strictEqual(notLiveIn(saidIn(answered[0]!))?.text, text);
         }).pipe(Effect.scoped, Effect.provide(environment)),
+    );
+
+    it.effect.each([
+      ["is marked as risky", { risky: true }, "It is marked as risky now. Look again."],
+      [
+        "gets commands",
+        { liveJob: { steps: ["npm run deploy"], checks: [], needs: [] } },
+        "Commands on the live system follow now. Look again.",
+      ],
+    ] as const)("ends the wait when its test %s meanwhile, and merges nothing", ([, over, says]) =>
+      Effect.gen(function* () {
+        const { actions, answer, answered, asked, heldChanged, live, question, write } =
+          yield* start();
+        yield* Queue.take(heldChanged);
+        yield* write(over);
+        live.checks = [];
+        yield* TestClock.adjust("20 seconds");
+        yield* Queue.take(heldChanged);
+        assert.deepStrictEqual([actions, answered], [[], []]);
+        assert.strictEqual((yield* question)?.refused, says);
+        // They read that, so the next click is not told the same.
+        yield* answer(asked, A.works);
+        assert.deepStrictEqual(actions, []);
+        assert.lengthOf(answered, 1);
+      }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
     it.effect("gives up when they never end, says so, and the question stays open", () =>
@@ -1577,6 +1630,11 @@ describe("harnessTests.answer", () => {
           // Said in the chat itself, which the server only reads.
           yield* ask(3, WITH_COMMANDS, options, answeredWith(A.notYet));
           assert.isTrue(yield* isOver, "the owner said otherwise since");
+          yield* ask(3, WITH_COMMANDS, options);
+          assert.isFalse(yield* isOver);
+          const later = { ...answeredWith("Not right: the menu"), resolvedAt: at(40) };
+          yield* ask(0, TEST_OK, ALL, later);
+          assert.isTrue(yield* isOver, "also when that question was asked earlier");
         }).pipe(Effect.scoped, Effect.provide(environment)),
     );
 
