@@ -10,6 +10,23 @@ import * as Dialog from "../../components/ui/Dialog";
 import { environmentCatalog } from "../../connection/catalog";
 import { newEnvironmentsAtom } from "../../state/harness";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { wholeText } from "./WholeText";
+
+/** Where this phone reaches a computer; null where nothing but its own word says which one it is. */
+export const addressOf = ({
+  environmentId,
+  displayUrl,
+  isRelayManaged,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly displayUrl: string;
+  readonly isRelayManaged: boolean;
+}): string | null =>
+  displayUrl === ""
+    ? isRelayManaged
+      ? environmentId.slice(0, 8)
+      : null
+    : (parseUrl(displayUrl)?.host ?? displayUrl);
 
 /** The owner's word that a paired computer is theirs: until then it gets no tickets and no token. */
 export function ConfirmComputer({ environmentId }: { readonly environmentId: EnvironmentId }) {
@@ -34,25 +51,23 @@ export function ConfirmComputer({ environmentId }: { readonly environmentId: Env
 /** The paired computers that wait for the owner's word. Each names its address: it names itself. */
 export function NewComputers() {
   const gt = useGT();
-  return useAtomValue(newEnvironmentsAtom).map(
-    ({ environmentId, environmentLabel, displayUrl, isRelayManaged }) => {
-      const address =
-        displayUrl === ""
-          ? isRelayManaged
-            ? environmentId.slice(0, 8)
-            : null
-          : (parseUrl(displayUrl)?.host ?? displayUrl);
-      return (
-        <View
-          key={environmentId}
-          className="flex-row items-center gap-3 rounded-2xl bg-grouped-card px-3.5 py-3"
-        >
-          <AppText className="min-w-0 flex-1 text-sm text-foreground">
-            {gt`New computer: ${{ computer: [environmentLabel, address].filter(Boolean).join(" · ") }}`}
+  return useAtomValue(newEnvironmentsAtom).map((environment) => {
+    const { environmentId, environmentLabel } = environment;
+    const address = addressOf(environment);
+    if (address === null) return null;
+    return (
+      <View
+        key={environmentId}
+        className="flex-row items-center gap-3 rounded-2xl bg-grouped-card px-3.5 py-3"
+      >
+        <View className="min-w-0 flex-1">
+          <AppText className="text-sm text-foreground">
+            {gt`New computer: ${{ computer: wholeText(environmentLabel) }}`}
           </AppText>
-          <ConfirmComputer environmentId={environmentId} />
+          <AppText className="text-sm text-foreground-secondary">{address}</AppText>
         </View>
-      );
-    },
-  );
+        <ConfirmComputer environmentId={environmentId} />
+      </View>
+    );
+  });
 }

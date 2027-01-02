@@ -24,7 +24,7 @@ import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
 import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
 import { ConnectionFormField } from "./ConnectionFormField";
-import { ConfirmComputer } from "../harness/NewComputers";
+import { addressOf, ConfirmComputer } from "../harness/NewComputers";
 import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import { environmentStatusText } from "./environmentStatusText";
 import type { MessageResolver } from "../../i18n/messages";
@@ -246,7 +246,7 @@ export function ConnectionEnvironmentRow(props: {
         ) : null}
       </View>
 
-      {enabled && !props.environment.isConfirmed ? (
+      {enabled && !props.environment.isConfirmed && addressOf(props.environment) !== null ? (
         <View className="items-start px-4 pb-3.5">
           <ConfirmComputer environmentId={props.environment.environmentId} />
         </View>

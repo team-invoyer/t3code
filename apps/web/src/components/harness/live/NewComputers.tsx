@@ -3,7 +3,7 @@ import { newEnvironments } from "@t3tools/client-runtime/harness/computers";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
@@ -12,6 +12,7 @@ import { steady } from "~/lib/steadyPresses";
 import { environmentSummaries } from "~/state/presentation";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { NamedText } from "../NamedText";
 import { addressAtom } from "./AllowLiveWork";
 
 const newEnvironmentsAtom = Atom.make((get) =>
@@ -22,6 +23,8 @@ const newEnvironmentsAtom = Atom.make((get) =>
 export function ConfirmComputer({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const confirm = useAtomCommand(environmentCatalog.confirm, "environment confirm");
+  // Nothing but its own word says which one it is.
+  if (useAtomValue(addressAtom(environmentId)) === undefined) return null;
   return (
     <Button
       {...steady(`confirm ${environmentId}`)}
@@ -48,12 +51,20 @@ function NewComputer({
   readonly environmentId: EnvironmentId;
   readonly name: string;
 }) {
-  const gt = useGT();
   const address = useAtomValue(addressAtom(environmentId));
+  if (address == null) return null;
   return (
     <li className="flex flex-wrap items-center justify-between gap-1.5">
       <span className="min-w-0 wrap-anywhere">
-        {gt`New computer: ${{ computer: [name, address].filter(Boolean).join(" · ") }}`}
+        <T>
+          New computer:{" "}
+          <Var name="computer">
+            <bdi>
+              <NamedText text={name} />
+            </bdi>
+          </Var>
+        </T>
+        <span className="block text-label-secondary">{address}</span>
       </span>
       <ConfirmComputer environmentId={environmentId} />
     </li>

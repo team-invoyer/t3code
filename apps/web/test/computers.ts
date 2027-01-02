@@ -27,7 +27,6 @@ const macA = new PrimaryConnectionTarget({
 });
 const another = (environmentId: EnvironmentId, label: string) =>
   new BearerConnectionTarget({ environmentId, connectionId: environmentId, label });
-const macB = another(MAC_B, "Mac B");
 const macC = another(EnvironmentId.make("mac-c"), "Mac C");
 
 const profileOf = (target: PrimaryConnectionTarget | BearerConnectionTarget) =>
@@ -61,8 +60,9 @@ export const rightsOn = (environmentId: EnvironmentId, isOwner = true) =>
  */
 export function computerValues(
   known: { readonly a?: Phase; readonly b?: Phase; readonly c?: Phase },
-  { enabledB = true, confirmedB = true } = {},
+  { enabledB = true, confirmedB = true, nameB = "Mac B" } = {},
 ): Seeds {
+  const macB = another(MAC_B, nameB);
   const computers = [
     ...(known.b === undefined ? [] : [{ target: macB, phase: known.b, enabled: enabledB }]),
     ...(known.c === undefined ? [] : [{ target: macC, phase: known.c, enabled: true }]),
