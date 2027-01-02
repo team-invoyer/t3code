@@ -63,14 +63,10 @@ const TicketCode = TrimmedNonEmptyString.check(Schema.isMaxLength(40)).annotate(
 
 const GetTicketTool = Tool.make("get_ticket", {
   description:
-    "Read your own Invoyer task: title, stage, gameplan, scope, acceptance criteria, test and QA plan, flowchart and handoff. Prefer it to the Invoyer API. A field over 20000 characters is cut and listed under cut; read the rest with field and offset.",
+    "Read your own Invoyer task and its handoff. Prefer it to the Invoyer API. A field listed under cut is incomplete; read the rest with field and offset.",
   parameters: Schema.Struct({
-    field: Schema.optional(TicketTextField.annotate({ description: "Read only this text field." })),
-    offset: Schema.optional(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-        description: "Where in field to start, in characters. Default 0.",
-      }),
-    ),
+    field: Schema.optional(TicketTextField),
+    offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   success: Schema.Struct({
     ticket: Schema.NullOr(TicketDetail),
@@ -96,11 +92,11 @@ const GetTicketTool = Tool.make("get_ticket", {
 
 const UpdateTicketTool = Tool.make("update_ticket", {
   description:
-    "Write your own task's progress to Invoyer: internal stage, flowchart, handoff. Give only the fields you change; the answer says whether Invoyer kept them. Stage 12 Verified live is never yours: the owner sets it after confirming the production smoke. Writes nothing else: no comments, time entries or tasks.",
+    "Write your own task's progress to Invoyer. Give only the fields you change. Stage 12 Verified live is never yours: the owner sets it after confirming the production smoke. Writes no comments, time entries or tasks.",
   parameters: Schema.Struct({
     stage: Schema.optional(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 })).annotate({
-        description: "Workflow stage 1 to 11, or 13 Blocked (needs blockedReason).",
+        description: "1 to 11, or 13 Blocked (needs blockedReason).",
       }),
     ),
     blockedReason: Schema.optional(
@@ -110,13 +106,13 @@ const UpdateTicketTool = Tool.make("update_ticket", {
     ),
     flowchart: Schema.optional(
       Schema.String.check(Schema.isMaxLength(100_000)).annotate({
-        description: "Raw Mermaid starting with flowchart TD or flowchart LR, no code fence.",
+        description: "Raw Mermaid starting with flowchart TD or LR, no code fence.",
       }),
     ),
     handoff: Schema.optional(
       Schema.String.check(Schema.isMaxLength(500_000)).annotate({
         description:
-          "The handoff (internal_description) as HTML: CURRENT STATE, then SESSION HISTORY. It replaces the field, so send the whole text.",
+          "HTML: CURRENT STATE, then SESSION HISTORY. Replaces the field, so send the whole text.",
       }),
     ),
   }),
@@ -133,14 +129,12 @@ const UpdateTicketTool = Tool.make("update_ticket", {
 
 const NotifyUserTool = Tool.make("notify_user", {
   description:
-    "Show the owner a notification and list it under Waiting on you, as your session's words. Use it when you are blocked on something only the owner can do. It asks; it approves or answers nothing.",
+    "Notify the owner when you are blocked on something only they can do. It approves or answers nothing.",
   parameters: Schema.Struct({
     awaiting: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
       description: "What you are waiting for, in a few words.",
     }),
-    message: Schema.optional(
-      Schema.String.check(Schema.isMaxLength(2_000)).annotate({ description: "More detail." }),
-    ),
+    message: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
     ticketCode: Schema.optional(TicketCode),
   }),
   success: Schema.Struct({ notified: Schema.Boolean }),
@@ -165,7 +159,7 @@ const ProposeTimeEntryTool = Tool.make("propose_time_entry", {
     }),
     chain: Schema.optional(
       Schema.String.check(Schema.isMaxLength(300)).annotate({
-        description: "How the hours were worked out, one line.",
+        description: "One line: how you got the hours.",
       }),
     ),
     runningTotal: Schema.optional(
@@ -194,7 +188,7 @@ const ProposeTimeEntryTool = Tool.make("propose_time_entry", {
 
 const DraftClientTextTool = Tool.make("draft_client_text", {
   description:
-    "Draft text for the client, such as a ticket comment or estimate. It goes to Client drafts, where the owner reads, edits and approves it; this call posts nothing.",
+    "Draft text for the client, such as a ticket comment or estimate. The owner approves it in Client drafts; this call posts nothing.",
   parameters: Schema.Struct({
     ticketCode: Schema.optional(TicketCode),
     text: TrimmedNonEmptyString.check(Schema.isMaxLength(5_000)).annotate({
@@ -219,7 +213,7 @@ const DraftClientTextTool = Tool.make("draft_client_text", {
 
 const ProposeTaskTool = Tool.make("propose_task", {
   description:
-    "Propose a new Invoyer task. The owner sees a card and creates, edits or skips it; this call creates nothing. A subtask takes its parent's project; otherwise the project you name, else your own task's.",
+    "Propose a new Invoyer task. The owner decides on a card; this call creates nothing. Project: the parent's, else the one you name, else your own task's.",
   parameters: Schema.Struct({
     title: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
     description: TrimmedNonEmptyString.check(Schema.isMaxLength(10_000)).annotate({
@@ -254,11 +248,9 @@ const ProposeTaskTool = Tool.make("propose_task", {
 
 const RecordCouncilReviewTool = Tool.make("record_council_review", {
   description:
-    "Record one round of a council review of your ticket, for the owner's Council page. Call it once every finding of the round has a verdict; the same target and round again replaces the record. Only the ticket's main session can. The owner answers rejected findings in the chat, not on that page.",
+    "Record one council review round of your ticket, once every finding has a verdict. The same target and round replaces it. Only the ticket's main session can. The owner answers rejected findings in the chat, not on the Council page.",
   parameters: Schema.Struct({
-    target: HarnessCouncilTarget.annotate({
-      description: "plan: the spec and plan review. diff: the ticket's code.",
-    }),
+    target: HarnessCouncilTarget,
     round: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
     scores: Schema.Array(
       Schema.Struct({
@@ -281,7 +273,7 @@ const RecordCouncilReviewTool = Tool.make("record_council_review", {
       .check(Schema.isMaxLength(100))
       .annotate({
         description:
-          "For a rejected finding give claim, the reviewer's words, and reason, why you rejected it. A text over 500 characters is cut.",
+          "If rejected, give claim (the reviewer's words) and reason (yours). Texts are cut at 500 characters.",
       }),
     diff: Schema.optional(HarnessCouncilDiff),
     tokens: Schema.optional(
@@ -307,7 +299,7 @@ const RecordCouncilReviewTool = Tool.make("record_council_review", {
 
 const AddRepositoryTool = Tool.make("add_repository", {
   description:
-    "Take a repository of a project with several into your ticket: makes the ticket's own copy at ./<name> in your folder, on the ticket's branch, cut from the newest commit of the repository's main branch, with .env linked and vendor and node_modules copied. The main folder stays untouched. An existing ticket branch is continued. Read notes in the answer: they say what the copy still needs. Only the ticket's own chat can.",
+    "Take one of the project's repositories into your ticket: a copy at ./<name> on the ticket's branch, .env linked, vendor and node_modules copied. The main folder stays untouched. Read notes in the answer: what the copy still needs. Only the ticket's own chat can.",
   parameters: Schema.Struct({
     repository: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)).annotate({
       description: "The repository's name, as your instructions list it.",
@@ -349,10 +341,10 @@ const FillStatus = Schema.Literals([
 
 const CredentialsFillTool = Tool.make("harness_credentials_fill", {
   description:
-    "Fill a sign-in form in a Claude in Chrome tab from the owner's Harness 1Password vault (test logins). Use it only on a sign-in form. It fills the username, password and one-time code but never submits: click Sign in yourself afterwards. You never see the values. Never ask the owner for a password and never type one yourself. On ambiguous, call once more with itemHint set to one of the candidates if the owner's words name it. On any other status than filled, stop and tell the owner the status word; do not retry or work around it.",
+    "Fill a sign-in form in a Claude in Chrome tab from the owner's Harness 1Password vault (test logins). Use it only on a sign-in form. It fills username, password and one-time code but never submits: click Sign in yourself. You never see the values. Never ask the owner for a password and never type one yourself. On ambiguous, call once more with itemHint set to a candidate if the owner's words name it. On any other status than filled, stop and tell the owner the status; do not retry or work around it.",
   parameters: Schema.Struct({
     tabId: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description: "The Claude in Chrome tab id of the page with the sign-in form.",
+      description: "Claude in Chrome tab id of the sign-in page.",
     }),
     siteUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
       description: "The URL of that page. Only its origin is matched against the vault items.",
@@ -381,12 +373,11 @@ const CredentialsFillTool = Tool.make("harness_credentials_fill", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ReportLiveStepTool = Tool.make("report_live_step", {
-  description:
-    "Report how this live step went, once, at its end. Only what you saw yourself. The ticket's chat hears it and goes on.",
+  description: "Report how this live step went, once, at its end. Only what you saw yourself.",
   parameters: Schema.Struct({
     result: HarnessTestLiveResult.annotate({
       description:
-        "good: all fine. owed: a part still waits, named in `owed`. bad: a wrong version, an error, a failed command, or neither version nor log can be read.",
+        "good: all fine. owed: a part still waits. bad: wrong version, error, failed command, or neither version nor log readable.",
     }),
     note: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
       description: "What you saw, in one to three plain sentences.",
@@ -397,7 +388,7 @@ const ReportLiveStepTool = Tool.make("report_live_step", {
         .annotate({ description: "What still waits, only with owed." }),
     ),
     pictures: Schema.optional(
-      HarnessTestRun.annotate({ description: "The run of your record, when it has pictures." }),
+      HarnessTestRun.annotate({ description: "Your record's run, if it has pictures." }),
     ),
   }),
   success: Schema.Struct({}),
