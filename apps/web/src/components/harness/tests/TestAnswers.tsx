@@ -54,6 +54,7 @@ export function TestAnswers({
     | "commands"
     | "goesLive"
     | "held"
+    | "into"
     | "refused"
     | "risky"
     | "runsOn"
@@ -182,9 +183,19 @@ export function TestAnswers({
       )}
       {off === null ? null : <p className="text-xs text-warning">{off}</p>}
       <div className="flex items-end justify-end gap-3 empty:hidden">
-        {card.goesLive === null ? null : (
-          <p className="min-w-0 grow pt-0.5 text-xs text-label-secondary">
-            <NamedText text={card.goesLive} />
+        {card.into === null && card.goesLive === null ? null : (
+          <p className="min-w-0 grow pt-0.5 text-xs wrap-anywhere text-label-secondary">
+            {card.into === null ? null : (
+              <span className="text-label-primary" data-harness-test-into="">
+                <NamedText text={card.into} />
+              </span>
+            )}
+            {card.into === null || card.goesLive === null ? null : " · "}
+            {card.goesLive === null ? null : (
+              <span>
+                <NamedText text={card.goesLive} />
+              </span>
+            )}
           </p>
         )}
         {beside}

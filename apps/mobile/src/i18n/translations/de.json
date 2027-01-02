@@ -8243,5 +8243,6 @@
   "68c009123fc1c6f2": "Nicht live gegangen",
   "dc1c433494bfced1": "Es ist nicht live gegangen",
   "7a37175381ca6254": ["Die Befehle laufen auf ", ["computer"], "."],
+  "b7469df9247b3067": ["In ", ["base"]],
   "aef1f2cda5d07411": ["Geht live, wenn ", ["computer"], " an ist"]
 }

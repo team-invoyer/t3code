@@ -42,7 +42,7 @@ import {
   mustBeOn,
   offered,
 } from "./liveWay.ts";
-import { mergeTested } from "./mergeTested.ts";
+import { mergeTested, otherBranch } from "./mergeTested.ts";
 import {
   baseChanged,
   checksFailed,
@@ -108,8 +108,18 @@ const checkedAnswer = Effect.fn("HarnessTests.checkedAnswer")(function* (
 const goesLiveLater = (ticket: string, name: string) =>
   `${ticket} goes live as soon as ${name} is on: it is merged then, and ${name} does the live step. Do nothing more for it here. How it went comes into this chat.`;
 
-const isLater = (one: { readonly askedAt: string }, than: { readonly askedAt: string }) =>
-  Date.parse(one.askedAt) > Date.parse(than.askedAt);
+/**
+ * Where it goes as it was at the click, unless its test asks for more since: risky or with commands
+ * it takes a second question.
+ */
+const stricterOf = (into: GoesInto, { risky, liveJob }: HarnessTestRecord): GoesInto => ({
+  ...into,
+  risky: into.risky || risky,
+  liveJob:
+    (into.liveJob?.steps.length ?? 0) === 0 && (liveJob?.steps.length ?? 0) > 0
+      ? liveJob
+      : into.liveJob,
+});
 
 /** The questions being answered now, from any window: a second tap is told so. */
 const answering = new Set<RuntimeRequestId>();
@@ -177,7 +187,8 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     if (test.record === null || click === null) {
       return yield* refuse("not-found", "This test was written by a newer version.");
     }
-    const { place, repository: _, ...clicked } = click.into;
+    const stricter = stricterOf(click.into, test.record);
+    const { place, repository: _, ...clicked } = stricter;
     const record = { ...test.record, ...clicked };
     const { base, pullRequest, commit, liveJob } = record;
     const about = yield* testQuestion(requestId);
@@ -226,9 +237,17 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
     const commands = splitLiveCommands(question.question).commands;
     const accepted = token.kind === "go-live" ? yield* acceptedWith(ticket, record) : null;
     const seen: Asked = { kind: token.kind, options: question.options, commands, accepted };
+    const since = token.kind === "test-ok" ? otherThan(click.into, stricter) : null;
+    if (since !== null && leadsLive(seen, label, { ...record, ...click.into }, computer)) {
+      (yield* HeldAnswers).shown.set(requestId, stricter);
+      return yield* refuse("merge-refused", `${since} Look again.`);
+    }
     const answer = yield* checkedAnswer(input, seen, record, computer);
     // The gate lets no such question through: this one was open before it did, or came another way.
-    const fault = label === A.notRight || label === A.notYet ? null : questionFault(question);
+    const fault =
+      label === A.notRight || label === A.notYet
+        ? null
+        : (questionFault(question) ?? otherBranch(token, record));
     if (fault !== null) return yield* end("invalid", otherwise(fault));
     const { now, there } = liveWay(seen, label, record, computer);
     // Also for an answer that only waits: a hold found later costs the owner the whole wait.
@@ -315,12 +334,7 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
                 case "unreachable":
                   return Effect.fail(new NotYet({ detail: message }));
                 case "base-changed":
-                  return end(
-                    reason,
-                    baseChanged(
-                      (token.kind === "go-live" ? token.branch : record.base) ?? "Its base",
-                    ),
-                  );
+                  return end(reason, baseChanged(record.base ?? "Its base"));
                 case "needs-go-live":
                   return Effect.fail(
                     refuse(
@@ -405,7 +419,8 @@ const answerNow = Effect.fn("HarnessTests.answerNow")(
             const last = yield* answeredLast(ticket, record);
             // The chat runs them after its answer, which the server may have yet to store.
             const isOther = last !== null && last.asked.requestId !== requestId;
-            return at !== (record.live?.at ?? null) || (isOther && isLater(last.asked, asked));
+            const isLater = Date.parse(last?.asked.answeredAt ?? "") > click.at;
+            return at !== (record.live?.at ?? null) || (isOther && isLater);
           }).pipe(
             // What can't be looked up allows nothing.
             Effect.orElseSucceed(() => true),

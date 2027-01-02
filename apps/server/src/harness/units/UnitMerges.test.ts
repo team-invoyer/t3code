@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { layerTestGit, makeRepositories } from "../projects/repositories.testkit.ts";
+import { layerTestGit, makeFetching, makeRepositories } from "../projects/repositories.testkit.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as UnitMerges from "./UnitMerges.ts";
 
@@ -78,5 +78,16 @@ it.live("a branch others build on is never one that can go", () =>
     assert.notInclude(left, "unit/one");
     // What a sub-session did on such a branch still counts as merged.
     assert.isTrue(yield* merged(copy, "customer/base"));
+  }).pipe(Effect.scoped, Effect.provide(UnitMerges.layer.pipe(Layer.provideMerge(layerTestGit)))),
+);
+
+it.live("looking at a folder that is another repository by now starts no program of its own", () =>
+  Effect.gen(function* () {
+    const made = yield* makeRepositories;
+    const { merged } = yield* UnitMerges.UnitMerges;
+    const folder = `${made.tmp}/ticket`;
+    const ran = yield* makeFetching(made, folder);
+    assert.isFalse(yield* merged(folder, "other"));
+    assert.isFalse(yield* made.fileSystem.exists(ran));
   }).pipe(Effect.scoped, Effect.provide(UnitMerges.layer.pipe(Layer.provideMerge(layerTestGit)))),
 );

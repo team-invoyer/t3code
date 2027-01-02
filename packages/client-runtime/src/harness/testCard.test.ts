@@ -993,6 +993,13 @@ describe("the owner's answers", () => {
       goesLive: "Merges pull request 412. The shop updates itself.",
       risky: null,
     });
+    const into = (over: Partial<HarnessTestRecord> = {}) => card(test("ready", asks(), over)).into;
+    expect(into()).toBe("Into main");
+    // Whatever its agent wrote beside it.
+    expect(into({ base: "production", goesLive: "Goes into main." })).toBe("Into production");
+    expect(into({ base: null })).toBeNull();
+    expect(card({ ...test("ready", asks()), merged: true }).into).toBeNull();
+    expect(card(test("live")).into).toBeNull();
     const said = (goesLive: string, over: Partial<HarnessTestRecord> = {}) =>
       card(test("ready", asks(), { goesLive, ...over })).goesLive;
     // The answer says that already.

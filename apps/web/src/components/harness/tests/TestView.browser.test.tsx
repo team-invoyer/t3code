@@ -646,10 +646,11 @@ describe("the owner's answer", () => {
         text: `Put it live now?\n${odd}`,
         options: ["Put it live", "Not yet"],
       }),
-      record: { goesLive: "Merges, then up\u200Bload.", title: odd },
+      record: { base: "re\u200Blease", goesLive: "Merges, then up\u200Bload.", title: odd },
     });
     await using screen = await render(view(test, { place: "chat" }));
-    await expect.element(screen.getByText("U+200B")).toBeVisible();
+    await expect.element(screen.getByText("U+200B").first()).toBeVisible();
+    expect(screen.getByText("U+200B").elements()).toHaveLength(2);
     // Its title and its question.
     expect(screen.getByText("U+202E").elements()).toHaveLength(2);
     expect(screen.container.textContent).not.toMatch(/[\u202E\u200B]/u);
@@ -677,12 +678,14 @@ describe("the owner's answer", () => {
     await expect.element(screen.getByRole("heading", { name: "Put it live now?" })).toBeVisible();
     await expect.element(screen.getByText(/bin\/reload/u)).toBeVisible();
     await expect.element(screen.getByText(goesLive)).toBeVisible();
+    await expect.element(screen.getByText("Into main")).toBeVisible();
     await screen.rerender(view({ ...second, merged: true }));
     await expect
       .element(screen.getByRole("heading", { name: "Merged, the commands wait" }))
       .toBeVisible();
     await expect.element(screen.getByText(/bin\/reload/u)).toBeVisible();
     expect(screen.container.textContent).not.toContain(goesLive);
+    expect(screen.container.textContent).not.toContain("Into main");
   });
 
   it.each(["chat", "page"] as const)(
