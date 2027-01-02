@@ -1,4 +1,5 @@
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
@@ -145,7 +146,7 @@ import { useSelectedThreadGitActions } from "./use-selected-thread-git-actions";
 
 describe("thread Git mutation permissions", () => {
   beforeEach(() => {
-    state.scopes = new Set([AuthSourceControlWriteScope]);
+    state.scopes = new Set([AuthSourceControlWriteScope, AuthAccessWriteScope]);
     state.primaryScopes = new Set([AuthSourceControlWriteScope, AuthOrchestrationOperateScope]);
     state.branch = "main";
     state.worktrees = [];
@@ -187,6 +188,9 @@ describe("thread Git mutation permissions", () => {
     expect(state.pushes).toBe(1);
     expect(state.thread.branch).toBe("main");
     expect(state.metadataRequests).toEqual([]);
+    expect(actions.canCommit).toBe(true);
+    state.scopes.delete(AuthAccessWriteScope);
+    expect(useSelectedThreadGitActions().canCommit).toBe(false);
   });
 
   it("keeps a thread that moved while its commit on a new branch ran where it is", async () => {

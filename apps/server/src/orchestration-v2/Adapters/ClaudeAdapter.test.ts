@@ -14047,9 +14047,19 @@ describe("ClaudeAdapter Resolver gate", () => {
       });
 
       assert.deepEqual(yield* preToolUse(hooks, root, "git status", "tool-gate-3"), {});
+      const look = "ssh web1 'tail -n 20 app.log'";
+      const stranger = yield* preToolUse(hooks, root, look, "tool-look").pipe(Effect.forkScoped);
+      const unknown = yield* h.harness.awaitRequest(
+        (r) => r.status === "pending" && r.id !== first.id && r.id !== second.id,
+      );
+      yield* h.runtime.respondToRuntimeRequest({ requestId: unknown.id, decision: "accept" });
+      yield* Fiber.join(stranger);
+      // Named in the owner's own SSH configuration, the server is theirs.
+      NodeFS.mkdirSync(NodePath.join(root, "ssh"));
+      NodeFS.writeFileSync(NodePath.join(root, "ssh", "config"), "Host web1\n");
       // These raised a card each before the rule was turned around.
       for (const [at, command] of [
-        "ssh web1 'tail -n 20 app.log'",
+        look,
         `curl -X PUT --json '{"internal_stage":6}' https://invoyer.cloud/api/tasks/ABC-160`,
         'psql "$DATABASE_URL" -c "select 1"',
       ].entries())
@@ -14061,7 +14071,7 @@ describe("ClaudeAdapter Resolver gate", () => {
         Effect.forkScoped,
       );
       const third = yield* h.harness.awaitRequest(
-        (r) => r.status === "pending" && r.id !== first.id && r.id !== second.id,
+        (r) => r.status === "pending" && ![first.id, second.id, unknown.id].includes(r.id),
       );
       const outsideCard = yield* h.harness.awaitEventOf(
         "turn_item.updated",
@@ -14077,7 +14087,8 @@ describe("ClaudeAdapter Resolver gate", () => {
 
       yield* preToolUse(hooks, root, 'rm -rf "$DIR/x"', "tool-gate-6").pipe(Effect.forkScoped);
       const fourth = yield* h.harness.awaitRequest(
-        (r) => r.status === "pending" && ![first.id, second.id, third.id].includes(r.id),
+        (r) =>
+          r.status === "pending" && ![first.id, second.id, unknown.id, third.id].includes(r.id),
       );
       const unknownCard = yield* h.harness.awaitEventOf(
         "turn_item.updated",

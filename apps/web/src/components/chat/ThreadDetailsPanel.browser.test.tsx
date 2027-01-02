@@ -2,7 +2,11 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { AuthSourceControlWriteScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import {
+  AuthAccessWriteScope,
+  AuthSourceControlWriteScope,
+  type AuthSessionState,
+} from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VcsRef } from "@t3tools/contracts/git";
@@ -12,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, onTestFinished, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
@@ -29,6 +33,7 @@ const state = vi.hoisted(() => ({
   statusAtom: null as unknown,
   refsAtom: null as unknown,
   commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
+  isOwner: true,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -135,7 +140,7 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   const session = Atom.make(
     AsyncResult.success({
       authenticated: true,
-      scopes: [AuthSourceControlWriteScope],
+      scopes: [AuthSourceControlWriteScope, AuthAccessWriteScope],
       auth: {
         policy: "remote-reachable",
         bootstrapMethods: ["one-time-token"],
@@ -144,14 +149,16 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
       },
     } as const satisfies AuthSessionState),
   );
+  const holds = (scope: string) =>
+    scope === AuthSourceControlWriteScope || (scope === AuthAccessWriteScope && state.isOwner);
   return {
     ...actual,
     environmentSession: {
       ...actual.environmentSession,
       sessionStateAtom: (() => session) as never,
     },
-    useEnvironmentScope: (_environmentId, scope) => scope === AuthSourceControlWriteScope,
-    readEnvironmentScope: (_environmentId, scope) => scope === AuthSourceControlWriteScope,
+    useEnvironmentScope: (_environmentId, scope) => holds(scope),
+    readEnvironmentScope: (_environmentId, scope) => holds(scope),
   };
 });
 // Neither folder is a repository by default, which is what the server reports for both.
@@ -523,6 +530,15 @@ it("keeps the message and left-out files of a commit that fails after you left t
   await expect.element(message).not.toBeInTheDocument();
   await openCommitDialog();
   await expect.element(message).toHaveValue("");
+
+  await _returned.unmount();
+  state.isOwner = false;
+  onTestFinished(() => void (state.isOwner = true));
+  await using _linked = await render(gitActions);
+  await page.getByRole("button", { name: "Git action options" }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Commit", exact: true }))
+    .toHaveAttribute("aria-disabled", "true");
 });
 
 it("lists a linked issue when the project root is not a repository", async () => {
