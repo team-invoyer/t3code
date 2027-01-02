@@ -6,52 +6,22 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-// APNs (HTTP/2, token auth) and FCM (HTTP v1) requests for one alert. A payload carries the
-// alert's kind, ticket code, short title and where a tap opens: never a body an agent wrote.
-
-export type PushKind = "waiting" | "unitFinished" | "sessionFailed" | "readyForTesting";
+// APNs (HTTP/2, token auth) and FCM (HTTP v1) requests for one alert. An alert passes through Apple
+// or Google and shows on the lock screen: a ticket code and a fixed sentence, never an agent's words.
 
 export interface PushAlert {
-  readonly kind: PushKind;
   readonly title: string;
-  readonly ticket: string | null;
-  readonly threadId: string | null;
+  readonly body: string;
+  readonly threadId: string;
+  /** The ticket whose test a tap opens. */
+  readonly test?: string;
 }
 
-const BODIES: Record<PushKind, string> = {
-  waiting: "Waiting on you",
-  unitFinished: "A unit finished",
-  sessionFailed: "A session failed",
-  readyForTesting: "Ready for testing",
-};
-
-const TITLE_LIMIT = 60;
-const clip = (text: string) => {
-  const line = text.replace(/\s+/gu, " ").trim();
-  return line.length <= TITLE_LIMIT ? line : `${line.slice(0, TITLE_LIMIT - 1)}…`;
-};
-
-/** The alert for an event, its title cut to one short line. */
-export const pushAlert = (
-  kind: PushKind,
-  input: {
-    readonly title: string;
-    readonly ticket: string | null;
-    readonly threadId: string | null;
-  },
-): PushAlert => ({
-  kind,
-  title: clip(input.title === "" ? (input.ticket ?? "Resolver") : input.title),
-  ticket: input.ticket,
-  threadId: input.threadId,
-});
-
-/** What a tap needs: the mobile app opens `/threads/<environmentId>/<threadId>`. */
-const tapData = (alert: PushAlert, environmentId: string) => ({
-  kind: alert.kind,
+/** What a tap needs: the mobile app opens the ticket's test, else `/threads/<environmentId>/<threadId>`. */
+const tapData = ({ threadId, test }: PushAlert, environmentId: string) => ({
   environmentId,
-  ...(alert.threadId === null ? {} : { threadId: alert.threadId }),
-  ...(alert.ticket === null ? {} : { ticket: alert.ticket }),
+  threadId,
+  ...(test === undefined ? {} : { test }),
 });
 
 export interface ApnsConfig {
@@ -126,11 +96,13 @@ export const apnsRequest = (input: {
     "apns-topic": input.config.bundleId,
     "apns-push-type": "alert",
     "apns-priority": "10",
+    // A chat's next alert replaces its last one on the phone. Apple takes 64 bytes at most.
+    "apns-collapse-id": input.alert.threadId.slice(-64),
     "content-type": "application/json",
   },
   // expo-notifications reads a remote notification's data from `body`.
   body: JSON.stringify({
-    aps: { alert: { title: input.alert.title, body: BODIES[input.alert.kind] }, sound: "default" },
+    aps: { alert: { title: input.alert.title, body: input.alert.body }, sound: "default" },
     body: tapData(input.alert, input.environmentId),
   }),
   http2: true,
@@ -178,7 +150,7 @@ export const fcmRequest = (input: {
   body: JSON.stringify({
     message: {
       token: input.token,
-      notification: { title: input.alert.title, body: BODIES[input.alert.kind] },
+      notification: { title: input.alert.title, body: input.alert.body },
       // FCM data values are strings; expo-notifications hands them to the app as they are.
       data: tapData(input.alert, input.environmentId),
       // The channel the mobile app creates when it asks for permission.
@@ -189,10 +161,11 @@ export const fcmRequest = (input: {
 });
 
 /**
- * What a send's answer means for the device: `drop` when the token is dead (uninstalled,
- * expired, wrong app), `reauth` when the provider token was refused, else `sent` or `failed`.
+ * What a send's answer means: `drop` when the device's token is dead (uninstalled, expired),
+ * `reauth` when the provider token is too old, `refused` when the key or the app is wrong, which
+ * only the owner can change, else `sent` or `failed`.
  */
-export type SendOutcome = "sent" | "drop" | "reauth" | "failed";
+export type SendOutcome = "sent" | "drop" | "reauth" | "refused" | "failed";
 
 const reasonOf = (body: string): string => {
   try {
@@ -206,20 +179,22 @@ const reasonOf = (body: string): string => {
   }
 };
 
-const APNS_DEAD = new Set([
-  "BadDeviceToken",
-  "DeviceTokenNotForTopic",
-  "Unregistered",
-  "ExpiredToken",
-]);
+/** Apple's word for why it did not take an alert, else the status it answered with. */
+export const apnsReason = (response: PushResponse): string =>
+  reasonOf(response.body) || String(response.status);
+
+/** Apple refused the signed provider token itself. Every other refusal is about something else. */
+export const refusesToken = (reason: string): boolean =>
+  reason === "ExpiredProviderToken" || reason === "InvalidProviderToken";
+
+const APNS_DEAD = new Set(["BadDeviceToken", "Unregistered", "ExpiredToken"]);
 
 export const apnsOutcome = (response: PushResponse): SendOutcome => {
   if (response.status === 200) return "sent";
-  if (response.status === 410) return "drop";
-  const reason = reasonOf(response.body);
-  if (APNS_DEAD.has(reason)) return "drop";
-  if (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") return "reauth";
-  return "failed";
+  const reason = apnsReason(response);
+  if (response.status === 410 || APNS_DEAD.has(reason)) return "drop";
+  if (reason === "ExpiredProviderToken") return "reauth";
+  return response.status === 400 || response.status === 403 ? "refused" : "failed";
 };
 
 export const fcmOutcome = (response: PushResponse): SendOutcome => {

@@ -16,7 +16,12 @@ export function HarnessPage(props: {
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
-        <HarnessTopBar title={props.title} subtitle={props.subtitle} action={props.action} />
+        <HarnessTopBar
+          title={props.title}
+          subtitle={props.subtitle}
+          action={props.action}
+          oneComputer
+        />
         <HarnessContentCard className="text-xs">{props.children}</HarnessContentCard>
       </div>
     </SidebarInset>
@@ -67,19 +72,6 @@ export function HarnessMeterBar(props: {
         className={cn("h-0.75 rounded-xs", BAR_TONES[props.tone ?? "success"])}
         style={{ width: `${percent}%` }}
       />
-    </div>
-  );
-}
-
-export function HarnessSectionHeader(props: {
-  readonly title: ReactNode;
-  readonly note?: ReactNode;
-  readonly className?: string;
-}) {
-  return (
-    <div className={cn("flex items-baseline gap-2", props.className)}>
-      <h2 className="text-harness-nav font-semibold text-label-primary">{props.title}</h2>
-      {props.note ? <p className="grow text-label-secondary">{props.note}</p> : null}
     </div>
   );
 }

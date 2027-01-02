@@ -9,18 +9,22 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2GetTurnItemResult } from "@t3tools/contracts/orchestrationV2";
 import type { HarnessAskedQuestions } from "@t3tools/contracts/harnessQuestions";
+import type { HarnessTestState } from "@t3tools/contracts/harnessTests";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { use, useRef, type ReactNode } from "react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { use, useRef, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { BackgroundThreadContext, HiddenThreadContext } from "~/components/chat/backgroundThread";
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
+import { WorkspaceTitlebarControls } from "~/components/chat/PanelLayoutControls";
 import { ComposerPendingUserInputPanel } from "~/components/chat/ComposerPendingUserInputPanel";
 import { usePasteToFocusComposer } from "~/components/chat/usePasteToFocusComposer";
 import { removeLocalStorageItem } from "~/hooks/useLocalStorage";
@@ -36,20 +40,23 @@ import { chatGitStatusAtom, vcsEnvironment } from "~/state/vcs";
 import { toastManager } from "~/components/ui/toast";
 
 import { act, fakeTimers, render, type Screen } from "../../../../test/render";
-import { HarnessSessionView } from "./HarnessSessionFrame";
+import { openTicketRail } from "../../../../test/ticketRail";
+import { HarnessSessionView, TICKET_RAIL_KEY } from "./HarnessSessionFrame";
 import {
   useHarnessSession,
   type HarnessSessionInfo,
   type MergeOutcome,
   type HeadOutcome,
   type ThreadMerge,
+  type SessionPanel,
   type SessionTicket,
+  type SessionTest,
 } from "./sessionData";
 import type { SessionTab } from "./SessionHeader";
 import { SessionQuestionsView, type SessionQuestions } from "./SessionQuestionsTab";
 
 const ticket: TicketDetail = {
-  code: "INVR-596",
+  code: "JKLM-596",
   title: "Harness hello",
   stage: 1,
   stageLabel: "Not started",
@@ -69,9 +76,9 @@ const ticket: TicketDetail = {
 
 const session: HarnessSessionInfo = {
   environmentId: EnvironmentId.make("env-1"),
-  ticketCode: "INVR-596",
+  ticketCode: "JKLM-596",
   ticketTitle: "Harness hello",
-  branch: "chore/INVR-596-harness-hello",
+  branch: "chore/JKLM-596-harness-hello",
   pullRequest: null,
 };
 
@@ -91,8 +98,8 @@ const asked = (
   picture?: string,
 ): HarnessAskedQuestions => ({
   threadId: ThreadId.make("thread-1"),
-  threadTitle: "INVR-596 Harness hello",
-  ticketCode: "INVR-596",
+  threadTitle: "JKLM-596 Harness hello",
+  ticketCode: "JKLM-596",
   requestId: RuntimeRequestId.make(`request-${minute}`),
   status: answer === undefined ? "pending" : answer === null ? "closed" : "answered",
   askedAt: new Date(2026, 11, 22, 10, minute).toISOString(),
@@ -115,11 +122,14 @@ const frame = (
     readonly answerBox?: boolean;
     readonly startTab?: SessionTab;
     readonly merge?: ThreadMerge | null;
+    readonly test?: SessionTest;
     readonly chat?: ReactNode;
+    readonly viewKey?: string;
+    readonly panel?: SessionPanel;
   } = {},
 ) => (
   <HarnessSessionView
-    viewKey="env-1:thread-1"
+    viewKey={options.viewKey ?? "env-1:thread-1"}
     session={options.session ?? session}
     ticket={options.ticket ?? loaded}
     answerBox={options.answerBox ?? false}
@@ -133,6 +143,8 @@ const frame = (
     )}
     startTab={options.startTab}
     merge={options.merge ?? null}
+    test={options.test ?? { state: undefined, commandsLeft: false }}
+    panel={options.panel ?? { open: false, shortcutLabel: null, onToggle: () => {} }}
   >
     {options.chat ?? <div />}
   </HarnessSessionView>
@@ -242,7 +254,7 @@ const testingTab = (
   <RegistryContext value={pictures}>
     <div className="flex h-dvh flex-col">
       {frame({
-        startTab: "smoke",
+        startTab: "testing",
         pictures: pictures.source,
         questions: questionsOf(rows, truncated),
       })}
@@ -276,25 +288,246 @@ const withPr: HarnessSessionInfo = {
   pullRequest: {
     number: 42,
     state: "open",
-    headBranch: "chore/INVR-596-harness-hello",
+    headBranch: "chore/JKLM-596-harness-hello",
     baseBranch: "main",
   },
 };
 const atStage = (stage: number): SessionTicket => ({ ...loaded, ticket: { ...ticket, stage } });
+const parkedAt = (stage: number): SessionTicket => ({
+  ...loaded,
+  ticket: { ...ticket, stage, handoff: { ...ticket.handoff, parked: ["Which colour?"] } },
+});
+
+/** The row of T3's chat with its panel open, whose corner holds the panel's controls. */
+const OpenPanelRow = () => (
+  <div className="relative flex min-h-0 flex-1 overflow-hidden">
+    <WorkspaceTitlebarControls
+      showMaximizeControl
+      rightPanelOpen
+      animationsActive={false}
+      maximized={false}
+      onToggleMaximized={() => {}}
+      maximizeShortcutLabel={null}
+    >
+      <button type="button" className="size-7" aria-label="Terminal" />
+      <button type="button" className="size-7" aria-label="Close panel" />
+    </WorkspaceTitlebarControls>
+    <div data-chat-column="">The answer box</div>
+  </div>
+);
+
+/** What the pull request's host said just now. */
+const headAt = (headSha: string, baseBranch = "main") =>
+  ({ ok: true, host: "github.com", repository: "example/shop", baseBranch, headSha }) as const;
 
 describe("Session frame", () => {
+  it("keeps the ticket rail closed until the owner opens it, then as they left it in every chat", async () => {
+    using _choice = { [Symbol.dispose]: () => localStorage.removeItem(TICKET_RAIL_KEY) };
+    const rail = (screen: Screen) => screen.container.querySelector("aside");
+    const button = (screen: Screen) => screen.getByRole("button", { name: "Ticket", exact: true });
+    {
+      await using screen = await render(frame(), { router: false });
+      await expect.element(button(screen)).toHaveAttribute("aria-pressed", "false");
+      expect(rail(screen)).toBeNull();
+      await button(screen).click();
+      await expect.element(button(screen)).toHaveAttribute("aria-pressed", "true");
+      expect(rail(screen)?.textContent).toContain("Say hello from the harness admin page.");
+      await screen.rerender(frame({ viewKey: "env-1:thread-2" }));
+      expect(rail(screen)).not.toBeNull();
+    }
+    // The app starts again.
+    await using screen = await render(frame({ viewKey: "env-1:thread-3" }), { router: false });
+    expect(rail(screen)).not.toBeNull();
+    await button(screen).click();
+    expect(rail(screen)).toBeNull();
+    await screen.rerender(frame());
+    expect(rail(screen)).toBeNull();
+  });
+
+  it.each([
+    ["blocked", "Ticket · blocked", atStage(13)],
+    ["blocked", "Ticket · blocked", parkedAt(13)],
+    ["waiting", "Ticket · parked questions wait", parkedAt(6)],
+    [undefined, "Ticket", atStage(6)],
+  ])("a closed rail's button tells what its Status tab would: %s", async (kind, name, shown) => {
+    using _choice = { [Symbol.dispose]: () => localStorage.removeItem(TICKET_RAIL_KEY) };
+    await using screen = await render(frame({ ticket: shown }), { router: false });
+    const button = screen.getByRole("button", { name, exact: true });
+    await expect.element(button).toBeVisible();
+    const dots = () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-status-dot]")].map((dot) => [
+        dot.closest("button")?.getAttribute("role") ?? "button",
+        dot.dataset.statusDot,
+      ]);
+    const told = kind === undefined ? [] : [["button", kind]];
+    expect(dots()).toEqual(told);
+    // Testing never shows the rail.
+    await screen.getByRole("tab", { name: "Testing" }).click();
+    expect(dots()).toEqual(told);
+    await screen.getByRole("tab", { name: "Chat" }).click();
+    await button.click();
+    // The open rail says it itself.
+    expect(dots()).toEqual(kind === undefined ? [] : [["tab", kind]]);
+    await expect.element(screen.getByRole("button", { name: "Ticket", exact: true })).toBeVisible();
+  });
+
+  it.each([
+    [570, "closed"],
+    [710, "closed"],
+    [1010, "closed"],
+    [1170, "closed"],
+    [1170, "open"],
+  ])(
+    "every control in the corner can be clicked beside an open panel, %s px wide, rail %s",
+    async (width, rail) => {
+      using _rail = rail === "open" ? openTicketRail() : null;
+      await using _size = await sized(width);
+      const ticketTitle = "Marketplace buyer journey for returning customers";
+      await using screen = await render(
+        <div className="flex h-dvh flex-col">
+          {frame({
+            session: { ...withPr, ticketTitle },
+            ticket: atStage(8),
+            panel: { open: true, shortcutLabel: "⌥⌘B", onToggle: () => {} },
+            chat: <OpenPanelRow />,
+          })}
+        </div>,
+      );
+      const button = (name: string) => screen.getByRole("button", { name });
+      for (const [name, control] of Object.entries({
+        code: screen.getByRole("heading", { name: session.ticketCode }),
+        testing: screen.getByRole("tab", { name: "Testing" }),
+        ticket: button("Ticket"),
+        panel: button("Toggle right panel"),
+        maximize: button("Maximize panel"),
+        terminal: button("Terminal"),
+        close: button("Close panel"),
+      })) {
+        const { left, right, top, bottom } = box(control.element());
+        for (const x of [left + 2, right - 2]) {
+          const hit = document.elementFromPoint(x, (top + bottom) / 2);
+          expect(control.element().contains(hit), `${name} at ${x}`).toBe(true);
+        }
+      }
+    },
+  );
+
+  it("leads to the ticket in Invoyer, and only to its start page while nobody knows where it is", async () => {
+    using _rail = openTicketRail();
+    const url = "https://invoyer.cloud/projects/a?ticket=b";
+    await using screen = await render(
+      frame({ ticket: { ...loaded, ticket: { ...ticket, url } } }),
+      { router: false },
+    );
+    const links = () =>
+      [...screen.container.querySelectorAll('a[target="_blank"]')].map((link) =>
+        link.getAttribute("href"),
+      );
+    await expect
+      .element(screen.getByRole("link", { name: "Open in Invoyer", exact: true }))
+      .toHaveAttribute("href", url);
+    expect(links()).toEqual([url, url]);
+    await screen.rerender(frame());
+    expect(links()).toEqual(["https://invoyer.cloud/"]);
+    // Another computer says what it likes.
+    const elsewhere = "https://invoyer.cloud.evil.example/login";
+    await screen.rerender(frame({ ticket: { ...loaded, ticket: { ...ticket, url: elsewhere } } }));
+    expect(links()).toEqual(["https://invoyer.cloud/"]);
+  });
+
+  it("shows no panel controls over the answer box on Interview, where the panel is hidden", async () => {
+    await using screen = await render(
+      frame({ startTab: "interview", answerBox: true, chat: <OpenPanelRow /> }),
+    );
+    await expect.element(screen.getByText("The answer box")).toBeVisible();
+    await expect.element(screen.getByLabelText("Close panel")).not.toBeVisible();
+  });
+
+  it.each([
+    [274, false],
+    [304, true],
+  ])("a composer %s px wide has room for the context window: %s", async (width, shown) => {
+    const chat = (
+      <div className="@container/composer-surface" style={{ width }}>
+        <span data-composer-secondary-trait="">1M</span>
+      </div>
+    );
+    await using screen = await render(frame({ chat }));
+    const label = screen.getByText("1M").element();
+    expect(label.getClientRects().length > 0).toBe(shown);
+  });
+
+  /** The frame with a panel that opens and closes, as T3's store does it. */
+  function WithPanel() {
+    const [open, setOpen] = useState(false);
+    return frame({
+      ticket: atStage(6),
+      panel: { open, shortcutLabel: "⌥⌘B", onToggle: () => setOpen(!open) },
+      chat: open ? <p>The panel</p> : null,
+    });
+  }
+
+  it("opens and closes the right panel from one place, on the chat only", async () => {
+    await using _size = await sized(1400);
+    await using screen = await render(<WithPanel />);
+    const button = screen.getByRole("button", { name: "Toggle right panel" });
+    const closed = box(button.element());
+    const ticketButton = screen.getByRole("button", { name: "Ticket" });
+    expect(closed.height).toBe(box(ticketButton.element()).height);
+    await button.click();
+    await expect.element(screen.getByText("The panel")).toBeVisible();
+    await expect.element(button).toHaveAttribute("aria-pressed", "true");
+    expect(box(button.element())).toEqual(closed);
+
+    await screen.getByRole("tab", { name: "Testing" }).click();
+    await expect.element(button).toBeDisabled();
+    await expect.element(button).toHaveAttribute("aria-pressed", "false");
+    await screen.getByRole("tab", { name: "Chat" }).click();
+    await button.click();
+    await expect.element(screen.getByText("The panel")).not.toBeInTheDocument();
+  });
+
+  it("shows only the one opened last where panel and ticket rail leave the chat no room", async () => {
+    using _rail = openTicketRail();
+    await using _size = await sized(1090);
+    await using screen = await render(<WithPanel />);
+    const panel = screen.getByRole("button", { name: "Toggle right panel" });
+    const ticketButton = screen.getByRole("button", { name: "Ticket", exact: true });
+    const rail = screen.getByRole("tab", { name: "Status" });
+    await expect.element(rail).toBeVisible();
+
+    await panel.click();
+    await expect.element(rail).not.toBeInTheDocument();
+    await expect.element(ticketButton).toHaveAttribute("aria-pressed", "false");
+    // The owner's choice for the rail stays, so it is back once the panel is closed.
+    await panel.click();
+    await expect.element(rail).toBeVisible();
+
+    await panel.click();
+    await ticketButton.click();
+    await expect.element(rail).toBeVisible();
+    await expect.element(panel).toHaveAttribute("aria-pressed", "false");
+
+    await page.viewport(1110, 900);
+    await panel.click();
+    await expect.element(panel).toHaveAttribute("aria-pressed", "true");
+    await expect.element(rail).toBeVisible();
+  });
+
   it("shows the session's own branch and ticket, with no PR or ship action it does not have", async () => {
+    using _rail = openTicketRail();
     await using screen = await render(frame(), { router: false });
     await expect.element(screen.getByText("Say hello from the harness admin page.")).toBeVisible();
     const header = screen.container.querySelector("[data-harness-session-header]")!;
-    expect(header.textContent).toContain("chore/INVR-596-harness-hello");
+    expect(header.textContent).toContain("chore/JKLM-596-harness-hello");
     expect(header.textContent).not.toContain("PR #");
     expect(screen.container.querySelector("[data-harness-shipping-bar]")).toBeNull();
     expect(screen.container.textContent).not.toContain("Merge and ship");
-    expect(screen.container.textContent).not.toContain("kasdar");
+    expect(screen.container.textContent).not.toContain("linden");
   });
 
   it("highlights the delivery stage the ticket is at", async () => {
+    using _rail = openTicketRail();
     await using screen = await render(frame(), { router: false });
     const strip = screen.container.querySelector("[data-harness-delivery-strip]")!;
     await expect.element(screen.getByText("Say hello from the harness admin page.")).toBeVisible();
@@ -316,7 +549,7 @@ describe("Session frame", () => {
   });
 
   it.each([
-    ["smoke", "[data-smoke-step]"],
+    ["testing", "[data-smoke-step]"],
     ["interview", "[data-harness-question] time"],
   ] as const)("shows times on %s in the chosen time format", async (startTab, selector) => {
     using _settings = {
@@ -338,7 +571,7 @@ describe("Session frame", () => {
   it("lists the session's testing run with each step's answer", async () => {
     await using screen = await render(
       frame({
-        startTab: "smoke",
+        startTab: "testing",
         questions: questionsOf([
           asked(1, "smoke-step 3f9a2c1e 1/3 Step 1", "Pass"),
           asked(3, "smoke-step 3f9a2c1e 2/3 Step 2", "Label cut off"),
@@ -355,13 +588,13 @@ describe("Session frame", () => {
       "pending",
     ]);
     expect(rows[1]?.textContent).toContain("Label cut off");
-    expect(screen.container.textContent).not.toContain("No testing run for this session yet.");
+    expect(screen.container.textContent).not.toContain("No testing run yet");
   });
 
   it("shows every run of the session, newest first, each with its own answers and sign-off", async () => {
     await using screen = await render(
       frame({
-        startTab: "smoke",
+        startTab: "testing",
         questions: questionsOf([
           asked(1, "smoke-step aaaaaaaa 1/2 Cart opens", "Pass"),
           asked(3, "smoke-step aaaaaaaa 2/2 Logo shows", "Logo is old"),
@@ -383,8 +616,8 @@ describe("Session frame", () => {
         run.querySelector("[data-harness-testing-signoff]")?.textContent,
       ]),
     ).toEqual([
-      ["bbbbbbbb", ["pass"], "smoke-pass 222222222222 · You confirmed the PASS."],
-      ["aaaaaaaa", ["pass", "feedback"], "smoke-pass 111111111111 · You did not confirm the PASS."],
+      ["bbbbbbbb", ["pass"], "Signed off 222222222222 · You confirmed the PASS."],
+      ["aaaaaaaa", ["pass", "feedback"], "Sign-off 111111111111 · You did not confirm the PASS."],
     ]);
     expect(runs[1]?.textContent).toContain("Logo is old");
     expect(runs[0]?.textContent).not.toContain("Logo is old");
@@ -432,7 +665,7 @@ describe("Session frame", () => {
     await expect.element(region(3)).not.toBeInTheDocument();
 
     await stepRow(screen, "Total adds up").click();
-    await expect.element(region(2).getByText("No picture was taken for this step.")).toBeVisible();
+    await expect.element(region(2).getByText("No picture")).toBeVisible();
     expect(pictures.asked()).toEqual(["shot-3", "shot-1"]);
     // Nothing was asked for the fourth step yet, so there is nothing to open.
     await expect.element(stepRow(screen, "Not asked yet")).not.toBeInTheDocument();
@@ -699,7 +932,7 @@ describe("Session frame", () => {
       ]),
       { router: false },
     );
-    const none = screen.getByText("No picture was taken for this step.");
+    const none = screen.getByText("No picture");
     const unreadable = screen.getByText(/^Image unavailable/);
     const hide = screen.getByRole("button", { name: "Hide" });
     const tab = screen.container.querySelector("[data-harness-session-tab] > :last-child")!;
@@ -772,7 +1005,7 @@ describe("Session frame", () => {
     const cut = asked(1, "smoke-step aaaaaaaa 2/2 Logo shows", "Pass");
     const whole = asked(3, "smoke-step bbbbbbbb 1/1 Logo is new", "Pass");
     const tab = (rows: ReadonlyArray<HarnessAskedQuestions>, truncated: boolean) =>
-      frame({ startTab: "smoke", questions: questionsOf(rows, truncated) });
+      frame({ startTab: "testing", questions: questionsOf(rows, truncated) });
     await using screen = await render(tab([cut, whole], true), { router: false });
     await expect.element(screen.getByText("Run bbbbbbbb")).toBeVisible();
     await expect.element(screen.getByText(older)).toBeVisible();
@@ -784,13 +1017,13 @@ describe("Session frame", () => {
 
     // With no run to show, the tab already says that the list is cut off.
     await screen.rerender(tab([cut], true));
-    await expect.element(screen.getByText(/No complete testing run among/)).toBeVisible();
+    await expect.element(screen.getByText("No testing run yet")).toBeVisible();
     expect(screen.container.textContent).not.toContain(older);
   });
 
   it("never says a session has no questions while they load or fail to load", async () => {
     const loading: SessionQuestions = { list: null, error: null };
-    for (const startTab of ["smoke", "interview"] as const) {
+    for (const startTab of ["testing", "interview"] as const) {
       await using screen = await render(frame({ startTab, questions: loading }), { router: false });
       await expect.element(screen.getByText("Loading the questions…")).toBeVisible();
       await screen.rerender(
@@ -843,8 +1076,9 @@ describe("Session frame", () => {
       ["Any notes?", "empty", "Left empty"],
       ["Which colour?", "given", "Blue"],
       ["Which size?", "none", "Not answered"],
-      ["Which day?", "open", "Waiting for your answer"],
     ]);
+    // Open, it is its card under the list and nothing more.
+    expect(screen.getByText("Which day?").query()).toBeNull();
     await expect.element(screen.getByText("Older questions aren't listed.")).toBeVisible();
     const first = screen.container.querySelector("[data-harness-question] time");
     expect(first?.getAttribute("datetime")).toBe(new Date(2026, 11, 22, 10, 1).toISOString());
@@ -852,21 +1086,19 @@ describe("Session frame", () => {
 
   it("Interview says when a session asked nothing", async () => {
     await using screen = await render(frame({ startTab: "interview" }), { router: false });
-    await expect
-      .element(screen.getByText("This session hasn't asked you anything yet."))
-      .toBeVisible();
+    await expect.element(screen.getByText("No questions yet")).toBeVisible();
   });
 
   it("opens on the tab a link asked for once, and on Chat otherwise", async () => {
     const selected = () =>
       screen.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
-    await using screen = await render(frame({ startTab: "smoke" }), { router: false });
+    await using screen = await render(frame({ startTab: "testing" }), { router: false });
     expect(selected()).toBe("Testing");
     await screen.getByRole("tab", { name: "Chat" }).click();
     expect(selected()).toBe("Chat");
     // Settings covers the session and drops the link's search; coming back restores it.
     await screen.rerender(frame());
-    await screen.rerender(frame({ startTab: "smoke" }));
+    await screen.rerender(frame({ startTab: "testing" }));
     expect(selected()).toBe("Chat");
     await screen.rerender(frame({ startTab: "interview" }));
     expect(selected()).toBe("Interview");
@@ -981,6 +1213,111 @@ describe("Session frame", () => {
     expect(state()).toBe("true true");
   });
 
+  it("counts the ticket's stage and test only for the pull request it shows", async () => {
+    const gates = async (
+      stage: number,
+      state: "open" | "merged",
+      testState?: HarnessTestState | null,
+      commandsLeft = false,
+    ) => {
+      await using screen = await render(
+        frame({
+          session: { ...withPr, pullRequest: { ...withPr.pullRequest!, state } },
+          ticket: atStage(stage),
+          test: { state: testState, commandsLeft },
+        }),
+        { router: false },
+      );
+      const list = screen.getByRole("list", { name: "Shipping gates" }).element();
+      // The gates have the stage; the header does not say it again.
+      expect(screen.container.querySelector("[data-harness-delivery-strip]")).toBeNull();
+      return [...list.querySelectorAll('[data-done="true"]')].map((gate) =>
+        gate.textContent!.replace(/^✓ /u, ""),
+      );
+    };
+    const PR = "PR #42";
+    expect(await gates(12, "merged")).toEqual([
+      "Testing confirmed",
+      PR,
+      "Merged",
+      "Deployed",
+      "Verified live",
+    ]);
+    // The ticket's second pull request: the stage still speaks of the first one.
+    expect(await gates(12, "open")).toEqual(["Testing confirmed", PR]);
+    expect(await gates(12, "open", "testing")).toEqual([PR]);
+    expect(await gates(8, "open", "accepted")).toEqual(["Testing confirmed", PR]);
+    expect(await gates(11, "merged", "liveBad")).toEqual([
+      "Testing confirmed",
+      PR,
+      "Merged",
+      "Deployed",
+    ]);
+    expect(await gates(9, "open", "notRight")).toEqual([PR]);
+    // Its commands have not all run: merged is not live.
+    expect(await gates(12, "merged", "liveOwed", true)).toEqual([
+      "Testing confirmed",
+      PR,
+      "Merged",
+    ]);
+  });
+
+  it("the header calls nothing live before all of it is, and leaves it to the chat's own words", async () => {
+    const at = (state: "open" | "merged", commandsLeft: boolean, more: object = {}) =>
+      frame({
+        startTab: "testing",
+        session: { ...withPr, pullRequest: { ...withPr.pullRequest!, state } },
+        ticket: atStage(12),
+        test: { state: "liveOwed", commandsLeft },
+        ...more,
+      });
+    await using screen = await render(at("open", false), { router: false });
+    const now = () =>
+      screen.container.querySelector("[data-harness-delivery-strip] [data-current]")?.textContent;
+    expect(now()).toBe("Testing");
+    await screen.rerender(at("merged", true));
+    expect(now()).toBe("Testing");
+    await screen.rerender(at("merged", false));
+    expect(now()).toBe("Verified live");
+  });
+
+  it("says that a merge waits for the checks, and calls nothing a failure", async () => {
+    using toast = vi.spyOn(toastManager, "add");
+    const message = "Its checks still run. Merge it once they are green.";
+    const readHead = vi
+      .fn<ThreadMerge["readHead"]>()
+      .mockResolvedValueOnce({ ok: false, message, waits: true })
+      .mockResolvedValue(headAt("3f9a1c0e77"));
+    const merge = async () => ({ ok: false, message, waits: true }) as const;
+    const offered = {
+      ticket: { code: "ABC-042", title: "Filter by colour" },
+      pullRequest: withPr.pullRequest!,
+      readHead,
+      merge,
+    };
+    await using screen = await render(
+      frame({ session: withPr, ticket: atStage(8), merge: offered }),
+      { router: false },
+    );
+    const open = screen.getByRole("button", { name: "Merge" });
+    await open.click();
+    const dialog = page.getByRole("alertdialog");
+    expect(dialog.element().textContent).toContain("ABC-042 · Filter by colour");
+    await expect.element(dialog.getByText(message)).toBeVisible();
+    expect(dialog.getByText(message).element().className).not.toContain("destructive");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await open.click();
+    await dialog.getByRole("button", { name: "Merge" }).click();
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        type: "info",
+        title: "PR #42 waits for its checks",
+        description: message,
+      }),
+    );
+  });
+
   it("merges once, after asking, and only where the chat's question holds the next step", async () => {
     using toast = vi.spyOn(toastManager, "add");
     let answer = (_: MergeOutcome) => {};
@@ -992,7 +1329,12 @@ describe("Session frame", () => {
     const readHead = vi.fn(
       (_number: number) => new Promise<HeadOutcome>((resolve) => void heads.push(resolve)),
     );
-    const offered = { pullRequest: withPr.pullRequest!, readHead, merge };
+    const offered = {
+      ticket: { code: "ABC-042", title: "Filter by colour" },
+      pullRequest: withPr.pullRequest!,
+      readHead,
+      merge,
+    };
     {
       await using screen = await render(frame({ session: withPr, ticket: atStage(8) }), {
         router: false,
@@ -1019,13 +1361,19 @@ describe("Session frame", () => {
     await open.click();
     heads[1]!({ ok: false, message: "github.com did not answer in time." });
     await expect.element(dialog.getByText("github.com did not answer in time.")).toBeVisible();
-    await act(async () => heads[0]!({ ok: true, headSha: "0ld0ld0ld0" }));
+    await act(async () => heads[0]!(headAt("0ld0ld0ld0")));
     await expect.element(mergeNow).toBeDisabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     await open.click();
-    heads[2]!({ ok: true, headSha: "3f9a1c0e77" });
-    await expect.element(dialog.getByText("Latest commit 3f9a1c0e")).toBeVisible();
+    // Its host has another base branch now than the chat's list: only what was just read counts.
+    expect(dialog.element().textContent).not.toContain(withPr.pullRequest!.baseBranch);
+    heads[2]!(headAt("3f9a1c0e77", "production"));
+    await expect.element(dialog.getByText("example/shop", { exact: true })).toBeVisible();
+    // Nor does the older list say which branch goes in.
+    expect(dialog.element().textContent).not.toContain(withPr.pullRequest!.headBranch);
+    await expect.element(dialog.getByText("production", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("3f9a1c0e", { exact: true })).toBeVisible();
     // The agent links another pull request: the dialog stays with what the owner reads.
     await screen.rerender(
       frame({
@@ -1037,7 +1385,17 @@ describe("Session frame", () => {
     await expect.element(dialog.getByRole("heading", { name: "Merge PR #42?" })).toBeVisible();
     expect(merge).not.toHaveBeenCalled();
     await mergeNow.dblClick();
-    expect(merge.mock.calls).toEqual([[{ number: 42, headSha: "3f9a1c0e77" }]]);
+    expect(merge.mock.calls).toEqual([
+      [
+        {
+          number: 42,
+          host: "github.com",
+          repository: "example/shop",
+          baseBranch: "production",
+          headSha: "3f9a1c0e77",
+        },
+      ],
+    ]);
 
     // The server refuses: the reason shows, and the button is there to try again.
     answer({ ok: false, message: "PR #42 is closed, not open." });
@@ -1049,7 +1407,9 @@ describe("Session frame", () => {
     await expect.element(open).toBeEnabled();
     await open.click();
     await expect.element(dialog.getByRole("heading", { name: "Merge PR #43?" })).toBeVisible();
-    heads[3]!({ ok: true, headSha: "5a5a5a5a" });
+    heads[3]!({ ...headAt("5a5a5a5a", "ma\u202Ein"), host: "git.example.test" });
+    await expect.element(dialog.getByText("git.example.test/example/shop")).toBeVisible();
+    await expect.element(dialog.getByText("U+202E")).toBeVisible();
     await mergeNow.click();
     answer({ ok: true, told: false });
     await expect.element(screen.getByRole("button", { name: "Merged" })).toBeDisabled();
@@ -1063,10 +1423,10 @@ describe("Session frame", () => {
   });
 
   it.each([
-    ["the folder's current branch", null, null, "chore/INVR-597-version-check"],
-    ["its own worktree's recorded branch", "/wt/invr-596", null, "chore/INVR-596-harness-hello"],
-    ["its open pull request's branch", null, "open", "chore/INVR-596-cart"],
-    ["the folder's branch once that is merged", null, "merged", "chore/INVR-597-version-check"],
+    ["the folder's current branch", null, null, "chore/JKLM-597-version-check"],
+    ["its own worktree's recorded branch", "/wt/jklm-596", null, "chore/JKLM-596-harness-hello"],
+    ["its open pull request's branch", null, "open", "chore/JKLM-596-cart"],
+    ["the folder's branch once that is merged", null, "merged", "chore/JKLM-597-version-check"],
   ])("shows %s", async (_name, worktreePath, state, expected) => {
     const environmentId = EnvironmentId.make("env-1");
     const projectId = ProjectId.make("project-1");
@@ -1078,8 +1438,8 @@ describe("Session frame", () => {
       AtomRegistry.make({
         initialValues: [
           Atom.initialValue(environmentThreadShells.quietThreadShellAtom(threadRef), {
-            title: "INVR-596 Harness hello",
-            branch: "chore/INVR-596-harness-hello",
+            title: "JKLM-596 Harness hello",
+            branch: "chore/JKLM-596-harness-hello",
             source: { creationSource: "web" },
             pullRequests:
               state === null
@@ -1088,14 +1448,18 @@ describe("Session frame", () => {
                     {
                       number: 1,
                       source: "created",
-                      snapshot: { state, headBranch: "chore/INVR-596-cart", baseBranch: "main" },
+                      snapshot: { state, headBranch: "chore/JKLM-596-cart", baseBranch: "main" },
                     },
                     // Another chat's, there because GitHub stacks the two.
                     { number: 2, source: "stack", snapshot: { state: "open", headBranch: "x" } },
                   ].toSorted((a, b) =>
                     state === "open" ? a.number - b.number : b.number - a.number,
                   ),
-            lineage: { parentThreadId: null, relationshipToParent: null },
+            lineage: {
+              rootThreadId: threadRef.threadId,
+              parentThreadId: null,
+              relationshipToParent: null,
+            },
           } as never),
           Atom.initialValue(environmentThreadShells.threadWorkspaceAtom(threadRef), {
             projectId,
@@ -1107,7 +1471,7 @@ describe("Session frame", () => {
           ),
           Atom.initialValue(liveStatus, {
             isRepo: true,
-            refName: "chore/INVR-597-version-check",
+            refName: "chore/JKLM-597-version-check",
             headSha: undefined,
             hasWorkingTreeChanges: false,
             pr: null,

@@ -1,9 +1,7 @@
-import {
-  MAX_HANDOFF_SUBAGENT_BRANCHES,
-  T3_PROJECT_FILE_NAME,
-  VcsProcessTimeoutError,
-  type WorktreeSubmodules,
-} from "@t3tools/contracts";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
+import { MAX_HANDOFF_SUBAGENT_BRANCHES } from "@t3tools/contracts/orchestratorMcp";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
+import { VcsProcessTimeoutError } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
@@ -18,6 +16,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
+import { EntersNestedRepositories } from "../../vcs/nestedRepositories.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
@@ -216,6 +215,7 @@ interface SubmoduleDeclaration {
   readonly name: string;
   readonly path: string;
   readonly url: string | null;
+  readonly updateNone?: boolean;
   readonly invalidReason?: string;
 }
 
@@ -393,6 +393,7 @@ const make = Effect.gen(function* () {
     args: ReadonlyArray<string>,
     options: {
       readonly env?: NodeJS.ProcessEnv;
+      readonly stdin?: string;
       readonly allowNonZeroExit?: boolean;
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
       readonly timeoutMs?: number;
@@ -407,6 +408,7 @@ const make = Effect.gen(function* () {
         args,
         timeoutMs: options.timeoutMs ?? 120_000,
         ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
         ...(options.allowNonZeroExit === undefined
@@ -440,7 +442,10 @@ const make = Effect.gen(function* () {
     cwd: string,
     args: ReadonlyArray<string>,
     onRecord: (record: string) => void,
-    options: { readonly env?: NodeJS.ProcessEnv } = {},
+    {
+      separator = "\0",
+      ...options
+    }: { readonly env?: NodeJS.ProcessEnv; readonly separator?: string } = {},
   ) =>
     Effect.suspend(() => {
       const decoder = new TextDecoder("utf-8");
@@ -449,7 +454,7 @@ const make = Effect.gen(function* () {
         ...options,
         onStdoutChunk: (chunk) => {
           const text = partial + decoder.decode(chunk, { stream: true });
-          const parts = text.split("\0");
+          const parts = text.split(separator);
           partial = parts.pop() ?? "";
           for (const part of parts) {
             if (part !== "") onRecord(part);
@@ -541,7 +546,7 @@ const make = Effect.gen(function* () {
         "--blob",
         `${rev}:.gitmodules`,
         "--get-regexp",
-        "^submodule\\..*\\.(path|url)$",
+        "^submodule\\..*\\.(path|url|update)$",
       ],
       { allowNonZeroExit: true, outputMode: "error" },
     );
@@ -554,19 +559,20 @@ const make = Effect.gen(function* () {
         detail: "Could not read .gitmodules.",
       });
     }
-    const byName = new Map<string, { path?: string; url?: string }>();
+    const byName = new Map<string, { path?: string; url?: string; update?: string }>();
     for (const record of listed.stdout.split("\0")) {
       if (record === "") continue;
       const newline = record.indexOf("\n");
       if (newline === -1) continue;
-      const match = /^submodule\.(.+)\.(path|url)$/.exec(record.slice(0, newline));
+      const match = /^submodule\.(.+)\.(path|url|update)$/.exec(record.slice(0, newline));
       if (match === null) continue;
       const [, name, field] = match;
       if (name === undefined || field === undefined) continue;
       const current = byName.get(name) ?? {};
       const value = record.slice(newline + 1);
       if (field === "path") current.path = value;
-      else current.url = value;
+      else if (field === "url") current.url = value;
+      else current.update = value;
       byName.set(name, current);
     }
     const byPath = new Map<string, SubmoduleDeclaration>();
@@ -606,7 +612,12 @@ const make = Effect.gen(function* () {
         });
         continue;
       }
-      byPath.set(normalized, { name, path: normalized, url: entryData.url });
+      byPath.set(normalized, {
+        name,
+        path: normalized,
+        url: entryData.url,
+        updateNone: entryData.update === "none",
+      });
     }
     return byPath;
   });
@@ -922,6 +933,13 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** Whether it is clean, or what the move takes of it, only git in there could say. */
+  const nestedRepository = (displayPath: string) =>
+    new HandoffGitStepError({
+      step: "submodule",
+      detail: `${displayPath} is a repository inside this one, and a move takes none along. Take it out of the folder, then move again.`,
+    });
+
   const verifyTreeGitlinks: (input: {
     readonly dir: string;
     readonly gitlinks: ReadonlyMap<string, string>;
@@ -937,6 +955,8 @@ const make = Effect.gen(function* () {
         const hasGit = yield* fileSystem
           .exists(path.join(subDir, ".git"))
           .pipe(Effect.orElseSucceed(() => true));
+        if (hasGit && !(yield* EntersNestedRepositories))
+          return yield* nestedRepository(displayPath);
         const decl = declaredByPath.get(subPath);
         if (decl === undefined) {
           if (hasGit || (tipGitlinks !== null && tipGitlinks.get(subPath) !== sha)) {
@@ -1135,6 +1155,14 @@ const make = Effect.gen(function* () {
           detail: `Resolve the merge conflicts in ${indexGitlinks.unmergedFiles.join(", ")}, then move again.`,
         });
       }
+      if (!(yield* EntersNestedRepositories)) {
+        const nested = yield* Effect.findFirst([...indexGitlinks.staged.keys()], (link) =>
+          fileSystem
+            .exists(path.join(topLevel, link, ".git"))
+            .pipe(Effect.orElseSucceed(() => true)),
+        );
+        if (Option.isSome(nested)) return yield* nestedRepository(nested.value);
+      }
       const forceAdded: Array<string> = [];
       yield* streamNullRecords(
         topLevel,
@@ -1165,6 +1193,44 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new HandoffGitStepError({ step: "index", cause })));
       } else {
         yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", tip], { env });
+      }
+      // With core.filemode=false, add takes executable bits from the index, not the disk.
+      if (
+        indexTree !== tipTree &&
+        (yield* out(topLevel, ["config", "--bool", "--default", "true", "core.filemode"])) ===
+          "false"
+      ) {
+        const entries: string[] = [];
+        // Git's quoting keeps path bytes that are not valid UTF-8, which decoding -z output loses.
+        yield* streamNullRecords(
+          topLevel,
+          [
+            "-c",
+            "core.quotePath=true",
+            "diff-tree",
+            "-r",
+            "--raw",
+            "--no-renames",
+            "--no-abbrev",
+            tipTree,
+            indexTree,
+          ],
+          (record) => {
+            const tab = record.indexOf("\t");
+            const [before, mode, , oid] = record.slice(0, tab).split(" ");
+            const changed = (before === ":100755") !== (mode === "100755");
+            if (changed && (mode === "100644" || mode === "100755")) {
+              entries.push(`${mode} ${oid}${record.slice(tab)}\n`);
+            }
+          },
+          { separator: "\n" },
+        );
+        if (entries.length > 0) {
+          yield* git(topLevel, [...NO_HOOKS_ARGS, "update-index", "--replace", "--index-info"], {
+            env,
+            stdin: entries.join(""),
+          });
+        }
       }
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
       yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
@@ -1875,13 +1941,14 @@ const make = Effect.gen(function* () {
             const decl = nestedDeclared.get(nestedPath);
             if (decl === undefined) continue;
             const nestedDisplay = `${displayPath}/${nestedPath}`;
+            const valid = yield* requireValidDeclaration(decl, nestedDisplay);
+            if (decl.updateNone === true) continue;
             if (fenced && !sub.trustedParent) {
               return yield* new HandoffGitStepError({
                 step: "submodule",
                 detail: `Submodule ${nestedDisplay} comes from a changed submodule commit, which requires a full-access link.`,
               });
             }
-            const valid = yield* requireValidDeclaration(decl, nestedDisplay);
             const nestedUrl = yield* resolveDeclaredUrl(sub.url, valid.url, nestedDisplay);
             nestedPlanned.push({
               name: valid.name,
@@ -2063,6 +2130,7 @@ const make = Effect.gen(function* () {
           : new Map<string, string>();
         const baseRemoteUrl = yield* readBaseRemoteUrl(repoRoot, input.branch);
         const skippedUncommittedChanges: Array<string> = [];
+        const updateNoneUncommittedChanges: Array<string> = [];
 
         for (const [subPath, snapshotSha] of snapshotGitlinks) {
           const decl = declaredByPath.get(subPath);
@@ -2083,14 +2151,36 @@ const make = Effect.gen(function* () {
             continue;
           }
 
+          const headDecl = trustedHeadModules.get(subPath);
+          const nameMatchesTrustedHead = headDecl !== undefined && headDecl.name === valid.name;
+          let localConfiguredUpdate: string | null = null;
+          if (nameMatchesTrustedHead) {
+            const localUpdateResult = yield* git(
+              repoRoot,
+              ["config", "--local", "--includes", "--get", "--", `submodule.${valid.name}.update`],
+              { allowNonZeroExit: true },
+            );
+            if (localUpdateResult.exitCode === 0 && localUpdateResult.stdout.trim() !== "") {
+              localConfiguredUpdate = localUpdateResult.stdout.trim();
+            }
+          }
+          const skipByUpdateNone =
+            localConfiguredUpdate !== null
+              ? localConfiguredUpdate === "none"
+              : decl.updateNone === true;
+          if (skipByUpdateNone) {
+            if (tipGitlinks.get(subPath) !== snapshotSha) {
+              updateNoneUncommittedChanges.push(subPath);
+            }
+            continue;
+          }
+
           const resolvedSnapshotUrl = yield* resolveDeclaredUrl(
             baseRemoteUrl,
             valid.url,
             subPath,
             repoRoot,
           );
-          const headDecl = trustedHeadModules.get(subPath);
-          const nameMatchesTrustedHead = headDecl !== undefined && headDecl.name === valid.name;
           const resolvedHeadUrl =
             headDecl !== undefined && headDecl.invalidReason === undefined && headDecl.url !== null
               ? resolveRelativeSubmoduleUrl(baseRemoteUrl, headDecl.url, path, repoRoot)
@@ -2140,6 +2230,12 @@ const make = Effect.gen(function* () {
           return yield* new HandoffGitStepError({
             step: "submodule",
             detail: `This move changes submodule ${skippedUncommittedChanges.join(", ")}, but worktree submodules are set to Skip here. Enable submodules in project settings, then move again.`,
+          });
+        }
+        if (updateNoneUncommittedChanges.length > 0) {
+          return yield* new HandoffGitStepError({
+            step: "submodule",
+            detail: `This move changes submodule ${updateNoneUncommittedChanges.join(", ")}, which is configured with update = none. Commit the submodule change or override its update setting, then move again.`,
           });
         }
         const plannedOverlap = findSubmoduleOverlap(plannedSubmodules, "");

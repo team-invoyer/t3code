@@ -7,8 +7,9 @@ import {
   requiresDefaultBranchConfirmation,
 } from "@t3tools/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@t3tools/client-runtime/state/thread-repositories";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { resolveCheckoutBranch } from "@t3tools/client-runtime/checkout-branch";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import {
   CommonActions,
@@ -113,7 +114,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   });
   const gitState = useSelectedThreadGitState(repository);
   const gitActions = useSelectedThreadGitActions(repository);
-  const { canWriteSourceControl, canChangeThreadBranch } = gitActions;
+  const { canWriteSourceControl, canCommit, canChangeThreadBranch } = gitActions;
 
   const gitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
@@ -150,7 +151,8 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           ((taskFolder === null ? null : selectedThread?.branch) ??
           selectedThreadProject?.title ??
           gt`Repositories`)
-        : (gitStatus.data?.refName ?? selectedThread?.branch ?? gt`Detached HEAD`);
+        : (resolveCheckoutBranch(gitStatus.data, selectedThread?.branch ?? null) ??
+          gt`Detached HEAD`);
   const currentStatusSummary =
     repository !== undefined
       ? gitStatus.data?.isRepo
@@ -179,15 +181,15 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const hasPrimaryRemote = gitStatus.data?.hasPrimaryRemote ?? false;
   const isDefaultRef = gitStatus.data?.isDefaultRef ?? false;
 
-  const menuItems = isRepo ? buildMenuItems(gitStatus.data, busy, hasPrimaryRemote, m) : [];
+  const menuItems = isRepo ? buildMenuItems(gitStatus.data, busy, m) : [];
 
   const sheetMenuItems = menuItems.map((item) => ({
     item: {
       ...item,
-      disabled: item.disabled || (!canWriteSourceControl && item.kind !== "open_pr"),
+      disabled: item.disabled || (!canCommit && item.kind !== "open_pr"),
     },
     disabledReason:
-      !canWriteSourceControl && item.kind !== "open_pr"
+      !canCommit && item.kind !== "open_pr"
         ? gt`This connection cannot change source control.`
         : getGitActionDisabledReason(
             {

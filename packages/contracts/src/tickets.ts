@@ -42,6 +42,7 @@ export const TICKET_RPC_SCOPES = {
 export const TicketStage = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 13 }));
 export type TicketStage = typeof TicketStage.Type;
 export const TICKET_STAGE_READY_FOR_TESTING = 7;
+export const TICKET_STAGE_SHIPPED = 11;
 export const TICKET_STAGE_VERIFIED_LIVE = 12;
 export const TICKET_STAGE_BLOCKED = 13;
 
@@ -105,6 +106,8 @@ export const TicketDetail = Schema.Struct({
   estimatedHours: Schema.NullOr(Schema.Number),
   loggedHours: Schema.NullOr(Schema.Number),
   handoff: TicketHandoff,
+  /** Its page in Invoyer. Absent: an older server, or Invoyer did not say where it is. */
+  url: Schema.optionalKey(Schema.String),
 });
 export type TicketDetail = typeof TicketDetail.Type;
 
@@ -146,6 +149,10 @@ export const TicketErrorReason = Schema.Literals([
   "unreachable",
   "unexpected",
   "owner-confirmation-required",
+  /** The branch a pull request goes into changed the same files since it left it. */
+  "base-changed",
+  /** The owner's answer about a test was the first one, and the changed files are risky. */
+  "needs-go-live",
 ]);
 export type TicketErrorReason = typeof TicketErrorReason.Type;
 
@@ -154,6 +161,10 @@ export class TicketError extends Schema.TaggedError<TicketError>()("TicketError"
   operation: Schema.String,
   reason: TicketErrorReason,
   detail: Schema.String,
+  /** Nothing is wrong with the pull request: its checks are not through yet. */
+  checksRun: Schema.optionalKey(Schema.Literal(true)),
+  /** The same click changes nothing here: its chat has to do something first. */
+  ends: Schema.optionalKey(Schema.Literals(["checks", "commit", "security", "other"])),
 }) {
   override get message(): string {
     return this.detail;
@@ -197,6 +208,8 @@ export const TicketsSetStageInput = Schema.Struct({
   code: Schema.String,
   stage: TicketStage,
   blockedReason: Schema.optional(Schema.String),
+  /** Write only while the ticket is at this stage; one that is at `stage` already counts as written. */
+  from: Schema.optionalKey(TicketStage),
 });
 
 /** The pull request a session's Merge shows; refused once the session has a newer one. */
@@ -207,14 +220,16 @@ export const TicketsPullRequestInput = Schema.Struct({
 });
 /**
  * A session's own pull request: the newest one it made or the owner linked, else the newest its
- * agent linked or watches. One it has only because the host stacks the two is another session's.
+ * agent linked or watches. One it has only because the host stacks the two, or only to review it,
+ * is another session's.
  * Of its own that build on each other the lowest open one comes first.
  */
 export function ownPullRequest(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): ThreadPullRequestLink | undefined {
   const made = links.filter(({ source }) => source === "created" || source === "manual");
-  const own = made.length > 0 ? made : links.filter(({ source }) => source === "agent");
+  const own =
+    made.length > 0 ? made : links.filter((link) => link.source === "agent" && !link.reviewTarget);
   let first = own.at(-1);
   // As many steps down as there are links, so that two that name each other end.
   for (const _ of own) {
@@ -233,16 +248,23 @@ export function ownPullRequest(
   return first;
 }
 
-export const TicketPullRequestHead = Schema.Struct({ headSha: Schema.String });
+/** What a merge would do now, all of one read: the dialog shows it and sends it back unchanged. */
+export const TicketPullRequestHead = Schema.Struct({
+  host: Schema.String,
+  /** `owner/name` on that host. */
+  repository: Schema.String,
+  baseBranch: Schema.String,
+  headSha: Schema.String,
+});
 export type TicketPullRequestHead = typeof TicketPullRequestHead.Type;
 
 /**
- * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the commit
- * the dialog showed: that is what they approved.
+ * The owner's Merge click on a session's open PR; only at a `mergeStage`, and only for the
+ * repository, the branch and the commit the dialog showed: that is what they approved.
  */
 export const TicketsMergePullRequestInput = Schema.Struct({
   ...TicketsPullRequestInput.fields,
-  headSha: Schema.String,
+  ...TicketPullRequestHead.fields,
 });
 export const TicketMergeResult = Schema.Struct({
   number: Schema.Number,

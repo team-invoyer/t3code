@@ -1,17 +1,13 @@
 import { RegistryContext } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  EnvironmentId,
-  type IssueTrackerKind,
-  ProjectId,
-  type ScopedThreadRef,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { type M, mSource, useMessages } from "gt-react";
 import { useContext } from "react";
 
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -30,11 +26,10 @@ import {
   useRightPanelStore,
 } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useQuietThreadShell, useServerConfigs } from "../state/entities";
+import { useServerConfigs } from "../state/entities";
 import { issueEnvironment } from "../state/issues";
 import { useEnvironmentQuery } from "../state/query";
 import { environmentServerConfigsAtom } from "../state/server";
-import { environmentThreadShells } from "../state/threads";
 import {
   readOpenPanelPullRequestUrl,
   useOpenPanelPullRequestUrl,
@@ -114,15 +109,6 @@ function readActiveCopyReferenceTarget(
       ? selectThreadDiffPanelSelection(useDiffPanelStore.getState(), panelRef)
       : null;
 
-  const sideThreadTitle =
-    activeSurface?.kind === "thread" && panelEnvironmentId !== null
-      ? (registry.get(
-          environmentThreadShells.threadShellAtom(
-            scopeThreadRef(panelEnvironmentId, activeSurface.threadId),
-          ),
-        )?.title ?? null)
-      : null;
-
   const openPanelIssueUrl = (() => {
     if (activeSurface?.kind !== "issue") return undefined;
     const issueEnvironmentId = activeSurface.environmentId
@@ -161,10 +147,7 @@ function readActiveCopyReferenceTarget(
       issueUrl: openPanelIssueUrl,
       workspaceRoot,
       diffSelection,
-      sideThreadTitle,
-      panelEnvironmentId,
       thread,
-      hostedAppUrl: configuredHostedAppUrl(),
     },
     resolve,
   );
@@ -207,12 +190,6 @@ export function useActiveCopyReferenceTarget(
     panelRef && !isSentinelPanelEnvironmentId(panelRef.environmentId)
       ? panelRef.environmentId
       : (fallbackEnvironmentId ?? null);
-  const sideThreadRef =
-    activeSurface?.kind === "thread" && panelEnvironmentId !== null
-      ? scopeThreadRef(panelEnvironmentId, activeSurface.threadId)
-      : null;
-  const sideThreadShell = useQuietThreadShell(sideThreadRef);
-
   const issueEnvironmentId =
     activeSurface?.kind === "issue"
       ? activeSurface.environmentId
@@ -259,10 +236,7 @@ export function useActiveCopyReferenceTarget(
       issueUrl: openPanelIssueUrl,
       workspaceRoot,
       diffSelection,
-      sideThreadTitle: sideThreadShell?.title ?? null,
-      panelEnvironmentId,
       thread,
-      hostedAppUrl: configuredHostedAppUrl(),
     },
     messages,
   );

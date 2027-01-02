@@ -17,14 +17,26 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { SubSessions } from "../ccd/startSession.ts";
+import * as ChromeMirror from "../chrome/ChromeMirror.ts";
+import { ExtensionBridge, type MirrorHostEvent } from "../credentials/extensionBridge.ts";
 import { HarnessGate, makeGate, memoryLedgerLayer } from "../gate/HarnessGate.ts";
 import * as HarnessCards from "../mcp/HarnessCards.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { ProjectFolders } from "../projects/ProjectFolders.ts";
+import { TicketCopies } from "../repositories/TicketCopies.ts";
 import { NextSteps } from "../steps/NextSteps.ts";
+import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import * as TicketService from "../tickets/TicketService.ts";
 import * as OwnerNotices from "./OwnerNotices.ts";
 import { baseLayer } from "../units/testEngine.testkit.ts";
+import { HarnessEngine } from "../units/HarnessEngine.ts";
+import { UnitBoard } from "../units/UnitBoard.ts";
+import { UnitMerges } from "../units/UnitMerges.ts";
 import { makeHarnessWaitingHandlers } from "./rpcHandlers.ts";
 
 const OWNER = { sessionId: "owner", scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope] };
@@ -40,6 +52,8 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
     readonly started: Deferred.Deferred<void>;
     readonly release: Deferred.Deferred<void>;
   };
+  /** Branches of ended sub-sessions, all of them merged, and whether each may go. */
+  readonly merged?: Readonly<Record<string, boolean>>;
 }) {
   const writes: Array<{ url: string; body: unknown }> = [];
   const http = Layer.succeed(
@@ -88,22 +102,71 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
       logFile: NodePath.join(root, "gate-log.jsonl"),
     }),
   ).pipe(Layer.provide(Layer.mergeAll(memoryLedgerLayer, NodeServices.layer)));
+  let hostEvent: (event: MirrorHostEvent) => void = () => undefined;
+  const bridge = Layer.succeed(
+    ExtensionBridge,
+    ExtensionBridge.of({
+      send: () => Effect.succeed({ status: "extension_unavailable" }),
+      mirror: () => Effect.succeed(false),
+      onMirror: (listener) => Effect.sync(() => void (hostEvent = listener)),
+    }),
+  );
   const context = yield* Layer.build(
     Layer.mergeAll(
       Layer.effect(TicketService.TicketService, TicketService.make).pipe(
         Layer.provide(InvoyerApi.layer.pipe(Layer.provideMerge(Layer.merge(http, host)))),
       ),
       gate,
-      Layer.succeed(NextSteps, { changes: Stream.empty, refresh: Effect.void }),
-      Layer.merge(HarnessCards.layer, OwnerNotices.layer).pipe(
-        Layer.provideMerge(Layer.merge(baseLayer("t3-harness-waiting-"), NodeCrypto.layer)),
+      Layer.succeed(NextSteps, {
+        changes: Stream.empty,
+        refresh: Effect.void,
+        asksIn: Effect.succeed,
+        questionOf: () => Effect.succeed(null),
+        ticketChat: () => Effect.succeed(null),
+        goesOn: () => Effect.succeed(true),
+      }),
+      Layer.succeed(UnitBoard, {
+        records: () =>
+          Effect.succeed(
+            Object.keys(options.merged ?? {}).map((branch) => ({
+              id: branch,
+              ticket: "ABC-1",
+              folder: "/work/abc",
+              branch,
+              coordinatorThreadId: "coordinator",
+              state: "ended",
+              merged: true,
+              parked: 0,
+            })),
+          ),
+      } as never),
+      Layer.succeed(UnitMerges, {
+        merged: () => Effect.succeed(true),
+        canGo: (_, branch) => Effect.succeed(options.merged?.[branch] ?? false),
+      }),
+      // Only a suggestion's start needs these; `startSuggestion.test.ts` covers it.
+      Layer.mergeAll(
+        Layer.succeed(ProjectFolders, {} as never),
+        Layer.succeed(HarnessEngine, {} as never),
+        Layer.succeed(SubSessions, {} as never),
+        Layer.succeed(TicketCopies, {} as never),
+        Layer.succeed(ProjectService, {} as never),
       ),
+      Layer.succeed(ThreadManagementService, {
+        getThreadShell: () => Effect.succeed(null),
+      } as never),
+      Layer.mergeAll(
+        HarnessCards.layer,
+        OwnerNotices.layer,
+        ChromeMirror.layer.pipe(Layer.provide(bridge)),
+      ).pipe(Layer.provideMerge(Layer.merge(baseLayer("t3-harness-waiting-"), NodeCrypto.layer))),
     ),
   );
   const cards = yield* HarnessCards.HarnessCards.pipe(Effect.provideContext(context));
+  const tickets = yield* TicketService.TicketService.pipe(Effect.provideContext(context));
   const proposal: Parameters<typeof cards.propose>[0] = {
     threadId: "thread-1",
-    ticketCode: "BRC-2497",
+    ticketCode: "DEF-2497",
     maxPending: 20,
     proposal: {
       kind: "timeEntry",
@@ -125,15 +188,58 @@ const setup = Effect.fn("setupWaitingHandlers")(function* (options: {
   const id = proposed._tag === "proposed" ? proposed.card.id : "";
   const seen = proposed._tag === "proposed" ? HarnessCards.cardDigest(proposed.card) : "";
   const notices = yield* OwnerNotices.OwnerNotices.pipe(Effect.provideContext(context));
-  return { writes, cards, notices, handlers, id, seen, proposeNewer };
+  /** Chrome's helper says hello, or goes away. */
+  const chromeHost = (connected: boolean) =>
+    Effect.sync(() => hostEvent({ type: "host", connected }));
+  const items = handlers(READER).pipe(
+    Effect.flatMap((all) => all[HARNESS_WAITING_WS_METHODS.items]()),
+    Effect.map((list) =>
+      list.map((item) => (item.kind === "mergedBranch" ? item.branch : item.kind)),
+    ),
+    Effect.provideContext(context),
+  );
+  /** Every time the client is told to read the list again; `told` runs with each. */
+  const heard = Effect.fnUntraced(function* (told: Effect.Effect<void> = Effect.void) {
+    const queue = yield* Queue.unbounded<number>();
+    const changed = (yield* handlers(READER))[HARNESS_WAITING_WS_METHODS.itemsChanged]();
+    yield* changed.pipe(
+      Stream.runForEach((at) => told.pipe(Effect.andThen(Queue.offer(queue, at)))),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    return queue;
+  });
+  return {
+    writes,
+    cards,
+    tickets,
+    notices,
+    handlers,
+    id,
+    seen,
+    proposeNewer,
+    chromeHost,
+    items,
+    heard,
+  };
 });
 
 describe("Waiting on you handlers", () => {
+  it.effect("offers a merged branch only when it may go", () =>
+    Effect.gen(function* () {
+      const { items } = yield* setup({
+        fail: false,
+        merged: { "customer/base": false, "unit/one": true },
+      });
+      const offered = (yield* items).filter((item) => item.includes("/"));
+      assert.deepStrictEqual(offered, ["unit/one"]);
+    }),
+  );
+
   it.effect("books a time entry once, however often the owner clicks", () =>
     Effect.gen(function* () {
       const { writes, cards, handlers, id, seen } = yield* setup({ fail: false });
       const owner = yield* handlers(OWNER);
-      const listed = yield* owner[HARNESS_WAITING_WS_METHODS.cards]();
+      const listed = yield* owner[HARNESS_WAITING_WS_METHODS.cards]({});
       assert.strictEqual(listed[0]?.seen, seen);
       const act = owner[HARNESS_WAITING_WS_METHODS.actOnCard];
       const [first, second] = yield* Effect.all(
@@ -193,6 +299,40 @@ describe("Waiting on you handlers", () => {
       yield* Fiber.join(interrupting);
       assert.strictEqual(writes.length, 1);
       assert.deepStrictEqual(yield* cards.list, []);
+    }),
+  );
+
+  it.effect("what goes to Invoyer reads there word for word", () =>
+    Effect.gen(function* () {
+      const { writes, cards, tickets, handlers, id, seen } = yield* setup({ fail: false });
+      const act = (yield* handlers(OWNER))[HARNESS_WAITING_WS_METHODS.actOnCard];
+      yield* act({ id, action: "dismiss", seen });
+      const text = "Smoked sausages & the smoke detector are in the shop, also for smokers.";
+      const proposals = [
+        { kind: "timeEntry", hours: 1, description: text, chain: null, runningTotal: null },
+        { kind: "clientDraft", label: "Reply", text },
+      ] as const;
+      for (const proposal of proposals) {
+        const at = { threadId: "thread-1", ticketCode: "DEF-2497", maxPending: 20 };
+        const made = yield* cards.propose({ ...at, proposal });
+        if (made._tag !== "proposed") return yield* Effect.die("not proposed");
+        const card = { id: made.card.id, seen: HarnessCards.cardDigest(made.card) };
+        yield* act({ ...card, action: "accept" });
+      }
+      const html = TicketService.commentHtml(text);
+      yield* tickets.postComment(mintOwnerConfirmation(OWNER)!, "DEF-2497", html);
+      const escaped = text.replace("&", "&amp;");
+      assert.deepStrictEqual(
+        writes.map(({ url, body }) => {
+          const { description, body: comment } = body as Record<string, string>;
+          return [url.split("/").at(-1), description ?? comment];
+        }),
+        [
+          ["time-entries", text],
+          ["comments", `<p>${escaped}</p>`],
+          ["comments", `<p>${escaped}</p>`],
+        ],
+      );
     }),
   );
 
@@ -328,19 +468,64 @@ describe("Waiting on you handlers", () => {
 
   it.effect("tells a client at once that a notice was put or taken back", () =>
     Effect.gen(function* () {
-      const { notices, handlers } = yield* setup({ fail: false });
-      const changed = (yield* handlers(READER))[HARNESS_WAITING_WS_METHODS.itemsChanged]();
-      const heard = yield* Queue.unbounded<number>();
-      yield* changed.pipe(
-        Stream.runForEach((at) => Queue.offer(heard, at)),
-        Effect.forkScoped({ startImmediately: true }),
-      );
+      const { notices, heard } = yield* setup({ fail: false });
+      const changes = yield* heard();
+      const subscribed = yield* Queue.take(changes);
+      yield* TestClock.adjust("1 second");
       yield* notices.put({ topic: "n1", title: "Stays", body: "Why", threadId: null });
-      const put = yield* Queue.take(heard);
+      // A client asks again when the value differs from the one before.
+      const put = yield* Queue.take(changes);
+      assert.notStrictEqual(put, subscribed);
       yield* TestClock.adjust("1 second");
       yield* notices.withdraw("n1");
-      // A client asks again when the value differs from the one before.
-      assert.notStrictEqual(yield* Queue.take(heard), put);
+      assert.notStrictEqual(yield* Queue.take(changes), put);
+    }),
+  );
+
+  it.effect("tells a client at once that Chrome's helper came or went", () =>
+    Effect.gen(function* () {
+      const { chromeHost, items, heard } = yield* setup({ fail: false });
+      yield* chromeHost(true);
+      const changes = yield* heard();
+      const subscribed = yield* Queue.take(changes);
+      yield* TestClock.adjust("1 second");
+      yield* chromeHost(false);
+      const went = yield* Queue.take(changes);
+      assert.notStrictEqual(went, subscribed);
+      assert.deepStrictEqual(yield* items, ["chromeDisconnected"]);
+      yield* TestClock.adjust("1 second");
+      yield* chromeHost(true);
+      assert.notStrictEqual(yield* Queue.take(changes), went);
+      assert.deepStrictEqual(yield* items, []);
+    }),
+  );
+
+  it.effect("a client that read the list before it subscribed is told to read it once more", () =>
+    Effect.gen(function* () {
+      const { notices, chromeHost, items, heard } = yield* setup({ fail: false });
+      yield* chromeHost(true);
+      yield* chromeHost(false);
+      assert.deepStrictEqual(yield* items, ["chromeDisconnected"]);
+      yield* chromeHost(true);
+      let first = true;
+      // The helper goes in the moment the client hears that first one: that is not lost either.
+      const changes = yield* heard(
+        Effect.suspend(() => {
+          if (!first) return Effect.void;
+          first = false;
+          return chromeHost(false);
+        }),
+      );
+      yield* Queue.takeN(changes, 2);
+      assert.deepStrictEqual(yield* items, ["chromeDisconnected"]);
+      // Reading takes back a notice that is over, which is one more change and then no other.
+      yield* notices.put({ topic: "gone", title: "Over", body: "", threadId: "deleted" });
+      yield* Queue.take(changes);
+      yield* items;
+      yield* Queue.take(changes);
+      assert.deepStrictEqual(yield* items, ["chromeDisconnected"]);
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* Queue.size(changes), 0);
     }),
   );
 

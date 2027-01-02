@@ -4,16 +4,16 @@ import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  type EnvironmentSpeechModel,
-  type ProjectId,
-  type SpeechCustomWords,
-  type SpeechPostProcessingOptions,
-  type SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type {
+  EnvironmentSpeechModel,
+  SpeechCustomWords,
+  SpeechPostProcessingOptions,
+  SpeechTranscriptionOptions,
+} from "@t3tools/contracts/speech";
+
+import { WINDOW_CLOSES_EVENT } from "@t3tools/shared/windowCloses";
 
 import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
@@ -82,21 +82,30 @@ vi.mock("../state/session", () => ({
 vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
-  useEnvironment: (environmentId: string | null) =>
-    environmentId && mocks.connected.has(environmentId)
-      ? {
-          environmentId,
-          serverConfig: {
-            environment: {
-              capabilities: {
-                voiceTranscription: mocks.voiceCapable.has(environmentId),
-                cloudVoiceTranscription: mocks.cloudVoiceCapable.has(environmentId),
-              },
-            },
-          },
-        }
-      : null,
 }));
+vi.mock("../state/presentation", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentPresentations: {
+      presentationAtom: (environmentId: string) =>
+        Atom.make(
+          mocks.connected.has(environmentId)
+            ? {
+                entry: { target: { label: environmentId } },
+                serverConfig: {
+                  environment: {
+                    capabilities: {
+                      voiceTranscription: mocks.voiceCapable.has(environmentId),
+                      cloudVoiceTranscription: mocks.cloudVoiceCapable.has(environmentId),
+                    },
+                  },
+                },
+              }
+            : null,
+        ),
+    },
+  };
+});
 vi.mock("../hooks/useSettings", () => ({
   updateClientSettings: vi.fn(),
   getClientSettings: () => ({ ...DEFAULT_CLIENT_SETTINGS, ...mocks.settings }),
@@ -106,6 +115,16 @@ vi.mock("../hooks/useSettings", () => ({
     const settings = { ...DEFAULT_CLIENT_SETTINGS, ...mocks.settings };
     return selector ? selector(settings) : settings;
   },
+  readEnvironmentSettings: (environmentId: string) => ({
+    ...DEFAULT_CLIENT_SETTINGS,
+    ...mocks.settings,
+    ...DEFAULT_SERVER_SETTINGS,
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(environmentId === THREAD_ENV ? mocks.projectWords : {}).map(
+        ([projectId, words]) => [projectId, { speechProjectCustomWords: words }],
+      ),
+    ),
+  }),
   useEnvironmentSettings: (
     environmentId: string,
     selector: (settings: Record<string, unknown>) => unknown,
@@ -681,6 +700,26 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("ends a recording and a transcription once the desktop app closes its window", async () => {
+  setup({ destination: "env-a" });
+  await using _screen = await render(<Probe persistent />);
+  const closes = () => act(() => void window.dispatchEvent(new Event(WINDOW_CLOSES_EVENT)));
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await closes();
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.transcribeCalls).toEqual([]);
+
+  await act(() => mocks.voice.start());
+  await act(() => {
+    void mocks.voice.stop();
+    window.dispatchEvent(new Event(WINDOW_CLOSES_EVENT));
+  });
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.committed).not.toHaveBeenCalled();
+  expect(mocks.storedDraft).toBe("");
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

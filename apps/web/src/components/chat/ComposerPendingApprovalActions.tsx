@@ -1,19 +1,21 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+} from "@t3tools/contracts/providerPolicy";
 import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@t3tools/contracts";
-import { PROJECT_APPROVAL_LABEL } from "@t3tools/client-runtime/state/thread-requests";
-import { msg, useGT, useMessages } from "gt-react";
+  approvalOptionLabel,
+  defaultApprovalOptions,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { useGT, useMessages } from "gt-react";
 import { memo } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import type { Unresolved } from "~/i18n/messages";
+import { steady } from "~/lib/steadyPresses";
 import { useEnvironmentScope } from "../../state/session";
 
 interface ComposerPendingApprovalActionsProps {
@@ -29,22 +31,6 @@ interface ComposerPendingApprovalActionsProps {
   ) => Promise<unknown>;
 }
 
-const DEFAULT_APPROVAL_OPTIONS = [
-  {
-    decision: "cancel",
-    label: msg({ context: "verb, response to an approval request" })`Cancel`,
-  },
-  {
-    decision: "decline",
-    label: msg({ context: "verb, response to an approval request" })`Decline`,
-  },
-  { decision: "acceptForSession", label: msg("Always allow this session") },
-  {
-    decision: "accept",
-    label: msg({ context: "verb, response to an approval request" })`Approve`,
-  },
-] satisfies ReadonlyArray<Unresolved<ProviderApprovalOption>>;
-
 export const ComposerPendingApprovalActions = memo(function ComposerPendingApprovalActions({
   environmentId,
   requestId,
@@ -57,10 +43,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const gt = useGT();
   const m = useMessages();
   const canRememberApproval = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  // Provider options carry server-authored labels; only the built-in defaults are translated.
-  const options: ReadonlyArray<ProviderApprovalOption> =
-    providerOptions ??
-    DEFAULT_APPROVAL_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
+  const options = providerOptions ?? defaultApprovalOptions(m);
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
@@ -75,6 +58,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
     <>
       {primaryOptions.map((option) => {
         const buttonProps = {
+          ...steady(`${environmentId} ${requestId}`),
           disabled: disabled || isResponding || !canRespond,
           "aria-description": option.warning,
           onClick: () => {
@@ -86,7 +70,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const content = (
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span>{option.label}</span>
+            <span>{approvalOptionLabel(option, m)}</span>
           </>
         );
         const button = (
@@ -120,6 +104,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
               const item = (
                 <MenuItem
                   key={option.decision}
+                  {...steady(`${environmentId} ${requestId}`)}
                   disabled={disabled || isResponding || !canRespond}
                   aria-description={option.warning}
                   onClick={() => {
@@ -129,7 +114,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
                 >
                   {option.warning ? <TriangleAlertIcon className="size-3 text-warning" /> : null}
                   <span className="min-w-0 whitespace-normal wrap-break-word">
-                    {option.scope === "project" ? m(PROJECT_APPROVAL_LABEL) : option.label}
+                    {approvalOptionLabel(option, m)}
                   </span>
                 </MenuItem>
               );

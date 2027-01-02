@@ -4,16 +4,15 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AuthSessionState,
-  type ProviderAuthState,
-  type ProviderInstallState,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -336,6 +335,8 @@ it("starts with three closed rows, then installs every agent at once and opens t
   await using _screen = await mountWelcome();
 
   expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
+  // Resolver sends no usage data, so the page says nothing about it.
+  expect(pageText()).not.toMatch(/usage data|privacy/i);
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   // Projects wait for an agent.
@@ -455,6 +456,43 @@ it("offers a copyable sign-in link when the browser blocks the pop-up", async ()
   // The row still says what to do with the copied link.
   expect(pageText()).toContain("Copy the link and open it in your browser.");
   expect(pageText()).not.toContain("claude.ai opened");
+});
+
+it("names a sign-in page that is not the vendor's and offers no way to it", async () => {
+  const url = "https://sign-in.example.net/start";
+  const browser = claudeBrowser(true).interaction as { type: "browser" };
+  const device = codexDeviceCode.interaction as { type: "deviceCode" };
+  setup([
+    agent("claudeAgent", "Claude Code", signedOut),
+    agent("codex", "Codex", signedOut),
+    agent("antigravity", "Antigravity"),
+  ]);
+  signInsStartWith({
+    claudeAgent: { interaction: { ...browser, url } as never },
+    codex: { interaction: { ...device, url } as never },
+  });
+  await using _screen = await mountWelcome();
+  const expectRefused = async () => {
+    await vi.waitFor(() => expect(pageText()).toContain(url));
+    const labels = [...document.querySelectorAll("button, a")].map((one) => one.textContent);
+    expect(labels.filter((label) => /example\.net|Copy link|Open again/.test(label))).toEqual([]);
+    expect(pageText()).not.toContain("This opens");
+  };
+
+  await click("Set up all");
+  await expectRefused();
+  await act(async () => {
+    setAuth("claudeAgent", signIn("claudeAgent", { phase: "succeeded" }));
+    setProviders([
+      agent("claudeAgent", "Claude Code"),
+      agent("codex", "Codex", signedOut),
+      agent("antigravity", "Antigravity"),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
+  await click("Copy code");
+  await expectRefused();
+  expect(state.openExternal).not.toHaveBeenCalled();
 });
 
 it("opens the next agent once one is ready: a device code for Codex", async () => {

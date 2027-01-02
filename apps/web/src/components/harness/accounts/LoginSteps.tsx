@@ -1,6 +1,8 @@
+import { canConfirm, isLogin, replacedEmail } from "@t3tools/client-runtime/harness/accounts";
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { HarnessAccountView } from "@t3tools/contracts/harnessAccounts";
-import { T, useGT } from "gt-react";
+import { isPageOf } from "@t3tools/shared/url";
+import { T, useGT, Var } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -19,19 +21,20 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatShortTimestamp } from "~/timestampFormat";
 
-import { canConfirm, isLogin, replacedEmail } from "./accountsView";
+import { useOtherComputer } from "../computers";
+import { NamedText } from "../NamedText";
 import type { HarnessLoginsClient } from "./harnessAccountsClient";
 
 /** Offered to copy, never as a link: a link opens in the default Chrome profile, not this one. */
 const CLAUDE_EXTENSION_URL =
   "https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn";
 
-const isRunning = (state: ProviderAuthState) =>
+export const isRunning = (state: ProviderAuthState) =>
   state.phase === "starting" || state.phase === "waiting" || state.phase === "verifying";
 
-const textOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+export const textOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
-function CopyLink({ url }: { readonly url: string }) {
+export function CopyLink({ url }: { readonly url: string }) {
   const gt = useGT();
   const [failed, setFailed] = useState(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard({ onError: () => setFailed(true) });
@@ -67,6 +70,13 @@ function CopyLink({ url }: { readonly url: string }) {
   );
 }
 
+/** An address that the account's computer gave for the sign-in, and that is not that service's. */
+export const ForeignPage = ({ url }: { readonly url: string }) => (
+  <p className="wrap-anywhere text-label-primary">
+    <NamedText text={url} />
+  </p>
+);
+
 function CodeForm(props: {
   readonly disabled: boolean;
   readonly onSend: (code: string) => Promise<boolean>;
@@ -95,19 +105,15 @@ function CodeForm(props: {
           onChange={(event) => setCode(event.target.value)}
         />
       </label>
-      <div className="flex items-center gap-2">
-        <p className="grow text-label-secondary">
-          <T>claude.ai shows a code after the sign-in. Paste it here.</T>
-        </p>
-        <Button
-          type="submit"
-          size="xs-pill"
-          variant="outline"
-          disabled={props.disabled || code.trim() === ""}
-        >
-          <T>Send code</T>
-        </Button>
-      </div>
+      <Button
+        type="submit"
+        size="xs-pill"
+        variant="outline"
+        className="self-end"
+        disabled={props.disabled || code.trim() === ""}
+      >
+        <T>Send code</T>
+      </Button>
     </form>
   );
 }
@@ -156,6 +162,7 @@ interface LoginStepsProps {
  */
 function Steps(props: LoginStepsProps & { readonly onReadAgain: () => void }) {
   const gt = useGT();
+  const computer = useOtherComputer()?.name;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { logins, onClose } = props;
   const { id, label } = props.account;
@@ -294,7 +301,9 @@ function Steps(props: LoginStepsProps & { readonly onReadAgain: () => void }) {
     );
   } else if (auth !== null && flowId !== null) {
     body =
-      auth.phase === "waiting" && interaction !== null ? (
+      auth.phase === "waiting" && interaction !== null && !isPageOf("claude", interaction.url) ? (
+        <ForeignPage url={interaction.url} />
+      ) : auth.phase === "waiting" && interaction !== null ? (
         <>
           <p className="font-semibold text-label-primary">
             <T>Paste this link into the Chrome window of this account.</T>
@@ -417,9 +426,13 @@ function Steps(props: LoginStepsProps & { readonly onReadAgain: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>{gt`Sign in ${{ account: label }}`}</DialogTitle>
-        <DialogDescription>
-          <T>Its sign-in stays on this Mac.</T>
-        </DialogDescription>
+        {computer === undefined ? null : (
+          <DialogDescription>
+            <T>
+              Its sign-in stays on <Var>{computer}</Var>.
+            </T>
+          </DialogDescription>
+        )}
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-3 text-xs">

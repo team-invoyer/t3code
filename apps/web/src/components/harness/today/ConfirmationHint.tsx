@@ -1,15 +1,15 @@
+import { missingStart } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { useGT } from "gt-react";
 
-import { confirmationUnknown } from "./todayModel";
-
-/** A Part 1 row whose handoff could not be read: it may be confirmed and belong in Part 2 or 3. */
+/** Why a ticket whose stage is further on stands in Part 1. */
 export function ConfirmationHint({ ticket }: { readonly ticket: TicketSummary }) {
   const gt = useGT();
-  if (!confirmationUnknown(ticket)) return null;
+  const missing = missingStart(ticket);
+  if (missing === null) return null;
   return (
-    <span className="shrink-0 text-2xs text-label-tertiary" data-harness-confirmation-unknown="">
-      {gt`unconfirmed?`}
+    <span className="shrink-0 text-2xs text-label-tertiary" data-harness-missing-start={missing}>
+      {missing === "none" ? gt`no coding start` : gt`coding start not known`}
     </span>
   );
 }
@@ -21,6 +21,18 @@ export function UnplannedHint({ ticket }: { readonly ticket: TicketSummary }) {
   return (
     <span className="shrink-0 text-2xs text-label-tertiary" data-harness-unplanned="">
       {gt`Not planned today`}
+    </span>
+  );
+}
+
+/** The project's name in what the row leaves; with room for one letter only it says nothing. */
+export function ProjectHint({ ticket }: { readonly ticket: TicketSummary }) {
+  if (!ticket.project) return null;
+  return (
+    <span className="@container min-w-0 flex-1 text-xs text-label-tertiary">
+      <span className="hidden truncate @min-[3rem]:block" data-harness-ticket-project="">
+        {ticket.project.name}
+      </span>
     </span>
   );
 }

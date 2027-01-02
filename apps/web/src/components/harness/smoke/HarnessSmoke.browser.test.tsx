@@ -13,7 +13,7 @@ const liveFrame = (tab = 3) => (
   <ChromeLiveFrame
     connected
     account="owner"
-    capture={{ url: "https://invoyer-rs.test/companies/create", tab }}
+    capture={{ url: "https://shop.test/companies/create", tab }}
     stepNumber={8}
   />
 );
@@ -66,7 +66,7 @@ function fakeMirror() {
 const FRAME: ChromeMirrorEvent = {
   _tag: "frame",
   jpeg: "QUJDRA==",
-  url: "https://invoyer-rs.test/companies/create",
+  url: "https://shop.test/companies/create",
   title: "Create company",
 };
 

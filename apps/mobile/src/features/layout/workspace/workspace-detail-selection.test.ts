@@ -15,7 +15,10 @@ const requireFromNative = NodeModule.createRequire(
 const requireFromCore = NodeModule.createRequire(
   requireFromNative.resolve("@react-navigation/core/package.json"),
 );
-const { StackActions, StackRouter } = requireFromCore("@react-navigation/routers") as {
+const { CommonActions, StackActions, StackRouter } = requireFromCore(
+  "@react-navigation/routers",
+) as {
+  readonly CommonActions: typeof import("@react-navigation/native").CommonActions;
   readonly StackActions: typeof import("@react-navigation/native").StackActions;
   readonly StackRouter: typeof import("@react-navigation/native").StackRouter;
 };
@@ -141,6 +144,31 @@ describe("pushing a pull request", () => {
       names: ["Home", "PullRequest", "GitOverview", "PullRequest"],
       index: 3,
     });
+  });
+});
+
+describe("opening a page of the kind native Back is popping", () => {
+  const navigate = (state: State, threadId: string, source?: string) =>
+    apply(state, {
+      ...CommonActions.navigate("Thread", { environmentId: "env", threadId }),
+      ...(source ? { source } : {}),
+    } as RouterAction);
+
+  it("opens it on its own, since the popped page takes what is written into it along", () => {
+    const shown = push(home(), "Thread", threadA.params);
+    const leaving = shown.routes[1]!.key;
+    setNativelyPoppingWorkspaceRoute(leaving);
+    try {
+      const opened = navigate(shown, "b");
+      expect(page(opened)).toEqual({ names: ["Home", "Thread"], index: 1 });
+      expect(opened.routes[1]?.key).not.toBe(leaving);
+      expect(opened.routes[1]?.params).toEqual(threadB.params);
+      // What the leaving page itself asks for stays with it.
+      expect(navigate(shown, "b", leaving).routes[1]?.key).toBe(leaving);
+    } finally {
+      setNativelyPoppingWorkspaceRoute(null);
+    }
+    expect(navigate(shown, "b").routes[1]?.key).toBe(leaving);
   });
 });
 

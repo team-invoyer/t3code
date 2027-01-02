@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -20,6 +21,8 @@ export class ChromeMirror extends Context.Service<
     readonly watch: (tabId: number) => Stream.Stream<ChromeMirrorEvent>;
     /** The native host said hello on this Mac once and is not connected now. */
     readonly hostMissing: Effect.Effect<boolean>;
+    /** Whether the native host is connected, each time it comes or goes from now on. */
+    readonly hostChanges: Stream.Stream<boolean>;
   }
 >()("t3/harness/chrome/ChromeMirror") {}
 
@@ -68,6 +71,7 @@ export const layer = Layer.effect(
     /** The one tab the extension mirrors (Chrome allows 2 captures a second in all). */
     let mirrored: number | null = null;
     let hostConnected = false;
+    const hostChanges = yield* PubSub.unbounded<boolean>();
     // Only a Mac whose host said hello once misses it; one without the extension has no setup gap.
     const seenStore = yield* jsonState("harness-chrome-host.json", SeenSchema, { seen: false });
     let hostSeen = yield* seenStore.read.pipe(
@@ -106,6 +110,7 @@ export const layer = Layer.effect(
               ),
           );
         }
+        PubSub.publishUnsafe(hostChanges, event.connected);
         if (!event.connected) {
           for (const tabId of viewers.keys()) publish(tabId, UNAVAILABLE);
         } else if (mirrored !== null) {
@@ -155,6 +160,10 @@ export const layer = Layer.effect(
     yield* Effect.addFinalizer(() => saved);
     const hostMissing = saved.pipe(Effect.map(() => hostSeen && !hostConnected));
 
-    return ChromeMirror.of({ watch, hostMissing });
+    return ChromeMirror.of({
+      watch,
+      hostMissing,
+      hostChanges: Stream.fromPubSub(hostChanges),
+    });
   }),
 );

@@ -2,26 +2,23 @@ import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceReg
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import {
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   DEFAULT_TERMINAL_ID,
-  EventId,
   TERMINAL_BRACKETED_PASTE_START,
   TERMINAL_BRACKETED_PASTE_END,
-  type TerminalWriteInput,
-  ProjectId,
-  ThreadId,
   TerminalCwdNotFoundError,
   TerminalAttachStreamEvent,
-  type TerminalEvent,
-  type TerminalOpenInput,
-  ProviderDriverKind,
-  ProviderInstanceId,
   retainedTerminalHistory,
-  SecretProviderId,
   terminalSequenceEnd,
   terminalSequenceStateAfter,
-} from "@t3tools/contracts";
+  type TerminalWriteInput,
+  type TerminalEvent,
+  type TerminalOpenInput,
+} from "@t3tools/contracts/terminal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FfiRs from "ffi-rs";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -474,7 +471,7 @@ it("stops holding a control sequence that outgrows its limit", () => {
       history: `\u001b\\${lineBreaks}\n\u001b[31m`,
     },
   ]) {
-    let held = "";
+    let held: TerminalManager.PendingHistorySequence = "";
     let visible = "";
     const feed = (data: string) => {
       const sanitized = TerminalManager.sanitizeTerminalHistoryChunk(held, data);
@@ -2247,6 +2244,7 @@ it.layer(
         env: {
           PORT: "5173",
           T3CODE_PORT: "3773",
+          HARNESS_PROOF_TOKEN: "proof",
           T3CODE_THREAD_ID: "server-thread",
           VITE_DEV_SERVER_URL: "http://localhost:5173",
           TEST_TERMINAL_KEEP: "keep-me",
@@ -2269,6 +2267,7 @@ it.layer(
 
       expect(spawnInput.env.PORT).toBeUndefined();
       expect(spawnInput.env.T3CODE_PORT).toBeUndefined();
+      expect(spawnInput.env.HARNESS_PROOF_TOKEN).toBeUndefined();
       expect(spawnInput.env.T3CODE_THREAD_ID).toBe("thread-1");
       expect(ptyAdapter.spawnInputs[1]?.env.T3CODE_THREAD_ID).toBe("thread-1");
       expect(spawnInput.env.VITE_DEV_SERVER_URL).toBeUndefined();
@@ -2443,6 +2442,85 @@ it.layer(
     ),
   );
 
+  it.effect.each([
+    { name: "keeps an inherited SQLite home", host: { CODEX_SQLITE_HOME: "/db" }, expected: "/db" },
+    { name: "points a shadow home at the shared databases", host: {}, expected: "shared" },
+  ])("$name in a Codex shadow terminal", ({ host, expected }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: host,
+        resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
+          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            deriveProviderInstanceConfigMap,
+            serverSettings,
+            path,
+            rawProviderInstanceId,
+            env,
+          }).pipe(Effect.provideService(HostProcess.Environment, host)),
+      });
+
+      yield* manager.open(
+        openInput({ providerInstanceId: ProviderInstanceId.make("codex_shadow") }),
+      );
+
+      const env = ptyAdapter.spawnInputs[0]?.env;
+      expect(env?.CODEX_HOME).toBe(path.resolve("/shadow"));
+      expect(env?.CODEX_SQLITE_HOME).toBe(
+        expected === "shared" ? path.resolve("/shared") : expected,
+      );
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("codex_shadow")]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: { homePath: "/shared", shadowHomePath: "/shadow" },
+            },
+          },
+        }),
+      ),
+    ),
+  );
+
+  it.effect("passes an inherited relative CODEX_HOME through to a direct Codex terminal", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const host = { CODEX_HOME: "./.codex" };
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: host,
+        resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
+          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            deriveProviderInstanceConfigMap,
+            serverSettings,
+            path,
+            rawProviderInstanceId,
+            env,
+          }).pipe(Effect.provideService(HostProcess.Environment, host)),
+      });
+
+      yield* manager.open(
+        openInput({ providerInstanceId: ProviderInstanceId.make("codex_direct") }),
+      );
+
+      expect(ptyAdapter.spawnInputs[0]?.env.CODEX_HOME).toBe("./.codex");
+      expect(ptyAdapter.spawnInputs[0]?.env).not.toHaveProperty("CODEX_SQLITE_HOME");
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("codex_direct")]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: {},
+            },
+          },
+        }),
+      ),
+    ),
+  );
+
   it.effect(
     "keeps a running terminal when only the order of unset provider variables changes",
     () =>
@@ -2497,7 +2575,7 @@ it.layer(
         ["linux", "/bin/bash", undefined],
         ["win32", "C:\\Program Files\\Git\\bin\\bash.exe", ["--login", "-i"]],
         ["win32", "C:/Program Files/Git/bin/bash.exe", ["--login", "-i"]],
-        ["darwin", "/bin/zsh", ["-o", "nopromptsp"]],
+        ["darwin", "/bin/zsh", ["-l", "-o", "nopromptsp"]],
         ["linux", "/bin/zsh", ["-o", "nopromptsp"]],
         ["linux", "/opt/team\\zsh", undefined],
         ["win32", "pwsh.exe", POWERSHELL_ARGS],
@@ -2507,6 +2585,20 @@ it.layer(
         }).pipe(Effect.provide(layerWithHostPlatform(platform)));
         yield* manager.open(openInput());
         expect.soft(ptyAdapter.spawnInputs[0]?.args, `${platform} ${shell}`).toEqual(args);
+      }
+    }),
+  );
+
+  it.effect("starts zsh as a login shell on macOS so ~/.zprofile is read", () =>
+    Effect.gen(function* () {
+      for (const shell of ["/bin/zsh", "/opt/homebrew/bin/zsh"]) {
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          shellResolver: () => shell,
+        }).pipe(Effect.provide(layerWithHostPlatform("darwin")));
+        yield* manager.open(openInput());
+        const args = ptyAdapter.spawnInputs[0]?.args ?? [];
+        expect.soft(args, shell).toContain("-l");
+        expect.soft(args, shell).toEqual(expect.arrayContaining(["-o", "nopromptsp"]));
       }
     }),
   );

@@ -11,13 +11,27 @@ export interface WorkRoots {
   /** `$TMPDIR` as the session sees it. */
   readonly tempDir: string;
   readonly home: string;
+  /** A ticket's folder and its project's: the app links the project's plain files and folders into it. */
+  readonly linked?: { readonly from: string; readonly to: string } | undefined;
+  /** The main folder of the repository the session's folder is a worktree of. */
+  readonly main?: string | undefined;
+  /** The ticket the server started the chat for, and the branches that were checked out then. */
+  readonly own?: { readonly ticket: string | null; readonly branches: ReadonlySet<string> };
+  /** When the chat started, in milliseconds: what is older is not its own. */
+  readonly since?: number | undefined;
+  /** The session works in the owner's own checkout, where files of theirs can lie that git doesn't hold. */
+  readonly isOwners?: boolean;
+  /** The repositories it works in, as `github.com/team/shop`. */
+  readonly repositories?: ReadonlySet<string>;
+  /** A live step's chat: nothing outside its folders is let through. */
+  readonly isLive?: boolean;
 }
 
 const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
 const DEVICES = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty"];
 export const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
 const OPENS = ["{", "if", "do"];
-const CLOSES = ["}", "fi", "done"];
+export const CLOSES = ["}", "fi", "done"];
 /** A block that reads its input as a whole. */
 const READS_WHOLE = ["{", "if", "while", "until", "for"];
 const KEYWORDS = [
@@ -42,8 +56,12 @@ export const MARK = /\u0000(\d+)\u0000/g;
 const LITERAL_DOLLAR = "\u0002";
 export const SPLIT_DOLLAR = "\u0003";
 export const MAX_DEPTH = 32;
+/** Deeper subshells count as the one they are in. */
+const MAX_SUBSHELLS = 200;
 /** How many texts of one command are read: `x='eval "$x"; eval "$x"'` doubles at every level. */
 export const MAX_READS = 10_000;
+/** How much text that is in all: here-documents that hold each other are read at every level. */
+export const MAX_TEXT = 3_000_000;
 /** A longer value is not followed: `A="$A$A"` doubles each time. */
 export const MAX_VALUE = 4096;
 
@@ -69,6 +87,8 @@ export interface Simple {
   after: string;
   /** The subshells it runs in, outermost first; each has a working folder of its own. */
   subshells: ReadonlyArray<number>;
+  /** Behind a `( … )` or a block: the commands in it, which print what this hands on. */
+  group?: ReadonlyArray<Simple>;
   /** The subshell in its arguments: `bash <(…)`. */
   opens?: number;
 }
@@ -116,6 +136,14 @@ const unescaped = (text: string) =>
             : char,
     )
     .replace(/[\u0000-\u0003]/g, "");
+
+/** The names of the functions a text defines. */
+export const functionsIn = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...text.matchAll(/(?<![\w-])([\w-]+)\s*\(\s*\)|\bfunction\s+([\w-]+)/g)].map(
+      ([, bare, named]) => bare ?? named!,
+    ),
+  );
 
 /** The scripts in a text: one, and each line alone too when a quote or a here-document stays open. */
 export function read(text: string): ReadonlyArray<Script> {
@@ -184,7 +212,7 @@ function tokenize(text: string, subs: Array<string>) {
       } else if (c === "'" || c === '"') quote = c;
       else if (c === "(") depth += 1;
       else if (c === ")" && --depth === 0) break;
-      else if (c === "#" && /\s/.test(chars[i - 1]!)) {
+      else if (c === "#" && /[ \t\n]/.test(chars[i - 1]!)) {
         while (i + 1 < chars.length && chars[i + 1] !== "\n") i += 1;
       } else if (c === "<" && chars[i + 1] === "<") {
         i += 2;
@@ -229,7 +257,9 @@ function tokenize(text: string, subs: Array<string>) {
       while (i < chars.length && chars[i] !== '"') {
         if (substitution()) continue;
         if (chars[i] === "\\" && i + 1 < chars.length) {
-          if (chars[i + 1] !== "\n") add(quoted(chars[i + 1]!));
+          // the shell takes only these for escapes there: `"\d"` keeps its backslash
+          if (chars[i + 1] !== "\n")
+            add(`${/["\\$`]/.test(chars[i + 1]!) ? "" : "\\"}${quoted(chars[i + 1]!)}`);
           i += 2;
         } else add(chars[i++]!);
       }
@@ -256,6 +286,9 @@ function tokenize(text: string, subs: Array<string>) {
       const descriptor = /^(\d+|-)(?![\w./$-])/.exec(chars.slice(i, i + 8).join(""));
       if (/^[<>]&$/.test(operator) && descriptor !== null) {
         i += descriptor[0].length;
+        // what an open file gives it is not written here
+        if (operator === "<&" && !/^[0-]/.test(descriptor[0]))
+          tokens.push({ kind: "op", text: "<" }, { kind: "word", text: SPLIT_DOLLAR });
         continue;
       }
       tokens.push({ kind: "op", text: operator });
@@ -268,6 +301,8 @@ function tokenize(text: string, subs: Array<string>) {
       i += 1;
       let operator = c;
       if (/[;|&]/.test(c) && chars[i] === c) operator += chars[i++];
+      // `|&` is a pipe too
+      else if (c === "|" && chars[i] === "&") i += 1;
       for (const doc of c === "\n" ? heredocs.splice(0) : []) {
         const start = i;
         const lines = body(doc);
@@ -281,7 +316,8 @@ function tokenize(text: string, subs: Array<string>) {
         word = undefined;
       }
       tokens.push({ kind: "op", text: operator });
-    } else if (/\s/.test(c)) {
+    } else if (c === " " || c === "\t") {
+      // no other space ends a word for the shell
       flush();
       i += 1;
     } else {
@@ -299,9 +335,17 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   const waiting: Array<Simple> = [];
   let opened = 0;
   let subshells: ReadonlyArray<number> = [];
+  let deeper = 0;
   /** What each open subshell or block reads, and the blocks around it: `curl … | { cd x; sh; }`. */
   const inputs: Array<{ readonly from: Simple | undefined; readonly blocks?: number }> = [];
   let blocks = 0;
+  /** Where each open group starts; `undefined` for one that a program is given. */
+  const starts: Array<number | undefined> = [];
+  const close = () => {
+    const start = starts.pop();
+    // each level holds all that is in it
+    return start === undefined || starts.length > MAX_DEPTH ? undefined : commands.slice(start);
+  };
   let conditional = false;
   /** How deep the function being read sits. */
   let functionAt: number | undefined;
@@ -318,6 +362,13 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   let current = fresh();
   let documented: Simple | undefined;
   const finish = (operator: string) => {
+    // a line may end behind a pipe
+    if (
+      operator === "\n" &&
+      current.from !== undefined &&
+      current.words.length + current.redirects.length === 0
+    )
+      return;
     if (current.words[0] === "function") {
       current.words = current.words.slice(2);
       functionAt ??= blocks;
@@ -325,8 +376,10 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     if (current.from !== undefined && READS_WHOLE.includes(current.words[0] ?? ""))
       inputs.push({ from: current.from, blocks });
     for (const word of current.words) {
-      if (OPENS.includes(word)) blocks += 1;
-      else if (!KEYWORDS.includes(word)) break;
+      if (OPENS.includes(word)) {
+        blocks += 1;
+        starts.push(commands.length);
+      } else if (!KEYWORDS.includes(word)) break;
     }
     current.sure =
       subshells.length === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
@@ -335,6 +388,8 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     current.subshells = subshells;
     if (CLOSES.includes(current.words[0] ?? "")) {
       blocks -= 1;
+      const group = close();
+      if (group !== undefined) current.group = group;
       if (functionAt !== undefined && blocks <= functionAt) functionAt = undefined;
       if (blocks <= (inputs.at(-1)?.blocks ?? -1)) inputs.pop();
     }
@@ -352,7 +407,12 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     else if (token.kind === "word") current.words.push(token.text);
     else if (/[<>]/.test(token.text)) {
       const target = tokens[at + 1];
-      if (target?.kind !== "word") continue;
+      if (target?.kind !== "word") {
+        // `< <(…)`
+        if (token.text === "<" && target?.text === "<")
+          current.redirects.push({ op: "<", target: SPLIT_DOLLAR });
+        continue;
+      }
       at += 1;
       if (token.text === "<<") waiting.push(current);
       current.redirects.push({ op: token.text, target: target.text });
@@ -367,13 +427,120 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
         inputs.push({ from: current.words.length === 0 ? current.from : undefined });
       }
       if (token.text === ")" && inputs.at(-1)?.blocks === undefined) inputs.pop();
+      const isGiven = split(current.words).command.length > 0;
       finish(token.text);
-      if (token.text === "(") subshells = subshells.concat(++opened);
-      if (token.text === ")") subshells = subshells.slice(0, -1);
+      if (token.text === "(") {
+        opened += 1;
+        if (subshells.length < MAX_SUBSHELLS) subshells = subshells.concat(opened);
+        else deeper += 1;
+        starts.push(isGiven ? undefined : commands.length);
+      }
+      if (token.text === ")") {
+        if (deeper > 0) deeper -= 1;
+        else subshells = subshells.slice(0, -1);
+        const group = close();
+        if (group !== undefined) current.group = group;
+      }
     }
   }
   finish("");
   return commands;
+}
+
+/**
+ * The options of a program and the words beside them, as it reads them itself: in a cluster the first
+ * of the letters in `valued` takes all that is left, or the next word. A word has no option's name,
+ * and a long option's value is known only where `isValued` says it has one.
+ */
+export function optionsOf(
+  args: ReadonlyArray<string>,
+  valued: string,
+  isValued: (long: string) => boolean = () => false,
+): ReadonlyArray<{ readonly option: string; readonly value: string }> {
+  const found: Array<{ readonly option: string; readonly value: string }> = [];
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") {
+      found.push(...args.slice(at + 1).map((value) => ({ option: "", value })));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const [, option = "", value] = /^([^=]*)(?:=(.*))?$/s.exec(arg)!;
+      found.push({ option, value: value ?? (isValued(option) ? (args[++at] ?? "") : "") });
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      for (let letter = 1; letter < arg.length; letter++) {
+        const takes = valued.includes(arg[letter]!);
+        const rest = arg.slice(letter + 1);
+        const value = takes ? (rest === "" ? (args[++at] ?? "") : rest) : "";
+        found.push({ option: `-${arg[letter]}`, value });
+        if (takes) break;
+      }
+    } else found.push({ option: "", value: arg });
+  }
+  return found;
+}
+
+/** Whether a long option is one of these, also cut short: `--del` is `--delete`. */
+export const isCut = (arg: string, ...options: ReadonlyArray<string>) => {
+  const name = arg.split("=")[0]!;
+  return /^--./.test(name) && options.some((option) => option.startsWith(name));
+};
+
+/** `{a,b}` is several words. */
+export function braces(word: string): ReadonlyArray<string> {
+  let words = [word];
+  for (let round = 0; round < 5 && word.length < 4096; round++) {
+    const next = words.flatMap((one) => {
+      const parts = /^(.*?)(?<![$\u0003])\{(?=[^{}]*,)([^{}]*)\}(.*)$/s.exec(one);
+      return parts === null
+        ? [one]
+        : parts[2]!.split(",").map((part) => `${parts[1]}${part}${parts[3]}`);
+    });
+    if (next.length > 256) break;
+    words = next;
+  }
+  return words;
+}
+
+/**
+ * The words that are no option, without those behind one: `gh pr --body x comment` may be `comment`,
+ * and only the program knows which of its options take a word.
+ */
+export const withoutValues = (args: ReadonlyArray<string>) =>
+  args.filter((arg, at) => !arg.startsWith("-") && !/^-[^=]*$/.test(at === 0 ? "" : args[at - 1]!));
+
+/** The parts of a glob: `**` with its slash, stars, `?`, a `[class]`, or a character of its own. */
+export function globParts(glob: string): ReadonlyArray<string> {
+  // behind the last `]` no class is looked for
+  const end = glob.lastIndexOf("]") + 1;
+  return [
+    ...(glob.slice(0, end).match(/\*{2,}\/|\*+|\?|\[[!^]?\]?[^\]]*\]|[\s\S]/gu) ?? []),
+    ...(glob.slice(end).match(/\*{2,}\/|\*+|\?|[\s\S]/gu) ?? []),
+  ];
+}
+
+/** Whether a name fits a pattern with `*`, `?` and `[ab]`. It is walked: any text can be a pattern. */
+export function fits(pattern: string, name: string): boolean {
+  const parts = globParts(pattern);
+  const isOne = (part: string, c: string) => {
+    if (part === "?") return true;
+    if (part.length === 1) return part === c;
+    try {
+      return new RegExp(`^${part.replace(/^\[!/, "[^").replace(/^(\[\^?)\]/, "$1\\]")}$`).test(c);
+    } catch {
+      return false;
+    }
+  };
+  let at = 0;
+  let star = -1;
+  let tried = 0;
+  for (let i = 0; i < name.length;) {
+    if (parts[at]?.startsWith("*") === true) [star, tried] = [at++, i];
+    else if (at < parts.length && isOne(parts[at]!, name[i]!)) [at, i] = [at + 1, i + 1];
+    else if (star < 0) return false;
+    else [at, i] = [star + 1, ++tried];
+  }
+  return parts.slice(at).every((part) => part.startsWith("*"));
 }
 
 /** What a simple command sets, and the program it runs with its arguments. */

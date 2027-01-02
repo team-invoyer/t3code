@@ -13,7 +13,7 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
@@ -275,6 +275,11 @@ function PairingForm({
       >
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
+          {linked === null ? (
+            <Text className="px-4 text-sm font-t3-medium text-foreground">
+              {gt`Only add your own computers. Each one reads your tickets and can post as you.`}
+            </Text>
+          ) : null}
           <PairingScanCard
             compact={signInFirst}
             cameraActive={cameraActive}

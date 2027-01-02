@@ -46,7 +46,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
   const returnToThread = useReturnToThread();
   const repository = gitRepositoryTargetFromRoute(props.route.params);
   const gitActions = useSelectedThreadGitActions(repository);
-  const { canWriteSourceControl, canCreateFeatureBranch } = gitActions;
+  const { canCommit, canCreateFeatureBranch } = gitActions;
   const { selectedThread, selectedThreadProject } = useThreadSelection();
   const threadWorktree = useSelectedThreadWorktree();
   const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
@@ -91,7 +91,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
   );
 
   const continuePendingAction = async () => {
-    if (!canWriteSourceControl || !confirmAction || !copy || !branchName) return;
+    if (!canCommit || !confirmAction || !copy || !branchName) return;
     returnToThread({ environmentId, threadId });
     await gitActions.onRunSelectedThreadGitAction({
       action: confirmAction,
@@ -140,7 +140,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
         <SheetActionButton
           icon="arrow.right.circle"
           label={copy?.continueLabel ?? gt`Continue`}
-          disabled={!canWriteSourceControl || !copy}
+          disabled={!canCommit || !copy}
           onPress={() => void continuePendingAction()}
         />
         <SheetActionButton

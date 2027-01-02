@@ -1,14 +1,10 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ProjectId,
-  SourceControlProviderKind,
-  ThreadId,
-  type PullRequestCheck,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PullRequestCheck } from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { DraftId } from "~/composerDraftStore";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -18,6 +14,7 @@ const state = vi.hoisted(() => ({
   title: "Test PR",
   issuesSupported: false,
   isDraft: false,
+  unresolvedThreadsBlockMerge: false,
   headSha: "shown-head",
   status: "success" as PullRequestCheck["status"],
   extraStatus: null as PullRequestCheck["status"] | null,
@@ -25,12 +22,12 @@ const state = vi.hoisted(() => ({
   perform: vi.fn(),
   newThread: vi.fn(),
   prepareThread: vi.fn(),
+  refresh: vi.fn(),
   checkoutError: null as Error | null,
   addToast: vi.fn(),
   updateToast: vi.fn(),
   projects: [] as unknown[],
   pullRequests: [] as unknown[],
-  projectMergeMethods: {} as Record<string, "merge" | "squash" | "rebase">,
 }));
 
 vi.mock(import("~/state/use-atom-command"), () => ({
@@ -47,6 +44,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => ({
         { environment: { capabilities: { pullRequests: true, issues: state.issuesSupported } } },
       ],
     ])) as never,
+  useServerConfigEnvironmentIds: () => new Set([EnvironmentId.make("environment")]),
   useProjects: (() => state.projects) as never,
   useQuietThreadShell: ((ref: unknown) =>
     ref === null ? null : { branch: null, pullRequests: state.pullRequests }) as never,
@@ -61,6 +59,7 @@ const queryData = () => ({
   title: state.title,
   state: "open",
   isDraft: state.isDraft,
+  unresolvedThreadsBlockMerge: state.unresolvedThreadsBlockMerge,
   headSha: state.headSha,
   mergeability: "mergeable",
   headBranch: "feature",
@@ -87,7 +86,7 @@ vi.mock(import("~/state/query"), async (importOriginal) => ({
   useEnvironmentQuerySelector: ((_atom: unknown, select: (result: unknown) => unknown) =>
     select(AsyncResult.success(queryData()))) as never,
   useEnvironmentQueryIsNewer: () => true,
-  useEnvironmentQueryRefresh: () => ({ refresh: vi.fn(), isPending: () => false }),
+  useEnvironmentQueryRefresh: () => ({ refresh: state.refresh, isPending: () => false }),
   useEnvironmentQuery: (() => ({
     data: {
       code: { additions: 1, deletions: 0 },
@@ -98,11 +97,6 @@ vi.mock(import("~/state/query"), async (importOriginal) => ({
     },
     isPending: false,
   })) as never,
-}));
-vi.mock(import("../pullRequest/usePullRequestActions"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  usePullRequestDefaultMergeMethodResolver: ((_environmentId: unknown, projectId: unknown) => () =>
-    state.projectMergeMethods[String(projectId)]) as never,
 }));
 
 vi.mock(import("~/hooks/useHandleNewThread"), async (original) => ({
@@ -132,20 +126,11 @@ vi.mock(import("../ui/toast"), async (original) => {
 import { act, render as renderUi } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { removeThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
-import { useUiStateStore } from "~/uiStateStore";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
-import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
   threadId: ThreadId.make("thread"),
-};
-const scratchProject = {
-  id: ProjectId.make("scratch"),
-  environmentId: EnvironmentId.make("environment"),
-  title: "No project",
-  workspaceRoot: "/home/user/.t3/scratch",
-  scripts: [],
 };
 const repositoryProject = {
   id: ProjectId.make("repository"),
@@ -177,48 +162,23 @@ const clickButton = async (scope: ParentNode, label: string) =>
       .click();
   });
 
-it("merges with the last selected merge method", async () => {
+it("offers no merge, also when the pull request could be merged", async () => {
   await using screen = await setup();
-  const { container } = screen;
-  state.mergeMethods = ["merge", "squash"];
-  useUiStateStore.getState().setPullRequestMergeMethod("squash");
-  const rerender = () =>
-    act(async () => {
-      await screen.rerender(
-        <ThreadDetailsPrRow
-          environmentId={EnvironmentId.make("environment")}
-          pr={null}
-          number={1}
-          status={null}
-          project={repositoryProject}
-          label="Test PR"
-          onOpen={vi.fn()}
-        />,
-      );
-    });
-  await rerender();
-  const clickMerge = async (scope: ParentNode) =>
-    await act(async () => {
-      [...scope.querySelectorAll("button")]
-        .find((button) => button.textContent?.trim() === "Merge")!
-        .click();
-    });
-  await clickMerge(container);
-  const dialog = document.querySelector('[role="alertdialog"]')!;
-  expect(dialog.textContent).toContain("using squash");
-  // A push that a background refresh picks up while the confirmation is open.
-  state.headSha = "pushed-head";
-  await rerender();
-  await clickMerge(dialog);
-  expect(state.perform).toHaveBeenCalledWith(
-    expect.objectContaining({
-      input: expect.objectContaining({
-        action: "merge",
-        mergeMethod: "squash",
-        expectedHeadSha: "shown-head",
-      }),
-    }),
-  );
+  await act(async () => {
+    await screen.rerender(
+      <ThreadDetailsPrRow
+        environmentId={EnvironmentId.make("environment")}
+        pr={null}
+        number={1}
+        status={null}
+        project={repositoryProject}
+        label="Test PR"
+        onOpen={vi.fn()}
+      />,
+    );
+  });
+  await expect.element(screen.getByText("Test PR").first()).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/merge/iu);
 });
 
 async function setup() {
@@ -229,6 +189,7 @@ async function setup() {
     threadId: ThreadId.make("new-thread"),
   });
   state.prepareThread.mockReset();
+  state.refresh.mockReset();
   state.addToast.mockReset().mockReturnValue("checkout-toast");
   state.updateToast.mockReset();
 
@@ -236,15 +197,14 @@ async function setup() {
   state.title = "Test PR";
   state.headSha = "shown-head";
   state.isDraft = false;
+  state.unresolvedThreadsBlockMerge = false;
   state.status = "success";
   state.extraStatus = null;
   state.mergeMethods = ["merge"];
   state.projects = [];
   state.pullRequests = [];
-  state.projectMergeMethods = {};
   useComposerDraftStore.getState().clearComposerContent(threadRef);
   removeThreadDetailsExpanded(threadRef);
-  useUiStateStore.getState().setPullRequestMergeMethod("merge");
   return renderUi(null);
 }
 
@@ -273,46 +233,37 @@ it("adds the failing checks to a given composer instead of opening a new thread"
   );
 });
 
-const repositoryClone = {
-  ...repositoryProject,
-  id: ProjectId.make("clone"),
-  workspaceRoot: "/work/clone",
-};
+const rowBeside = (chat: { readonly repairs?: boolean; readonly saysOfChecks?: string }) => (
+  <ThreadDetailsPrRow
+    environmentId={EnvironmentId.make("environment")}
+    pr={null}
+    number={1}
+    status={null}
+    project={repositoryProject}
+    label="Test PR"
+    onOpen={vi.fn()}
+    composerTarget={threadRef}
+    chat={{ repairs: false, saysOfChecks: "", ...chat }}
+  />
+);
 
-it.each([
-  {
-    name: "the thread's own project when it holds the repository too",
-    thread: repositoryClone,
-    repository: "owner/repo",
-    expected: "merge",
-  },
-])("merges a linked pull request with $name", async ({ thread, repository, expected }) => {
+it("leaves failing checks to the chat where a test stands in place of its message box", async () => {
   await using screen = await setup();
-  state.mergeMethods = ["merge", "squash", "rebase"];
-  state.projects = [scratchProject, repositoryProject, repositoryClone];
-  state.projectMergeMethods = { scratch: "squash", repository: "rebase", clone: "merge" };
-  useUiStateStore.getState().setPullRequestMergeMethod("squash");
-  state.pullRequests = [
-    {
-      host: "github.com",
-      repository,
-      number: 1,
-      url: `https://github.com/${repository}/pull/1`,
-      source: "manual",
-      linkedAt: "2026-10-30T00:00:00.000Z",
-      snapshot: null,
-      stack: null,
-    },
-  ];
-  await act(async () => {
-    await screen.rerender(
-      <ThreadDetailsThreadPrRows threadRef={threadRef} project={thread as never} />,
-    );
-  });
-  await clickButton(screen.container, "Merge");
-  expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain(
-    `using ${expected}`,
-  );
+  state.status = "failure";
+  await act(() => screen.rerender(rowBeside({ repairs: true })));
+  await expect.element(screen.getByText("1 failed")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Fix" }).query()).toBeNull();
+});
+
+it("reads the checks again as soon as the chat says something new about them", async () => {
+  await using screen = await setup();
+  await act(() => screen.rerender(rowBeside({ saysOfChecks: "" })));
+  await act(() => screen.rerender(rowBeside({ saysOfChecks: "" })));
+  expect(state.refresh).not.toHaveBeenCalled();
+  await act(() => screen.rerender(rowBeside({ saysOfChecks: "running" })));
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+  await act(() => screen.rerender(rowBeside({ saysOfChecks: "" })));
+  expect(state.refresh).toHaveBeenCalledTimes(2);
 });
 
 it("lays a right-to-left title out right to left in the row's card, so a long one keeps its opening words", async () => {

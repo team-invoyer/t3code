@@ -1,16 +1,14 @@
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@t3tools/client-runtime/state/pull-requests";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  SourceControlProviderKind,
-  ThreadId,
-  type PullRequestDetailView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PullRequestAction, type PullRequestDetailView } from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { ToastProvider } from "~/components/ui/toast";
@@ -209,7 +207,7 @@ it.each([AuthSourceControlWriteScope, AuthOrchestrationOperateScope])(
   },
 );
 
-it("keeps a merge and a review on the head the reader was shown until they load new commits", async () => {
+it("keeps a review on the head the reader was shown until they load new commits, and offers no merge", async () => {
   setup();
   command.mockResolvedValue({ _tag: "Success", value: undefined });
   const at = (headSha: string): PullRequestDetailView => ({
@@ -219,33 +217,41 @@ it("keeps a merge and a review on the head the reader was shown until they load 
     mergeCapabilities: { merge: false, squash: true, rebase: false },
     capabilities: {
       ...detail.capabilities,
-      actions: ["merge"],
+      actions: ["merge", "enable-auto-merge"],
       mergeMethods: ["squash"],
       review: { ...detail.capabilities.review, verdicts: ["approve"] },
     },
-    viewerPermissions: { ...detail.viewerPermissions, actions: ["merge"], verdicts: ["approve"] },
+    viewerPermissions: {
+      ...detail.viewerPermissions,
+      actions: ["merge", "enable-auto-merge"],
+      verdicts: ["approve"],
+    },
   });
-  const sent = (key: "action" | "verdict") =>
+  const reviewed = () =>
     command.mock.calls.flatMap(([call]) =>
-      call?.input?.[key] === undefined ? [] : [call.input.expectedHeadSha],
+      call?.input?.verdict === undefined ? [] : [call.input.expectedHeadSha],
     );
-  const merge = async () => {
-    await screen.getByRole("button", { name: "Squash and merge" }).click();
-    await screen.getByRole("button", { name: "Confirm merge?" }).click();
-  };
+  /** The page and its menu, which is portalled outside it. */
+  const offersMerge = () => /(?<!un)merge(?!d)/iu.test(document.body.textContent);
   shown.detail = at("shown-head");
   await using screen = await render(panel());
-  await expect.element(screen.getByRole("button", { name: "Squash and merge" })).toBeVisible();
+  const review = screen.getByRole("button", { name: "Review pull request" });
+  await expect.element(review).toBeVisible();
+  await screen
+    .getByRole("button", { name: /More|actions/u })
+    .last()
+    .click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(offersMerge()).toBe(false);
+  await userEvent.keyboard("{Escape}");
   // A background refresh brings a push the reader has not looked at.
   shown.detail = at("pushed-head");
   await screen.rerender(panel());
   await expect.element(screen.getByText(/still applies to shown-h/)).toBeVisible();
-  await merge();
-  await screen.getByRole("button", { name: "Review pull request" }).click();
+  await review.click();
   // The composer popup is portalled outside the rendered tree.
   await page.getByRole("button", { name: "Submit review" }).click();
-  await vi.waitFor(() => expect(sent("verdict")).toEqual(["shown-head"]));
-  expect(sent("action")).toEqual(["shown-head"]);
+  await vi.waitFor(() => expect(reviewed()).toEqual(["shown-head"]));
 
   // The pin moves once the reload has been asked of the host, not at the click.
   const reload = Promise.withResolvers<{ _tag: "Success"; value: undefined }>();
@@ -255,15 +261,83 @@ it("keeps a merge and a review on the head the reader was shown until they load 
       : reload.promise,
   );
   await screen.getByRole("button", { name: "Load new commits" }).click();
-  await merge();
-  await vi.waitFor(() => expect(sent("action")).toEqual(["shown-head", "shown-head"]));
+  await expect.element(screen.getByText(/still applies to/)).toBeVisible();
   reload.resolve({ _tag: "Success", value: undefined });
   await expect.element(screen.getByText(/still applies to/)).not.toBeInTheDocument();
-  await merge();
-  await vi.waitFor(() =>
-    expect(sent("action")).toEqual(["shown-head", "shown-head", "pushed-head"]),
-  );
 });
+
+/** What Resolver's server grants of a host that grants all: talk about it, and take a merge back. */
+const FROM_ITS_TICKET: PullRequestDetailView["viewerPermissions"] = {
+  actions: ["disable-auto-merge"],
+  comment: true,
+  resolve: true,
+  verdicts: ["comment"],
+  requestReviewers: false,
+  labels: false,
+  editChangeRequest: false,
+  maintainerEdits: false,
+  stackRebase: false,
+  updateMethods: [],
+};
+
+it.each([
+  ["open", false],
+  ["open", true],
+  ["closed", false],
+  ["merged", false],
+] as const)(
+  "offers only talk about one that is %s, draft %s, and nothing grey",
+  async (state, isDraft) => {
+    setup();
+    shown.detail = {
+      ...detail,
+      state,
+      isDraft,
+      mergeability: "mergeable",
+      baseComparison: "behind",
+      autoMergeEnabled: true,
+      workflowApprovalsRequired: 1,
+      mergeCapabilities: { merge: true, squash: true, rebase: true },
+      capabilities: {
+        ...detail.capabilities,
+        actions: PullRequestAction.literals,
+        mergeMethods: ["merge"],
+        updateMethods: ["merge", "rebase"],
+        deleteBranch: true,
+        labels: true,
+        comment: true,
+        reviewers: { request: true, listCandidates: true },
+        edit: { changeRequest: true, comment: true, maintainerEdits: true },
+        review: {
+          ...detail.capabilities.review,
+          verdicts: ["approve", "comment", "request-changes"],
+        },
+      },
+      viewerPermissions: FROM_ITS_TICKET,
+    };
+    await using screen = await render(panel());
+    await screen.getByRole("button", { name: "More pull request actions" }).click();
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    const items = [...menu.element().querySelectorAll('[role="menuitem"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items.filter((item) => /auto-merge/u.test(item!))).toEqual(
+      state === "open" ? ["Disable auto-merge"] : [],
+    );
+    const controls = [...document.body.querySelectorAll('button, [role="menuitem"]')].map(
+      (control) => control.getAttribute("aria-label") ?? control.textContent!,
+    );
+    expect(controls).toContain("Comment");
+    expect(
+      controls.filter((control) =>
+        /edit title|workflows|label|reviewer|verdict|ready|draft|close (pull|with)|reopen|delete|revert|update branch|(?<!disable auto-)merge/iu.test(
+          control,
+        ),
+      ),
+    ).toEqual([]);
+  },
+);
 
 it("stops a detail-panel checkout handoff when its loading toast is dismissed", async () => {
   setup();

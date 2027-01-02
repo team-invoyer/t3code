@@ -1,8 +1,7 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildNewThreadLink,
   parseNewThreadLink,
   parseThreadLinkPrompt,
   promptLinkAppPath,
@@ -65,18 +64,22 @@ describe("parseNewThreadLink", () => {
     };
     for (const search of [
       "?prompt=x&repo=octocat/Hello-World.git",
+      "?prompt=x&repo=mona_acme/tool",
       "?prompt=x&repo=https://bitbucket.org/a/b",
       "?pr=octocat/Hello-World/4",
       "?pr=octocat/Hello-World%234",
+      "?pr=mona_acme/tool%2342",
       "?pr=https://bitbucket.org/a/b/pull-requests/4",
     ]) {
       parseNewThreadLink(search, recording);
     }
     expect(seen).toEqual([
       "https://github.com/octocat/Hello-World",
+      "https://github.com/mona_acme/tool",
       "https://bitbucket.org/a/b",
       "https://github.com/octocat/Hello-World/pull/4",
       "https://github.com/octocat/Hello-World/pull/4",
+      "https://github.com/mona_acme/tool/pull/42",
       "https://bitbucket.org/a/b/pull-requests/4",
     ]);
   });
@@ -88,6 +91,13 @@ describe("parseNewThreadLink", () => {
     expect(parseNewThreadLink("?prompt=x&repo=a/b", noSourceControl).ok).toBe(false);
     expect(parseNewThreadLink("?pr=a/b/1", noSourceControl).ok).toBe(false);
     expect(parseNewThreadLink(`?prompt=${"x".repeat(8_001)}`, noSourceControl).ok).toBe(false);
+    const acceptAll: PromptLinkSourceControl = {
+      ...noSourceControl,
+      repository: (url) => ({ host: "github.com", path: "a/b", url }),
+    };
+    for (const owner of ["_foo", "foo_", "a".repeat(40)]) {
+      expect(parseNewThreadLink(`?prompt=x&repo=${owner}/tool`, acceptAll).ok, owner).toBe(false);
+    }
   });
 });
 
@@ -110,24 +120,14 @@ describe("thread links", () => {
   });
 });
 
-describe("link round trips", () => {
-  it("builds a link that parses back to the same prompt", () => {
-    const link = buildNewThreadLink({
-      prompt: "Swear count & rating?",
-      repository: {
-        host: "bitbucket.org",
-        path: "pingdotgg/t3code",
-        url: "https://bitbucket.org/pingdotgg/t3code",
-      },
-      provider: "claudeAgent",
-      model: "opus",
-    });
-    const path = promptLinkAppPath(link);
-    expect(path).toBe(new URL(link).pathname + new URL(link).search);
-    expect(new URL(link).searchParams.get("repo")).toBe("https://bitbucket.org/pingdotgg/t3code");
-    const parsed = parseNewThreadLink(new URL(link).search, {
+describe("links from T3 Code", () => {
+  it("reads a prompt link someone made with T3 Code; Resolver makes none", () => {
+    const search =
+      "?prompt=Swear+count+%26+rating%3F&repo=https%3A%2F%2Fbitbucket.org%2Facme%2Fshop&provider=claudeAgent&model=opus";
+    expect(promptLinkAppPath(`https://app.t3.codes/new${search}`)).toBe(`/new${search}`);
+    const parsed = parseNewThreadLink(search, {
       ...noSourceControl,
-      repository: (url) => ({ host: "bitbucket.org", path: "pingdotgg/t3code", url }),
+      repository: (url) => ({ host: "bitbucket.org", path: "acme/shop", url }),
     });
     expect(parsed.ok && parsed.value.kind === "new" && parsed.value.prompt.text).toBe(
       "Swear count & rating?",

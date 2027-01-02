@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -40,6 +41,7 @@ import { Route as ChatClientDraftsRouteImport } from './routes/_chat.client-draf
 import { Route as ChatArchivedRouteImport } from './routes/_chat.archived'
 import { Route as ChatAccountsRouteImport } from './routes/_chat.accounts'
 import { Route as ChatTicketsIndexRouteImport } from './routes/_chat.tickets.index'
+import { Route as ChatTestingRunsIndexRouteImport } from './routes/_chat.testing-runs.index'
 import { Route as ChatSmokeRunsIndexRouteImport } from './routes/_chat.smoke-runs.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatTicketsCodeRouteImport } from './routes/_chat.tickets.$code'
@@ -82,6 +84,11 @@ import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draf
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
+const WrappedRoute = WrappedRouteImport.update({
+  id: '/wrapped',
+  path: '/wrapped',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -234,6 +241,11 @@ const ChatAccountsRoute = ChatAccountsRouteImport.update({
 const ChatTicketsIndexRoute = ChatTicketsIndexRouteImport.update({
   id: '/tickets/',
   path: '/tickets/',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatTestingRunsIndexRoute = ChatTestingRunsIndexRouteImport.update({
+  id: '/testing-runs/',
+  path: '/testing-runs/',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSmokeRunsIndexRoute = ChatSmokeRunsIndexRouteImport.update({
@@ -457,6 +469,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/accounts': typeof ChatAccountsRoute
   '/archived': typeof ChatArchivedRoute
   '/client-drafts': typeof ChatClientDraftsRoute
@@ -521,6 +534,7 @@ export interface FileRoutesByFullPath {
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/smoke-runs/': typeof ChatSmokeRunsIndexRoute
+  '/testing-runs/': typeof ChatTestingRunsIndexRoute
   '/tickets/': typeof ChatTicketsIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -529,6 +543,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/accounts': typeof ChatAccountsRoute
   '/archived': typeof ChatArchivedRoute
   '/client-drafts': typeof ChatClientDraftsRoute
@@ -594,6 +609,7 @@ export interface FileRoutesByTo {
   '/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/smoke-runs': typeof ChatSmokeRunsIndexRoute
+  '/testing-runs': typeof ChatTestingRunsIndexRoute
   '/tickets': typeof ChatTicketsIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -604,6 +620,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/_chat/accounts': typeof ChatAccountsRoute
   '/_chat/archived': typeof ChatArchivedRoute
   '/_chat/client-drafts': typeof ChatClientDraftsRoute
@@ -669,6 +686,7 @@ export interface FileRoutesById {
   '/_chat/tickets/$code': typeof ChatTicketsCodeRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/smoke-runs/': typeof ChatSmokeRunsIndexRoute
+  '/_chat/testing-runs/': typeof ChatTestingRunsIndexRoute
   '/_chat/tickets/': typeof ChatTicketsIndexRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -680,6 +698,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/accounts'
     | '/archived'
     | '/client-drafts'
@@ -744,6 +763,7 @@ export interface FileRouteTypes {
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/smoke-runs/'
+    | '/testing-runs/'
     | '/tickets/'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
@@ -752,6 +772,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/accounts'
     | '/archived'
     | '/client-drafts'
@@ -817,6 +838,7 @@ export interface FileRouteTypes {
     | '/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/smoke-runs'
+    | '/testing-runs'
     | '/tickets'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
@@ -826,6 +848,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/_chat/accounts'
     | '/_chat/archived'
     | '/_chat/client-drafts'
@@ -891,6 +914,7 @@ export interface FileRouteTypes {
     | '/_chat/tickets/$code'
     | '/threads/$environmentId/$threadId'
     | '/_chat/smoke-runs/'
+    | '/_chat/testing-runs/'
     | '/_chat/tickets/'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
@@ -901,12 +925,20 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
+  WrappedRoute: typeof WrappedRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/wrapped': {
+      id: '/wrapped'
+      path: '/wrapped'
+      fullPath: '/wrapped'
+      preLoaderRoute: typeof WrappedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/welcome': {
       id: '/welcome'
       path: '/welcome'
@@ -1122,6 +1154,13 @@ declare module '@tanstack/react-router' {
       path: '/tickets'
       fullPath: '/tickets/'
       preLoaderRoute: typeof ChatTicketsIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/testing-runs/': {
+      id: '/_chat/testing-runs/'
+      path: '/testing-runs'
+      fullPath: '/testing-runs/'
+      preLoaderRoute: typeof ChatTestingRunsIndexRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/smoke-runs/': {
@@ -1516,6 +1555,7 @@ interface ChatRouteChildren {
   ChatProjectsNewRoute: typeof ChatProjectsNewRoute
   ChatTicketsCodeRoute: typeof ChatTicketsCodeRoute
   ChatSmokeRunsIndexRoute: typeof ChatSmokeRunsIndexRoute
+  ChatTestingRunsIndexRoute: typeof ChatTestingRunsIndexRoute
   ChatTicketsIndexRoute: typeof ChatTicketsIndexRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -1556,6 +1596,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatProjectsNewRoute: ChatProjectsNewRoute,
   ChatTicketsCodeRoute: ChatTicketsCodeRoute,
   ChatSmokeRunsIndexRoute: ChatSmokeRunsIndexRoute,
+  ChatTestingRunsIndexRoute: ChatTestingRunsIndexRoute,
   ChatTicketsIndexRoute: ChatTicketsIndexRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
@@ -1569,6 +1610,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
+  WrappedRoute: WrappedRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }

@@ -1,4 +1,9 @@
-import type { TicketError, TicketHandoff, TicketSummary } from "@t3tools/contracts/tickets";
+import {
+  TICKET_STAGE_BLOCKED,
+  type TicketError,
+  type TicketHandoff,
+  type TicketSummary,
+} from "@t3tools/contracts/tickets";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,6 +19,8 @@ import { jsonState, type HarnessStateError } from "../units/jsonState.ts";
 /** A recorded coding start puts a ticket at stage 5 (UI approved) or 6 (In development). */
 const READY_STAGES = new Set([5, 6]);
 const HISTORY_HEADING = "SESSION HISTORY";
+const OPEN_IN_A_CHAT = "Already open in a chat";
+const NO_START = "No coding start";
 
 export interface QueueRow {
   readonly code: string;
@@ -43,28 +50,31 @@ function queueRow(
   ticket: TicketSummary,
   handoff: TicketHandoff | null,
   folder: string | null,
+  open: boolean,
+  cannotStart: string | null,
 ): QueueRow {
   const ready = READY_STAGES.has(ticket.stage) && !ticket.finished;
   const confirmed = ready && codingStartConfirmed(handoff);
-  const reason = ticket.finished
-    ? "Finished in today's plan."
-    : !ready
-      ? `Stage is ${ticket.stage} ${ticket.stageLabel ?? ""}. Coding needs a recorded start: stage 5 or 6.`.replace(
-          " .",
-          ".",
-        )
-      : !confirmed
-        ? "No coding-start confirmation in its handoff. Confirm the plan with the owner first."
-        : folder === null
-          ? `Ready, but no local project is linked to ${ticket.project?.name ?? "its project"}.`
-          : `Ready. Runs in ${folder}.`;
+  const reason = open
+    ? OPEN_IN_A_CHAT
+    : ticket.finished
+      ? "Finished"
+      : !ready && ticket.stage > Math.max(...READY_STAGES)
+        ? ticket.stage === TICKET_STAGE_BLOCKED
+          ? "Blocked"
+          : "Past coding"
+        : !confirmed
+          ? NO_START
+          : folder === null
+            ? `${ticket.project?.name ?? "Its project"} is not linked`
+            : (cannotStart ?? "Ready");
   return {
     code: ticket.code,
     title: ticket.title,
     project: ticket.project?.name ?? null,
     stage: ticket.stage,
     folder,
-    queueable: confirmed && folder !== null,
+    queueable: !open && confirmed && folder !== null && cannotStart === null,
     reason,
   };
 }
@@ -92,7 +102,7 @@ export class NightQueue extends Context.Service<
     readonly rows: (
       date: string,
     ) => Effect.Effect<ReadonlyArray<QueueRow>, TicketError | HarnessEngineError>;
-    /** Checks each code again, whatever the screen sent: in today's plan, queueable, not started today. */
+    /** Checks each code again, whatever the screen sent: in today's plan, queueable, not open or started today. */
     readonly start: (
       date: string,
       codes: ReadonlyArray<string>,
@@ -114,16 +124,23 @@ export const makeWith = Effect.fn("NightQueue.make")(function* (tickets: TicketR
   const engine = yield* HarnessEngine;
   const store = yield* jsonState("harness-night-queue.json", StateSchema, { runs: [] } as State);
 
+  const openTickets = Effect.fn("NightQueue.openTickets")(function* () {
+    return new Set((yield* engine.ticketCoordinators()).map((chat) => chat.code));
+  });
+
   const rows = Effect.fn("NightQueue.rows")(function* (date: string) {
     const planned = yield* tickets.today(date);
+    const openCodes = yield* openTickets();
+    const cannotStart = yield* engine.whyNoStart();
     return yield* Effect.forEach(planned, (ticket) =>
       Effect.gen(function* () {
-        const ready = READY_STAGES.has(ticket.stage) && !ticket.finished;
+        const open = openCodes.has(ticket.code);
+        const ready = READY_STAGES.has(ticket.stage) && !ticket.finished && !open;
         // Only a ticket that could run needs its handoff and folder looked up.
         const handoff = ready ? (yield* tickets.get(ticket.code)).handoff : null;
         const folder =
           ready && ticket.project !== null ? yield* engine.projectFolder(ticket.project.id) : null;
-        return queueRow(ticket, handoff, folder);
+        return queueRow(ticket, handoff, folder, open, cannotStart);
       }),
     );
   });
@@ -159,6 +176,11 @@ export const makeWith = Effect.fn("NightQueue.make")(function* (tickets: TicketR
             const earlier = runs.find((run) => run.code === code && run.date === date);
             if (earlier !== undefined) {
               results.push(skipped(code, `Already started today as ${earlier.threadId}.`));
+              continue;
+            }
+            // Starting the ones before it takes time, and the owner may have opened this one since.
+            if ((yield* openTickets()).has(code)) {
+              results.push(skipped(code, OPEN_IN_A_CHAT));
               continue;
             }
             const started = yield* engine

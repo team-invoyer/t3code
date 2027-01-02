@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -7,8 +7,6 @@ import {
   filterProjectScopes,
   getProjectScopeSelectionTarget,
   isSameRepository,
-  newTaskDestination,
-  newTaskListEnvironmentId,
   resolveDraftProjectSelection,
   resolveEnvironmentProjectMatch,
   resolveNewTaskScratchOption,
@@ -91,21 +89,6 @@ describe("filterProjectScopes", () => {
   });
 });
 
-describe("newTaskListEnvironmentId", () => {
-  it("reads a disabled or removed host's filter as all environments, like the thread list", () => {
-    const disabled = EnvironmentId.make("disabled");
-    const enabled = EnvironmentId.make("enabled");
-    const environments = [
-      { environmentId: disabled, isEnabled: false },
-      { environmentId: enabled, isEnabled: true },
-    ];
-
-    expect(newTaskListEnvironmentId(disabled, environments)).toBeNull();
-    expect(newTaskListEnvironmentId(EnvironmentId.make("removed"), environments)).toBeNull();
-    expect(newTaskListEnvironmentId(enabled, environments)).toBe(enabled);
-  });
-});
-
 describe("resolveEnvironmentProjectMatch", () => {
   it("follows the same repository onto the target machine", () => {
     const selected = makeProject("t3code", "mac", { repositoryKey: "github.com/t3tools/t3code" });
@@ -147,74 +130,6 @@ describe("resolveDraftProjectSelection", () => {
         pickerClosed: true,
       }),
     ).toEqual({ kind: "preserve" });
-  });
-});
-
-describe("newTaskDestination", () => {
-  const picker = { draft: { requestId: "request" } };
-
-  function destination(options: {
-    readonly useLastProject: boolean | undefined;
-    readonly projects: ReadonlyArray<EnvironmentProject>;
-    readonly current?: EnvironmentProject;
-    readonly filtered?: EnvironmentProject;
-    readonly last?: { readonly environmentId: string; readonly projectId: string };
-  }) {
-    return newTaskDestination({
-      projects: options.projects,
-      requestId: "request",
-      useLastProject: options.useLastProject,
-      currentProject: options.current && {
-        environmentId: options.current.environmentId,
-        projectId: options.current.id,
-      },
-      filteredProject: options.filtered && {
-        environmentId: options.filtered.environmentId,
-        projectId: options.filtered.id,
-      },
-      lastProject: options.last,
-    });
-  }
-
-  it("starts in the current thread's project ahead of the filtered and remembered ones", () => {
-    const projects = [makeProject("remembered"), makeProject("current", "other-environment")];
-    expect(
-      destination({
-        useLastProject: true,
-        projects,
-        current: projects[1],
-        filtered: projects[0],
-        last: { environmentId: "environment", projectId: "remembered" },
-      }),
-    ).toEqual({
-      draft: { requestId: "request", environmentId: "other-environment", projectId: "current" },
-    });
-  });
-
-  it("starts in the remembered project of its own environment when there is no current one", () => {
-    const projects = [makeProject("chosen"), makeProject("chosen", "other-environment")];
-    expect(
-      destination({
-        useLastProject: true,
-        projects,
-        last: { environmentId: "other-environment", projectId: "chosen" },
-      }),
-    ).toEqual({
-      draft: { requestId: "request", environmentId: "other-environment", projectId: "chosen" },
-    });
-  });
-
-  it("always opens the picker when the preference is off", () => {
-    const only = makeProject("only");
-    expect(
-      destination({
-        useLastProject: false,
-        projects: [only],
-        current: only,
-        filtered: only,
-        last: { environmentId: "environment", projectId: "only" },
-      }),
-    ).toEqual(picker);
   });
 });
 

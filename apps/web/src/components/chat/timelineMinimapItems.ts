@@ -1,10 +1,12 @@
+import { isAgentsMessage } from "@t3tools/client-runtime/harness/step-reply";
+import { ownerText } from "@t3tools/shared/ownerText";
 import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
   splitsSurrogatePair,
 } from "@t3tools/shared/assistantCitations";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
-import { scriptNumber } from "@t3tools/shared/markdownClipboard";
+import { scriptNumber } from "@t3tools/shared/scriptNumber";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -13,7 +15,7 @@ import {
 import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
-import { isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
+import { isEscapedAlertQuote, isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
@@ -21,6 +23,8 @@ export interface TimelineMinimapItem {
   readonly id: string;
   readonly rowIndex: number;
   readonly userText: string | null;
+  /** Its words are an agent's, not the owner's. */
+  readonly byAgent?: true;
   readonly assistantText: string | null;
 }
 
@@ -38,6 +42,7 @@ export function deriveTimelineMinimapItems(
       id: row.id,
       rowIndex: index,
       userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
+      ...(isAgentsMessage(row.message) ? { byAgent: true } : {}),
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
     });
   }
@@ -131,10 +136,43 @@ const BLOCK_CHILDREN = new Set([
   "h6",
 ]);
 
+function isInlineImage(node: Nodes | undefined): boolean {
+  if (node?.type !== "element") return false;
+  if (node.tagName === "img") return true;
+  if (node.tagName !== "a") return false;
+  const children = node.children.filter(
+    (child) => child.type !== "text" || child.value.trim() !== "",
+  );
+  const child = children[0];
+  return children.length === 1 && child?.type === "element" && child.tagName === "img";
+}
+
+// Labels of neighbouring badge images get a space; an empty image neither adds nor breaks one.
+function inlineChildrenText(children: ReadonlyArray<Nodes>): string {
+  let text = "";
+  let afterLabeledImage = false;
+  for (const child of children) {
+    const value = markdownNodeText(child);
+    if (child.type === "element" && BLOCK_CHILDREN.has(child.tagName)) {
+      text += ` ${value} `;
+      afterLabeledImage = false;
+      continue;
+    }
+    const image = isInlineImage(child);
+    if (image && value === "") continue;
+    text += image && afterLabeledImage ? ` ${value}` : value;
+    afterLabeledImage = image;
+  }
+  return text;
+}
+
 function markdownNodeText(node: Nodes): string {
   if (node.type === "text") return node.value;
   if (node.type === "element" && node.tagName === "br") return " ";
   if (node.type === "element" && node.tagName === "img") return String(node.properties.alt ?? "");
+  if (node.type === "element" && node.tagName === "input" && node.properties.type === "checkbox") {
+    return node.properties.checked ? "[x]" : "[ ]";
+  }
   if (node.type !== "element" && node.type !== "root") return "";
   // Footnote markers and the footnote list are not part of the message's prose.
   if (
@@ -151,6 +189,7 @@ function markdownNodeText(node: Nodes): string {
     if (
       opening?.type === "text" &&
       alert &&
+      !isEscapedAlertQuote(node) &&
       (alert[0].endsWith("\n") ||
         first?.children.length === 1 ||
         isMarkdownHardBreak(first?.children[1]))
@@ -160,13 +199,7 @@ function markdownNodeText(node: Nodes): string {
   }
   const text =
     node.type === "element" && INLINE_PARENTS.has(node.tagName)
-      ? node.children
-          .map((child) =>
-            child.type === "element" && BLOCK_CHILDREN.has(child.tagName)
-              ? ` ${markdownNodeText(child)} `
-              : markdownNodeText(child),
-          )
-          .join("")
+      ? inlineChildrenText(node.children)
       : node.children.map(markdownNodeText).join(" ");
   // Like copied text: 10<sup>6</sup> is not 106.
   if (node.type === "element" && node.children.every((child) => child.type === "text")) {
@@ -192,6 +225,7 @@ export function markdownPlainText(
 // The tooltip shows a few lines; bound parsing work for long messages and streaming responses.
 function markdownMinimapPreview(
   markdown: string | null,
+  turn: (text: string) => string,
   options?: { escapeHtml?: boolean; singleTilde?: boolean },
 ) {
   if (markdown === null) return null;
@@ -199,11 +233,11 @@ function markdownMinimapPreview(
     markdown.slice(0, splitsSurrogatePair(markdown, 1_500) ? 1_499 : 1_500),
     options,
   );
-  return compact.length > 0 ? compact : null;
+  return compact.length > 0 ? turn(compact) : null;
 }
 
 // Quote and chip text is literal, so Markdown sees each as a character the message lacks.
-function userMessagePreview(text: string) {
+function userMessagePreview(text: string, turn: (text: string) => string) {
   const hidden = new Map<string, string>();
   let code = 0xe000;
   const hide = (literal: string) => {
@@ -214,7 +248,10 @@ function userMessagePreview(text: string) {
   let markdown = replaceComposerContextReferences(text, (reference) => hide(reference.label));
   for (const { source } of collectAssistantCitations(markdown))
     markdown = markdown.replace(source, () => hide(assistantCitationsToPlainText(source)));
-  const preview = markdownMinimapPreview(markdown, { escapeHtml: true, singleTilde: false });
+  const preview = markdownMinimapPreview(markdown, turn, {
+    escapeHtml: true,
+    singleTilde: false,
+  });
   const line = preview?.replace(/[\uE000-\uF8FF]/g, (token) => hidden.get(token) ?? token);
   return line ? line.slice(0, splitsSurrogatePair(line, 1_500) ? 1_499 : 1_500) : null;
 }
@@ -222,11 +259,11 @@ function userMessagePreview(text: string) {
 export function resolveTimelineMinimapPreview(
   item: TimelineMinimapItem | null,
 ): TimelineMinimapItem | null {
-  return item === null
-    ? null
-    : {
-        ...item,
-        userText: item.userText === null ? null : userMessagePreview(item.userText),
-        assistantText: markdownMinimapPreview(item.assistantText),
-      };
+  if (item === null) return null;
+  const turn = item.byAgent === true ? ownerText : (text: string) => text;
+  return {
+    ...item,
+    userText: turn(userMessagePreview(item.userText ?? "", turn) ?? "") || null,
+    assistantText: markdownMinimapPreview(item.assistantText, ownerText),
+  };
 }

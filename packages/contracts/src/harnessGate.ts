@@ -23,8 +23,12 @@ export const HARNESS_GATE_RPC_SCOPES = {
   [HARNESS_GATE_WS_METHODS.report]: AuthOrchestrationReadScope,
 } as const;
 
+/** The chat's name, archived or not; absent when it is gone. Clients never show the thread's id. */
+const ChatTitle = { title: Schema.optionalKey(Schema.String) };
+
 export const HarnessGateLogRow = Schema.Struct({
   threadId: Schema.String,
+  ...ChatTitle,
   command: Schema.String,
   hosts: Schema.Array(Schema.String),
   status: Schema.Literals([
@@ -49,7 +53,12 @@ export const HarnessGateSnapshot = Schema.Struct({
   log: Schema.Array(HarnessGateLogRow),
   trusted: Schema.Array(HarnessGateHost),
   allows: Schema.Array(
-    Schema.Struct({ threadId: Schema.String, tool: Schema.String, host: Schema.String }),
+    Schema.Struct({
+      threadId: Schema.String,
+      ...ChatTitle,
+      tool: Schema.String,
+      host: Schema.String,
+    }),
   ),
 });
 export type HarnessGateSnapshot = typeof HarnessGateSnapshot.Type;

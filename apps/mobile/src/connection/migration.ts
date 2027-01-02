@@ -11,7 +11,7 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   registerConnectionInCatalog,
 } from "@t3tools/client-runtime/platform";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -109,5 +109,10 @@ export const migrateLegacyConnectionCatalog = Effect.fn(
     ),
   );
 
-  return (legacy.connections ?? []).reduce(migrateConnection, EMPTY_CONNECTION_CATALOG_DOCUMENT);
+  // Without the list they count as confirmed, as everything that was paired before it was asked.
+  const { confirmedEnvironmentIds: _none, ...document } = (legacy.connections ?? []).reduce(
+    migrateConnection,
+    EMPTY_CONNECTION_CATALOG_DOCUMENT,
+  );
+  return document;
 });

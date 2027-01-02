@@ -1,21 +1,20 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { TICKET_STAGE_READY_FOR_TESTING, type TicketDetail } from "@t3tools/contracts/tickets";
+import type { TicketDetail } from "@t3tools/contracts/tickets";
 import { taskCode } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { isMainSession } from "../accounts/threadQueryOptions.ts";
+import { isMainSession } from "../accounts/refusedTools.ts";
 import { CouncilStore } from "../council/CouncilStore.ts";
 import { CredentialsService } from "../credentials/CredentialsService.ts";
 import { siteOrigin } from "../credentials/match.ts";
-import { HarnessPush } from "../push/HarnessPush.ts";
-import { pushAlert } from "../push/senders.ts";
 import { TicketCopies } from "../repositories/TicketCopies.ts";
+import { LiveRuns } from "../tests/LiveRuns.ts";
+import { quoted } from "../tests/spelledOut.ts";
 import { ticketCodeOf } from "../tickets/sessionRule.ts";
 import { TicketService, timeEntryHours } from "../tickets/TicketService.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -68,7 +67,7 @@ const make = Effect.gen(function* () {
   const council = yield* CouncilStore;
   const credentials = yield* CredentialsService;
   const copies = yield* TicketCopies;
-  const push = yield* Effect.serviceOption(HarnessPush);
+  const liveRuns = yield* LiveRuns;
 
   /** The calling thread and the task code it works under: its own, else its nearest parent's. */
   const caller = Effect.fn("HarnessToolkit.caller")(function* () {
@@ -109,6 +108,7 @@ const make = Effect.gen(function* () {
       proposal,
       maxPending: MAX_PENDING_PER_THREAD,
     });
+    if (result._tag === "known") return yield* invalid("This session proposed that already.");
     if (result._tag === "tooMany") {
       return yield* invalid(
         `${result.pending} ${what} of this session wait for the owner already; propose more after they are decided.`,
@@ -181,28 +181,14 @@ const make = Effect.gen(function* () {
     ),
     update_ticket: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
-        const { thread, code } = yield* caller();
-        const result = yield* tickets.updateTicket({
+        const { code } = yield* caller();
+        return yield* tickets.updateTicket({
           code,
           stage: input.stage,
           blockedReason: input.blockedReason,
           flowchart: input.flowchart,
           internalDescription: input.handoff,
         });
-        if (
-          input.stage === TICKET_STAGE_READY_FOR_TESTING &&
-          result.outcome === "confirmed" &&
-          Option.isSome(push)
-        ) {
-          yield* push.value.alert(
-            pushAlert("readyForTesting", {
-              title: thread.title,
-              ticket: code,
-              threadId: thread.id,
-            }),
-          );
-        }
-        return result;
       }),
     ),
     notify_user: McpToolAccess.actsAsCaller((input) =>
@@ -211,15 +197,13 @@ const make = Effect.gen(function* () {
         const ticket = yield* codeOr(input.ticketCode, code);
         const awaiting = clip(oneLine(input.awaiting), 80);
         // An agent's words are always shown as its session's, never as the app's.
-        const from = clip(oneLine(thread.title), 40);
+        const from = quoted(thread.title, 40);
         const message = clip(oneLine(input.message ?? ""), 300);
         yield* engine.notifyOwner({
           topic: `thread ${thread.id}: ${awaiting}`,
           title: `${ticket} · ${awaiting}`,
           body:
-            message === ""
-              ? `From the session "${from}".`
-              : `From the session "${from}": ${message}`,
+            message === "" ? `From the session ${from}.` : `From the session ${from}: ${message}`,
           threadId: thread.id,
         });
         return { notified: true };
@@ -304,6 +288,26 @@ const make = Effect.gen(function* () {
           );
         }
         return { ticketCode: code, ...(yield* council.record({ ...input, ticketCode: code })) };
+      }),
+    ),
+    report_live_step: McpToolAccess.actsAsCaller(({ result, note, owed = [], pictures }) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "This tool");
+        if ((result === "owed") !== owed.length > 0) {
+          return yield* invalid(
+            "`owed` names what still waits, and goes with the result owed only.",
+          );
+        }
+        yield* liveRuns
+          .finish(thread.threadId, {
+            result,
+            note,
+            owed,
+            ...(pictures === undefined ? {} : { pictures }),
+          })
+          .pipe(Effect.mapError((error) => invalid(error.message)));
+        return {};
       }),
     ),
     add_repository: McpToolAccess.actsAsCaller((input) =>

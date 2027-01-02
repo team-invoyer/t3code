@@ -10,19 +10,20 @@ import { HarnessTopBar } from "../shell/HarnessTopBar";
 /** One Harness screen: top bar over the white content card (Paper "Main"). */
 export function HarnessPage(props: {
   readonly title: ReactNode;
-  readonly subtitle?: ReactNode;
   readonly action?: ReactNode;
-  /** Screens with a right rail lay out their own columns, without card padding. */
-  readonly bare?: boolean;
+  /** The screen looks at every computer by itself, so there is none to pick. */
+  readonly everyComputer?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
-        <HarnessTopBar title={props.title} subtitle={props.subtitle} action={props.action} />
-        <HarnessContentCard className={cn("gap-4", props.bare && "flex-row gap-0 p-0")}>
-          {props.children}
-        </HarnessContentCard>
+        <HarnessTopBar
+          title={props.title}
+          action={props.action}
+          oneComputer={props.everyComputer !== true}
+        />
+        <HarnessContentCard className="gap-4">{props.children}</HarnessContentCard>
       </div>
     </SidebarInset>
   );
@@ -80,42 +81,8 @@ export function TopBarAction(props: ComponentProps<"button">) {
   );
 }
 
-export function PageHeading(props: {
-  readonly title: ReactNode;
-  readonly description?: ReactNode;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex min-w-0 grow items-baseline gap-2.5">
-        <h2 className="shrink-0 text-lg leading-6 font-semibold text-label-primary">
-          {props.title}
-        </h2>
-        {props.description ? (
-          <p className="min-w-0 truncate text-xs text-label-secondary">{props.description}</p>
-        ) : null}
-      </div>
-      {props.actions}
-    </div>
-  );
-}
-
-export function SectionHeading(props: {
-  readonly title: ReactNode;
-  readonly note?: ReactNode;
-  readonly end?: ReactNode;
-}) {
-  return (
-    <div className="flex items-baseline gap-2">
-      <h3 className="text-harness-nav font-semibold text-label-primary">{props.title}</h3>
-      {props.note ? (
-        <p className="grow text-xs text-label-secondary">{props.note}</p>
-      ) : (
-        <span className="grow" />
-      )}
-      {props.end}
-    </div>
-  );
+export function SectionHeading({ title }: { readonly title: ReactNode }) {
+  return <h3 className="text-harness-nav font-semibold text-label-primary">{title}</h3>;
 }
 
 /** A bordered list; rows separate themselves with a bottom border. */

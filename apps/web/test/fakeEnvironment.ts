@@ -1,29 +1,31 @@
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  AuthStandardClientScopes,
   EnvironmentId,
-  ExecutionEnvironmentDescriptor,
   MessageId,
   NodeId,
-  OrchestrationV2DispatchCommandError,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   RunId,
   RuntimeRequestId,
-  ServerConfig,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-  WsRpcGroup,
-  type VcsStatusStreamEvent,
-  type ModelSelection,
-  type OrchestrationProjectShell,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts/environment";
+import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import {
+  OrchestrationV2DispatchCommandError,
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderThread,
@@ -33,17 +35,24 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-  type TerminalMetadataStreamEvent,
-  type ResolvedKeybindingsConfig,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { ServerConfig } from "@t3tools/contracts/server";
+import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import {
   HARNESS_SESSIONS_WS_METHODS,
   type HarnessChatStep,
   type HarnessNextSteps,
 } from "@t3tools/contracts/harnessSessions";
+import {
+  HARNESS_TESTS_WS_METHODS,
+  type HarnessTest,
+  type HarnessTestChanges,
+  type HarnessTestInput,
+} from "@t3tools/contracts/harnessTests";
 import { HARNESS_WAITING_WS_METHODS } from "@t3tools/contracts/harnessWaiting";
-import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -62,7 +71,7 @@ import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { RpcSchema } from "effect/rpc";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 
 export const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
 export const PROJECT_ID = ProjectId.make("project-render");
@@ -81,6 +90,8 @@ const descriptor = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     repositoryIdentity: true,
+    // A computer with an older Resolver still says so.
+    triage: true,
     sideChats: true,
     freshContext: true,
     worktreeLaunchWithoutBaseRef: true,
@@ -172,7 +183,7 @@ const project: OrchestrationProjectShell = {
   updatedAt: "2026-03-17T19:12:28.000Z",
 };
 
-const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
+export const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
   id: TurnItemId.make(id),
   threadId,
   runId,
@@ -283,6 +294,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  readonly plans?: OrchestrationV2ThreadProjection["plans"];
+  readonly interactionMode?: OrchestrationV2ThreadShell["interactionMode"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -312,8 +325,13 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-/** The thread with one Pass or Feedback question open in its composer. */
-export function withOpenQuestion(thread: FakeThread, id: string, question: string): FakeThread {
+/** The thread with one question open in its composer, Pass or Feedback unless said otherwise. */
+export function withOpenQuestion(
+  thread: FakeThread,
+  id: string,
+  question: string,
+  options: ReadonlyArray<string> = ["Pass", "Feedback"],
+): FakeThread {
   const requestId = RuntimeRequestId.make(id);
   return {
     ...thread,
@@ -328,10 +346,7 @@ export function withOpenQuestion(thread: FakeThread, id: string, question: strin
             id: "q",
             header: "Testing",
             question,
-            options: [
-              { label: "Pass", description: "It works" },
-              { label: "Feedback", description: "It does not" },
-            ],
+            options: options.map((label) => ({ label, description: label })),
           },
         ],
       },
@@ -418,7 +433,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
-    interactionMode: "default",
+    interactionMode: thread.interactionMode ?? "default",
     branch: thread.branch ?? "main",
     worktreePath: thread.worktreePath ?? null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
@@ -452,7 +467,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       : null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
-    hasActionableProposedPlan: false,
+    hasActionableProposedPlan: thread.plans?.some(({ status }) => status === "active") ?? false,
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
     createdAt: AT,
@@ -515,7 +530,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: [...(thread.plans ?? [])],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -548,13 +563,17 @@ const configSnapshot = () => ({
   type: "snapshot" as const,
   config: serverConfig(),
 });
-const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
+/** The chats run on this computer: another one has the same projects and no chat. */
+const shellSnapshot = (environmentId = ENVIRONMENT_ID): OrchestrationV2ShellStreamItem => ({
   kind: "snapshot",
   snapshot: {
     schemaVersion: 1,
     snapshotSequence: sequence,
     projects,
-    threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
+    threads:
+      environmentId === ENVIRONMENT_ID
+        ? threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf)
+        : [],
     archivedThreads: [],
   },
 });
@@ -578,8 +597,14 @@ const subscribeConfig = () =>
 let chatSteps: ReadonlyArray<HarnessChatStep> = [];
 const stepSubscribers = new Set<Queue.Queue<HarnessNextSteps>>();
 const waitingSubscribers = new Set<Queue.Queue<number>>();
+let waitingChanges = 0;
 const allSteps = (): HarnessNextSteps => ({ reset: true, steps: chatSteps, gone: [] });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
+/** For the subscription there is: the app keeps one for some seconds, also into the next test. */
+export const updateVcsStatus = (event: VcsStatusStreamEvent) => {
+  if (vcsStatusSubscriber === null) throw new Error("Nobody asked for the status yet.");
+  Queue.offerUnsafe(vcsStatusSubscriber, event);
+};
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
   Stream.unwrap(
@@ -594,19 +619,24 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
     }),
   );
 
-const handlers: Record<string, (input: never) => unknown> = {
+let ticketTests: ReadonlyArray<HarnessTest> = [];
+const testSubscribers = new Set<Queue.Queue<HarnessTestChanges>>();
+const allTests = (): HarnessTestChanges => ({ reset: true, tests: ticketTests, gone: [] });
+
+type RpcHandler = (input: never, environmentId: EnvironmentId) => unknown;
+const handlers: Record<string, RpcHandler> = {
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
   // later command on its thread. Accepted commands' events never arrive.
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
+        if (command.type !== "thread.fork" || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
           id: command.targetThreadId,
-          title: command.title ?? "Side chat",
-          sideChatOf: command.sourceThreadId,
+          title: command.title ?? (command.sideChat ? "Side chat" : "Fork"),
+          ...(command.sideChat ? { sideChatOf: command.sourceThreadId } : {}),
           runs: [],
           items: [],
         };
@@ -623,17 +653,19 @@ const handlers: Record<string, (input: never) => unknown> = {
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
-  [WS_METHODS.subscribeTerminalMetadata]: () =>
+  [WS_METHODS.subscribeTerminalMetadata]: (_input, environmentId) =>
     subscribe<TerminalMetadataStreamEvent>([{ type: "snapshot", terminals: [] }], (queue) => {
+      if (environmentId !== ENVIRONMENT_ID) return () => {};
       terminalMetadataSubscriber = queue;
       return () => {
         if (terminalMetadataSubscriber === queue) terminalMetadataSubscriber = null;
       };
     }),
-  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (_input, environmentId) =>
     subscribe<OrchestrationV2ShellStreamItem>(
-      [shellSnapshot(), { kind: "synchronized" }],
+      [shellSnapshot(environmentId), { kind: "synchronized" }],
       (queue) => {
+        if (environmentId !== ENVIRONMENT_ID) return () => {};
         shellSubscriber = queue;
         return () => {
           if (shellSubscriber === queue) shellSubscriber = null;
@@ -684,8 +716,18 @@ const handlers: Record<string, (input: never) => unknown> = {
         stepSubscribers.delete(queue);
       };
     }),
+  [HARNESS_TESTS_WS_METHODS.changes]: () =>
+    subscribe<HarnessTestChanges>([allTests()], (queue) => {
+      testSubscribers.add(queue);
+      return () => {
+        testSubscribers.delete(queue);
+      };
+    }),
+  [HARNESS_TESTS_WS_METHODS.get]: ({ ticket, run }: HarnessTestInput) =>
+    Effect.succeed(ticketTests.find((test) => test.ticket === ticket && test.run === run)),
   [HARNESS_WAITING_WS_METHODS.itemsChanged]: () =>
-    subscribe<number>([], (queue) => {
+    // Told once on subscribing, as by the server.
+    subscribe<number>([(waitingChanges += 1)], (queue) => {
       waitingSubscribers.add(queue);
       return () => {
         waitingSubscribers.delete(queue);
@@ -694,17 +736,17 @@ const handlers: Record<string, (input: never) => unknown> = {
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
-const client = new Proxy(handlers, {
-  get: (target, method: string) =>
-    target[method] ??
-    (() => {
+const clientOf = (environmentId: EnvironmentId) =>
+  new Proxy(handlers, {
+    get: (target, method: string) => (input: never) => {
+      const handler = target[method];
+      if (handler) return handler(input, environmentId);
       const rpc = WsRpcGroup.requests.get(method);
       return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
-    }),
-});
+    },
+  }) as unknown as WsRpcProtocolClient;
 
-const session: EnvironmentConnectionLease["session"] = {
-  client: client as unknown as WsRpcProtocolClient,
+const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
   initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
@@ -714,7 +756,11 @@ const session: EnvironmentConnectionLease["session"] = {
   closed: Effect.never,
 };
 
-/** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
+/**
+ * Stands in for client-runtime's ConnectionDriver: every connection opens the session above, so
+ * a second registered machine starts with the same project and threads. Live updates reach only
+ * the first machine.
+ */
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
@@ -723,14 +769,14 @@ export const fakeDriver = {
     session.ready.pipe(
       Effect.as({
         prepared: {
-          environmentId: ENVIRONMENT_ID,
-          label: descriptor.label,
+          environmentId: entry.target.environmentId,
+          label: entry.target.label,
           httpBaseUrl: window.location.origin,
           socketUrl: window.location.origin.replace(/^http/, "ws"),
           httpAuthorization: null,
           target: entry.target,
         },
-        session,
+        session: { ...session, client: clientOf(entry.target.environmentId) },
         refusedRouteIds: [],
       }),
     ),
@@ -765,6 +811,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** Groups the project with its copy on another machine. */
+    readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
 ): Disposable {
   threads = fixtures;
@@ -780,7 +828,7 @@ export function installFakeEnvironment(
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
-    project,
+    { ...project, repositoryIdentity: options?.repositoryIdentity ?? null },
     ...(options?.extraProjects ?? []).map((extra) => ({
       ...project,
       ...extra,
@@ -818,12 +866,21 @@ export function installFakeEnvironment(
       holdCommand = () => false;
       pendingDispatches = [];
       updateSteps([]);
+      updateTests([]);
       publishSnapshots();
     },
   };
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */
+/** Delivers a live event to the open thread's subscription, as the server streams one. */
+export function pushThreadEvent(event: OrchestrationV2DomainEvent): void {
+  const subscriber = threadSubscribers.get(event.threadId);
+  if (subscriber === undefined) throw new Error(`No subscription to thread ${event.threadId}`);
+  sequence += 1;
+  Effect.runSync(Queue.offer(subscriber, { kind: "event", sequence, event }));
+}
+
 export async function rejectPendingCommand(message: string): Promise<void> {
   const pending = pendingDispatches.shift();
   if (!pending) throw new Error("No pending command");
@@ -860,7 +917,12 @@ export function updateSteps(next: ReadonlyArray<HarnessChatStep>): void {
   for (const subscriber of stepSubscribers) Effect.runSync(Queue.offer(subscriber, allSteps()));
 }
 
-let waitingChanges = 0;
+/** Each ticket's newest test, as the server read them. */
+export function updateTests(next: ReadonlyArray<HarnessTest>): void {
+  ticketTests = next;
+  for (const subscriber of testSubscribers) Effect.runSync(Queue.offer(subscriber, allTests()));
+}
+
 /** The server put a notice or took one back. */
 export function announceWaitingItems(): void {
   waitingChanges += 1;
@@ -882,7 +944,7 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
 }
 
 /** Answers one RPC method with `handler` until disposed. */
-export function answerRpc(method: string, handler: (input: never) => unknown): Disposable {
+export function answerRpc(method: string, handler: RpcHandler): Disposable {
   const previous = handlers[method];
   handlers[method] = handler;
   return {

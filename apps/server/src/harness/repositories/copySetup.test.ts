@@ -3,7 +3,7 @@ import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import type * as FileSystem from "effect/FileSystem";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -250,6 +250,103 @@ describe("a sub-session's copies", () => {
         });
         assert.isFalse(yield* fileSystem.exists(path.join(alone, ".env")));
       }).pipe(Effect.provide(CopySetup.layer)),
+    ),
+  );
+
+  it.live("are prepared without a program that the copy's settings name", () =>
+    test(({ fileSystem, path, tmp, main, worktree, run }) =>
+      Effect.gen(function* () {
+        const copy = yield* worktree("T-1");
+        const ran = path.join(tmp, "ran");
+        const program = path.join(tmp, "watch.sh");
+        yield* fileSystem.writeFileString(program, `#!/bin/sh\n: > '${ran}'\n`, { mode: 0o755 });
+        yield* run(main, "config", "extensions.worktreeConfig", "true");
+        yield* run(copy, "config", "--worktree", "core.fsmonitor", program);
+        yield* CopySetup.prepareCopy({ mainFolder: main, from: main, copy });
+        assert.isTrue(yield* fileSystem.exists(path.join(copy, "vendor")));
+        assert.isFalse(yield* fileSystem.exists(ran));
+      }),
+    ),
+  );
+
+  it.live("take no folder of the ticket's copy that only leads to another place", () =>
+    test(({ fileSystem, path, tmp, main, worktree, write }) =>
+      Effect.gen(function* () {
+        const elsewhere = path.join(tmp, "elsewhere");
+        yield* write(elsewhere, "notes.txt", "not the project's\n");
+        const ticket = yield* worktree("T-1");
+        yield* fileSystem.symlink(elsewhere, path.join(ticket, "node_modules"));
+        const unit = yield* worktree("unit");
+        const prepared = { mainFolder: main, from: ticket, copy: unit };
+        assert.deepStrictEqual(yield* CopySetup.prepareCopy(prepared), [
+          "node_modules is only a link in the ticket's copy. Run npm install in the copy.",
+        ]);
+        assert.deepStrictEqual((yield* fileSystem.readDirectory(unit)).toSorted(), [
+          ".env",
+          ".git",
+          ".gitignore",
+          "README.md",
+          "composer.lock",
+        ]);
+      }),
+    ),
+  );
+
+  it.live("are prepared from the main folder where the ticket's copy is not its own any more", () =>
+    test(({ fileSystem, path, tmp, main, worktree, read, write }) =>
+      Effect.gen(function* () {
+        const shop = path.join(tmp, "shop");
+        const ticket = yield* worktree("T-1");
+        const unit = yield* worktree("unit");
+        yield* write(tmp, "elsewhere/vendor/autoload.php", "not the project's\n");
+        yield* fileSystem.remove(ticket, { recursive: true });
+        yield* fileSystem.symlink(path.join(tmp, "elsewhere"), ticket);
+        const setUp = yield* CopySetup.CopySetup;
+        yield* setUp({
+          taskFolder: folder(path.join(tmp, "unit"), shop, main, unit),
+          parentFolder: folder(path.join(tmp, "T-1"), shop, main, ticket),
+        });
+        assert.strictEqual(
+          yield* read(unit, "vendor/autoload.php"),
+          yield* read(main, "vendor/autoload.php"),
+        );
+      }).pipe(Effect.provide(CopySetup.layer)),
+    ),
+  );
+
+  it.live("compare a composer.lock only when it is a file of the copy", () =>
+    test(({ fileSystem, path, tmp, main, worktree, write }) =>
+      Effect.gen(function* () {
+        const ticket = yield* worktree("T-1");
+        yield* write(ticket, "vendor/autoload.php", "ticket vendor\n");
+        yield* write(tmp, "elsewhere/large.txt", "not a lock file\n");
+        yield* fileSystem.remove(path.join(ticket, "composer.lock"));
+        yield* fileSystem.symlink(
+          path.join(tmp, "elsewhere", "large.txt"),
+          path.join(ticket, "composer.lock"),
+        );
+        const unit = yield* worktree("unit");
+        const read: Array<string> = [];
+        yield* CopySetup.prepareCopy({ mainFolder: main, from: ticket, copy: unit }).pipe(
+          Effect.updateService(FileSystem.FileSystem, (real) => ({
+            ...real,
+            readFileString: (file: string, encoding?: string) => {
+              read.push(file);
+              return real.readFileString(file, encoding);
+            },
+          })),
+        );
+        const lock = path.join(ticket, "composer.lock");
+        assert.notInclude(read, lock);
+        // A pipe nobody writes to would keep the setup waiting for ever.
+        yield* fileSystem.remove(lock);
+        yield* (yield* ProcessRunner.ProcessRunner).run({ command: "mkfifo", args: [lock] });
+        const other = yield* worktree("other");
+        assert.deepStrictEqual(
+          yield* CopySetup.prepareCopy({ mainFolder: main, from: ticket, copy: other }),
+          ["vendor was copied, but composer.lock differs. Run composer install in the copy."],
+        );
+      }),
     ),
   );
 });

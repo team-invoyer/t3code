@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { confirmedInCatalog } from "@t3tools/client-runtime/platform";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { migrateLegacyConnectionCatalog } from "./migration";
@@ -44,6 +45,7 @@ describe("migrateLegacyConnectionCatalog", () => {
       expect(
         catalog.targets.find((target) => target.environmentId === relayEnvironmentId)?._tag,
       ).toBe("RelayConnectionTarget");
+      expect(confirmedInCatalog(catalog)).toEqual([bearerEnvironmentId, relayEnvironmentId]);
       expect(catalog.profiles).toHaveLength(1);
       expect(catalog.credentials).toHaveLength(1);
       expect(catalog.credentials[0]?.credential).toMatchObject({

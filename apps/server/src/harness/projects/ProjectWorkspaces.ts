@@ -26,6 +26,12 @@ export class ProjectWorkspaces extends Context.Service<
     readonly projectFolders: () => Run<
       ReadonlyArray<{ readonly folder: string; readonly title: string }>
     >;
+    /**
+     * Ends the Claude processes of the project's idle chats, its sub-sessions included: Claude's
+     * sandbox is set as a process starts, and each goes on in a new one with its next message.
+     * False when one of them is at work; when that shows at once, none is ended.
+     */
+    readonly endIdleChats: (folder: string) => Run<boolean>;
     /** Stops every running session in `folder`; returns how many it stopped. */
     readonly stopSessions: (folder: string) => Run<number>;
   }

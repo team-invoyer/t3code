@@ -1,22 +1,23 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
-import {
-  type AssetResource,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ToolActivitySurface,
-  type ToolActivityIcon,
-  type ToolActivitySource,
-  type ThreadId,
-  type TurnItemId,
-  type OrchestrationV2RunStatus,
-} from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { RunId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+  OrchestrationV2RunStatus,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  ToolActivitySurface,
+  ToolActivityIcon,
+  ToolActivitySource,
+} from "@t3tools/contracts/providerRuntime";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
@@ -32,6 +33,7 @@ import {
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
 import {
   contextCompactionLabel,
+  providerErrorPresentation,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -43,6 +45,7 @@ import type {
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  turnItemIsSettingsWait,
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "@t3tools/client-runtime/state/turn-item-presentation";
@@ -71,7 +74,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
-  readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;
@@ -114,6 +117,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly message: ChatMessage;
       readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
+      readonly optimistic?: true;
     }
   | {
       readonly id: string;
@@ -270,7 +274,9 @@ const TASK_LIST_LIVE_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
 // The server never closes a todo list when its run ends, so a step of an ended run that was
 // still running is shown as not started. A later turn can update a list an earlier run wrote;
 // lists from older servers do not name that run, so they count as live while any run is.
-export function findLatestTaskList(projection: ThreadStructure | null): TaskListPlan | null {
+export function findLatestTaskList(
+  projection: Pick<ThreadStructure, "runs" | "plans"> | null,
+): TaskListPlan | null {
   if (projection === null) return null;
   const runOrdinals = new Map<RunId | null, number>(
     projection.runs.map((run) => [run.id, run.ordinal]),
@@ -371,74 +377,20 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
   }
 }
 
-function providerErrorPresentation(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
-  resolve: MessageResolver = mSource,
+function projectedWorkEntry(
+  row: OrchestrationV2ProjectedTurnItem,
+  resolve: MessageResolver,
   locale?: string,
-): { readonly label: string; readonly detail: string } {
-  if (item.retry === undefined) {
-    return {
-      label:
-        item.failure.class === "usage_limit"
-          ? resolve(msg("Usage limit reached"))
-          : item.title?.trim() || resolve(msg("Provider error")),
-      detail: item.failure.message,
-    };
-  }
-  const progress =
-    item.retry.maxAttempts === null
-      ? `${item.retry.attempt}`
-      : `${item.retry.attempt}/${item.retry.maxAttempts}`;
-  const counts = { progress, attempt: item.retry.attempt };
-  const label =
-    item.status === "running"
-      ? resolve(msg`Retrying provider (${{ progress }})`)
-      : item.status === "completed"
-        ? resolve(
-            msg`${plural(
-              { attempt: counts.attempt },
-              {
-                one: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-                other: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-              },
-            )}`,
-          )
-        : item.status === "failed"
-          ? item.failure.class === "usage_limit"
-            ? resolve(
-                msg`${plural(
-                  { attempt: counts.attempt },
-                  {
-                    one: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
-                    other: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
-                  },
-                )}`,
-              )
-            : resolve(
-                msg`${plural(
-                  { attempt: counts.attempt },
-                  {
-                    one: part`Provider error after ${{ progress: counts.progress }} retries`,
-                    other: part`Provider error after ${{ progress: counts.progress }} retries`,
-                  },
-                )}`,
-              )
-          : resolve(msg`Provider retry stopped (${{ progress }})`);
-  const retryDelay =
-    item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
-      ? item.retry.retryDelayMs < 1_000
-        ? ` ${resolve(msg`Retrying in ${{ delay: item.retry.retryDelayMs }}ms.`)}`
-        : ` ${resolve(
-            msg`Retrying in ${{ delay: new Intl.NumberFormat(locale ?? "en-US", { maximumFractionDigits: 1, useGrouping: false }).format(item.retry.retryDelayMs / 1_000) }}s.`,
-          )}`
-      : "";
+): WorkLogEntry {
+  const entry = writtenWorkEntry(row, resolve, locale);
   return {
-    label,
-    detail: `${item.failure.message}${retryDelay}`,
+    ...entry,
+    label: ownerText(entry.label),
+    ...(entry.toolTitle === undefined ? {} : { toolTitle: ownerText(entry.toolTitle) }),
   };
 }
 
-function projectedWorkEntry(
+function writtenWorkEntry(
   row: OrchestrationV2ProjectedTurnItem,
   resolve: MessageResolver,
   locale?: string,
@@ -622,6 +574,8 @@ export interface TimelineEntriesInput {
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
+  /** The open question that a card shows beside these entries. Any other one has its row. */
+  readonly questionOnCard?: RuntimeRequestId | null;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
 }
@@ -633,6 +587,7 @@ export interface TimelineEntriesProjection {
 
 export function deriveTimelineEntriesFromVisibleTurnItems(
   input: TimelineEntriesInput,
+  reusableWorkEntries?: ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry>,
 ): TimelineEntry[] {
   const committedMessageIds = new Set<string>();
   const entries: TimelineEntry[] = [];
@@ -671,7 +626,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
-    if (turnItemIsWithdrawnReply(item)) continue;
+    if (turnItemIsWithdrawnReply(item) || turnItemIsSettingsWait(item)) continue;
+    if (isSaidElsewhere(item, input)) continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&
@@ -691,11 +647,11 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.id,
         kind: "work",
         createdAt,
-        entry: {
+        entry: reusableWorkEntries?.get(row) ?? {
           id: item.id,
           createdAt,
           runId: item.runId,
-          label: item.summary,
+          label: ownerText(item.summary),
           tone: "info",
           itemType: item.type,
           structuredPayload: item,
@@ -818,7 +774,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
-        title: chapter.title,
+        title: ownerText(chapter.title),
         ...attemptMetadata,
       });
       continue;
@@ -856,7 +812,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       id: item.id,
       kind: "work",
       createdAt,
-      entry: projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+      entry:
+        reusableWorkEntries?.get(row) ??
+        projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
       ...attemptMetadata,
     });
 
@@ -906,6 +864,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       entries.push({
         id: message.id,
         kind: "message",
+        optimistic: true,
         createdAt: message.createdAt,
         message,
       });
@@ -1043,6 +1002,22 @@ export function isStreamingTurnItemTextUpdate(
   return Equal.equals(previousMetadata, nextMetadata);
 }
 
+const isWaitingQuestion = (item: OrchestrationV2TurnItem) =>
+  item.type === "user_input_request" && item.status === "waiting";
+
+/** The card says all that a row about its question would, and either says what its tool's would. */
+const isSaidElsewhere = (
+  item: OrchestrationV2TurnItem,
+  { questionOnCard = null, visibleTurnItems }: TimelineEntriesInput,
+): boolean =>
+  (item.type === "user_input_request" &&
+    item.status === "waiting" &&
+    item.requestId === questionOnCard) ||
+  (item.type === "dynamic_tool" &&
+    item.toolName === "AskUserQuestion" &&
+    item.status === "running" &&
+    visibleTurnItems.some((row) => row.item.runId === item.runId && isWaitingQuestion(row.item)));
+
 /**
  * A changed tool or work item maps to exactly one entry with the item's id.
  * Messages and question answers take part in cross-entry dedupe, and anchored
@@ -1059,6 +1034,8 @@ function canRederiveInPlace(
     item.item.type !== "user_message" &&
     item.item.type !== "assistant_message" &&
     item.item.type !== "user_input_request" &&
+    // Answered, it gets its row.
+    !isSaidElsewhere(previousItem.item, input) &&
     // An app call projects two entries; in-place reuse replaces one.
     (previousItem.item.type !== "dynamic_tool" ||
       mcpAppFromToolItem(previousItem.item) === undefined) &&
@@ -1093,6 +1070,7 @@ function reuseTimelineEntries(
     !shallow(input.attempts, before.attempts) ||
     !shallow(input.nodes, before.nodes) ||
     !samePlanStatuses(input.plans, before.plans) ||
+    input.questionOnCard !== before.questionOnCard ||
     input.resolve !== before.resolve
   ) {
     return null;
@@ -1105,13 +1083,14 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  // Answer rows can replace a message already present in the retained prefix.
+  // A question takes the row of the tool behind it, an answer that of a message in the prefix.
   if (
     appended &&
     input.visibleTurnItems
       .slice(before.visibleTurnItems.length)
       .some(
         ({ item }) =>
+          isWaitingQuestion(item) ||
           (item.type === "user_input_request" && item.questionAnswer !== undefined) ||
           (item.type === "user_message" && item.messageId.startsWith("async-answer:")),
       )
@@ -1191,13 +1170,33 @@ function reuseTimelineEntries(
   return entries;
 }
 
+/** A projected work entry depends only on its exact item row, resolver and locale. */
+function reusableWorkEntries(
+  input: TimelineEntriesInput,
+  previous: TimelineEntriesProjection,
+): ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry> | undefined {
+  if (input.resolve !== previous.input.resolve || input.locale !== previous.input.locale) {
+    return undefined;
+  }
+  const byItem = new Map<OrchestrationV2ProjectedTurnItem, WorkLogEntry>();
+  for (const entry of previous.entries) {
+    if (entry.kind === "work" && entry.entry.projectedItem !== undefined) {
+      byItem.set(entry.entry.projectedItem, entry.entry);
+    }
+  }
+  return byItem;
+}
+
 export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
 ): TimelineEntriesProjection {
   const reused = previous === null ? null : reuseTimelineEntries(input, previous);
   if (reused !== null) return { input, entries: reused };
-  const entries = deriveTimelineEntriesFromVisibleTurnItems(input);
+  const entries = deriveTimelineEntriesFromVisibleTurnItems(
+    input,
+    previous === null ? undefined : reusableWorkEntries(input, previous),
+  );
   if (previous === null || !shallow(input.attachmentUrlById, previous.input.attachmentUrlById)) {
     return { input, entries };
   }

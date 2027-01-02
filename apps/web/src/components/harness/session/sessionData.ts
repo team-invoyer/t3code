@@ -1,25 +1,54 @@
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
+import * as Option from "effect/Option";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { isSubSession } from "@t3tools/client-runtime/harness/ticket-groups";
+import {
+  codeInTitle,
+  ticketCodeOf,
+  ticketTitleIn,
+  titleWithoutCode,
+} from "@t3tools/client-runtime/harness/ticket-code";
+import { testOfTicket } from "@t3tools/client-runtime/harness/tests";
+import { waitsForChecks } from "@t3tools/client-runtime/harness/ticket-detail";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { HarnessTestState } from "@t3tools/contracts/harnessTests";
 import type { PullRequestState } from "@t3tools/contracts/pullRequest";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { ownPullRequest, type TicketComment } from "@t3tools/contracts/tickets";
+import {
+  type TicketPullRequestHead,
+  ownPullRequest,
+  type TicketComment,
+} from "@t3tools/contracts/tickets";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { dockFloatingPreviewInPanel } from "~/components/preview/agentOpenedPreviews";
+import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { closeRightPanel } from "~/lib/closeRightPanel";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { focusActivePanelTerminal } from "~/lib/terminalFocus";
+import {
+  selectActiveRightPanelSurface,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+  withoutConversationSurfaces,
+} from "~/rightPanelStore";
 import {
   useProject,
   useQuietThreadProjection,
   useQuietThreadShellSelector,
   useThreadWorkspace,
 } from "~/state/entities";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "~/state/vcs";
 
-import { isSubSession, ticketCodeOf } from "../shell/sidebarSessions";
+import { testsAtom } from "../tests/testsData";
 import type { PostOutcome } from "../ticket/TicketRail";
 import {
   ticketCommentsQuery,
@@ -29,7 +58,6 @@ import {
   ticketPostComment,
 } from "../ticket/ticketDetailData";
 import { followedTicketAtom } from "./followedTicket";
-import { codeInTitle, titleWithoutCode } from "./testingRun";
 
 export type DeliveryStage = "scoping" | "coding" | "testing" | "verified";
 
@@ -185,7 +213,7 @@ export function useSessionTicket(
         };
   return {
     // A failed request keeps the last ticket it read.
-    ticket: AsyncResult.getOrElse(detail, () => null),
+    ticket: Option.getOrNull(lastAnswer(detail)),
     ticketError: detail._tag === "Failure" ? causeMessage(detail.cause) : null,
     comments:
       comments._tag === "Success"
@@ -220,23 +248,85 @@ export function useAnswerBox(
   );
 }
 
+export interface SessionPanel {
+  readonly open: boolean;
+  readonly shortcutLabel: string | null;
+  readonly onToggle: () => void;
+}
+
+/** T3's right panel of this chat, for the header's button; it does what the shortcut does. */
+export function useSessionPanel(threadRef: ScopedThreadRef | null): SessionPanel {
+  const poppedOut = useOwnerWindow() !== window;
+  // As a sheet it lies over the whole page, so it takes no room from the chat.
+  const sheet = useRightPanelSheetLayout();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const isOpen = useRightPanelStore((state) => {
+    const panel = selectThreadRightPanelState(state.byThreadKey, threadRef);
+    return (poppedOut ? withoutConversationSurfaces(panel) : panel).isOpen;
+  });
+  return {
+    open: isOpen && !sheet,
+    shortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
+    onToggle: () => {
+      if (threadRef === null) return;
+      const { byThreadKey, toggleVisibility } = useRightPanelStore.getState();
+      if (isOpen) {
+        closeRightPanel(threadRef, selectActiveRightPanelSurface(byThreadKey, threadRef));
+        return;
+      }
+      toggleVisibility(threadRef, poppedOut);
+      dockFloatingPreviewInPanel(threadRef);
+      focusActivePanelTerminal(threadRef);
+    },
+  };
+}
+
+/** What the ticket's newest test says about shipping. */
+export interface SessionTest {
+  /** Undefined without a test, and then the stage says whether it passed. */
+  readonly state: HarnessTestState | null | undefined;
+  /** Commands of the owner's OK have not all run, whatever the stage says. */
+  readonly commandsLeft: boolean;
+}
+
+export function useTestState(session: HarnessSessionInfo | null): SessionTest {
+  const state = useAtomValue(testsAtom, ({ tests }) =>
+    session === null
+      ? undefined
+      : testOfTicket(tests, session.environmentId, session.ticketCode)?.test.state,
+  );
+  const commandsLeft = useAtomValue(testsAtom, ({ tests }) => {
+    if (session === null) return false;
+    const test = testOfTicket(tests, session.environmentId, session.ticketCode)?.test;
+    return test?.commandsWait === true || test?.liveStep?.commands === true;
+  });
+  return { state, commandsLeft };
+}
+
 interface Refused {
   readonly ok: false;
   readonly message: string;
+  /** Nothing is wrong: the pull request's checks still run. */
+  readonly waits?: true;
 }
-export type HeadOutcome = { readonly ok: true; readonly headSha: string } | Refused;
+const refusedBy = (cause: Cause.Cause<unknown>): Refused => ({
+  ok: false,
+  message: causeMessage(cause),
+  ...(waitsForChecks(cause) && { waits: true }),
+});
+export type HeadOutcome = ({ readonly ok: true } & TicketPullRequestHead) | Refused;
 /** `told` is whether the chat got its note, without which it does not go on by itself. */
 export type MergeOutcome = { readonly ok: true; readonly told: boolean } | Refused;
 
 export interface ThreadMerge {
+  readonly ticket: { readonly code: string; readonly title: string | null };
   readonly pullRequest: NonNullable<HarnessSessionInfo["pullRequest"]>;
-  /** The commit this pull request stands at now. */
+  /** What a merge of this pull request would do now, in one read from its host. */
   readonly readHead: (number: number) => Promise<HeadOutcome>;
   /** Merges what the owner was shown; the server refuses anything else. */
-  readonly merge: (shown: {
-    readonly number: number;
-    readonly headSha: string;
-  }) => Promise<MergeOutcome>;
+  readonly merge: (
+    shown: { readonly number: number } & TicketPullRequestHead,
+  ) => Promise<MergeOutcome>;
 }
 
 /**
@@ -250,6 +340,9 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
   const merge = useAtomCommand(ticketMergePullRequest, { reportFailure: false });
   const readHead = useAtomCommand(ticketPullRequestHead, { reportFailure: false });
   const code = useQuietThreadShellSelector(threadRef, (shell) => shell && ticketCodeOf(shell));
+  const title = useQuietThreadShellSelector(threadRef, (shell) =>
+    shell === null || code === null ? null : ticketTitleIn([shell], code),
+  );
   const links = useQuietThreadShellSelector(
     threadRef,
     (shell) => shell?.pullRequests ?? NO_PULL_REQUESTS,
@@ -258,18 +351,17 @@ export function useThreadMerge(threadRef: ScopedThreadRef | null): ThreadMerge |
   if (!allowed || code === null || pullRequest === null || threadRef === null) return null;
   const { environmentId, threadId } = threadRef;
   return {
+    ticket: { code, title },
     pullRequest,
     readHead: async (number) => {
       const result = await readHead({ environmentId, input: { code, threadId, number } });
-      return result._tag === "Success"
-        ? { ok: true, headSha: result.value.headSha }
-        : { ok: false, message: causeMessage(result.cause) };
+      return result._tag === "Success" ? { ok: true, ...result.value } : refusedBy(result.cause);
     },
     merge: async (shown) => {
       const result = await merge({ environmentId, input: { code, threadId, ...shown } });
       return result._tag === "Success"
         ? { ok: true, told: result.value.told }
-        : { ok: false, message: causeMessage(result.cause) };
+        : refusedBy(result.cause);
     },
   };
 }

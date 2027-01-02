@@ -42,10 +42,24 @@ const Unsupported = Schema.optional(Schema.Unknown);
 
 const StartSessionTool = Tool.make("start_session", {
   description:
-    "Start a separate session for a task of its own. It runs in parallel in its own git worktree and branch (use_worktree, default true), cut from source_branch or your branch tip, with prompt as its first message. In a project with several repositories cwd names the one it gets a worktree of. Returns its session_id. When it ends a turn you get a note quoting its final report. Here only initiation user_asked and context fresh are supported; cloud, ssh, presets, fork and offer or own_initiative cards are not.",
+    "Start a separate session for a task of its own. It runs in parallel in its own git worktree and branch (use_worktree, default true), cut from source_branch or your branch tip, with prompt as its first message. In a project with several repositories cwd names the one it gets a worktree of. Returns its session_id. When it ends a turn you get a note quoting its final report. With initiation own_initiative it only suggests: for work of its own that you noticed, the owner sees a card with title, why and prompt and starts it, puts it aside or dismisses it; returns a task_id. Its place is ticket (a sub-session of yours, the default) or newTicket (its own Invoyer ticket and chat). At most three wait at once; never suggest what the ticket already asks for or a one-line fix. Only context fresh is supported; cloud, ssh, presets, fork, offer and proposal_id are not.",
   parameters: Schema.Struct({
     initiation: Schema.optional(Schema.Literals(["user_asked", "own_initiative", "offer"])),
-    title: Schema.optional(Text(200, "A short title for the session.")),
+    title: Schema.optional(
+      Text(200, "A short title for the session; for a suggestion at most 80 characters."),
+    ),
+    why: Schema.optional(
+      Text(
+        200,
+        "For a suggestion: one sentence that tells the owner why. Default: background's first sentence.",
+      ),
+    ),
+    place: Schema.optional(
+      Schema.Literals(["newTicket", "ticket"]).annotate({
+        description:
+          "For a suggestion: ticket when it belongs to this ticket, newTicket when it does not.",
+      }),
+    ),
     prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(100_000)).annotate({
       description: "The self-contained brief, sent as the session's first message.",
     }),
@@ -73,7 +87,10 @@ const StartSessionTool = Tool.make("start_session", {
     proposal_id: Unsupported,
   }),
   success: Schema.Struct({
-    session_id: Schema.String,
+    /** Of a started session. */
+    session_id: Schema.optionalKey(Schema.String),
+    /** Of a suggestion: what dismiss_task takes. */
+    task_id: Schema.optionalKey(Schema.String),
     title: Schema.String,
     status: Schema.String,
     note: Schema.String,
@@ -89,16 +106,16 @@ const StartSessionTool = Tool.make("start_session", {
 
 const DismissTaskTool = Tool.make("dismiss_task", {
   description:
-    "Withdraw a proposed task card. Resolver shows no proposal cards, so this always succeeds.",
+    "Take back a session you suggested that the owner has not started, once it is done or no longer needed.",
   parameters: Schema.Struct({
-    task_id: Text(200, "The proposal's task id."),
+    task_id: Text(200, "The task_id start_session gave."),
     reason: Schema.optional(Text(500, "Why it is no longer needed.")),
   }),
   success: Schema.Struct({ dismissed: Schema.Boolean }),
   ...common,
 })
-  .annotate(Tool.Title, "Dismiss a task")
-  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Title, "Take back a suggestion")
+  .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false)

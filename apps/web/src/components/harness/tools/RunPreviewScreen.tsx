@@ -1,6 +1,6 @@
 import type { HarnessRunCommand } from "@t3tools/contracts/harnessTools";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -14,10 +14,8 @@ import {
   HEAD_ROW,
   ListBox,
   Muted,
-  PageHeading,
   Pill,
   PillButton,
-  SectionHeading,
 } from "./HarnessPage";
 import { useHarnessRead, useHarnessSource } from "./harnessSource";
 
@@ -27,7 +25,7 @@ function runStatusText(
   command: HarnessRunCommand,
   timestampFormat: TimestampFormat,
   gt: GT,
-): string {
+): string | null {
   switch (command.status) {
     case "running":
       return command.startedAt === null
@@ -38,7 +36,7 @@ function runStatusText(
         ? gt`ended with code ${{ code: command.exitCode }}`
         : (command.error ?? gt`could not start`);
     case "stopped":
-      return command.startedAt === null ? gt`not started` : gt`stopped`;
+      return null;
   }
 }
 
@@ -53,7 +51,6 @@ export function RunPreviewScreen() {
   const [log, setLog] = useState<{ id: string; lines: ReadonlyArray<string> } | null>(null);
   const commands = runs.status === "ready" ? runs.data.commands : [];
   const environment = runs.status === "ready" ? runs.data.environment : null;
-  const running = commands.filter((command) => command.status === "running").length;
 
   const act = (id: string, run: () => Promise<void>) => {
     setBusy(id);
@@ -82,36 +79,22 @@ export function RunPreviewScreen() {
   };
 
   return (
-    <HarnessPage
-      title={gt`Run & preview`}
-      subtitle={
-        environment
-          ? environment.lockHeld
-            ? gt`${{ running }} running · test lock held`
-            : gt`${{ running }} running · test lock free`
-          : undefined
-      }
-    >
-      <PageHeading
-        title={gt`Run & preview`}
-        description={gt`Dev servers, the shared heavy-test lock and local mail. Commands stop when the app quits.`}
-      />
+    <HarnessPage title={gt`Run & preview`}>
       {runs.status === "failed" ? <ErrorLine>{runs.error.message}</ErrorLine> : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <div className="flex flex-col gap-2">
-        <SectionHeading title={gt`Commands`} />
         {runs.status === "ready" && commands.length === 0 ? (
-          <Muted>{gt`No commands yet. Add scripts to a project's t3.json or package.json.`}</Muted>
+          <Muted>{gt`No commands. Add scripts to t3.json or package.json.`}</Muted>
         ) : null}
         {commands.length > 0 ? (
           <ListBox>
             <div className={HEAD_ROW}>
               <span className="w-1.5 shrink-0" />
               <span className="w-26 shrink-0">{gt`Project`}</span>
-              <span className="w-30 shrink-0">{gt`Name`}</span>
-              <span className="grow">{gt`Command`}</span>
-              <span className="w-37.5 shrink-0">{gt`Address`}</span>
-              <span className="w-34 shrink-0">{gt`Status`}</span>
+              <span className="w-30 shrink-0 max-xl:grow">{gt`Name`}</span>
+              <span className="grow max-xl:hidden">{gt`Command`}</span>
+              <span className="w-37.5 shrink-0 max-xl:hidden">{gt`Address`}</span>
+              <span className="w-37.5 shrink-0 xl:w-34">{gt`Status`}</span>
               <span className="w-26 shrink-0" />
             </div>
             {commands.map((command) => (
@@ -119,7 +102,7 @@ export function RunPreviewScreen() {
                 key={command.id}
                 className="flex flex-col border-b border-border last:border-b-0"
               >
-                <div className="flex h-9 shrink-0 items-center gap-3">
+                <div className="flex h-9 shrink-0 items-center gap-3 max-xl:h-12">
                   <Dot
                     tone={
                       command.status === "running"
@@ -132,30 +115,34 @@ export function RunPreviewScreen() {
                   <span className="w-26 shrink-0 truncate text-harness-nav text-label-primary">
                     {command.project}
                   </span>
-                  <span className="flex w-30 shrink-0 items-center gap-1.5 text-harness-nav text-label-primary">
-                    <span className="truncate">{command.name}</span>
-                    {command.heavy ? (
-                      <Pill tone="warning">{gt({ context: "heavy test run" })`heavy`}</Pill>
-                    ) : null}
+                  <span className="flex min-w-0 grow items-center gap-x-3 max-xl:flex-col max-xl:items-stretch">
+                    <span className="flex min-w-0 shrink-0 items-center gap-1.5 text-harness-nav text-label-primary xl:w-30">
+                      <span className="truncate">{command.name}</span>
+                      {command.heavy ? (
+                        <Pill tone="warning">{gt({ context: "heavy test run" })`heavy`}</Pill>
+                      ) : null}
+                    </span>
+                    <span className="min-w-0 grow truncate font-mono text-xs text-label-secondary">
+                      {command.command}
+                    </span>
                   </span>
-                  <span className="min-w-0 grow truncate font-mono text-xs text-label-secondary">
-                    {command.command}
-                  </span>
-                  <span
-                    className={cn(
-                      "w-37.5 shrink-0 truncate font-mono text-xs",
-                      command.address ? "text-accent-text" : "text-label-tertiary",
-                    )}
-                  >
-                    {command.address}
-                  </span>
-                  <span
-                    className={cn(
-                      "w-34 shrink-0 truncate text-xs",
-                      command.status === "failed" ? "text-destructive" : "text-label-secondary",
-                    )}
-                  >
-                    {runStatusText(command, timestampFormat, gt)}
+                  <span className="flex w-37.5 shrink-0 gap-x-3 max-xl:flex-col xl:w-auto">
+                    <span
+                      className={cn(
+                        "truncate xl:w-37.5 font-mono text-xs",
+                        command.address ? "text-accent-text" : "text-label-tertiary",
+                      )}
+                    >
+                      {command.address}
+                    </span>
+                    <span
+                      className={cn(
+                        "truncate text-xs xl:w-34",
+                        command.status === "failed" ? "text-destructive" : "text-label-secondary",
+                      )}
+                    >
+                      {runStatusText(command, timestampFormat, gt)}
+                    </span>
                   </span>
                   <span className="flex w-26 shrink-0 justify-end gap-1.5">
                     {command.status === "running" ? (
@@ -209,24 +196,17 @@ export function RunPreviewScreen() {
               />
               {environment.lockHeld ? gt`Held right now` : gt`Free`}
             </p>
-            <p className="font-mono text-2xs leading-3.5 text-label-secondary">
-              {environment.lockFile}
-            </p>
-            <p className="text-xs text-label-secondary">
-              {environment.lockHeld
-                ? gt`Heavy runs started here wait their turn.`
-                : gt`Heavy runs start right away.`}
-            </p>
           </div>
           <div className="flex grow basis-0 flex-col gap-1 rounded-harness-card bg-muted p-3">
             <p className="text-2xs leading-3.5 font-medium text-label-secondary">{gt`Local mail · Mailpit`}</p>
             <p className="text-harness-title font-semibold text-label-primary">
               {environment.mailCount === null
                 ? gt`Mailpit is not reachable`
-                : gt`${{ count: environment.mailCount }} caught messages`}
+                : environment.mailCount === 0
+                  ? gt`No messages`
+                  : gt`${plural({ count: environment.mailCount }, { one: part`${{ count: environment.mailCount }} caught message`, other: part`${{ count: environment.mailCount }} caught messages` })}`}
             </p>
             <p className="font-mono text-2xs leading-3.5 text-accent-text">{environment.mailUrl}</p>
-            <p className="text-xs text-label-secondary">{gt`Nothing sent locally reaches a real inbox.`}</p>
           </div>
         </div>
       ) : null}

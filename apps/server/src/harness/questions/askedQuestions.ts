@@ -28,6 +28,7 @@ const Row = Schema.Struct({
   title: Schema.String,
   issues: nullableJson(Schema.Array(ThreadIssueLink)),
   parent_issues: nullableJson(Schema.Array(ThreadIssueLink)),
+  root_id: Schema.String,
   request_id: RuntimeRequestId,
   status: Schema.String,
   decision: Schema.NullOr(Schema.String),
@@ -132,15 +133,24 @@ const stepPictures = Effect.fn("HarnessQuestions.stepPictures")(function* (
 
 /** Questions sessions asked the owner, newest first, from every session that was not deleted. */
 export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
-  input: HarnessQuestionsListInput,
+  input: Omit<HarnessQuestionsListInput, "contains"> & {
+    /** Only requests with one of these texts in a question. */
+    readonly contains?: string | ReadonlyArray<string> | undefined;
+    readonly pending?: true;
+    readonly requestId?: RuntimeRequestId;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const { pending, requestId } = input;
+  const contains = input.contains === undefined ? [] : [input.contains].flat();
   const limit = input.limit ?? HARNESS_QUESTIONS_MAX;
   // The thread list goes first: turn items are the largest table, and their index starts with it.
   const threads =
     input.threadId === undefined
       ? sql`SELECT thread_id FROM orchestration_v2_projection_runtime_requests
-            WHERE kind = 'user_input'`
+            WHERE kind = 'user_input'
+              ${pending === undefined ? sql`` : sql`AND status = 'pending'`}
+              ${requestId === undefined ? sql`` : sql`AND runtime_request_id = ${requestId}`}`
       : sql`${input.threadId}`;
   const found = yield* sql`
     SELECT
@@ -150,6 +160,8 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
       thread.title AS title,
       json_extract(thread.payload_json, '$.issues') AS issues,
       json_extract(parent.payload_json, '$.issues') AS parent_issues,
+      COALESCE(json_extract(thread.payload_json, '$.lineage.rootThreadId'), thread.thread_id)
+        AS root_id,
       request.runtime_request_id AS request_id,
       request.status AS status,
       json_extract(request.payload_json, '$.decision') AS decision,
@@ -171,10 +183,16 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
     WHERE item.thread_id IN (${threads})
       AND item.type = 'user_input_request'
       AND (run.status IS NULL OR run.status <> 'rolled_back')
+      ${pending === undefined ? sql`` : sql`AND request.status = 'pending'`}
+      ${requestId === undefined ? sql`` : sql`AND request.runtime_request_id = ${requestId}`}
       ${
-        input.contains === undefined
+        contains.length === 0
           ? sql``
-          : sql`AND instr(json_extract(item.payload_json, '$.questions'), ${input.contains}) > 0`
+          : sql`AND ${sql.or(
+              contains.map(
+                (text) => sql`instr(json_extract(item.payload_json, '$.questions'), ${text}) > 0`,
+              ),
+            )}`
       }
     ORDER BY request.created_at DESC, item.ordinal DESC
     LIMIT ${limit + 1}
@@ -191,12 +209,13 @@ export const listAskedQuestions = Effect.fn("HarnessQuestions.list")(function* (
     rows: rows.map((row): HarnessAskedQuestions => {
       const answers = answersOf(row);
       const pictureItemId = pictures?.get(row.request_id);
+      const lineage = { rootThreadId: row.root_id };
       return {
         threadId: row.thread_id,
         threadTitle: row.title,
         ticketCode:
-          ticketCodeOf({ issues: row.issues ?? [] }) ??
-          ticketCodeOf({ issues: row.parent_issues ?? [] }),
+          ticketCodeOf({ issues: row.issues ?? [], lineage }) ??
+          ticketCodeOf({ issues: row.parent_issues ?? [], lineage }),
         requestId: row.request_id,
         status: row.status === "pending" ? "pending" : answers === null ? "closed" : "answered",
         askedAt: row.asked_at,

@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { ownerText } from "@t3tools/shared/ownerText";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { type M, useMessages, T, useGT, select } from "gt-react";
@@ -217,10 +218,10 @@ export function PullRequestDetailCrumbs({
                   className="min-w-0 truncate font-medium text-foreground"
                   dir={textDirection(detail.title)}
                 >
-                  {detail.title}
+                  {ownerText(detail.title)}
                 </span>
               }
-              label={detail.title}
+              label={ownerText(detail.title)}
             />
           </>
         ) : null}

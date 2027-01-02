@@ -1,8 +1,7 @@
+import { stageTone, type StageTone } from "@t3tools/client-runtime/harness/ticket-groups";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 
 import { cn } from "~/lib/utils";
-
-import { stageTone, type StageTone } from "./ticketGroups";
 
 const TONE: Record<StageTone, string> = {
   info: "bg-info-subtle text-info",

@@ -1,8 +1,10 @@
+import { RegistryContext } from "@effect/atom-react";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
-import type {
-  HarnessAccountAddInput,
-  HarnessAccountView,
+import {
+  ALWAYS_RESERVED_TICKET_PREFIXES,
+  type HarnessAccountAddInput,
+  type HarnessAccountView,
 } from "@t3tools/contracts/harnessAccounts";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -10,9 +12,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
+import { knownComputers, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
-import { HarnessUsagePage } from "../usage/HarnessUsagePage";
+import { pickedComputerAtom } from "../computers";
 import { AccountsPage } from "./AccountsPage";
 import {
   HarnessAccountsClientContext,
@@ -44,6 +47,7 @@ function FakeServer(props: {
   const [accounts, setAccounts] = useState<ReadonlyArray<HarnessAccountView>>([MAIN]);
   const client: HarnessAccountsClient = {
     accounts: { kind: "ready", value: { accounts, switchAt: 0.98, rolloverAt: 0.8 } },
+    measure: async () => undefined,
     add: async (input) => {
       props.onAdd(input);
       const view: HarnessAccountView = {
@@ -61,6 +65,7 @@ function FakeServer(props: {
     setIdentity: async () => undefined,
     markSignedIn: null,
     logins: null,
+    openAi: null,
   };
   return (
     <HarnessAccountsClientContext.Provider value={client}>
@@ -126,16 +131,16 @@ function loginServer(initial: ReadonlyArray<HarnessAccountView>) {
   const change = (id: string, patch: Partial<HarnessAccountView>) => {
     accounts = accounts.map((account) => (account.id === id ? { ...account, ...patch } : account));
   };
-  const showLink = (acceptsCallback: boolean) =>
+  const showLink = (acceptsCallback: boolean, url = LINK) =>
     signIn({
       phase: "waiting",
       flowId: "flow-1",
-      authorizationUrl: LINK,
+      authorizationUrl: url,
       expiresAt: "2026-12-23T14:25:00.000Z",
       interaction: {
         type: "browser",
         id: "flow-1",
-        url: LINK,
+        url,
         requiresConsent: false,
         acceptsCallback,
         callbackKind: "code",
@@ -215,11 +220,13 @@ function Served(props: {
   const accounts = useSyncExternalStore(server.subscribe, server.shown);
   const client: HarnessAccountsClient = {
     accounts: { kind: "ready", value: { accounts, switchAt: 0.98, rolloverAt: 0.8 } },
+    measure: async () => undefined,
     add: owner ? async () => MAIN : null,
     remove: owner ? server.remove : null,
     setIdentity: owner ? async () => undefined : null,
     markSignedIn: owner ? async () => undefined : null,
     logins: owner ? server.logins : null,
+    openAi: null,
   };
   return (
     <HarnessAccountsClientContext.Provider value={client}>
@@ -232,7 +239,39 @@ const card = (id: string) => document.querySelector(`[data-harness-account="${id
 const dialogText = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
 const inDialog = (name: string) => page.getByRole("dialog").getByRole("button", { name });
 
+/** The prefix the app ships with: its tickets stay apart, also without an account for them. */
+const RESERVED = ALWAYS_RESERVED_TICKET_PREFIXES[0]!;
+
 describe("Accounts & usage", () => {
+  it("has the limits read once it shows a computer's accounts, and is silent when that fails", async () => {
+    const measure = vi.fn<HarnessAccountsClient["measure"]>(() => Promise.reject(new Error("no")));
+    const shows = (accounts: HarnessAccountsClient["accounts"]) => (
+      <HarnessAccountsClientContext.Provider
+        value={{
+          accounts,
+          measure,
+          add: null,
+          remove: null,
+          setIdentity: null,
+          markSignedIn: null,
+          logins: null,
+          openAi: null,
+        }}
+      >
+        <AccountsPage />
+      </HarnessAccountsClientContext.Provider>
+    );
+    const ready = () =>
+      shows({ kind: "ready", value: { accounts: [MAIN], switchAt: 0.98, rolloverAt: 0.8 } });
+    await using screen = await render(shows({ kind: "loading" }));
+    expect(measure).not.toHaveBeenCalled();
+    await screen.rerender(ready());
+    await screen.rerender(ready());
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(screen.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
+  });
+
   it("sends the setup token once and never shows it after save", async () => {
     const onAdd = vi.fn<(input: HarnessAccountAddInput) => void>();
     await using _screen = await render(
@@ -243,7 +282,7 @@ describe("Accounts & usage", () => {
     await expect.element(page.getByText("Main is near its limit")).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Add account" }));
-    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "BRC");
+    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), RESERVED);
     await userEvent.fill(page.getByPlaceholder("sk-ant-oat01-…"), TOKEN);
     await userEvent.click(page.getByRole("radio", { name: "Only these tickets", exact: false }));
     await userEvent.fill(
@@ -254,13 +293,13 @@ describe("Accounts & usage", () => {
 
     await vi.waitFor(() => expect(onAdd).toHaveBeenCalledOnce());
     expect(onAdd.mock.calls[0]![0]).toEqual({
-      label: "BRC",
-      reservedFor: "BRC",
+      label: RESERVED,
+      reservedFor: RESERVED,
       token: TOKEN,
       identity: { email: "o@example.com", organizationId: null },
     });
-    // On its card: the rules table names BRC without any BRC account too.
-    await vi.waitFor(() => expect(card("acct-1")?.textContent).toContain("BRC-*"));
+    // On its card: the rules table names the prefix kept apart without any account for it too.
+    await vi.waitFor(() => expect(card("acct-1")?.textContent).toContain(`${RESERVED} only`));
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(document.documentElement.outerHTML).not.toContain("SENTINEL");
     for (const input of document.querySelectorAll("input")) {
@@ -282,11 +321,13 @@ describe("Accounts & usage", () => {
       };
       const client: HarnessAccountsClient = {
         accounts: { kind: "ready", value: { accounts: [soon], switchAt: 0.98, rolloverAt: 0.8 } },
+        measure: async () => undefined,
         add: async () => soon,
         remove: async () => undefined,
         setIdentity: async () => undefined,
         markSignedIn: null,
         logins: null,
+        openAi: null,
       };
       await using screen = await render(
         <HarnessAccountsClientContext.Provider value={client}>
@@ -318,11 +359,13 @@ describe("Accounts & usage", () => {
         kind: "ready",
         value: { accounts: [signedOut, spare], switchAt: 0.98, rolloverAt: 0.8 },
       },
+      measure: async () => undefined,
       add: async () => spare,
       remove: async () => undefined,
       setIdentity: async () => undefined,
       markSignedIn: owner ? markSignedIn : null,
       logins: null,
+      openAi: null,
     });
     const button = () =>
       document.querySelectorAll("[data-harness-account] button[data-signed-in-again]");
@@ -353,13 +396,13 @@ describe("Accounts & usage", () => {
     await using _screen = await render(<Served server={server} />);
     await userEvent.dblClick(page.getByRole("button", { name: "Add account" }));
     await userEvent.click(page.getByRole("radio", { name: "With Chrome", exact: false }));
-    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "BRC");
+    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), RESERVED);
     await userEvent.click(page.getByRole("radio", { name: "Only these tickets", exact: false }));
     await userEvent.click(inDialog("Create"));
     await vi.waitFor(() =>
       expect(server.logins.add).toHaveBeenCalledExactlyOnceWith({
-        label: "BRC",
-        reservedFor: "BRC",
+        label: RESERVED,
+        reservedFor: RESERVED,
       }),
     );
 
@@ -398,7 +441,7 @@ describe("Accounts & usage", () => {
   });
 
   it("asks for a code only when one is needed", async () => {
-    const server = loginServer([MAIN_NOW, login("login-brc", "BRC", null)]);
+    const server = loginServer([MAIN_NOW, login("login-def", RESERVED, null)]);
     await using _screen = await render(<Served server={server} />);
     await userEvent.click(page.getByRole("button", { name: "Sign in" }));
     server.showLink(false);
@@ -414,15 +457,23 @@ describe("Accounts & usage", () => {
       .toHaveTextContent("Paste the code that claude.ai shows.");
     await userEvent.click(inDialog("Send code"));
     await vi.waitFor(() => expect(server.logins.complete).toHaveBeenCalledTimes(2));
-    expect(server.logins.complete).toHaveBeenLastCalledWith("login-brc", "flow-1", "made-up-code");
+    expect(server.logins.complete).toHaveBeenLastCalledWith("login-def", "flow-1", "made-up-code");
     expect(document.documentElement.outerHTML).not.toContain("made-up-code");
+
+    // Not a page of Claude's: its address is named, and nothing goes on with it.
+    server.showLink(true, "https://claude.ai.example.test/oauth/authorize");
+    await vi.waitFor(() =>
+      expect(dialogText()).toContain("https://claude.ai.example.test/oauth/authorize"),
+    );
+    expect(dialogText()).not.toMatch(/Copy link|Paste this link|Send code/);
+    await expect.element(inDialog("Cancel sign-in")).toBeEnabled();
   });
 
   it("names who signed in only from a list fetched after the sign-in", async () => {
-    const brc = login("login-brc", "BRC", "old@example.com", {
+    const def = login("login-def", RESERVED, "old@example.com", {
       meter: { ...MAIN.meter, status: "needsSignIn" },
     });
-    const server = loginServer([MAIN_NOW, brc]);
+    const server = loginServer([MAIN_NOW, def]);
     await using _screen = await render(<Served server={server} />);
     await userEvent.click(page.getByRole("button", { name: "Sign in", exact: true }));
     await userEvent.click(inDialog("Sign in"));
@@ -433,10 +484,10 @@ describe("Accounts & usage", () => {
     server.logins.fetchList.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          answer = () => resolve([MAIN_NOW, { ...brc, signedInAs: "new@example.com" }]);
+          answer = () => resolve([MAIN_NOW, { ...def, signedInAs: "new@example.com" }]);
         }),
     );
-    server.finish("login-brc", "new@example.com");
+    server.finish("login-def", "new@example.com");
     await expect.element(page.getByText("Checking who signed in…")).toBeVisible();
     await expect.element(inDialog("Use it")).not.toBeInTheDocument();
     answer();
@@ -447,11 +498,11 @@ describe("Accounts & usage", () => {
   });
 
   it("asks again with the new name when somebody else signed in before Use it", async () => {
-    const brc = login("login-brc", "BRC", "right@example.com", {
+    const def = login("login-def", RESERVED, "right@example.com", {
       signedInAs: "wrong@example.com",
       meter: { ...MAIN.meter, status: "needsSignIn" },
     });
-    const server = loginServer([MAIN_NOW, brc]);
+    const server = loginServer([MAIN_NOW, def]);
     await using _screen = await render(<Served server={server} />);
     await userEvent.click(page.getByRole("button", { name: "Confirm" }));
     await expect
@@ -459,7 +510,7 @@ describe("Accounts & usage", () => {
       .toBeVisible();
 
     // The confirmed person again, so nothing but the refusal says there is still a question.
-    server.change("login-brc", { signedInAs: "right@example.com" });
+    server.change("login-def", { signedInAs: "right@example.com" });
     await userEvent.click(inDialog("Use it"));
     await expect
       .element(page.getByRole("alert"))
@@ -475,14 +526,14 @@ describe("Accounts & usage", () => {
     await userEvent.click(inDialog("Use it"));
     await expect.element(inDialog("Done")).toBeVisible();
     expect(server.logins.confirm.mock.calls).toEqual([
-      ["login-brc", "wrong@example.com"],
-      ["login-brc", "right@example.com"],
+      ["login-def", "wrong@example.com"],
+      ["login-def", "right@example.com"],
     ]);
     expect(server.logins.start).not.toHaveBeenCalled();
   });
 
   it("picks the sign-in up again where it was when the dialog closed", async () => {
-    const server = loginServer([MAIN_NOW, login("login-brc", "BRC", null)]);
+    const server = loginServer([MAIN_NOW, login("login-def", RESERVED, null)]);
     await using screen = await render(<Served server={server} />);
     await userEvent.click(page.getByRole("button", { name: "Sign in" }));
     await userEvent.click(inDialog("Sign in"));
@@ -496,7 +547,7 @@ describe("Accounts & usage", () => {
     await expect.element(inDialog("Copy link")).toBeVisible();
     await userEvent.click(inDialog("Cancel sign-in"));
     await vi.waitFor(() =>
-      expect(server.logins.cancel).toHaveBeenCalledExactlyOnceWith("login-brc", "flow-1"),
+      expect(server.logins.cancel).toHaveBeenCalledExactlyOnceWith("login-def", "flow-1"),
     );
     await expect.element(page.getByText("Sign-in cancelled.")).toBeVisible();
 
@@ -507,18 +558,18 @@ describe("Accounts & usage", () => {
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
 
     // Signed in while nobody looked: the owner still confirms.
-    server.finish("login-brc", "it@example.com");
+    server.finish("login-def", "it@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await expect.element(inDialog("Use it")).toBeVisible();
   });
 
-  it("each card tells its own Chrome state", async () => {
+  it("each card says when its own Chrome did not answer", async () => {
     using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
     vi.setSystemTime(new Date("2026-12-23T15:00:00"));
     const at = (time: string) => Date.parse(`2026-12-23T${time}:00`) / 1000;
     const server = loginServer([
       { ...MAIN_NOW, chrome: { state: "answered", at: at("09:41") } },
-      login("login-brc", "BRC", "it@example.com", {
+      login("login-def", RESERVED, "it@example.com", {
         chrome: { state: "missing", at: at("08:25") },
       }),
       login("login-spare", "Spare", "spare@example.com"),
@@ -529,15 +580,11 @@ describe("Accounts & usage", () => {
       }),
     ]);
     await using _screen = await render(<Served server={server} />);
-    expect(card("main").textContent).toMatch(
-      /Signed in as main@example\.com · Chrome answered 0?9:41/,
-    );
-    expect(card("login-brc").textContent).toMatch(
+    expect(card("main").textContent).toContain("Signed in as main@example.comThis week");
+    expect(card("login-def").textContent).toMatch(
       /Signed in as it@example\.com · Chrome did not answer 0?8:25/,
     );
-    expect(card("login-spare").textContent).toContain(
-      "Signed in as spare@example.com · Chrome not used yet",
-    );
+    expect(card("login-spare").textContent).not.toContain("Chrome");
     expect(card("login-half").textContent).toContain("Not in use yet");
     expect(card("login-other").textContent).toContain(
       "Signed in as wrong@example.com, not right@example.com",
@@ -545,7 +592,7 @@ describe("Accounts & usage", () => {
   });
 
   it("signing in again warns that chats stop", async () => {
-    const server = loginServer([MAIN_NOW, login("login-brc", "BRC", "it@example.com")]);
+    const server = loginServer([MAIN_NOW, login("login-def", RESERVED, "it@example.com")]);
     await using _screen = await render(<Served server={server} />);
     await userEvent.click(page.getByRole("button", { name: "Sign in" }));
     await expect
@@ -559,37 +606,85 @@ describe("Accounts & usage", () => {
     await userEvent.click(inDialog("Sign in"));
     server.showLink(false);
     await expect.element(inDialog("Copy link")).toBeVisible();
-    server.finish("login-brc", "it@example.com");
+    server.finish("login-def", "it@example.com");
     // The same person too: only this clears a signed-out mark.
     await userEvent.click(inDialog("Use it"));
     await vi.waitFor(() => expect(server.logins.confirm).toHaveBeenCalledOnce());
   });
 
+  it.each([
+    ["Mac B", MAC_B],
+    ["this Mac", null],
+  ])(
+    "names the computer it shows, %s, wherever it says where a sign-in is",
+    async (name, picked) => {
+      // An older server does not tell who.
+      const { signedInAs: _, ...old } = login("login-old", "Old", null);
+      const server = loginServer([
+        { ...MAIN_NOW, signedInAs: null },
+        old,
+        login("login-new", "New", null),
+        login("login-gone", "Gone", "gone@example.com", { reservedFor: RESERVED }),
+      ]);
+      await using _screen = await render(
+        <RegistryContext
+          value={knownComputers({ a: "connected", b: "connected" }, [[pickedComputerAtom, picked]])}
+        >
+          <Served server={server} />
+        </RegistryContext>,
+      );
+      expect(card("main").textContent).toContain(`Signed in on ${name}`);
+      expect(card("login-old").textContent).toContain(`Signed in on ${name} · Chrome`);
+
+      await userEvent.click([...card("login-gone").querySelectorAll("button")].at(-1)!);
+      await expect
+        .element(
+          page.getByText(`Its sign-in on ${name} is removed. ${RESERVED} tickets`, {
+            exact: false,
+          }),
+        )
+        .toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+
+      await userEvent.click(page.getByRole("button", { name: "Sign in" }).first());
+      const stays = page.getByText(`Its sign-in stays on ${name}.`);
+      if (picked === null) await expect.element(stays).not.toBeInTheDocument();
+      else await expect.element(stays).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+      await userEvent.click(page.getByRole("button", { name: "Add account" }));
+      await expect
+        .element(page.getByText(`With Chrome (signs in on ${name})`, { exact: true }))
+        .toBeVisible();
+    },
+  );
+
   it("a refused removal says why", async () => {
     const server = loginServer([
       MAIN_NOW,
-      login("login-brc", "BRC", "it@example.com", { reservedFor: "BRC" }),
+      login("login-def", RESERVED, "it@example.com", { reservedFor: RESERVED }),
       login("login-spare", "Spare", "spare@example.com"),
     ]);
     await using _screen = await render(<Served server={server} />);
     const removeOn = async (id: string) =>
       userEvent.click([...card(id).querySelectorAll("button")].at(-1)!);
     server.remove.mockRejectedValueOnce(
-      new Error("Chats still run on the BRC login. Stop them first."),
+      new Error(`Chats still run on the ${RESERVED} login. Stop them first.`),
     );
-    await removeOn("login-brc");
+    await removeOn("login-def");
     await expect
       .element(
         page.getByText(
-          "Its sign-in on this Mac is removed. BRC tickets do not run until another BRC login is signed in.",
+          `Its sign-in on this Mac is removed. ${RESERVED} tickets do not run until another ${RESERVED} login is signed in.`,
         ),
       )
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Remove account" }));
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Chats still run on the BRC login. Stop them first.");
-    expect(card("login-brc")).not.toBeNull();
+      .toHaveTextContent(`Chats still run on the ${RESERVED} login. Stop them first.`);
+    expect(card("login-def")).not.toBeNull();
 
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await removeOn("login-spare");
@@ -618,13 +713,17 @@ describe("Accounts & usage", () => {
       meter: { ...MAIN.meter, status },
     });
 
-  // As the server routes: BRC stays reserved without any account, another prefix only with one.
+  // As the server routes: the shipped one stays reserved without any account, another prefix only with one.
   it.each([
-    ["BRC", null, "BRC tickets do not run until another BRC login is signed in."],
     [
-      "BRC",
-      token("BRC"),
-      "BRC chats that need Chrome do not run until another BRC login is signed in, the others go on.",
+      RESERVED,
+      null,
+      `${RESERVED} tickets do not run until another ${RESERVED} login is signed in.`,
+    ],
+    [
+      RESERVED,
+      token(RESERVED),
+      `${RESERVED} chats that need Chrome do not run until another ${RESERVED} login is signed in, the others go on.`,
     ],
     ["ACM", null, "ACM tickets go on with Main and the other open accounts, and their Chrome."],
     [
@@ -658,11 +757,11 @@ describe("Accounts & usage", () => {
     "Its token is deleted from Keychain. Sessions on it move to another account; a session pinned to it no longer runs.";
   it.each([
     [
-      "BRC",
+      RESERVED,
       null,
-      "Its token is deleted from Keychain. BRC tickets do not run until another BRC account is added or signed in.",
+      `Its token is deleted from Keychain. ${RESERVED} tickets do not run until another ${RESERVED} account is added or signed in.`,
     ],
-    ["BRC", second("BRC", "usable"), MOVES],
+    [RESERVED, second(RESERVED, "usable"), MOVES],
     ["ACM", null, MOVES],
     [
       "ACM",
@@ -680,25 +779,28 @@ describe("Accounts & usage", () => {
   );
 
   const rulesRows = () => {
-    const table = page.getByText("first matching rule wins").element().closest("section")!;
+    const table = page
+      .getByRole("heading", { name: "Which account runs what" })
+      .element()
+      .closest("section")!;
     return [...table.lastElementChild!.children].slice(1).map((row) => row.textContent ?? "");
   };
 
-  it("the rules table keeps BRC tickets off Main while there is no BRC account", async () => {
+  it("the rules table keeps the tickets of a prefix kept apart off Main while no account takes them", async () => {
     await using _screen = await render(<Served server={loginServer([MAIN_NOW])} />);
     const rows = rulesRows();
-    expect(rows[0]).toContain("BRC-*");
-    expect(rows[0]).toContain("Nothing until you add a BRC account");
+    expect(rows[0]).toContain(`${RESERVED}-*`);
+    expect(rows[0]).toContain(`Nothing until you add a ${RESERVED} account`);
     expect(rows[1]).toContain("Main (signed in)");
-    expect(rows[2]).toContain("Moves only when it is out of usage");
-    expect(rows).toHaveLength(4);
+    expect(rows[2]).toBe("3Anything elseMain");
+    expect(rows).toHaveLength(3);
   });
 
   it("the rules table names the logins per prefix and the open ones", async () => {
     const server = loginServer([
       MAIN_NOW,
-      token("BRC"),
-      login("login-brc", "BRC", "it@example.com", { reservedFor: "BRC" }),
+      token(RESERVED),
+      login("login-def", RESERVED, "it@example.com", { reservedFor: RESERVED }),
       login("login-spare", "Spare", "spare@example.com"),
       login("login-half", "Half", null),
       // Signed out, so nothing starts there, but ACM stays its prefix.
@@ -710,21 +812,34 @@ describe("Accounts & usage", () => {
     await using _screen = await render(<Served server={server} />);
     const rows = rulesRows();
     // The first match wins, so a Chrome chat must meet its login before the token account.
-    expect(rows[0]).toContain("BRC-*");
-    expect(rows[0]).toContain("BRC (signed in)");
+    expect(rows[0]).toContain(`${RESERVED}-*`);
+    expect(rows[0]).toContain(`${RESERVED} (signed in)`);
     expect(rows[1]).toContain("ACM-*");
     expect(rows[1]).toContain("Nothing until Second is signed in");
-    expect(rows[2]).toContain("BRC night, BRC only, never others");
-    expect(rows[3]).toContain("Second only, never others");
+    expect(rows[2]).toContain(`${RESERVED} night, ${RESERVED} only`);
+    expect(rows[3]).toContain("Second only");
     expect(rows[4]).toContain("Main, Spare, most room first");
     expect(rows.at(-1)).toContain("Most headroom of Main, Spare");
     expect(rows).toHaveLength(7);
   });
 
+  it("says where chats move only when there is another account for them", async () => {
+    const acm = login("login-acm", "ACM", "acm@example.com", { reservedFor: "ACM" });
+    const spare = login("login-spare", "Spare", "spare@example.com");
+    const texts = async (accounts: ReadonlyArray<HarnessAccountView>) => {
+      await using screen = await render(<Served server={loginServer(accounts)} />);
+      return screen.container.textContent;
+    };
+    // The one of a prefix takes no other tickets.
+    expect(await texts([MAIN_NOW, acm])).not.toMatch(/\bmoves\b/iu);
+    const both = await texts([MAIN_NOW, spare]);
+    expect(both).toMatch(/moves to (?:Main|Spare) at 98%/u);
+  });
+
   it("a device without the owner's right sees the accounts, no buttons and no link", async () => {
     const server = loginServer([
       MAIN_NOW,
-      login("login-brc", "BRC", null, { reservedFor: "BRC" }),
+      login("login-def", RESERVED, null, { reservedFor: RESERVED }),
       { ...MAIN, id: "acct-1", label: "Night", kind: "token", signedInAs: null, chrome: null },
     ]);
     server.showLink(false);
@@ -754,6 +869,7 @@ describe("Accounts & usage", () => {
         login(`login-${id}`, `A very long account name ${id}`, long, {
           reservedFor: "LONGPREFIX",
           signedInAs: id === "a" ? `other-${long}` : long,
+          meter: MAIN.meter,
           chrome: { state: "missing", at: 1_798_000_000 },
         }),
       ),
@@ -772,14 +888,8 @@ describe("Accounts & usage", () => {
       await page.viewport(width, 800);
       await using accounts = await render(<Served server={server} />);
       expect(accounts.container.querySelectorAll("[data-harness-account]")).toHaveLength(6);
-      expect(overflowing()).toEqual([]);
-      await accounts.unmount();
-      await using usage = await render(
-        <Served server={server}>
-          <HarnessUsagePage />
-        </Served>,
-      );
-      expect(usage.container.querySelectorAll('[role="meter"]')).toHaveLength(12);
+      // One line in place of the empty bars of the one that nobody used yet.
+      expect(accounts.getByText("Not measured yet").elements()).toHaveLength(1);
       expect(overflowing()).toEqual([]);
     }
   });

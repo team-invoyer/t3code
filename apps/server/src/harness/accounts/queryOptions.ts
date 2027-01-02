@@ -1,4 +1,8 @@
-import type { McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
+// oxlint-disable effecttsgo/node-builtin-import -- reads which worktrees a repository has, as gitPush.ts reads its git folder.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import type { HookCallbackMatcher, McpServerConfig, Options } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -6,10 +10,17 @@ import * as Path from "effect/Path";
 
 import { CCD_MCP_HTTP_PATH, CCD_MCP_SERVERS } from "@t3tools/contracts/harnessCcd";
 
-import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import { headAt } from "../gate/gitPush.ts";
+import { MARKS_FOLDER } from "../gate/outside.ts";
 import type { CopyGitData } from "../repositories/gitData.ts";
 import type { TicketFolder } from "../units/HarnessEngine.ts";
+import {
+  disallowedTools,
+  PARK_IT,
+  SUB_SESSION_DISALLOWED_TOOLS,
+  T3_MCP_SERVER,
+  waitsForOwner,
+} from "./refusedTools.ts";
 import {
   assertSharedHomeQuery,
   buildAccountEnvironment,
@@ -19,23 +30,39 @@ import {
 
 // The launch rules of Harness `crates/ic-core/src/session.rs`, applied to the SDK's query options.
 
-export const T3_MCP_SERVER = "t3-code";
-
 const WORK_IN_REPOSITORY = "Work in this folder, on a git branch of this repository.";
 
-/** What every Harness session is told on top of the owner's own instructions. */
-export const SESSION_RULES =
+const sessionRules = (subSession: boolean) =>
   `This session runs inside the Resolver app. ${WORK_IN_REPOSITORY} ` +
   "Never create a git worktree, a clone or a copy of the project yourself: the app refuses it. " +
   "A sub-session in its own worktree comes only from mcp__ccd_session__start_session. " +
-  "If the folder holds changes that are not yours, stop and ask the owner. " +
+  `If the folder holds changes that are not yours, ${subSession ? "leave them and say so in your final message" : "stop and ask the owner"}. ` +
   "Read your task with the get_ticket tool and report its stage, flowchart and handoff with update_ticket after every step of shipping " +
   "(pushed, pull request opened, merged, deployed), so the app shows where the change stands. " +
-  "PushNotification is mcp__ccd_session__PushNotification here; SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message. " +
-  "Send the whole plan with mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite, in the same message as the first tool call of every request that edits files or runs more than one command, and advance it with the next call as each step finishes.";
+  `${subSession ? "" : "PushNotification is mcp__ccd_session__PushNotification here; "}SendMessage is not provided: sub-sessions report through their final message, which reaches the coordinator as a completion note; the coordinator messages them with mcp__ccd_session_mgmt__send_message. ` +
+  "Send the whole plan with mcp__ccd_turn__update_plan, not TaskCreate or TodoWrite, in the same message as the first tool call of every request that edits files or runs more than one command, and advance it with the next call as each step finishes. " +
+  'In everything the owner reads (messages, questions, buttons, plans, titles, tickets) write "test", never "smoke"; the tokens of the sign-off rules stay exactly as the rules say.';
+
+/** What every Harness session is told on top of the owner's own instructions. */
+export const SESSION_RULES = sessionRules(false);
+
+export const BACKGROUND_TESTS =
+  "Test web pages in the background with headless Playwright; use the owner's Chrome only for what needs their sign-in.";
+
+/** The app's notes, which the owner reads in the chat, only say what to do; this says how. */
+export const REGISTER_DEPLOY =
+  'When a note of the app says to register something as deployed, run `python3 ~/.claude/hooks/smoke_gate.py deployed --note "..."` with the note it gives, as a command of its own.';
+
+/** The owner's script prints the second question only while the pull request is still open. */
+const MERGED_BY_ANSWER =
+  "The owner's answer about a test merges its pull request, and a note of the app says so: never merge it yourself. A risky test, and one with commands for the live system, is merged by the answer to the second question; after the first OK nothing is merged, so ask the second one then.";
 
 /** A sub-session ends with its report, which the coordinator reads; only the owner reads the card. */
-const MAIN_SESSION_RULES = `${SESSION_RULES} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up.`;
+const MAIN_SESSION_RULES =
+  `${SESSION_RULES} ${BACKGROUND_TESTS} ${MERGED_BY_ANSWER} ${REGISTER_DEPLOY} End every turn that did work or needs the owner with mcp__ccd_turn__wrap_up. ` +
+  "Work of its own that you noticed on the way you suggest with mcp__ccd_session__start_session and initiation own_initiative, at most three: never what the ticket already asks for, never a one-line fix.";
+
+const SUB_SESSION_RULES = `${sessionRules(true)} ${PARK_IT}`;
 
 /** Where a chat in a ticket folder works, in place of `WORK_IN_REPOSITORY`. */
 const ticketFolderRule = (
@@ -66,28 +93,45 @@ const ticketFolderRule = (
 const notesFolder = (home: string, folder: string) =>
   `${home}/.claude/projects/${folder.replace(/[^a-zA-Z0-9]/gu, "-")}/memory`;
 
-const DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  "EnterWorktree",
-  "ExitWorktree",
-  // A worktree only through start_session, which the units board tracks.
-  "mcp__t3-code__t3_worktree_handoff",
-  // Merging may deploy production: only the owner's Merge click merges.
-  "mcp__t3-code__pull_request_merge",
-];
-/** A main session smoke-tests in the owner's real Chrome only: no Playwright, no T3 browser panel. */
-// The SDK reads both server-level forms as "every tool of that server" (sdk.d.ts, AgentDefinition.disallowedTools).
-export const MAIN_SESSION_DISALLOWED_TOOLS: ReadonlyArray<string> = [
-  "mcp__playwright",
-  "mcp__playwright__*",
-  ...[...Object.keys(PreviewToolkit.tools), ...Object.keys(PreviewControlsToolkit.tools)].map(
-    (name) => `mcp__t3-code__${name}`,
-  ),
-];
+/** The owner's own hooks read there what a live step may put live. */
+const LIVE_STEP_FILE = "HARNESS_LIVE_STEP";
+const BACKGROUND_WAIT = `mcp__${T3_MCP_SERVER}__t3_background_wait`;
 
-/** The native host's secret and the credentials socket: no agent command reads them. */
-const nativeHostFolders = (home: string) => [
-  `${home}/Library/Application Support/Harness/native-host`,
+/** Says what to do instead. Of the background waits, only one for the owner's step is refused. */
+export const parksForOwner: HookCallbackMatcher = {
+  matcher: [...SUB_SESSION_DISALLOWED_TOOLS, BACKGROUND_WAIT].join("|"),
+  hooks: [
+    async (input) => {
+      if (input.hook_event_name !== "PreToolUse") return {};
+      if (
+        input.tool_name === BACKGROUND_WAIT &&
+        !waitsForOwner("t3_background_wait", input.tool_input)
+      )
+        return {};
+      return {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: PARK_IT,
+        },
+      };
+    },
+  ],
+};
+
+/**
+ * The server's socket, the key that signs phone alerts, and those that sign its own sessions, the
+ * owner's too: no agent command replaces them.
+ */
+const serverFolders = (home: string) => [
   `${home}/.harness/run`,
+  `${home}/.harness/keys`,
+  `${home}/.harness/userdata/secrets`,
+];
+/** Those and the native host's secret: no agent command reads them. */
+const secretFolders = (home: string) => [
+  `${home}/Library/Application Support/Harness/native-host`,
+  ...serverFolders(home),
 ];
 
 const loginFolders = (home: string) => `${home}/.claude-logins`;
@@ -148,6 +192,57 @@ export const writeAgentShell = Effect.fn("HarnessAccounts.writeAgentShell")(func
   return { zdotdir, envFile } satisfies AgentShell;
 });
 
+/** What the owner's scripts, which run outside the sandbox, keep in a repository's git folder. */
+const marksIn = (common: string) => `${common}/${MARKS_FOLDER}`;
+
+/** Each submodule's git folder below this one has settings and hooks of its own. */
+const neverInModules = (folder: string) =>
+  ["config", "config.worktree", "commondir", "hooks"].map((name) => `${folder}/modules/**/${name}`);
+
+/**
+ * What no chat writes in a repository's git folder: each would run code outside the sandbox,
+ * whatever else the owner's settings let it write. Git's settings and hooks, and the file that tells
+ * git where those are. The marks say what was tested and reviewed.
+ */
+const neverIn = (common: string) => [
+  ...neverInModules(common),
+  `${common}/config`,
+  `${common}/config.worktree`,
+  `${common}/commondir`,
+  `${common}/hooks`,
+  marksIn(common),
+];
+
+/** A worktree's own two of these, and its `.git`, which names the folder they are in. */
+const neverOfOwn = (own: string, dot: string) => [
+  ...neverInModules(own),
+  `${own}/config.worktree`,
+  `${own}/commondir`,
+  dot,
+];
+
+/** What leads git from a worktree's own folder to settings. */
+const LEADS_GIT = ["commondir", "config.worktree", "gitdir"] as const;
+/**
+ * The worktrees of a repository that are not the chat's own: a worktree's own folder it has to
+ * write itself. By name those there are now, and by what must not change in one that is made later.
+ */
+const otherWorktrees = (common: string, own: string): ReadonlyArray<string> => {
+  const folder = `${common}/worktrees`;
+  try {
+    const mine = NodeFS.realpathSync(own);
+    if (NodePath.dirname(mine) !== folder) return [folder];
+    return [
+      ...NodeFS.readdirSync(folder)
+        .map((name) => `${folder}/${name}`)
+        .filter((other) => other !== mine),
+      ...LEADS_GIT.map((name) => `${folder}/*/${name}`),
+    ];
+  } catch {
+    return [folder];
+  }
+};
+
 /**
  * What git writes in a main repository for its copies. The whole `.git` with exceptions can't be
  * given: refusing the other copies' folders in it would refuse the chat's own copy too.
@@ -174,8 +269,10 @@ export const withGitData = (
     ...GIT_WRITES.map((name) => `${common}/${name}`),
     worktree,
   ]);
-  // Both would run code outside the sandbox, whatever else the owner's settings let it write.
-  const never = gitData.flatMap(({ common }) => [`${common}/config`, `${common}/hooks`]);
+  const never = gitData.flatMap(({ common, worktree, copy }) => [
+    ...neverIn(common),
+    ...neverOfOwn(worktree, `${copy}/.git`),
+  ]);
   return {
     ...sandbox,
     filesystem: {
@@ -200,7 +297,7 @@ const chromeRules = (label: string, email: string) =>
   ` Chrome for this chat is the window signed in as ${email}. ` +
   "If the Chrome tools say the extension is not connected, tell the owner exactly: " +
   `"Chrome for ${label} is not connected. Open the ${label} Chrome window and sign the Claude extension in as ${email}." ` +
-  "Do not try another browser.";
+  "Do not try another browser for it.";
 const NO_CLAUDE_COMMAND = " The `claude` command does not work in this chat's shell.";
 
 export type HarnessQueryFields = Pick<
@@ -216,20 +313,27 @@ export type HarnessQueryFields = Pick<
   | "allowedTools"
   | "hooks"
   | "settings"
+  | "cwd"
 > & { readonly permissionMode: NonNullable<Options["permissionMode"]> };
 
+/**
+ * Adds the rules, rendered anew for every request. Claude Code otherwise records a chat's first
+ * prompt and sends that one for good: a chat that is open during an update would never learn new
+ * rules, and one that moves to another login would keep the old login's Chrome.
+ */
 const appendRules = (
   systemPrompt: Options["systemPrompt"],
   rules: string,
 ): Options["systemPrompt"] => {
+  const now = { snapshot: false } as const;
   if (systemPrompt === undefined) {
-    return { type: "preset", preset: "claude_code", append: rules };
+    return { type: "preset", preset: "claude_code", append: rules, ...now };
   }
-  if (typeof systemPrompt === "string") return `${systemPrompt}\n\n${rules}`;
-  if (Array.isArray(systemPrompt)) return [...systemPrompt, rules];
+  if (typeof systemPrompt === "string" || Array.isArray(systemPrompt)) {
+    return { type: "custom", prompt: [systemPrompt, rules].flat(), ...now };
+  }
   if (systemPrompt.type === "custom") {
-    const prompt = Array.isArray(systemPrompt.prompt) ? systemPrompt.prompt : [systemPrompt.prompt];
-    return { ...systemPrompt, prompt: [...prompt, rules] };
+    return { ...systemPrompt, prompt: [systemPrompt.prompt, rules].flat(), ...now };
   }
   return {
     ...systemPrompt,
@@ -237,6 +341,7 @@ const appendRules = (
       systemPrompt.append === undefined || systemPrompt.append.length === 0
         ? rules
         : `${systemPrompt.append}\n\n${rules}`,
+    ...now,
   };
 };
 
@@ -270,8 +375,10 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   base: O,
   input: {
     readonly token: string | null;
-    /** A ticket's main session: smoke runs there use the owner's real Chrome only. */
+    /** A ticket's main session, which tests in the background and may use the owner's Chrome. */
     readonly mainSession: boolean;
+    /** Another chat started it and reads its report. */
+    readonly subSession?: boolean;
     /** Chrome runs: a main session the owner attends; never a unit or a night run. */
     readonly chrome: boolean;
     readonly shell: AgentShell;
@@ -283,11 +390,15 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     readonly mainEmail?: string | null;
     /** The ticket folder the chat works in, in a project with several repositories. */
     readonly ticketFolder?: TicketFolder | null;
+    /** The `.git` of each main repository in the folder, when that is the project's own. */
+    readonly mainRepositories?: ReadonlyArray<string>;
     /** The chat's own branch, named with its copy. */
     readonly branch?: string | null;
+    /** The chat of a live step, and the file that says what it may put live. */
+    readonly liveStep?: { readonly file: string | null } | null;
   },
 ) {
-  const { login, ticketFolder = null, branch = null } = input;
+  const { login, ticketFolder = null, mainRepositories = [], branch = null } = input;
   const env = yield* buildAccountEnvironment({
     token: input.token,
     base: { ...(base.env ?? input.hostEnvironment) },
@@ -297,11 +408,19 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
   if (!input.chrome) delete env.CLAUDE_CODE_ENABLE_CFC;
   env.ZDOTDIR = input.shell.zdotdir;
   env.CLAUDE_ENV_FILE = input.shell.envFile;
+  delete env[LIVE_STEP_FILE];
+  if (input.liveStep?.file != null) env[LIVE_STEP_FILE] = input.liveStep.file;
   const home = yield* HostProcess.HomeDirectory;
   const { chrome: _chrome, "no-chrome": _noChrome, ...extraArgs } = base.extraArgs ?? {};
   // The owner's servers first, so none of them takes the place of one of the app's.
   const mcpServers = login === null ? base.mcpServers : { ...login.mcpServers, ...base.mcpServers };
-  const oneRepository = input.mainSession ? MAIN_SESSION_RULES : SESSION_RULES;
+  // Its own copies each have this in `withGitData`.
+  const repository = ticketFolder === null && base.cwd !== undefined ? headAt(base.cwd) : undefined;
+  const oneRepository = input.mainSession
+    ? MAIN_SESSION_RULES
+    : input.subSession
+      ? SUB_SESSION_RULES
+      : SESSION_RULES;
   const rules =
     ticketFolder === null
       ? oneRepository
@@ -347,16 +466,33 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
         denyRead: [
           ...new Set([
             ...(base.sandbox?.filesystem?.denyRead ?? []),
-            ...nativeHostFolders(home),
+            ...secretFolders(home),
             ...LOGIN_SECRETS.map((name) => `${loginFolders(home)}/*/.claude/${name}`),
           ]),
         ],
-        // No agent command may replace the server's socket there with its own.
         denyWrite: [
           ...new Set([
             ...(base.sandbox?.filesystem?.denyWrite ?? []),
-            `${home}/.harness/run`,
+            ...serverFolders(home),
+            // The server runs what lies there as its own code.
+            `${home}/.harness/workflows`,
             loginFolders(home),
+            marksIn(`${home}/.claude`),
+            ...(repository === undefined
+              ? []
+              : [
+                  ...neverIn(repository.repository),
+                  ...otherWorktrees(repository.repository, repository.own),
+                ]),
+            // A main folder's `.git` holds all of this; a worktree's only says where its own is.
+            ...(repository === undefined || repository.own === repository.dot
+              ? []
+              : neverOfOwn(repository.own, repository.dot)),
+            ...mainRepositories.flatMap((common) => [...neverIn(common), `${common}/worktrees`]),
+            // A folder of several is no repository itself: one made there would name its own programs.
+            ...((ticketFolder === null && mainRepositories.length === 0) || base.cwd === undefined
+              ? []
+              : [`${base.cwd}/.git`]),
           ]),
         ],
       },
@@ -364,8 +500,11 @@ export const harnessQueryOptions = Effect.fn("HarnessAccounts.harnessQueryOption
     disallowedTools: [
       ...new Set([
         ...(base.disallowedTools ?? []),
-        ...DISALLOWED_TOOLS,
-        ...(input.mainSession ? MAIN_SESSION_DISALLOWED_TOOLS : []),
+        ...disallowedTools({
+          mainSession: input.mainSession,
+          subSession: input.subSession === true,
+          liveStep: input.liveStep != null,
+        }),
         ...loginFileRules(home),
       ]),
     ],

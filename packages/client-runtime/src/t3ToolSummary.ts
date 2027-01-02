@@ -1371,6 +1371,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "live-report":
+      label = done
+        ? resolve(msg`Reported the live step`)
+        : resolve(msg`Tried to report the live step`);
+      break;
     // Only a fill the extension confirmed says "Filled"; other statuses stopped before the page.
     case "credentials-fill": {
       const filled = selected.filter((call) => call.output?.status === "filled");

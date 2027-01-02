@@ -21,11 +21,33 @@ import { temporaryHome, testHome } from "./testHome.testkit.ts";
 export const SIGN_IN_URL = "https://claude.ai/oauth/authorize?abc123";
 
 /**
+ * What a limits check asks of Claude Code: who it is, and `<folder>/usage.json`. Each check leaves
+ * a line in `<home>/limits` with the folder and token it got.
+ */
+const limitsAnswer = (home: string) => String.raw`
+  dir="$CLAUDE_CONFIG_DIR"
+  echo "dir=$dir token=$CLAUDE_CODE_OAUTH_TOKEN" >> '${home}/limits'
+  [ -z "$dir" ] && dir='${home}/main'
+  while IFS= read -r line; do
+    id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+    case "$line" in
+    *'"subtype":"initialize"'*)
+      email=$(sed -n 's/.*"emailAddress":"\([^"]*\)".*/\1/p' "$dir/.claude.json" 2>/dev/null)
+      body='{"commands":[],"agents":[],"models":[],"account":{"email":"'$email'"}}' ;;
+    *'"subtype":"get_usage"'*) body=$(cat "$dir/usage.json") ;;
+    *) continue ;;
+    esac
+    printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":%s}}\n' "$id" "$body"
+  done
+`;
+
+/**
  * `claude auth`, signing in as whoever the pasted code names. It writes every call to
  * `<home>/calls` with the folder and token it was given, and refuses to run without a folder:
  * that would be the owner's own ~/.claude.
  */
 const fakeClaude = (home: string) => `#!/bin/sh
+if [ "$1" != auth ]; then ${limitsAnswer(home)} exit 0; fi
 dir="$CLAUDE_CONFIG_DIR"
 echo "$1 $2 $3 dir=$dir token=\${CLAUDE_CODE_OAUTH_TOKEN-none}" >> '${home}/calls'
 case "$dir" in '${home}'/.claude-logins/*) ;; *) exit 9 ;; esac

@@ -40,6 +40,8 @@ import { accountLoginsLayerTest, SIGN_IN_URL } from "./AccountLogins.testkit.ts"
 import { AccountRouter, layer as accountRouterLayer, MAIN_ACCOUNT_ID } from "./AccountRouter.ts";
 import { ensureLinkedHome } from "./linkedHome.ts";
 import { EMPTY_METER } from "./meter.ts";
+import { OpenAiAccount } from "./OpenAiAccount.ts";
+import { codexSignedIn, openAiAccountLayerTest } from "./OpenAiAccount.testkit.ts";
 import { harnessAccountRpcHandlers } from "./rpcHandlers.ts";
 import { temporaryHome, testHome } from "./testHome.testkit.ts";
 
@@ -84,6 +86,7 @@ const clientLayer = (failStore: boolean, session: typeof OWNER | typeof READER =
   harnessAccountRpcHandlers(session).pipe(
     // The tests of token accounts reach no login.
     Layer.provide(Layer.succeed(AccountLogins, {} as never)),
+    Layer.provide(Layer.succeed(OpenAiAccount, {} as never)),
     Layer.provideMerge(accountRouterLayer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -106,6 +109,10 @@ describe("harnessAccounts RPC", () => {
       "cancelLogin",
       "watchLogin",
       "confirmLogin",
+      "startOpenAiSignIn",
+      "cancelOpenAiSignIn",
+      "watchOpenAiSignIn",
+      "signOutOpenAi",
     ] as const) {
       const method = HARNESS_ACCOUNT_WS_METHODS[name];
       assert.strictEqual(method, `harnessAccounts.${name}`);
@@ -119,19 +126,19 @@ describe("harnessAccounts RPC", () => {
       const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
       const seen: Array<unknown> = [];
       const added = yield* client[HARNESS_ACCOUNT_WS_METHODS.add]({
-        label: "BRC",
-        reservedFor: "brc",
+        label: "DEF",
+        reservedFor: "def",
         token: `  ${TOKEN}\n`,
         identity: { email: "owner@example.com", organizationId: null },
       });
       seen.push(added);
-      assert.strictEqual(added.reservedFor, "BRC");
+      assert.strictEqual(added.reservedFor, "DEF");
       assert.deepStrictEqual(added.identity, { email: "owner@example.com", organizationId: null });
       const listed = yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({});
       seen.push(listed);
       assert.deepStrictEqual(
         listed.accounts.map((account) => account.label),
-        ["Main", "BRC"],
+        ["Main", "DEF"],
       );
       seen.push(
         yield* client[HARNESS_ACCOUNT_WS_METHODS.add]({
@@ -172,13 +179,13 @@ describe("harnessAccounts RPC", () => {
       yield* fs.makeDirectory(`${home}/.claude`);
       yield* fs.writeFileString(`${home}/.claude/settings.json`, "{}");
       yield* signIn(home, "me@main.example");
-      yield* signIn(yield* ensureLinkedHome({ home, slug: "brc" }), "brc@example.com");
+      yield* signIn(yield* ensureLinkedHome({ home, slug: "def" }), "def@example.com");
       // Not confirmed yet: this is what the owner is asked about.
       yield* router.saveLogin({
-        id: "login-brc",
-        label: "BRC",
+        id: "login-def",
+        label: "DEF",
         kind: "signedIn",
-        reservedFor: "BRC",
+        reservedFor: "DEF",
         identity: null,
         meter: { ...EMPTY_METER, status: "needsSignIn" },
       });
@@ -193,8 +200,40 @@ describe("harnessAccounts RPC", () => {
       assert.deepStrictEqual(yield* shown, [
         ["Main", "me@main.example", { state: "answered", at: 0 }],
         ["Spare", null, null],
-        ["BRC", "brc@example.com", unused],
+        ["DEF", "def@example.com", unused],
       ]);
+    }).pipe(Effect.scoped, Effect.provide(clientLayer(false))),
+  );
+
+  const sessionsOver = <A, E, R>(accounts: Layer.Layer<A, E, R>) =>
+    harnessSessionsRpcHandlers.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(NextSteps, {} as never),
+          Layer.succeed(UnitBoard, {} as never),
+          Layer.succeed(UnitMerges, {} as never),
+          Layer.succeed(ThreadManagementService, {} as never),
+        ),
+      ),
+      Layer.provideMerge(accounts),
+    );
+
+  it.effect("the opened page reads the limits first; the list it keeps fetching does not", () =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      const router = yield* AccountRouter;
+      let asked = 0;
+      yield* router.readLimitsWith(() =>
+        Effect.sync(() => {
+          asked++;
+          return { five_hour: { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" } };
+        }),
+      );
+      yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({});
+      assert.strictEqual(asked, 0);
+      const opened = yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({ measure: true });
+      assert.strictEqual(opened.accounts[0]?.meter.fiveHour?.utilization, 0.42);
+      assert.strictEqual(asked, 1);
     }).pipe(Effect.scoped, Effect.provide(clientLayer(false))),
   );
 
@@ -218,22 +257,69 @@ describe("harnessAccounts RPC", () => {
       assert.deepStrictEqual(yield* shown, ["low", 0.99, 0.99]);
       yield* TestClock.adjust("100 seconds");
       assert.deepStrictEqual(yield* shown, ["usable", 0, 0]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        harnessSessionsRpcHandlers.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(NextSteps, {} as never),
-              Layer.succeed(UnitBoard, {} as never),
-              Layer.succeed(UnitMerges, {} as never),
-              Layer.succeed(ThreadManagementService, {} as never),
-            ),
-          ),
-          Layer.provideMerge(clientLayer(false)),
+    }).pipe(Effect.scoped, Effect.provide(sessionsOver(clientLayer(false)))),
+  );
+
+  const withOpenAi = (session: typeof OWNER | typeof READER = OWNER) =>
+    harnessAccountRpcHandlers(session).pipe(
+      Layer.provide(Layer.succeed(AccountLogins, {} as never)),
+      Layer.provideMerge(accountRouterLayer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ServerConfig.layerTest(process.cwd(), { prefix: "harness-openai-rpc-test-" }),
+          Layer.succeed(ProcessRunner.ProcessRunner, fakeKeychain(false)),
         ),
       ),
-    ),
+      Layer.provideMerge(openAiAccountLayerTest()),
+    );
+
+  // It has room while Main has none: whatever counts or picks accounts would go for it.
+  it.live("no meter counts the OpenAI account and no chat moves to it", () =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      const sessions = yield* RpcTest.makeClient(HarnessSessionsRpcs);
+      const router = yield* AccountRouter;
+      yield* codexSignedIn("chatgpt");
+      assert.strictEqual((yield* client[HARNESS_ACCOUNT_WS_METHODS.openAi]({})).state, "signedIn");
+      yield* router.placeThread({ threadId: "t1", needs: { ticketCode: "ABC-1", chrome: false } });
+      yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
+        status: "rejected",
+        rateLimitType: "five_hour",
+        utilization: 1,
+        resetsAt: 4_000_000_000,
+      });
+      const moved = yield* Effect.result(
+        router.placeThread({ threadId: "t1", needs: { ticketCode: "ABC-1", chrome: false } }),
+      );
+      if (moved._tag === "Success") assert.strictEqual(moved.success.accountId, MAIN_ACCOUNT_ID);
+      const page = yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({});
+      const meter = yield* sessions[HARNESS_SESSIONS_WS_METHODS.accounts]({});
+      for (const accounts of [page.accounts, meter.accounts, yield* router.list()]) {
+        assert.deepStrictEqual(
+          accounts.map(({ id }) => id),
+          [MAIN_ACCOUNT_ID],
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(sessionsOver(withOpenAi()))),
+  );
+
+  it.live("another device sees the OpenAI account, and only the owner changes its sign-in", () =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      yield* codexSignedIn("chatgpt");
+      const seen = client[HARNESS_ACCOUNT_WS_METHODS.openAi]({});
+      assert.strictEqual((yield* seen).state, "signedIn");
+      for (const attempt of [
+        client[HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn]({ callbackMode: "client" }),
+        client[HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn]({ flowId: "flow" }),
+        client[HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn]({}).pipe(Stream.runHead),
+        client[HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi]({}),
+      ]) {
+        const { detail } = yield* Effect.flip(attempt);
+        assert.strictEqual(detail, "Only the owner's paired device can send this.");
+      }
+      assert.strictEqual((yield* seen).state, "signedIn");
+    }).pipe(Effect.scoped, Effect.provide(withOpenAi(READER))),
   );
 
   it.effect("a Keychain refusal answers with an error that names no token", () =>
@@ -291,10 +377,11 @@ describe("harnessAccounts RPC", () => {
 
   const withLogins = (session: typeof OWNER | typeof READER = OWNER) =>
     harnessAccountRpcHandlers(session).pipe(
+      Layer.provide(Layer.succeed(OpenAiAccount, {} as never)),
       Layer.provideMerge(accountLoginsLayerTest(recordingEngine())),
     );
   const M = HARNESS_ACCOUNT_WS_METHODS;
-  const login = { accountId: "login-brc" };
+  const login = { accountId: "login-def" };
 
   const breakStore = Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig;
@@ -353,10 +440,10 @@ describe("harnessAccounts RPC", () => {
       const router = yield* AccountRouter;
       yield* router.saveLogin({
         id: login.accountId,
-        label: "BRC",
+        label: "DEF",
         kind: "signedIn",
-        reservedFor: "BRC",
-        identity: { email: "brc@example.com", organizationId: "org" },
+        reservedFor: "DEF",
+        identity: { email: "def@example.com", organizationId: "org" },
         meter: EMPTY_METER,
       });
       const token = yield* client[M.add]({
@@ -370,7 +457,7 @@ describe("harnessAccounts RPC", () => {
       const set = (accountId: string) => client[M.setIdentity]({ accountId, identity });
       for (const [accountId, detail] of [
         ["gone", "That account is gone."],
-        [login.accountId, "The BRC login is confirmed by signing it in, not by typing who it is."],
+        [login.accountId, "The DEF login is confirmed by signing it in, not by typing who it is."],
         [MAIN_ACCOUNT_ID, "Main is whoever it is signed in as, so there is nothing to type here."],
       ] as const) {
         assert.deepInclude(yield* Effect.flip(set(accountId)), { reason: "refused", detail });
@@ -401,16 +488,16 @@ describe("harnessAccounts RPC", () => {
         complete: client[M.completeLogin]({ ...flow, callbackUrl: "code" }),
         cancel: client[M.cancelLogin](flow),
         watch: client[M.watchLogin](login).pipe(Stream.runHead),
-        confirm: client[M.confirmLogin]({ ...login, email: "brc@example.com" }),
+        confirm: client[M.confirmLogin]({ ...login, email: "def@example.com" }),
       };
       const add = (label: string, reservedFor: string | null = null) =>
         client[M.addLogin]({ label, reservedFor });
       yield* assertSentences(all);
-      yield* add("BRC");
+      yield* add("DEF");
       yield* assertSentences({
         "odd name": add("../x"),
         "odd prefix": add("Work", "B"),
-        "taken name": add("BRC"),
+        "taken name": add("DEF"),
         "no such sign-in": all.complete,
         "nothing to cancel": all.cancel,
         "not signed in": all.confirm,
@@ -424,7 +511,7 @@ describe("harnessAccounts RPC", () => {
     Effect.gen(function* () {
       const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
       const logins = yield* AccountLogins;
-      yield* logins.add({ label: "BRC", reservedFor: "BRC" });
+      yield* logins.add({ label: "DEF", reservedFor: "DEF" });
       const flow = { ...login, flowId: "flow-1" };
       const tries = {
         add: client[M.addLogin]({ label: "Other", reservedFor: null }),
@@ -432,7 +519,7 @@ describe("harnessAccounts RPC", () => {
         complete: client[M.completeLogin]({ ...flow, callbackUrl: "code" }),
         cancel: client[M.cancelLogin](flow),
         watch: client[M.watchLogin](login).pipe(Stream.runHead),
-        confirm: client[M.confirmLogin]({ ...login, email: "brc@example.com" }),
+        confirm: client[M.confirmLogin]({ ...login, email: "def@example.com" }),
         remove: client[M.remove](login),
       };
       const answers = yield* Effect.all(
@@ -498,14 +585,14 @@ describe("harnessAccounts RPC", () => {
         return (yield* state(["succeeded", "failed"])).phase;
       });
 
-      const seen = { ...login, email: "brc@example.com" };
+      const seen = { ...login, email: "def@example.com" };
       const first = client[M.watchLogin](login).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-      const added = yield* tell(client[M.addLogin]({ label: "BRC", reservedFor: "BRC" }));
+      const added = yield* tell(client[M.addLogin]({ label: "DEF", reservedFor: "DEF" }));
       // Whoever starts to watch hears at once how it stands, not only what changes next.
       assert.deepInclude(yield* first, { phase: "idle", flowId: null });
       assert.deepInclude(added, { signedInAs: null, chrome: { state: "unused", at: null } });
       const taken = yield* tell(
-        client[M.addLogin]({ label: "BRC", reservedFor: null }).pipe(Effect.flip),
+        client[M.addLogin]({ label: "DEF", reservedFor: null }).pipe(Effect.flip),
       );
       assert.deepInclude(taken, {
         reason: "refused",
@@ -514,21 +601,21 @@ describe("harnessAccounts RPC", () => {
       // A code Claude Code refuses is not repeated anywhere either.
       assert.strictEqual(yield* signIn(code), "failed");
       yield* tell(client[M.confirmLogin](seen).pipe(Effect.flip));
-      assert.strictEqual(yield* signIn("brc@example.com"), "succeeded");
+      assert.strictEqual(yield* signIn("def@example.com"), "succeeded");
       const swapped = yield* tell(
         client[M.confirmLogin]({ ...login, email: "me@main.example" }).pipe(Effect.flip),
       );
       assert.deepInclude(swapped, {
         reason: "refused",
         detail:
-          "Now brc@example.com is signed in, not me@main.example. Check it and confirm again.",
+          "Now def@example.com is signed in, not me@main.example. Check it and confirm again.",
       });
       const confirmed = yield* tell(client[M.confirmLogin](seen));
       // What it answers is what is stored.
       assert.deepStrictEqual((yield* client[M.list]({})).accounts[1], confirmed);
       assert.deepInclude(confirmed, {
-        signedInAs: "brc@example.com",
-        identity: { email: "brc@example.com", organizationId: "org-1" },
+        signedInAs: "def@example.com",
+        identity: { email: "def@example.com", organizationId: "org-1" },
       });
       // A folder that cannot be made or removed is named to nobody, by its path.
       const fs = yield* FileSystem.FileSystem;

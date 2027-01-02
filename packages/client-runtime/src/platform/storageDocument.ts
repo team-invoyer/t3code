@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -41,6 +41,9 @@ export const ConnectionCatalogDocument = Schema.Struct({
   pinnedEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  // The computers the user confirmed as their own. A document from before this was asked has no
+  // such list: what it holds was paired by then and counts as confirmed (`confirmedInCatalog`).
+  confirmedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   lastConnectedRoutes: Schema.optionalKey(Schema.Array(StoredLastConnectedRoute)),
 });
 export type ConnectionCatalogDocument = typeof ConnectionCatalogDocument.Type;
@@ -146,13 +149,40 @@ export function setRoutesInCatalog(
   };
 }
 
+export const confirmedInCatalog = (
+  document: ConnectionCatalogDocument,
+): ReadonlyArray<EnvironmentId> =>
+  document.confirmedEnvironmentIds ?? [
+    ...new Set(document.targets.map((target) => target.environmentId)),
+  ];
+
+export function setConnectionConfirmedInCatalog(
+  document: ConnectionCatalogDocument,
+  environmentId: EnvironmentId,
+  confirmed: boolean,
+): ConnectionCatalogDocument {
+  const before = confirmedInCatalog(document);
+  const isRegistered = document.targets.some((target) => target.environmentId === environmentId);
+  if (!isRegistered || before.includes(environmentId) === confirmed) return document;
+  return {
+    ...document,
+    confirmedEnvironmentIds: confirmed
+      ? [...before, environmentId]
+      : before.filter((id) => id !== environmentId),
+  };
+}
+
 export function registerConnectionInCatalog(
   document: ConnectionCatalogDocument,
   registration: ConnectionRegistration,
   routes: ReadonlyArray<PersistedConnectionTarget> = [registration.target],
 ): ConnectionCatalogDocument {
   const environmentId = registration.target.environmentId;
-  const routed = setRoutesInCatalog(document, environmentId, routes);
+  const routed = {
+    ...setRoutesInCatalog(document, environmentId, routes),
+    // Before the new one is in it: a list that is made up later would count it as confirmed.
+    confirmedEnvironmentIds: confirmedInCatalog(document),
+  };
   const next =
     routed.removedEnvironmentIds?.includes(environmentId) === true
       ? {
@@ -207,6 +237,7 @@ export function removeConnectionFromCatalog(
     pinnedEnvironmentIds: options?.preservePin
       ? next.pinnedEnvironmentIds
       : removeCatalogValue(next.pinnedEnvironmentIds, (value) => value, environmentId),
+    confirmedEnvironmentIds: confirmedInCatalog(next).filter((id) => id !== environmentId),
     ...(next.githubRoutingPermissions === undefined
       ? {}
       : {

@@ -1,3 +1,6 @@
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { stageParts } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { HarnessTicketUnits } from "@t3tools/contracts/harnessUnits";
 import type { TicketComment, TicketDetail, TicketSummary } from "@t3tools/contracts/tickets";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -5,20 +8,21 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../../../test/render";
+import { knownComputers, MAC_B } from "../../../../test/computers";
+import { act, render } from "../../../../test/render";
+import { clearCommentDrafts } from "./commentDrafts";
 import type { PostOutcome } from "./TicketRail";
 import { useTodayListStageSync } from "./TicketDetailPage";
 import { TicketDetailView, type TicketDetailViewProps } from "./TicketDetailView";
-import { stageParts } from "./ticketDetail.logic";
 
 const ticket = (overrides: Partial<TicketDetail> = {}): TicketDetail => ({
-  code: "KAS-042",
+  code: "ABC-042",
   title: "Marketplace buyer journey",
   stage: 6,
   stageLabel: "In development",
   blockedReason: null,
   status: null,
-  project: { id: 7, name: "kasdar" },
+  project: { id: 7, name: "linden" },
   parentCode: null,
   gameplan: null,
   scope: "<p>Buyers add items from several sellers.</p><ul><li>Browse</li><li>Cart</li></ul>",
@@ -41,6 +45,8 @@ const comment = (overrides: Partial<TicketComment>): TicketComment => ({
 });
 
 const props = (overrides: Partial<TicketDetailViewProps> = {}): TicketDetailViewProps => ({
+  asking: new Map(),
+  environmentId: EnvironmentId.make("mac-a"),
   ticket: ticket(),
   comments: [],
   commentsError: null,
@@ -75,10 +81,31 @@ describe("Ticket detail", () => {
     await expect.element(box).toBeDisabled();
 
     settle({ kind: "confirmed" });
-    await expect.element(page.getByText("just now · Posted · Read back ✓")).toBeVisible();
+    await expect.element(page.getByText("Posted ✓")).toBeVisible();
     await expect.element(box).toHaveValue("");
     expect(onPost).toHaveBeenCalledTimes(1);
     expect(screen.container.textContent).not.toContain("Posting…");
+  });
+
+  it("keeps the words of a comment away once its computer was removed, and says who posts", async () => {
+    const settled = Promise.withResolvers<PostOutcome>();
+    const registry = knownComputers({ a: "connected", b: "connected" });
+    const at = { ...props({ onPost: () => settled.promise }), environmentId: MAC_B };
+    await using _screen = await render(
+      <RegistryContext value={registry}>
+        <TicketDetailView {...at} />
+      </RegistryContext>,
+      { router: false },
+    );
+    await expect.element(page.getByText("Visible to client, posted from Mac B")).toBeVisible();
+    const box = page.getByRole("textbox", { name: "Comment to the client" });
+    await userEvent.type(box, "Quick question");
+    await userEvent.click(page.getByRole("button", { name: "Post", exact: true }));
+    await expect.element(box).toBeDisabled();
+    await act(() => clearCommentDrafts(registry, MAC_B));
+    await act(() => settled.resolve({ kind: "failed", message: "It is gone." }));
+    await expect.element(box).toHaveValue("");
+    expect(document.body.textContent).not.toContain("It is gone.");
   });
 
   it("renders comment bodies as text, never as markup, and tags internal ones", async () => {
@@ -91,9 +118,9 @@ describe("Ticket detail", () => {
             comment({ id: 1, body: hostile }),
             comment({
               id: 2,
-              authorName: "Karolis",
+              authorName: "Alex",
               internal: true,
-              body: "<p>VAT for Latvian sellers still open.</p>",
+              body: "<p>VAT for sellers abroad still open.</p>",
             }),
           ],
         })}
@@ -129,7 +156,7 @@ describe("Ticket detail", () => {
     expect(row(1).textContent).toContain("Unknown author");
     expect(row(1).textContent).toContain("Pricing looks right on staging, thanks.");
     expect(row(2).textContent).toBe("This comment can't be shown. Open it in Invoyer.");
-    await expect.element(page.getByText("Comments · 2")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Comments" })).toBeVisible();
   });
 
   it("draws the stage bar from the stage number", async () => {
@@ -187,17 +214,17 @@ describe("Ticket detail", () => {
         })}
       />
     );
-    await using screen = await render(view("KAS-1"), { router: false });
+    await using screen = await render(view("ABC-1"), { router: false });
     const answer = page.getByRole("textbox", { name: "Your answer" });
     await userEvent.fill(answer, "Yes, today");
     await userEvent.click(page.getByRole("button", { name: "Show all" }));
     await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
 
-    await screen.rerender(view("KAS-2"));
+    await screen.rerender(view("ABC-2"));
     await expect.element(answer).toHaveValue("");
     await expect.element(page.getByRole("button", { name: "Show all" })).toBeVisible();
     await userEvent.click(page.getByRole("tab", { name: "Status" }));
-    await screen.rerender(view("KAS-3"));
+    await screen.rerender(view("ABC-3"));
     await expect
       .element(page.getByRole("tab", { name: "Ticket" }))
       .toHaveAttribute("aria-selected", "true");
@@ -219,16 +246,12 @@ describe("Ticket detail", () => {
     });
     await expect.element(page.getByText("shop-admin")).toBeVisible();
     const rows = [...screen.container.querySelectorAll("[data-unit-column] p")];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "U1 · shop-admin · working",
-      "U2 · working",
-      "U3 · working",
-    ]);
+    expect(rows.map((row) => row.textContent)).toEqual(["U1 · shop-admin", "U2", "U3"]);
   });
 
   it("collects each parked answer and sends them to the coordinator once, after the last", async () => {
     const units: HarnessTicketUnits = {
-      ticket: "KAS-042",
+      ticket: "ABC-042",
       coordinatorThreadId: "coordinator-thread",
       units: [
         {
@@ -245,9 +268,7 @@ describe("Ticket detail", () => {
     await using screen = await render(<TicketDetailView {...props({ units, onAnswerParked })} />, {
       router: false,
     });
-    await expect
-      .element(page.getByText("1 of 2 · answers go straight to the coordinator"))
-      .toBeVisible();
+    await expect.element(page.getByText("1 of 2")).toBeVisible();
     await expect.element(page.getByText("Parked · 2")).toBeVisible();
     const next = page.getByRole("button", { name: "Answer · next" });
     await expect.element(next).toBeDisabled();
@@ -260,11 +281,18 @@ describe("Ticket detail", () => {
     await userEvent.click(page.getByRole("button", { name: "Skip" }));
     expect(onAnswerParked).toHaveBeenCalledTimes(1);
     expect(onAnswerParked).toHaveBeenCalledWith([
-      { question: "Show VAT at checkout?", answer: "Per seller line" },
-      { question: "Ship to Latvia?", answer: null },
+      { unit: "u3", question: "Show VAT at checkout?", answer: "Per seller line" },
+      { unit: "u3", question: "Ship to Latvia?", answer: null },
     ]);
-    await expect.element(page.getByText("Answers sent to the coordinator ✓")).toBeVisible();
+    await expect.element(page.getByText("Answers sent ✓")).toBeVisible();
     expect(screen.container.querySelector("[data-parked-question]")).toBeNull();
+
+    // Another one was parked while the owner wrote: it is still open.
+    const later = { ...units.units[0]!, id: "u4", title: "U4 Mails", parked: ["Which sender?"] };
+    await screen.rerender(
+      <TicketDetailView {...props({ units: { ...units, units: [later] }, onAnswerParked })} />,
+    );
+    await expect.element(page.getByText("Which sender?")).toBeVisible();
   });
 
   it("keeps handoff questions read-only while there is no coordinator", async () => {
@@ -280,15 +308,13 @@ describe("Ticket detail", () => {
     );
     await expect.element(page.getByText("CSV or XLSX?")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Skip" })).toBeDisabled();
-    await expect
-      .element(page.getByText("No coordinator session yet: answer there once it starts."))
-      .toBeVisible();
+    await expect.element(page.getByText("No chat yet. Answer there once it starts.")).toBeVisible();
   });
 });
 
 describe("Stage sync with today's list", () => {
   const listed = (stage: number): TicketSummary => ({
-    code: "KAS-042",
+    code: "ABC-042",
     title: "Marketplace buyer journey",
     stage,
     stageLabel: null,

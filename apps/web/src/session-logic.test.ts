@@ -6,20 +6,22 @@ import {
   CheckpointScopeId,
   NodeId,
   PlanId,
-  ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
 import { deriveMessagesTimelineRows } from "./components/chat/MessagesTimeline.logic";
 import * as DateTime from "effect/DateTime";
@@ -1048,6 +1050,65 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("leaves an open question to its card, and lists it once it is over", () => {
+    const onCard = RuntimeRequestId.make("question");
+    const question = (over: boolean, requestId = onCard) =>
+      visible({
+        ...base,
+        id: TurnItemId.make(requestId),
+        status: over ? "cancelled" : "waiting",
+        type: "user_input_request",
+        requestId,
+        questions: [],
+      });
+    const tool = (over: boolean) =>
+      visible({
+        ...base,
+        id: TurnItemId.make("tool"),
+        status: over ? "completed" : "running",
+        type: "dynamic_tool",
+        toolName: "AskUserQuestion",
+        input: {},
+      });
+    const at = (...items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ({
+      visibleTurnItems: items,
+      optimisticMessages: [],
+      questionOnCard: onCard,
+    });
+    const open = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      at(tool(false), question(false)),
+    );
+    expect(open.entries).toEqual([]);
+    const answered = deriveTimelineEntriesFromVisibleTurnItemsWithState(
+      at(tool(true), question(false)),
+      open,
+    );
+    expect(answered.entries).toHaveLength(1);
+    const over = at(tool(true), question(true));
+    expect(deriveTimelineEntriesFromVisibleTurnItemsWithState(over, answered).entries).toHaveLength(
+      2,
+    );
+    // Only the first of two has a card, and a view without a message box has none.
+    const next = question(false, RuntimeRequestId.make("next"));
+    const two = deriveTimelineEntriesFromVisibleTurnItemsWithState(at(question(false), next));
+    expect(two.entries.map(({ id }) => id)).toEqual(["next"]);
+    const noCard = { ...at(question(false), next), questionOnCard: null };
+    expect(deriveTimelineEntriesFromVisibleTurnItemsWithState(noCard, two).entries).toHaveLength(2);
+    // The tool behind it has no row of its own beside that, whichever of them came first.
+    const idsOf = ({ entries }: { readonly entries: ReadonlyArray<{ readonly id: string }> }) =>
+      entries.map(({ id }) => id);
+    const asking = { ...at(tool(false)), questionOnCard: null };
+    const runs = deriveTimelineEntriesFromVisibleTurnItemsWithState(asking);
+    expect(idsOf(runs)).toEqual(["tool"]);
+    const asks = { ...at(...asking.visibleTurnItems, question(false)), questionOnCard: null };
+    const asked = deriveTimelineEntriesFromVisibleTurnItemsWithState(asks, runs);
+    expect(idsOf(asked)).toEqual(["question"]);
+    const again = { ...at(tool(false), asks.visibleTurnItems[1]!), questionOnCard: null };
+    expect(idsOf(deriveTimelineEntriesFromVisibleTurnItemsWithState(again, asked))).toEqual([
+      "question",
+    ]);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {
@@ -1407,6 +1468,66 @@ describe("incremental v2 timeline entries", () => {
     const restoredMessage = restored.entries.at(-1)!;
     if (restoredMessage.kind !== "message") throw new Error("Expected assistant entry");
     expect(restoredMessage.message.attachments?.[0]).not.toHaveProperty("previewUrl");
+  });
+
+  it("reuses exact unchanged work entries when a turn end rebuilds every entry", () => {
+    const fixture = makeStreamingTimelineFixture("Partial");
+    const notification: OrchestrationV2ProjectedTurnItem = {
+      position: 2,
+      visibility: "local",
+      sourceThreadId: fixture.threadId,
+      sourceItemId: TurnItemId.make("history-notification"),
+      item: {
+        ...fixture.base("history-notification", fixture.historyRunId, 2),
+        type: "notification",
+        source: { kind: "delegated_task", taskIds: [NodeId.make("task-1")] },
+        outcome: "unknown",
+        summary: "Delegated task finished",
+      },
+    };
+    const visibleTurnItems = fixture.visibleTurnItems.toSpliced(2, 0, notification);
+    const input = {
+      visibleTurnItems,
+      optimisticMessages: [],
+      locale: "en-US",
+    };
+    const previous = deriveTimelineEntriesFromVisibleTurnItemsWithState(input);
+    const settled = visibleTurnItems.map((row) => {
+      if (row.item.type === "assistant_message" && row.item.streaming) {
+        return { ...row, item: { ...row.item, streaming: false, status: "completed" as const } };
+      }
+      return row.item.id === "live-work" ? { ...row, item: { ...row.item } } : row;
+    });
+    const workEntry = (entries: ReadonlyArray<TimelineEntry>, id: string) => {
+      const entry = entries.find((candidate) => candidate.id === id);
+      if (entry?.kind !== "work") throw new Error(`Expected work entry ${id}`);
+      return entry.entry;
+    };
+
+    const nextInput = { ...input, visibleTurnItems: settled };
+    const next = deriveTimelineEntriesFromVisibleTurnItemsWithState(nextInput, previous);
+    expect(next.entries).toEqual(deriveTimelineEntriesFromVisibleTurnItems(nextInput));
+    expect(workEntry(next.entries, "history-work")).toBe(
+      workEntry(previous.entries, "history-work"),
+    );
+    expect(workEntry(next.entries, "history-notification")).toBe(
+      workEntry(previous.entries, "history-notification"),
+    );
+    // A same-ID item with a new row is projected again, never matched by ID.
+    expect(workEntry(next.entries, "live-work")).not.toBe(workEntry(previous.entries, "live-work"));
+
+    const relocalizedInput = {
+      ...nextInput,
+      locale: "fr",
+      visibleTurnItems: fixture.visibleTurnItems,
+    };
+    const relocalized = deriveTimelineEntriesFromVisibleTurnItemsWithState(relocalizedInput, next);
+    expect(relocalized.entries).toEqual(
+      deriveTimelineEntriesFromVisibleTurnItems(relocalizedInput),
+    );
+    expect(workEntry(relocalized.entries, "history-work")).not.toBe(
+      workEntry(next.entries, "history-work"),
+    );
   });
 
   it("appends committed items in canonical order even when their timestamps go backwards", () => {

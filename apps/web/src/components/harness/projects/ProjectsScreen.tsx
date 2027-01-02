@@ -1,7 +1,11 @@
-import type { HarnessProjectRow } from "@t3tools/contracts/harnessProjects";
+import { SESSION_EMOJI } from "@t3tools/client-runtime/harness/session-emoji";
+import type {
+  HarnessProjectRepository,
+  HarnessProjectRow,
+} from "@t3tools/contracts/harnessProjects";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { useState } from "react";
+import { part, plural, useGT } from "gt-react";
+import { type ReactNode, useState } from "react";
 
 import {
   AlertDialog,
@@ -13,8 +17,11 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { steady } from "~/lib/steadyPresses";
 import { cn } from "~/lib/utils";
 
+import { NamedText } from "../NamedText";
+import { SessionEmoji } from "../status/SessionEmoji";
 import {
   Dot,
   ErrorLine,
@@ -22,7 +29,6 @@ import {
   HEAD_ROW,
   ListBox,
   Muted,
-  PageHeading,
   PillButton,
   ROW,
   SectionHeading,
@@ -52,7 +58,7 @@ export function ProjectsScreen() {
     today.status === "ready"
       ? today.data.filter((ticket) => ticket.project?.id === row.invoyerProjectId)
       : [];
-  const linkedCount = projects.filter((row) => row.linked).length;
+  const notLinked = projects.filter((row) => !row.linked).length;
 
   // Each Link click opens a fresh dialog (`opened` keys it), so no pick or error carries over.
   const [linkRequest, setLinkRequest] = useState<{ id: number; opened: number } | null>(null);
@@ -66,38 +72,36 @@ export function ProjectsScreen() {
 
   return (
     <HarnessPage
-      bare
       title={gt`Projects`}
-      subtitle={
-        list.status === "ready"
-          ? gt`Invoyer projects, each in its own folder under ${{ root: list.data.root }}`
-          : undefined
-      }
       action={
         <TopBarAction
           onClick={() => void navigate({ to: "/projects/new" })}
         >{gt`New project`}</TopBarAction>
       }
     >
-      <div className="flex min-w-0 grow flex-col gap-4 px-6 py-5">
-        <PageHeading
-          title={gt`Projects`}
-          description={
-            list.status === "ready"
-              ? gt`${{ linked: linkedCount }} linked · ${{ notLinked: projects.length - linkedCount }} not linked · each Invoyer project gets one folder`
-              : undefined
-          }
-        />
+      <div className="flex min-w-0 grow flex-col gap-4">
+        <div className="flex items-center gap-2 text-xs">
+          <p className="grow text-label-secondary">
+            {notLinked === 0 ? null : gt`${{ count: notLinked }} not linked`}
+          </p>
+          <button
+            type="button"
+            className="cursor-pointer font-medium text-accent-text"
+            onClick={reload}
+          >
+            {gt`Refresh`}
+          </button>
+        </div>
         {list.status === "failed" ? <ErrorLine>{list.error.message}</ErrorLine> : null}
         {list.status === "loading" ? <Muted>{gt`Reading projects…`}</Muted> : null}
         {today.status === "failed" ? <ErrorLine>{today.error.message}</ErrorLine> : null}
         {list.status === "ready" ? (
           <ListBox>
             <div className={HEAD_ROW}>
-              <span className="w-40 shrink-0">{gt`Invoyer project`}</span>
+              <span className="w-40 shrink-0 max-sm:w-20">{gt`Invoyer project`}</span>
               <span className="grow">{gt`Folder`}</span>
-              <span className="w-27.5 shrink-0">{gt`Today`}</span>
-              <span className="w-18 shrink-0 text-right">{gt`Sessions`}</span>
+              <span className="w-27.5 shrink-0 max-sm:w-10">{gt`Today`}</span>
+              <span className="w-18 shrink-0 max-sm:w-13 text-right">{gt`Sessions`}</span>
             </div>
             {projects.map((row) => {
               const isSelected = selected?.invoyerProjectId === row.invoyerProjectId;
@@ -107,13 +111,14 @@ export function ProjectsScreen() {
                   key={row.invoyerProjectId}
                   className={cn(
                     ROW,
+                    "h-auto min-h-9 py-2",
                     isSelected && "-mx-2 rounded-md border-b-0 bg-accent-subtle px-2",
                   )}
                 >
                   <button
                     type="button"
                     className={cn(
-                      "w-40 shrink-0 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
+                      "w-40 shrink-0 max-sm:w-20 cursor-pointer truncate text-left text-harness-nav outline-none focus-visible:underline",
                       isSelected
                         ? "font-semibold text-accent-text"
                         : row.linked
@@ -125,9 +130,11 @@ export function ProjectsScreen() {
                     {row.name}
                   </button>
                   {row.linked ? (
-                    <span className="grow font-mono text-xs text-label-primary">{row.folder}</span>
+                    <span className="min-w-0 grow font-mono text-xs wrap-anywhere text-label-primary">
+                      {row.folder}
+                    </span>
                   ) : (
-                    <span className="grow text-xs text-label-tertiary">
+                    <span className="min-w-0 grow text-xs wrap-anywhere text-label-tertiary">
                       <span className="font-mono">{row.folder}</span>
                       {row.choices.length > 0 ? (
                         <>
@@ -141,21 +148,20 @@ export function ProjectsScreen() {
                       ) : null}
                     </span>
                   )}
-                  <span className="w-27.5 shrink-0 text-xs text-label-secondary">
-                    {today.status !== "ready"
-                      ? null
-                      : count === 0
-                        ? gt`none planned`
-                        : gt`${{ count }} planned`}
+                  <span className="w-27.5 shrink-0 max-sm:w-10 text-xs text-label-secondary">
+                    {count === 0 ? null : count}
                   </span>
                   {row.linked ? (
-                    <span className="w-18 shrink-0 text-right font-mono text-2xs text-label-secondary">
-                      {row.runningSessions}
+                    <span className="flex w-18 shrink-0 items-baseline justify-end gap-2 max-sm:w-13 max-sm:flex-col max-sm:items-end max-sm:gap-0">
+                      <span className="font-mono text-2xs text-label-secondary">
+                        {row.runningSessions === 0 ? null : row.runningSessions}
+                      </span>
+                      {isSelected ? <UnlinkProject project={row} onUnlinked={reload} /> : null}
                     </span>
                   ) : (
                     <button
                       type="button"
-                      className="w-18 shrink-0 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
+                      className="w-18 shrink-0 max-sm:w-13 cursor-pointer text-right text-xs font-medium text-accent-text disabled:cursor-default disabled:text-label-tertiary"
                       disabled={row.choices.length === 0}
                       onClick={() =>
                         setLinkRequest((last) => ({
@@ -173,79 +179,66 @@ export function ProjectsScreen() {
           </ListBox>
         ) : null}
         {selected ? (
-          <div className="flex flex-col gap-2">
-            <SectionHeading
-              title={gt`${{ name: selected.name }} · planned today`}
-              end={
-                <button
-                  type="button"
-                  className="cursor-pointer text-xs font-medium text-accent-text"
-                  onClick={reload}
-                >
-                  {gt`Refresh`}
-                </button>
-              }
-            />
-            {today.status !== "ready" ? null : planned(selected).length === 0 ? (
-              <Muted>{gt`No tasks planned today.`}</Muted>
-            ) : (
-              <ListBox>
-                {planned(selected).map((ticket) => (
-                  <div key={ticket.code} className={ROW}>
-                    <Dot tone={ticket.finished ? "success" : "muted"} />
-                    <span
-                      className={cn(
-                        "w-22 shrink-0 font-mono text-xs font-medium",
-                        ticket.finished ? "text-label-tertiary" : "text-accent-text",
-                      )}
-                    >
-                      {ticket.code}
-                    </span>
-                    <span
-                      className={cn(
-                        "grow truncate text-harness-nav",
-                        ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
-                      )}
-                    >
-                      {ticket.title}
-                    </span>
-                    <span className="w-14 shrink-0 text-2xs text-label-secondary">
-                      {ticket.severityLabel}
-                    </span>
-                    <span
-                      className={cn(
-                        "w-32.5 shrink-0 text-xs",
-                        ticket.stage === 13 ? "text-destructive" : "text-label-secondary",
-                      )}
-                    >
-                      {ticket.stage} {ticket.stageLabel}
-                    </span>
-                    <span className="w-16 shrink-0 text-2xs text-label-tertiary">
-                      {ticket.dailyStatusLabel}
-                    </span>
-                    <span className="w-14 shrink-0">
-                      {ticket.finished ? null : (
-                        <PillButton
-                          tone="outline"
-                          className="w-14"
-                          onClick={() =>
-                            void navigate({ to: "/new-session", search: { code: ticket.code } })
-                          }
-                        >
-                          {gt({ context: "verb, opens a task" })`Open`}
-                        </PillButton>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </ListBox>
-            )}
-          </div>
+          <SelectedProject
+            key={selected.invoyerProjectId}
+            project={selected}
+            hasPlan={planned(selected).length > 0}
+          >
+            <ListBox>
+              {planned(selected).map((ticket) => (
+                <div key={ticket.code} className={ROW}>
+                  <Dot tone={ticket.finished ? "success" : "muted"} />
+                  <span
+                    className={cn(
+                      "w-22 shrink-0 font-mono text-xs font-medium",
+                      ticket.finished ? "text-label-tertiary" : "text-accent-text",
+                    )}
+                  >
+                    {ticket.code}
+                  </span>
+                  <span
+                    className={cn(
+                      "grow truncate text-harness-nav",
+                      ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
+                    )}
+                  >
+                    {ticket.title}
+                  </span>
+                  <span className="w-14 shrink-0 text-2xs text-label-secondary">
+                    {ticket.severityLabel}
+                  </span>
+                  <span
+                    className={cn(
+                      "w-32.5 shrink-0 text-xs",
+                      ticket.stage === 13 ? "text-destructive" : "text-label-secondary",
+                    )}
+                  >
+                    {ticket.stage} {ticket.stageLabel}
+                  </span>
+                  <span className="w-16 shrink-0 text-2xs text-label-tertiary">
+                    {ticket.dailyStatusLabel?.trim().toLowerCase() === "planned"
+                      ? null
+                      : ticket.dailyStatusLabel}
+                  </span>
+                  <span className="w-14 shrink-0">
+                    {ticket.finished ? null : (
+                      <PillButton
+                        tone="outline"
+                        className="w-14"
+                        onClick={() =>
+                          void navigate({ to: "/new-session", search: { code: ticket.code } })
+                        }
+                      >
+                        {gt({ context: "verb, opens a task" })`Open`}
+                      </PillButton>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </ListBox>
+          </SelectedProject>
         ) : null}
       </div>
-      {selected?.linked ? (
-        <ProjectRail key={selected.invoyerProjectId} project={selected} onUnlinked={reload} />
-      ) : null}
       <LinkProject
         key={linkRequest?.opened ?? 0}
         project={linking}
@@ -260,67 +253,127 @@ export function ProjectsScreen() {
   );
 }
 
-function ProjectRail(props: {
+/** The sessions at work in a linked project's folder. */
+function useFolderSessions(project: HarnessProjectRow): ReadonlyArray<HarnessFolderSession> {
+  const [sessions] = useHarnessRead(`folderSessions:${project.folder}`, (read) =>
+    project.linked ? read.folderSessions(project.folder) : Promise.resolve([]),
+  );
+  return sessions.status === "ready" ? sessions.data : [];
+}
+
+/** What belongs to the marked row above it, which has its name. */
+function SelectedProject(props: {
   readonly project: HarnessProjectRow;
-  readonly onUnlinked: () => void;
+  readonly hasPlan: boolean;
+  /** The tickets of today's plan. */
+  readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { project } = props;
-  const [sessions] = useHarnessRead(`folderSessions:${project.folder}`, (read) =>
-    read.folderSessions(project.folder),
-  );
+  const { hasPlan, project } = props;
+  const running = useFolderSessions(project);
   return (
-    <aside
-      className="flex w-75 shrink-0 flex-col gap-3 border-l border-border p-4"
-      aria-label={gt`Project`}
-    >
-      <p className="text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Project`}</p>
-      <div className="flex flex-col gap-1 border-b border-border pb-3 text-xs">
-        <p className="pb-1 text-harness-nav font-semibold text-label-primary">{project.name}</p>
-        <div className="flex">
-          <span className="grow text-label-secondary">{gt`Invoyer project`}</span>
-          <span className="font-mono text-2xs leading-4 text-label-primary">
-            #{project.invoyerProjectId}
-          </span>
+    <section aria-label={project.name} className="flex flex-col gap-2">
+      {hasPlan ? <SectionHeading title={gt`Planned today`} /> : null}
+      {hasPlan ? props.children : null}
+      <NewRepositories
+        // A list read anew counts over what this one was told.
+        key={JSON.stringify(project.repositories ?? [])}
+        project={project}
+      />
+      {running.length > 0 ? (
+        <div className="flex flex-col gap-1 pt-2 text-xs">
+          <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
+          {running.map((session) => (
+            <div key={session.threadId} className="flex items-center gap-1.5">
+              <SessionEmoji emoji={SESSION_EMOJI.working} />
+              <span className="min-w-0 grow wrap-anywhere text-label-primary">{session.title}</span>
+            </div>
+          ))}
         </div>
-        <div className="flex">
-          <span className="grow text-label-secondary">{gt`Folder`}</span>
-          <span className="font-mono text-2xs leading-4 text-label-primary">{project.folder}</span>
-        </div>
-        <div className="flex pt-1">
-          <UnlinkProject
-            project={project}
-            sessions={sessions.status === "ready" ? sessions.data : []}
-            onUnlinked={props.onUnlinked}
-          />
-        </div>
-      </div>
-      <div className="flex flex-col gap-1 text-xs">
-        <p className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary">{gt`Sessions in this folder`}</p>
-        {sessions.status === "ready" && sessions.data.length === 0 ? (
-          <p className="text-label-secondary">{gt`No session runs here.`}</p>
-        ) : null}
-        {sessions.status === "ready"
-          ? sessions.data.map((session) => (
-              <div key={session.threadId} className="flex items-center gap-1.5">
-                <Dot tone="primary" />
-                <span className="grow text-label-primary">{session.title}</span>
-                <span className="font-mono text-2xs text-label-secondary">{gt({
-                  context: "session state",
-                })`working`}</span>
-              </div>
-            ))
-          : null}
-        <p className="text-label-secondary">{gt`Units in their own worktree run in parallel.`}</p>
-      </div>
-    </aside>
+      ) : null}
+    </section>
   );
 }
 
-/** G3c: unlinking stops the folder's sessions, so it asks first; Cancel changes nothing. */
+/**
+ * An agent can make one in the project's folder that pretends to be the real one, so it counts for
+ * nothing until the owner adds what stands in its row.
+ */
+function NewRepositories({ project }: { readonly project: HarnessProjectRow }) {
+  const gt = useGT();
+  const source = useHarnessSource();
+  const [told, setTold] = useState(project.repositories);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<{ readonly folder: string; readonly why: string } | null>(
+    null,
+  );
+  const { invoyerProjectId } = project;
+  const add = ({ folder, name, remote }: HarnessProjectRepository) => {
+    setBusy(true);
+    setRefused(null);
+    source
+      .addRepository({ invoyerProjectId, name, folder, remote })
+      .then(({ repositories }) => setTold(repositories))
+      .catch(async (failure: Error) => {
+        setRefused({ folder, why: failure.message });
+        // The reason stands over what is there by now.
+        const now = await source.projects().catch(() => null);
+        const row = now?.projects.find((other) => other.invoyerProjectId === invoyerProjectId);
+        if (row !== undefined) setTold(row.repositories);
+      })
+      .then(() => setBusy(false));
+  };
+  const added = (told ?? []).filter(({ known }) => !known);
+  if (added.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 pt-2 text-xs">
+      <p
+        id={`new-repositories-${invoyerProjectId}`}
+        className="pb-1 text-2xs leading-3.5 font-semibold text-label-secondary"
+      >{gt`New repositories`}</p>
+      <ul aria-labelledby={`new-repositories-${invoyerProjectId}`} className="flex flex-col gap-2">
+        {added.map((repository) => (
+          <li key={repository.folder} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="flex min-w-0 grow basis-60 flex-wrap gap-x-3 font-mono wrap-anywhere">
+              <span className="text-label-primary">
+                <NamedText text={repository.name === "." ? repository.folder : repository.name} />
+              </span>
+              <span className="text-label-secondary">
+                {repository.remote === null ? (
+                  gt`No remote address`
+                ) : (
+                  <NamedText text={repository.remote} />
+                )}
+              </span>
+            </p>
+            <PillButton
+              {...steady(`${repository.folder} ${repository.remote ?? ""}`)}
+              tone="outline"
+              disabled={busy}
+              onClick={() => add(repository)}
+            >
+              {gt({ context: "verb, adds a repository to a project" })`Add`}
+            </PillButton>
+            {refused?.folder === repository.folder ? (
+              <div className="w-full">
+                <ErrorLine>
+                  <NamedText text={refused.why} />
+                </ErrorLine>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * In the project's own row, as Link is. G3c: unlinking stops the folder's sessions, so it asks
+ * first; Cancel changes nothing.
+ */
 function UnlinkProject(props: {
   readonly project: HarnessProjectRow;
-  readonly sessions: ReadonlyArray<HarnessFolderSession>;
   readonly onUnlinked: () => void;
 }) {
   const gt = useGT();
@@ -328,7 +381,8 @@ function UnlinkProject(props: {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { project, sessions } = props;
+  const { project } = props;
+  const sessions = useFolderSessions(project);
   const count = sessions.length;
 
   const confirm = () => {
@@ -349,26 +403,32 @@ function UnlinkProject(props: {
 
   return (
     <>
-      <PillButton tone="destructive" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="cursor-pointer text-xs font-medium text-destructive"
+        onClick={() => setOpen(true)}
+      >
         {gt({ context: "verb, unlinks a project" })`Unlink`}
-      </PillButton>
+      </button>
       <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{gt`Unlink ${{ name: project.name }}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {count === 0
-                ? gt`No session runs in ${{ folder: project.folder }}.`
-                : gt`${{ count }} sessions running in ${{ folder: project.folder }} will be stopped. Their branches and commits stay.`}
+                ? gt`The folder stays on disk.`
+                : gt`${plural({ count }, { one: part`${{ count }} session running in ${{ folder: project.folder }} will be stopped. Its branch and commits stay.`, other: part`${{ count }} sessions running in ${{ folder: project.folder }} will be stopped. Their branches and commits stay.` })}`}
             </AlertDialogDescription>
             {count > 0 ? (
               <ul className="flex flex-col rounded-md bg-muted px-2 text-xs">
                 {sessions.map((session) => (
-                  <li key={session.threadId} className="flex h-7 items-center gap-2">
-                    <Dot tone="primary" />
-                    <span className="grow text-label-primary">{session.title}</span>
+                  <li key={session.threadId} className="flex min-h-7 items-center gap-2 py-1">
+                    <SessionEmoji emoji={SESSION_EMOJI.working} />
+                    <span className="min-w-0 grow basis-1/2 wrap-anywhere text-label-primary">
+                      {session.title}
+                    </span>
                     {session.branch ? (
-                      <span className="font-mono text-2xs text-label-secondary">
+                      <span className="min-w-0 font-mono text-2xs wrap-anywhere text-label-secondary">
                         {session.branch}
                       </span>
                     ) : null}
@@ -376,9 +436,9 @@ function UnlinkProject(props: {
                 ))}
               </ul>
             ) : null}
-            <p className="text-xs text-label-secondary">
-              {gt`The folder stays on disk. Link ${{ name: project.name }} again to pick it back up.`}
-            </p>
+            {count === 0 ? null : (
+              <p className="text-xs text-label-secondary">{gt`The folder stays on disk.`}</p>
+            )}
             {error ? <ErrorLine>{error}</ErrorLine> : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -464,7 +524,9 @@ function LinkProject(props: {
                     onClick={() => setPicked(choice.folder)}
                     disabled={busy}
                   >
-                    <span className="grow font-mono text-label-primary">{choice.folder}</span>
+                    <span className="min-w-0 grow font-mono wrap-anywhere text-label-primary">
+                      {choice.folder}
+                    </span>
                     <span className="text-2xs text-label-secondary">
                       {choice.existing
                         ? gt({ context: "folder already on disk" })`existing`

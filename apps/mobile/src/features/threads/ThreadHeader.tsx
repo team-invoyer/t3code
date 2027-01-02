@@ -1,18 +1,29 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { lastAnswer } from "@t3tools/client-runtime/harness/computers";
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadTitleSnoozes,
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { goesOnAlone } from "@t3tools/contracts/harnessSessions";
+import type { TicketDetail } from "@t3tools/contracts/tickets";
+import { invoyerLink } from "@t3tools/shared/url";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { chatStepAtom, harnessQueries } from "../../state/harness";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -20,6 +31,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
@@ -40,6 +52,8 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+const NO_TICKET = Atom.make(AsyncResult.initial<TicketDetail>());
+
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
@@ -57,7 +71,7 @@ export function ThreadHeader(props: {
   const gt = useGT();
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
-  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const { layout, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
@@ -73,6 +87,16 @@ export function ThreadHeader(props: {
   const menu = thread && threadTitleActions(thread, now);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
+  const ticketCode = thread ? ticketCodeOf(thread) : null;
+  const ticket = useAtomValue(
+    ticketCode === null
+      ? NO_TICKET
+      : harnessQueries.ticket({ environmentId, input: { code: ticketCode } }),
+  );
+  const invoyerUrl = invoyerLink(Option.getOrNull(lastAnswer(ticket))?.url);
+  const step = useAtomValue(
+    chatStepAtom(thread ? threadKey({ environmentId, threadId: thread.id }) : ""),
+  )?.step;
   const titleMenu: AppBarMenuItem[] = [];
   if (thread && menu && serverConfig) {
     const pin = menu.pin;
@@ -122,6 +146,26 @@ export function ThreadHeader(props: {
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (invoyerUrl !== undefined) {
+      titleMenu.push({
+        id: "invoyer",
+        title: gt`Open in Invoyer`,
+        icon: "arrow.up.right",
+        onPress: () => void tryOpenExternalUrl(invoyerUrl),
+      });
+    }
+    if (ticketCode !== null) {
+      titleMenu.push({
+        id: "archive",
+        title: gt({ context: "verb, thread action" })`Archive`,
+        icon: "archivebox",
+        disabled: goesOnAlone(step) || !threadRuntimeCanArchive(thread.runtime),
+        onPress: () =>
+          void triage.archiveThread(thread).then((archived) => {
+            if (archived) goBack();
+          }),
+      });
+    }
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -152,7 +196,7 @@ export function ThreadHeader(props: {
           input: { cwd: props.cwd, editor: "devin" },
         });
         if (AsyncResult.isFailure(result)) {
-          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, atomCommandFailureMessage(result, m));
         }
       },
     });
@@ -161,7 +205,24 @@ export function ThreadHeader(props: {
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
-  const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+  // A third button on an iPhone cuts the title inside the task code it starts with.
+  const joined = Platform.OS === "ios" && !layout.usesSplitView && threadMenu && terminalMenu;
+  const menus = joined
+    ? [
+        {
+          ...threadMenu,
+          items: [
+            ...threadMenu.items,
+            {
+              id: "terminal",
+              title: terminalMenu.title,
+              icon: "terminal",
+              items: terminalMenu.items,
+            },
+          ],
+        },
+      ]
+    : [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (
     <AppBar

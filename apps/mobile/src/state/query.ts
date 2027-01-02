@@ -1,6 +1,9 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { refusesTickets } from "@t3tools/client-runtime/harness/ticket-detail";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react-native";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -33,6 +36,25 @@ export function formatEnvironmentQueryError(
     : resolve(msg("The environment request failed."));
 }
 
+/**
+ * The newest answer, also while asking again fails. None once the computer refuses: what it said
+ * before is not for this phone any more.
+ */
+export function lastAnswer<A, E>(
+  result: AsyncResult.AsyncResult<A, E>,
+): AsyncResult.Success<A, E> | null {
+  if (AsyncResult.isSuccess(result)) return result;
+  if (!AsyncResult.isFailure(result)) return null;
+  return refusesTickets(Cause.squash(result.cause))
+    ? null
+    : Option.getOrNull(result.previousSuccess);
+}
+
+/** The same of a list; empty when there is none. */
+export const lastList = <A, E>(
+  result: AsyncResult.AsyncResult<ReadonlyArray<A>, E>,
+): ReadonlyArray<A> => lastAnswer(result)?.value ?? [];
+
 export function useEnvironmentQuery<A, E>(
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null,
 ): EnvironmentQueryView<A> {
@@ -41,7 +63,7 @@ export function useEnvironmentQuery<A, E>(
   const refresh = useAtomRefresh(selectedAtom);
   const resolve = useMessages();
   return {
-    data: AsyncResult.getOrElse(result, () => null),
+    data: lastAnswer(result)?.value ?? null,
     // Data may be structurally shared; only a settled success proves a new response.
     successResult: result._tag === "Success" && !result.waiting ? result : null,
     failure: result._tag === "Failure" ? Cause.squash(result.cause) : null,

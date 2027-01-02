@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ALWAYS_RESERVED_TICKET_PREFIXES } from "@t3tools/contracts/harnessAccounts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -102,11 +103,11 @@ describe("AccountRouter", () => {
       assert.notInclude(stored, "s3kret");
       // Main is full, so the new account takes the thread with its own token.
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full());
-      const placement = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      const placement = yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") });
       assert.deepStrictEqual(placement, {
         accountId: added.id,
         token: 's3kret "two"',
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         login: null,
       });
     }).pipe(Effect.provide(testLayer(keychain)));
@@ -116,11 +117,11 @@ describe("AccountRouter", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const first = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      const first = yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") });
       assert.deepStrictEqual(first, {
         accountId: MAIN_ACCOUNT_ID,
         token: null,
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         login: null,
       });
       const second = yield* router.addTokenAccount({
@@ -130,7 +131,7 @@ describe("AccountRouter", () => {
       });
       // A roomier account appearing does not move a running thread by itself.
       assert.strictEqual(
-        (yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") })).accountId,
+        (yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") })).accountId,
         MAIN_ACCOUNT_ID,
       );
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
@@ -141,7 +142,7 @@ describe("AccountRouter", () => {
       });
       const plan = yield* router.settleTurn({
         threadId: "t1",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         limitHit: false,
         fill: 0.85,
       });
@@ -150,11 +151,11 @@ describe("AccountRouter", () => {
         rollover: 0.85,
       });
       assert.deepStrictEqual(
-        yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") }),
+        yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") }),
         {
           accountId: second.id,
           token: "b",
-          needs: needs("INVR-1"),
+          needs: needs("JKLM-1"),
           login: null,
         },
       );
@@ -172,7 +173,7 @@ describe("AccountRouter", () => {
       yield* router.setPin("t1", null);
       const plan = yield* router.settleTurn({
         threadId: "t1",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         limitHit: true,
         fill: null,
       });
@@ -200,12 +201,12 @@ describe("AccountRouter", () => {
         resetsAt: LATER,
       });
       yield* TestClock.adjust("200 seconds");
-      const t1 = { threadId: "t1", needs: needs("INVR-1") };
+      const t1 = { threadId: "t1", needs: needs("JKLM-1") };
       assert.strictEqual((yield* router.placeThread(t1)).accountId, MAIN_ACCOUNT_ID);
       const plan = yield* router.settleTurn({ ...t1, limitHit: true, fill: null });
       assert.deepInclude(plan.relocation, { _tag: "Move", to: b.id });
       // The account that just refused must not look like the roomiest one to the next chat.
-      const next = yield* router.placeThread({ threadId: "t2", needs: needs("INVR-2") });
+      const next = yield* router.placeThread({ threadId: "t2", needs: needs("JKLM-2") });
       assert.strictEqual(next.accountId, b.id);
     }).pipe(Effect.provide(testLayer(keychain)));
   });
@@ -216,7 +217,7 @@ describe("AccountRouter", () => {
       const router = yield* AccountRouter;
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full());
       const error = yield* router
-        .placeThread({ threadId: "t1", needs: needs("INVR-1") })
+        .placeThread({ threadId: "t1", needs: needs("JKLM-1") })
         .pipe(Effect.flip);
       assert.instanceOf(error, AccountWait);
       assert.strictEqual((error as AccountWait).until, LATER);
@@ -227,14 +228,14 @@ describe("AccountRouter", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") });
       yield* router.settleTurn({
         threadId: "t1",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         limitHit: true,
         fill: null,
       });
-      const waiting = router.placeThread({ threadId: "t2", needs: needs("INVR-2") });
+      const waiting = router.placeThread({ threadId: "t2", needs: needs("JKLM-2") });
       const held = yield* Effect.flip(waiting);
       assert.instanceOf(held, AccountWait);
       yield* TestClock.adjust("14 minutes");
@@ -244,29 +245,29 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
-  it.effect("a pin holds the thread but never breaks the BRC or Chrome rules", () => {
+  it.effect("a pin holds the thread but never breaks the DEF or Chrome rules", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "brc", token: "c" });
+      const def = yield* router.addTokenAccount({ label: "DEF", reservedFor: "def", token: "c" });
       const other = yield* router.addTokenAccount({
         label: "Other",
         reservedFor: null,
         token: "o",
       });
       assert.strictEqual(
-        (yield* router.placeThread({ threadId: "brc", needs: needs("BRC-7") })).accountId,
-        brc.id,
+        (yield* router.placeThread({ threadId: "def", needs: needs("DEF-7") })).accountId,
+        def.id,
       );
-      yield* router.setPin("brc", other.id);
+      yield* router.setPin("def", other.id);
       assert.instanceOf(
-        yield* router.placeThread({ threadId: "brc", needs: needs("BRC-7") }).pipe(Effect.flip),
+        yield* router.placeThread({ threadId: "def", needs: needs("DEF-7") }).pipe(Effect.flip),
         AccountRefused,
       );
       yield* router.setPin("main", other.id);
       assert.instanceOf(
         yield* router
-          .placeThread({ threadId: "main", needs: needs("INVR-1", true) })
+          .placeThread({ threadId: "main", needs: needs("JKLM-1", true) })
           .pipe(Effect.flip),
         AccountRefused,
       );
@@ -278,12 +279,12 @@ describe("AccountRouter", () => {
         resetsAt: LATER,
       });
       assert.strictEqual(
-        (yield* router.placeThread({ threadId: "pinned", needs: needs("INVR-1") })).accountId,
+        (yield* router.placeThread({ threadId: "pinned", needs: needs("JKLM-1") })).accountId,
         other.id,
       );
       const plan = yield* router.settleTurn({
         threadId: "pinned",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         limitHit: false,
         fill: null,
       });
@@ -298,18 +299,18 @@ describe("AccountRouter", () => {
       const gone = yield* router.addTokenAccount({ label: "Gone", reservedFor: null, token: "g" });
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full("allowed"));
       assert.strictEqual(
-        (yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") })).accountId,
+        (yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") })).accountId,
         gone.id,
       );
       yield* router.setPin("t2", gone.id);
       yield* router.removeAccount(gone.id);
       assert.isFalse(keychain.items.has(`harness-account-${gone.id}`));
       assert.instanceOf(
-        yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") }).pipe(Effect.flip),
+        yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") }).pipe(Effect.flip),
         AccountWait,
       );
       assert.instanceOf(
-        yield* router.placeThread({ threadId: "t2", needs: needs("INVR-1") }).pipe(Effect.flip),
+        yield* router.placeThread({ threadId: "t2", needs: needs("JKLM-1") }).pipe(Effect.flip),
         AccountRefused,
       );
       assert.instanceOf(
@@ -325,12 +326,12 @@ describe("AccountRouter", () => {
       const router = yield* AccountRouter;
       const a = yield* router.addTokenAccount({ label: "A", reservedFor: null, token: "a" });
       const b = yield* router.addTokenAccount({ label: "B", reservedFor: null, token: "b" });
-      yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      yield* router.addTokenAccount({ label: "DEF", reservedFor: "DEF", token: "c" });
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, full("allowed"));
       yield* router.setPin("t1", a.id);
       const plan = yield* router.settleTurn({
         threadId: "t1",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         limitHit: true,
         fill: null,
       });
@@ -343,18 +344,18 @@ describe("AccountRouter", () => {
       // A pin whose account is out no longer holds when the thread is placed again.
       yield* router.setPin("t2", a.id);
       assert.deepStrictEqual(
-        yield* router.placeThread({ threadId: "t2", needs: needs("INVR-1") }),
+        yield* router.placeThread({ threadId: "t2", needs: needs("JKLM-1") }),
         {
           accountId: b.id,
           token: "b",
-          needs: needs("INVR-1"),
+          needs: needs("JKLM-1"),
           login: null,
         },
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
-  it.effect("a BRC main session uses Chrome only when it is signed into the BRC account", () => {
+  it.effect("a DEF main session uses Chrome only when it is signed into the DEF account", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
@@ -365,24 +366,24 @@ describe("AccountRouter", () => {
           claudeJson,
           JSON.stringify({ oauthAccount: { emailAddress, organizationUuid: "org-x" } }),
         );
-      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      const def = yield* router.addTokenAccount({ label: "DEF", reservedFor: "DEF", token: "c" });
       yield* router.addTokenAccount({ label: "Spare", reservedFor: null, token: "s" });
-      yield* router.setIdentity(brc.id, { email: "dev@brc.example", organizationId: null });
+      yield* router.setIdentity(def.id, { email: "dev@def.example", organizationId: null });
 
       yield* signIn("owner@example.com");
       const refused = yield* router
-        .placeThread({ threadId: "main-1", needs: needs("BRC-9", true) })
+        .placeThread({ threadId: "main-1", needs: needs("DEF-9", true) })
         .pipe(Effect.flip);
       assert.instanceOf(refused, AccountRefused);
       assert.strictEqual(
         refused.message,
-        "No account may run this session: BRC tickets are tested on a BRC login with Chrome. Add it in Accounts & usage.",
+        "No account may run this session: DEF tickets are tested on a DEF login with Chrome. Add it in Accounts & usage.",
       );
 
-      yield* signIn("dev@brc.example");
+      yield* signIn("dev@def.example");
       assert.deepStrictEqual(
-        yield* router.placeThread({ threadId: "main-1", needs: needs("BRC-9", true) }),
-        { accountId: MAIN_ACCOUNT_ID, token: null, needs: needs("BRC-9", true), login: null },
+        yield* router.placeThread({ threadId: "main-1", needs: needs("DEF-9", true) }),
+        { accountId: MAIN_ACCOUNT_ID, token: null, needs: needs("DEF-9", true), login: null },
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
@@ -399,11 +400,11 @@ describe("AccountRouter", () => {
         utilization: 0.5,
         resetsAt: LATER,
       });
-      const placement = yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      const placement = yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") });
       assert.deepStrictEqual(placement, {
         accountId: MAIN_ACCOUNT_ID,
         token: null,
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         login: null,
       });
       const accounts = yield* router.list();
@@ -418,18 +419,18 @@ describe("AccountRouter", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
+      const def = yield* router.addTokenAccount({ label: "DEF", reservedFor: "DEF", token: "c" });
       yield* router.addTokenAccount({ label: "Spare", reservedFor: null, token: "s" });
-      yield* router.placeThread({ threadId: "coordinator", needs: needs("BRC-7") });
+      yield* router.placeThread({ threadId: "coordinator", needs: needs("DEF-7") });
       const unit = yield* router.placeThread({
         threadId: "unit",
         needs: needs(null),
         parents: [null, "coordinator"],
       });
       assert.deepStrictEqual(unit, {
-        accountId: brc.id,
+        accountId: def.id,
         token: "c",
-        needs: needs("BRC-7"),
+        needs: needs("DEF-7"),
         login: null,
       });
       // A grandchild finds it through the unit's own placement.
@@ -439,9 +440,9 @@ describe("AccountRouter", () => {
           needs: needs(null),
           parents: ["unit"],
         })).accountId,
-        brc.id,
+        def.id,
       );
-      assert.deepStrictEqual(yield* router.resolveNeeds("unit", needs(null)), needs("BRC-7"));
+      assert.deepStrictEqual(yield* router.resolveNeeds("unit", needs(null)), needs("DEF-7"));
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
@@ -460,58 +461,58 @@ describe("AccountRouter", () => {
       // The owner's first message in an unattended thread makes it attended again.
       yield* router.markAttended("owned");
       assert.deepStrictEqual(
-        yield* router.resolveNeeds("owned", needs("INVR-1", true)),
-        needs("INVR-1", true),
+        yield* router.resolveNeeds("owned", needs("JKLM-1", true)),
+        needs("JKLM-1", true),
       );
       assert.deepStrictEqual(
-        yield* router.resolveNeeds("night", needs("INVR-1", true)),
-        needs("INVR-1"),
+        yield* router.resolveNeeds("night", needs("JKLM-1", true)),
+        needs("JKLM-1"),
       );
       const placement = yield* router.placeThread({
         threadId: "night",
-        needs: needs("INVR-1", true),
+        needs: needs("JKLM-1", true),
       });
       assert.deepStrictEqual(placement, {
         accountId: spare.id,
         token: "s",
-        needs: needs("INVR-1"),
+        needs: needs("JKLM-1"),
         login: null,
       });
       // An attended main session with the same needs still keeps to Chrome.
       assert.instanceOf(
         yield* router
-          .placeThread({ threadId: "day", needs: needs("INVR-1", true) })
+          .placeThread({ threadId: "day", needs: needs("JKLM-1", true) })
           .pipe(Effect.flip),
         AccountWait,
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
-  it.effect("a wait chooses under the BRC reservation and survives a restart", () => {
+  it.effect("a wait chooses under the DEF reservation and survives a restart", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
       const fs = yield* FileSystem.FileSystem;
-      const brc = yield* router.addTokenAccount({ label: "BRC", reservedFor: "BRC", token: "c" });
-      yield* router.setIdentity(brc.id, { email: "dev@brc.example", organizationId: null });
+      const def = yield* router.addTokenAccount({ label: "DEF", reservedFor: "DEF", token: "c" });
+      yield* router.setIdentity(def.id, { email: "dev@def.example", organizationId: null });
       yield* fs.writeFileString(
         `${yield* testHome}/.claude.json`,
         JSON.stringify({ oauthAccount: { emailAddress: "owner@example.com" } }),
       );
-      // Main is signed in as someone else, so a BRC Chrome session has nowhere to go.
+      // Main is signed in as someone else, so a DEF Chrome session has nowhere to go.
       assert.strictEqual(
-        (yield* router.chooseFor({ threadId: "t1", needs: needs("BRC-1", true) }))._tag,
+        (yield* router.chooseFor({ threadId: "t1", needs: needs("DEF-1", true) }))._tag,
         "NoEligibleAccount",
       );
       assert.deepStrictEqual(
-        yield* router.chooseFor({ threadId: "t1", needs: needs("INVR-1", true) }),
+        yield* router.chooseFor({ threadId: "t1", needs: needs("JKLM-1", true) }),
         {
           _tag: "Account",
           id: MAIN_ACCOUNT_ID,
         },
       );
-      yield* router.setWaiting("t1", needs("INVR-1", true));
-      assert.deepStrictEqual(yield* router.waits(), { t1: needs("INVR-1", true) });
+      yield* router.setWaiting("t1", needs("JKLM-1", true));
+      assert.deepStrictEqual(yield* router.waits(), { t1: needs("JKLM-1", true) });
       yield* router.setWaiting("t1", null);
       assert.deepStrictEqual(yield* router.waits(), {});
     }).pipe(Effect.provide(testLayer(keychain)));
@@ -528,17 +529,17 @@ describe("AccountRouter", () => {
       yield* fs.writeFileString(file, JSON.stringify({ accounts: [], placements: {} }));
       const first = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
       assert.deepStrictEqual(yield* first.waits(), {});
-      yield* first.setWaiting("t1", needs("INVR-1", true));
+      yield* first.setWaiting("t1", needs("JKLM-1", true));
       yield* first.markUnattended("night");
       const stored = JSON.parse(yield* fs.readFileString(file)) as Record<string, unknown>;
-      assert.deepStrictEqual(stored.waits, { t1: { ticketCode: "INVR-1", chrome: true } });
+      assert.deepStrictEqual(stored.waits, { t1: { ticketCode: "JKLM-1", chrome: true } });
       assert.deepStrictEqual(stored.unattended, ["night"]);
       // A new router over the same file: the server after a restart.
       const second = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
-      assert.deepStrictEqual(yield* second.waits(), { t1: needs("INVR-1", true) });
+      assert.deepStrictEqual(yield* second.waits(), { t1: needs("JKLM-1", true) });
       assert.deepStrictEqual(
-        yield* second.resolveNeeds("night", needs("INVR-1", true)),
-        needs("INVR-1"),
+        yield* second.resolveNeeds("night", needs("JKLM-1", true)),
+        needs("JKLM-1"),
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
@@ -556,7 +557,7 @@ describe("AccountRouter", () => {
           placements: { limited: { accountId: "main", pinned: false } },
           waits: {
             // Until 2026-12-21: a wait for an account, without the run it was for.
-            limited: { ticketCode: "INVR-1", chrome: true },
+            limited: { ticketCode: "JKLM-1", chrome: true },
             // On 2026-12-22: a wait for Claude, before waits for an account named their run too.
             offline: { ticketCode: null, chrome: false, cut: { runId: "run-1", tries: 2 } },
           },
@@ -564,7 +565,7 @@ describe("AccountRouter", () => {
       );
       const router = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
       assert.deepStrictEqual(yield* router.waits(), {
-        limited: { ticketCode: "INVR-1", chrome: true },
+        limited: { ticketCode: "JKLM-1", chrome: true },
         offline: {
           ticketCode: null,
           chrome: false,
@@ -590,16 +591,16 @@ describe("AccountRouter", () => {
     const keychain = fakeKeychain();
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      yield* router.placeThread({ threadId: "t1", needs: needs("INVR-1") });
+      yield* router.placeThread({ threadId: "t1", needs: needs("JKLM-1") });
       yield* router.setPin("t1", MAIN_ACCOUNT_ID);
       yield* router.markUnattended("t1");
-      yield* router.setWaiting("t1", needs("INVR-1"));
+      yield* router.setWaiting("t1", needs("JKLM-1"));
       yield* router.dropThread("t1");
       assert.deepStrictEqual(yield* router.placements(), {});
       assert.deepStrictEqual(yield* router.waits(), {});
       assert.deepStrictEqual(
-        yield* router.resolveNeeds("t1", needs("INVR-1", true)),
-        needs("INVR-1", true),
+        yield* router.resolveNeeds("t1", needs("JKLM-1", true)),
+        needs("JKLM-1", true),
       );
     }).pipe(Effect.provide(testLayer(keychain)));
   });
@@ -635,13 +636,16 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(keychain)));
   });
 
-  const BRC = { email: "brc@example.com", organizationId: "org-brc" };
+  // The shipped rule keeps its tickets apart, also without an account for them.
+  const RESERVED = ALWAYS_RESERVED_TICKET_PREFIXES[0]!;
+  const RESERVED_TICKET = `${RESERVED}-1`;
+  const DEF = { email: "def@example.com", organizationId: "org-def" };
   const loginAccount = (slug: string, over: Partial<Account> = {}): Account => ({
     id: `login-${slug}`,
     label: slug.toUpperCase(),
     kind: "signedIn",
-    reservedFor: slug === "brc" ? "BRC" : null,
-    identity: BRC,
+    reservedFor: slug === "def" ? RESERVED : null,
+    identity: DEF,
     meter: EMPTY_METER,
     ...over,
   });
@@ -688,26 +692,26 @@ describe("AccountRouter", () => {
       }),
     );
 
-  it.effect("placing a BRC chat hands out the login's folder and the owner's servers", () =>
+  it.effect("placing a DEF chat hands out the login's folder and the owner's servers", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const { login, dir } = yield* withLogin("brc");
+      const { login, dir } = yield* withLogin("def");
       assert.deepStrictEqual(
-        yield* router.placeThread({ threadId: "t1", needs: needs("BRC-1", true) }),
+        yield* router.placeThread({ threadId: "t1", needs: needs(RESERVED_TICKET, true) }),
         {
           accountId: login.id,
           token: null,
-          needs: needs("BRC-1", true),
+          needs: needs(RESERVED_TICKET, true),
           login: {
             configDir: dir,
-            label: "BRC",
-            email: "brc@example.com",
+            label: "DEF",
+            email: "def@example.com",
             mcpServers: { paper: { command: "paper-mcp" } },
           },
         },
       );
-      assert.isNull((yield* router.placeThread({ threadId: "t2", needs: needs("NORD-1") })).login);
-      // Its own entry in the state file: an older version drops it, and then refuses BRC.
+      assert.isNull((yield* router.placeThread({ threadId: "t2", needs: needs("WXYZ-1") })).login);
+      // Its own entry in the state file: an older version drops it, and then refuses DEF.
       const { stateDir } = yield* ServerConfig;
       const fs = yield* FileSystem.FileSystem;
       const file = `${stateDir}/harness-accounts.json`;
@@ -718,24 +722,28 @@ describe("AccountRouter", () => {
       );
       const second = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
       assert.strictEqual(
-        (yield* second.placeThread({ threadId: "t1", needs: needs("BRC-1", true) })).accountId,
+        (yield* second.placeThread({ threadId: "t1", needs: needs(RESERVED_TICKET, true) }))
+          .accountId,
         login.id,
       );
       const { logins: _dropped, ...older } = stored;
       yield* fs.writeFileString(file, JSON.stringify(older));
-      assert.include(yield* refusal("t1", "BRC-1"), "BRC tickets are tested on a BRC login");
+      assert.include(
+        yield* refusal("t1", RESERVED_TICKET),
+        `${RESERVED} tickets are tested on a ${RESERVED} login`,
+      );
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
   );
 
   it.effect("refuses when a shared link was replaced, naming it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const { dir } = yield* withLogin("brc");
+      const { dir } = yield* withLogin("def");
       yield* fs.remove(`${dir}/hooks`);
       yield* fs.makeDirectory(`${dir}/hooks`);
       assert.strictEqual(
-        yield* refusal("t1", "BRC-1"),
-        "The BRC login no longer shares your rules (hooks). Nothing ran.",
+        yield* refusal("t1", RESERVED_TICKET),
+        "The DEF login no longer shares your rules (hooks). Nothing ran.",
       );
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
   );
@@ -743,19 +751,19 @@ describe("AccountRouter", () => {
   it.effect("refuses when the folder is signed in as someone else, also from the same firm", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const { login } = yield* withLogin("brc");
-      yield* signInAs("brc", { email: "other@example.com", organizationId: "org-brc" });
+      const { login } = yield* withLogin("def");
+      yield* signInAs("def", { email: "other@example.com", organizationId: "org-def" });
       const wrong =
-        "The BRC login is now signed in as other@example.com, not brc@example.com. Nothing ran. Check it under Accounts & usage.";
-      assert.strictEqual(yield* refusal("t1", "BRC-1"), wrong);
+        "The DEF login is now signed in as other@example.com, not def@example.com. Nothing ran. Check it under Accounts & usage.";
+      assert.strictEqual(yield* refusal("t1", RESERVED_TICKET), wrong);
       assert.strictEqual(yield* statusOf(login.id), "needsSignIn");
       // The next try says the same: the mark does not hide who is signed in.
-      assert.strictEqual(yield* refusal("t1", "BRC-1"), wrong);
-      assert.strictEqual(yield* refusal("t2", "BRC-1", false), wrong);
+      assert.strictEqual(yield* refusal("t1", RESERVED_TICKET), wrong);
+      assert.strictEqual(yield* refusal("t2", RESERVED_TICKET, false), wrong);
       // Back as the confirmed account, one good turn or the owner's click clears it.
       yield* router.markSignedIn(login.id);
       assert.strictEqual(yield* statusOf(login.id), "needsSignIn");
-      yield* signInAs("brc", BRC);
+      yield* signInAs("def", DEF);
       yield* router.markSignedIn(login.id);
       assert.strictEqual(yield* statusOf(login.id), "usable");
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
@@ -770,7 +778,7 @@ describe("AccountRouter", () => {
         ["main", true],
         ["unit", false],
       ] as const) {
-        const placed = yield* router.placeThread({ threadId, needs: needs("NORD-1", chrome) });
+        const placed = yield* router.placeThread({ threadId, needs: needs("WXYZ-1", chrome) });
         assert.strictEqual(placed.accountId, login.id);
       }
       yield* router.markNeedsSignIn(login.id);
@@ -781,11 +789,11 @@ describe("AccountRouter", () => {
         resetsAt: LATER,
       });
       const signedOut = "The WORK login is signed out. Sign it in under Accounts & usage.";
-      assert.strictEqual(yield* refusal("main", "NORD-1"), signedOut);
+      assert.strictEqual(yield* refusal("main", "WXYZ-1"), signedOut);
       yield* TestClock.adjust("1 day");
-      assert.strictEqual(yield* refusal("main", "NORD-1"), signedOut);
+      assert.strictEqual(yield* refusal("main", "WXYZ-1"), signedOut);
       assert.strictEqual(
-        (yield* router.placeThread({ threadId: "unit", needs: needs("NORD-1") })).accountId,
+        (yield* router.placeThread({ threadId: "unit", needs: needs("WXYZ-1") })).accountId,
         MAIN_ACCOUNT_ID,
       );
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
@@ -804,11 +812,81 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
   );
 
+  it.effect("limits are asked at a quiet pace, and never where a sign-in is needed", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const { login } = yield* withLogin("work");
+      const token = yield* router.addTokenAccount({ label: "T", reservedFor: null, token: "t" });
+      const asked: Array<string> = [];
+      const five_hour = { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" };
+      let answer: { five_hour: typeof five_hour } | null = { five_hour };
+      yield* router.readLimitsWith((account) =>
+        Effect.sync(() => {
+          asked.push(account.id);
+          return answer;
+        }),
+      );
+      const shares = Effect.map(router.list(), (all) =>
+        all.map((account) => [account.id, account.meter.fiveHour?.utilization]),
+      );
+      yield* router.askLimits();
+      assert.deepStrictEqual(asked.splice(0), [MAIN_ACCOUNT_ID, login.id]);
+      assert.deepStrictEqual(Object.fromEntries(yield* shares), {
+        [MAIN_ACCOUNT_ID]: 0.42,
+        [login.id]: 0.42,
+        [token.id]: undefined,
+      });
+      yield* TestClock.adjust("4 minutes");
+      yield* router.askLimits();
+      yield* router.askLimits(login.id);
+      assert.deepStrictEqual(asked, []);
+
+      // A failed question changes nothing, and waits its turn like any other.
+      yield* TestClock.adjust("1 minute");
+      answer = null;
+      const before = yield* router.list();
+      yield* router.askLimits(login.id);
+      yield* router.askLimits(login.id);
+      assert.deepStrictEqual(asked.splice(0), [login.id]);
+      assert.deepStrictEqual(yield* router.list(), before);
+
+      // Numbers that arrived another way count as asked.
+      yield* router.recordUsageSnapshot(MAIN_ACCOUNT_ID, { five_hour });
+      yield* router.askLimits();
+      assert.deepStrictEqual(asked, []);
+
+      yield* TestClock.adjust("1 hour");
+      yield* router.markNeedsSignIn(login.id);
+      yield* router.markNeedsSignIn(MAIN_ACCOUNT_ID);
+      yield* router.askLimits();
+      yield* router.askLimits(token.id);
+      assert.deepStrictEqual(asked, []);
+    }).pipe(Effect.provide(testLayer(fakeKeychain()))),
+  );
+
+  it.effect("limits read while a login is being signed in are dropped", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const { login } = yield* withLogin("work");
+      let changing = false;
+      yield* router.refuseWhile((id) => Effect.succeed(changing && id === login.id));
+      yield* router.readLimitsWith(() =>
+        Effect.sync(() => {
+          changing = true;
+          return { five_hour: { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" } };
+        }),
+      );
+      yield* router.askLimits(login.id);
+      const after = (yield* router.list()).find((account) => account.id === login.id);
+      assert.isNull(after?.meter.fiveHour);
+    }).pipe(Effect.provide(testLayer(fakeKeychain()))),
+  );
+
   it.effect("a started Chrome chat waits for its own account, also after a restart", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
       const { login } = yield* withLogin("work");
-      const t1 = { threadId: "t1", needs: needs("NORD-1", true) };
+      const t1 = { threadId: "t1", needs: needs("WXYZ-1", true) };
       assert.strictEqual((yield* router.placeThread(t1)).accountId, login.id);
       yield* router.recordRateLimit(login.id, full());
       const second = yield* Effect.provide(AccountRouter, Layer.fresh(accountRouterLayer));
@@ -819,7 +897,7 @@ describe("AccountRouter", () => {
         assert.deepStrictEqual(yield* each.chooseFor(t1), { _tag: "Wait", until: LATER });
       }
       // Main has room, and a new chat takes it.
-      const other = { threadId: "t2", needs: needs("NORD-2", true) };
+      const other = { threadId: "t2", needs: needs("WXYZ-2", true) };
       assert.deepStrictEqual(yield* router.chooseFor(other), {
         _tag: "Account",
         id: MAIN_ACCOUNT_ID,
@@ -839,7 +917,7 @@ describe("AccountRouter", () => {
       Effect.map(FileSystem.FileSystem, (fs) => ({
         ...fs,
         readFileString: (path: string) => {
-          const next = path.endsWith("/brc/.claude/.claude.json") ? reads.shift() : undefined;
+          const next = path.endsWith("/def/.claude/.claude.json") ? reads.shift() : undefined;
           return next === undefined
             ? fs.readFileString(path)
             : Effect.andThen(Deferred.succeed(asked, undefined), next);
@@ -856,7 +934,7 @@ describe("AccountRouter", () => {
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
       const fs = yield* FileSystem.FileSystem;
-      const { login, dir } = yield* withLogin("brc");
+      const { login, dir } = yield* withLogin("def");
       const written = Effect.succeed(yield* fs.readFileString(`${dir}/.claude.json`));
       const checked = Effect.fnUntraced(function* (...given: typeof reads) {
         reads.push(...given);
@@ -886,11 +964,11 @@ describe("AccountRouter", () => {
   it.effect("only a login is compared with who is signed in now", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const { login } = yield* withLogin("brc");
+      const { login } = yield* withLogin("def");
       assert.isTrue(yield* router.checkLogin(login.id));
       assert.isTrue(yield* router.checkLogin(MAIN_ACCOUNT_ID));
       assert.isTrue(yield* router.checkLogin("gone"));
-      yield* signInAs("brc", null);
+      yield* signInAs("def", null);
       assert.isFalse(yield* router.checkLogin(login.id));
       assert.strictEqual(yield* statusOf(login.id), "needsSignIn");
       assert.strictEqual(yield* statusOf(MAIN_ACCOUNT_ID), "usable");
@@ -914,20 +992,23 @@ describe("AccountRouter", () => {
     ).pipe(Layer.provide(NodeServices.layer));
     return Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const { login } = yield* withLogin("brc");
+      const { login } = yield* withLogin("def");
       meanwhile = Effect.orDie(router.markNeedsSignIn(login.id));
-      assert.include(yield* refusal("t1", "BRC-1"), "The BRC login is signed out.");
+      assert.include(yield* refusal("t1", RESERVED_TICKET), "The DEF login is signed out.");
       yield* router.markSignedIn(login.id);
       let changing = false;
       yield* router.refuseWhile(() => Effect.sync(() => changing));
       meanwhile = Effect.sync(() => void (changing = true));
-      assert.include(yield* refusal("t1", "BRC-1"), "The BRC login is being signed in or removed.");
+      assert.include(
+        yield* refusal("t1", RESERVED_TICKET),
+        "The DEF login is being signed in or removed.",
+      );
       changing = false;
-      yield* router.placeThread({ threadId: "t1", needs: needs("BRC-1", true) });
+      yield* router.placeThread({ threadId: "t1", needs: needs(RESERVED_TICKET, true) });
       meanwhile = Effect.orDie(router.dropLogin(login.id));
       assert.include(
-        yield* refusal("t2", "BRC-1"),
-        "BRC tickets are tested on a BRC login with Chrome. Add it in Accounts & usage.",
+        yield* refusal("t2", RESERVED_TICKET),
+        `${RESERVED} tickets are tested on a ${RESERVED} login with Chrome. Add it in Accounts & usage.`,
       );
     }).pipe(Effect.provide(testLayer(fakeKeychain(), watched)));
   });
@@ -945,7 +1026,7 @@ describe("AccountRouter", () => {
       });
       const place = (threadId: string) =>
         Effect.map(
-          router.placeThread({ threadId, needs: needs("NORD-1", true) }),
+          router.placeThread({ threadId, needs: needs("WXYZ-1", true) }),
           ({ accountId }) => accountId,
         );
       assert.strictEqual(yield* place("old"), login.id);
@@ -953,12 +1034,12 @@ describe("AccountRouter", () => {
       yield* fs.makeDirectory(`${dir}/hooks`);
       assert.strictEqual(yield* place("new"), MAIN_ACCOUNT_ID);
       // The chat whose pages are in that Chrome does not move to another one by itself.
-      assert.include(yield* refusal("old", "NORD-1"), "no longer shares your rules (hooks)");
+      assert.include(yield* refusal("old", "WXYZ-1"), "no longer shares your rules (hooks)");
       assert.strictEqual((yield* router.placements())["old"]?.accountId, login.id);
       // While its sign-in changes, waiting runs are not told that it has room either.
       yield* fs.remove(`${dir}/hooks`);
       yield* router.refuseWhile((id) => Effect.succeed(id === login.id));
-      const next = { threadId: "next", needs: needs("NORD-1", true) };
+      const next = { threadId: "next", needs: needs("WXYZ-1", true) };
       assert.deepStrictEqual(yield* router.chooseFor(next), {
         _tag: "Account",
         id: MAIN_ACCOUNT_ID,
@@ -970,16 +1051,16 @@ describe("AccountRouter", () => {
   it.effect("a running session goes on only while its login holds", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;
-      const { login } = yield* withLogin("brc");
+      const { login } = yield* withLogin("def");
       assert.isTrue(yield* router.mayGoOn("never-started"));
-      yield* router.placeThread({ threadId: "t1", needs: needs("BRC-1", true) });
-      yield* router.placeThread({ threadId: "t2", needs: needs("NORD-1", true) });
+      yield* router.placeThread({ threadId: "t1", needs: needs(RESERVED_TICKET, true) });
+      yield* router.placeThread({ threadId: "t2", needs: needs("WXYZ-1", true) });
       assert.deepStrictEqual(yield* router.chatsOf(login.id), ["t1"]);
       assert.isTrue(yield* router.mayGoOn("t1"));
       yield* router.markNeedsSignIn(login.id);
       assert.isFalse(yield* router.mayGoOn("t1"));
       yield* router.markSignedIn(login.id);
-      yield* signInAs("brc", { email: "other@example.com", organizationId: "org-brc" });
+      yield* signInAs("def", { email: "other@example.com", organizationId: "org-def" });
       assert.isFalse(yield* router.mayGoOn("t1"));
       yield* router.dropLogin(login.id);
       assert.isFalse(yield* router.mayGoOn("t1"));
@@ -992,7 +1073,7 @@ describe("AccountRouter", () => {
     Effect.gen(function* () {
       const router = yield* AccountRouter;
       const spare = yield* router.addTokenAccount({ label: "S", reservedFor: null, token: "s" });
-      const unit = needs("NORD-1", false);
+      const unit = needs("WXYZ-1", false);
       yield* router.setPin("chat", MAIN_ACCOUNT_ID);
       yield* router.placeThread({ threadId: "chat", needs: unit });
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, {
@@ -1017,7 +1098,7 @@ describe("AccountRouter", () => {
       const at = (utilization: number) =>
         ({ status: "allowed", rateLimitType: "five_hour", utilization, resetsAt: LATER }) as const;
       yield* router.recordRateLimit(MAIN_ACCOUNT_ID, at(0.5));
-      const chrome = needs("NORD-1", true);
+      const chrome = needs("WXYZ-1", true);
       yield* router.placeThread({ threadId: "chat", needs: chrome });
       yield* router.setPin("chat", login.id);
       yield* router.recordRateLimit(login.id, at(0.9));

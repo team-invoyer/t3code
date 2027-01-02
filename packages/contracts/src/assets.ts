@@ -7,6 +7,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "./chatAttachment.ts";
+import { HarnessTestInput, HarnessTestPictureFile } from "./harnessTests.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
@@ -57,6 +58,11 @@ export const AssetResource = Schema.Union([
     threadId: ThreadId,
     itemId: TurnItemId,
     index: NonNegativeInt,
+  }),
+  /** A picture that a ticket's test names; no other file of its folder is served. */
+  Schema.TaggedStruct("harness-test-picture", {
+    ...HarnessTestInput.fields,
+    file: HarnessTestPictureFile,
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),

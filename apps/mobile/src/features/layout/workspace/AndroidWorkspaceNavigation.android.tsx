@@ -29,7 +29,11 @@ import { useAppearancePreferences } from "../../settings/appearance/AppearancePr
 import { useSoftKeyboardShowing } from "../../keyboard/useSoftKeyboardShowing";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
-import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
+import {
+  useHiddenNavigationTabs,
+  useNavigationTabBadges,
+  useNavigationTabOrder,
+} from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import {
   FLOATING_TABS,
@@ -45,6 +49,7 @@ interface NativeNavigationProps extends ViewProps {
   readonly floating: boolean;
   readonly tabs: readonly string[];
   readonly tabTitles: Readonly<Record<string, string>>;
+  readonly badges: Readonly<Record<string, number>>;
   readonly expandedTabTitles: Readonly<Record<string, string>>;
   readonly newThreadTitle: string;
   readonly selectedTab: AndroidWorkspaceNavigationTab;
@@ -95,6 +100,7 @@ export function AndroidWorkspaceNavigation(props: {
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
+  const badges = useNavigationTabBadges();
   const root = useAndroidWorkspaceRoot();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -139,8 +145,9 @@ export function AndroidWorkspaceNavigation(props: {
         floating={floating}
         tabs={tabs}
         tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
+        badges={badges}
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
-        newThreadTitle={gt`New thread`}
+        newThreadTitle={gt`New session`}
         selectedTab={selectedTab}
         dark={themeAppearance === "dark"}
         textScale={scale}

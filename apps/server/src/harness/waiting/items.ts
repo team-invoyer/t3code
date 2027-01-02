@@ -8,7 +8,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { TicketService } from "../tickets/TicketService.ts";
 import { PARKED_TOPIC, UnitBoard, type UnitRecord } from "../units/UnitBoard.ts";
 import { UnitMerges } from "../units/UnitMerges.ts";
-import { isChat } from "../steps/NextSteps.ts";
+import { isChat, NextSteps } from "../steps/NextSteps.ts";
 import { CUT_STUCK_TOPIC, noticeAnswered, OwnerNotices, type OwnerNotice } from "./OwnerNotices.ts";
 
 /** One item per ticket with open parked questions, once none of its units still works. */
@@ -58,13 +58,15 @@ export function unitBranches(units: ReadonlyArray<UnitRecord>) {
 /**
  * The notices still worth reading. One about a chat is over once the owner wrote there or it
  * started a new turn, and with the chat itself; it is taken back so it never comes up again. A
- * parked batch ends with its answers instead, and a chat's stuck wait is its own next step.
+ * parked batch ends with its answers instead, and a chat's stuck wait is its own next step. One
+ * about a sub-session leads to its ticket's chat.
  */
 export const openNotices = Effect.fn("HarnessWaiting.openNotices")(function* () {
   const notices = yield* OwnerNotices;
   const threads = yield* ThreadManagementService;
+  const nextSteps = yield* NextSteps;
   const all = yield* notices.list();
-  return yield* Effect.filter(
+  const open = yield* Effect.filter(
     all,
     Effect.fnUntraced(function* (notice) {
       if (notice.threadId === null || notice.id.startsWith(PARKED_TOPIC)) return true;
@@ -77,6 +79,11 @@ export const openNotices = Effect.fn("HarnessWaiting.openNotices")(function* () 
       if (over) yield* notices.withdraw(notice.id);
       return !over && !(notice.id.startsWith(CUT_STUCK_TOPIC) && isChat(shell));
     }),
+  );
+  return yield* Effect.forEach(open, (notice) =>
+    notice.threadId === null
+      ? Effect.succeed(notice)
+      : Effect.map(nextSteps.asksIn(notice.threadId), (threadId) => ({ ...notice, threadId })),
   );
 });
 
@@ -108,6 +115,11 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* () {
       )
       .map((unit) => unit.id),
   );
+  const deletable = yield* Effect.filter(
+    merged,
+    (entry) => merges.canGo(entry.folder, entry.branch),
+    { concurrency: 4 },
+  );
   const notices = yield* openNotices().pipe(
     Effect.catch((error) =>
       Effect.logWarning("Resolver waiting: notices unreadable", { error }).pipe(Effect.as([])),
@@ -120,7 +132,7 @@ export const waitingItems = Effect.fn("HarnessWaiting.items")(function* () {
     ...noticeItems(notices),
     ...(connected ? [] : [{ kind: "invoyerDisconnected" as const }]),
     ...(chromeMissing ? [{ kind: "chromeDisconnected" as const }] : []),
-    ...merged.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
+    ...deletable.map(({ ticket, branch, threadId }): HarnessWaitingServerItem => ({
       kind: "mergedBranch",
       ticket,
       branch,

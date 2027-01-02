@@ -17,8 +17,10 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
-import { ChildProcess } from "effect/process";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
 
 import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-memory-limit.ts";
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
@@ -353,8 +355,10 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   delete output.T3_BOOT_SERVICE_UNIT;
 
   // Each worktree has its own state, so a dev server would count as a new
-  // install of the developer's real accounts. Set it explicitly to opt in.
-  output.T3CODE_TELEMETRY_ENABLED = baseEnv.T3CODE_TELEMETRY_ENABLED ?? "false";
+  // install of the developer's real accounts. Set it or T3CODE_TELEMETRY_TIER to opt in.
+  if (!baseEnv.T3CODE_TELEMETRY_TIER?.trim()) {
+    output.T3CODE_TELEMETRY_ENABLED = baseEnv.T3CODE_TELEMETRY_ENABLED ?? "false";
+  }
 
   if (!isDesktopMode) {
     output.T3CODE_PORT = String(serverPort);
@@ -567,7 +571,7 @@ export const findFirstAvailableOffset = Effect.fn("dev-runner.findFirstAvailable
 interface ResolveModePortOffsetsInput<R = NetService.NetService> {
   readonly mode: DevMode;
   readonly startOffset: number;
-  readonly hasExplicitServerPort: boolean;
+  readonly explicitServerPort: number | undefined;
   readonly hasExplicitDevUrl: boolean;
   readonly checkPortAvailability?: PortAvailabilityCheck<R>;
 }
@@ -577,7 +581,7 @@ export const resolveModePortOffsets = Effect.fn("dev-runner.resolveModePortOffse
 >({
   mode,
   startOffset,
-  hasExplicitServerPort,
+  explicitServerPort,
   hasExplicitDevUrl,
   checkPortAvailability,
 }: ResolveModePortOffsetsInput<R>): Effect.fn.Return<
@@ -603,7 +607,7 @@ export const resolveModePortOffsets = Effect.fn("dev-runner.resolveModePortOffse
   }
 
   if (mode === "dev:server") {
-    if (hasExplicitServerPort) {
+    if (explicitServerPort !== undefined) {
       return { serverOffset: startOffset, webOffset: startOffset };
     }
 
@@ -618,9 +622,11 @@ export const resolveModePortOffsets = Effect.fn("dev-runner.resolveModePortOffse
 
   const sharedOffset = yield* findFirstAvailableOffset({
     startOffset,
-    requireServerPort: !hasExplicitServerPort,
+    requireServerPort: explicitServerPort === undefined,
     requireWebPort: !hasExplicitDevUrl,
-    checkPortAvailability: checkPort,
+    // Both ports can still be free while probing, before the backend binds.
+    checkPortAvailability: (port, role) =>
+      role === "web" && port === explicitServerPort ? Effect.succeed(false) : checkPort(port, role),
   });
 
   return { serverOffset: sharedOffset, webOffset: sharedOffset };
@@ -649,8 +655,8 @@ const runRepoScript = Effect.fn("dev-runner.runRepoScript")(function* (
 });
 
 /**
- * The first start in a worktree seeds its empty database from a small live database,
- * builds the native resource monitor, and warms the web dependency cache. Each step
+ * With --seed, the first start in a worktree fills its empty database from a small live one.
+ * It also builds the native resource monitor and warms the web dependency cache. Each step
  * checks for its own output, so later starts skip it.
  */
 const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (input: {
@@ -695,7 +701,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
           );
         } else {
           yield* Effect.logInfo(
-            `[dev-runner] seeding ${input.worktreeHome} from ${source} (read-only). --no-seed or T3CODE_DEV_SEED=0 skips this.`,
+            `[dev-runner] seeding ${input.worktreeHome} from ${source} (read-only).`,
           );
           yield* runRepoScript(
             "apps/server/scripts/migrate-dev-db.ts",
@@ -804,7 +810,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   const { serverOffset, webOffset } = yield* resolveModePortOffsets({
     mode: input.mode,
     startOffset: offset,
-    hasExplicitServerPort: input.port !== undefined,
+    explicitServerPort: input.port,
     hasExplicitDevUrl: input.devUrl !== undefined,
     checkPortAvailability: makeDefaultCheckPortAvailability(input.host),
   });
@@ -948,7 +954,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // After sharing, so the warm step sees the same bundled-dev env as Vite.
   yield* prepareFirstStart({
     mode: input.mode,
-    seed: input.seed !== false,
+    seed: input.seed === true,
     worktreeHome: baseDir === worktreeHome ? worktreeHome : undefined,
     env,
   });
@@ -1071,7 +1077,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   seed: Flag.Boolean("seed").pipe(
     Flag.withDescription(
-      "Seed an empty worktree database from ~/.harness on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or T3CODE_DEV_SEED=0 skips it.",
+      "Seed an empty worktree database from ~/.harness on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. Off by default; --seed or T3CODE_DEV_SEED=1 asks for it.",
     ),
     Flag.withFallbackConfig(optionalBooleanConfig("T3CODE_DEV_SEED")),
   ),

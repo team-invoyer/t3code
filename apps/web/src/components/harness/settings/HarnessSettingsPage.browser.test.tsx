@@ -22,7 +22,7 @@ const NEW_TOKEN = "invoyer-SENTINEL-token";
 
 function fakeClient(overrides: Partial<HarnessSettingsClient> = {}): HarnessSettingsClient {
   return {
-    invoyer: { kind: "ready", value: { connected: true, account: "Karolis", detail: null } },
+    invoyer: { kind: "ready", value: { connected: true, account: "Alex", detail: null } },
     replaceInvoyerToken: async () => undefined,
     projectsRoot: { kind: "ready", value: "~/Code" },
     setProjectsRoot: async () => undefined,
@@ -57,9 +57,6 @@ describe("Resolver settings", () => {
     }
     for (const gone of ["T3 Connect", "Devices", "Sharing"]) expect(text).not.toContain(gone);
     await expect.element(page.getByText("~/Code")).toBeVisible();
-    expect(text).toContain(
-      "Each Invoyer project works in one folder: an existing one you pick in Projects, or a new one made in the root folder.",
-    );
   });
 
   // Pairing a phone or another computer exists on no other page.
@@ -70,7 +67,7 @@ describe("Resolver settings", () => {
       </HarnessSettingsClientContext.Provider>,
     );
     await expect.element(page.getByText("Phones and computers")).toBeVisible();
-    await userEvent.click(page.getByRole("link", { name: "Environments →" }));
+    await userEvent.click(page.getByRole("link", { name: "Phones and computers" }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe("/settings/connections"),
     );
@@ -272,7 +269,7 @@ describe("Resolver settings", () => {
     using _browser = stubGlobal(name, value);
     await using _screen = await renderPage();
     await expect
-      .element(page.getByText(/Notifications need a supported browser over HTTPS/))
+      .element(page.getByText("Notifications need HTTPS or the desktop app."))
       .toBeVisible();
     expect(push.query()).toBeNull();
     expect(allow.query()).toBeNull();

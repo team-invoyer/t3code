@@ -7,6 +7,7 @@ import {
 import { useGT } from "gt-react";
 import { useEffect, useId, useState } from "react";
 import { ensureLocalApi } from "../../localApi";
+import { isPageOf } from "@t3tools/shared/url";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import { OpenRouterIcon } from "../Icons";
 import { Button } from "../ui/button";
@@ -18,6 +19,12 @@ type Phase =
   | { readonly kind: "starting" }
   | { readonly kind: "waiting"; readonly state: string }
   | { readonly kind: "code"; readonly state: string };
+
+// Outside the component: React Compiler skips a component that throws inside `try`.
+async function openSignInPage(url: string) {
+  if (!isPageOf("openrouter", url)) throw new Error("Not OpenRouter's page.");
+  await ensureLocalApi().shell.openExternal(url);
+}
 
 /**
  * Signs in with OpenRouter, which creates a key for the environment. OpenRouter returns to the
@@ -43,7 +50,7 @@ export function OpenRouterSignIn({
     setPhase({ kind: "starting" });
     try {
       const signIn = await runEnvironmentSpeech(startOpenRouterSignIn(prepared));
-      await ensureLocalApi().shell.openExternal(signIn.authorizationUrl);
+      await openSignInPage(signIn.authorizationUrl);
       setPhase({ kind: signIn.pasteCode ? "code" : "waiting", state: signIn.state });
     } catch {
       setError(gt`Couldn’t start signing in with OpenRouter. Try again.`);

@@ -11,15 +11,16 @@ import {
   type VcsRef,
 } from "@t3tools/client-runtime/state/vcs";
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  type GitRunStackedActionResult,
-} from "@t3tools/contracts";
-import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
+} from "@t3tools/contracts/auth";
+import type { GitRunStackedActionResult } from "@t3tools/contracts/git";
+import { sanitizeNewRefName } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
 import { type M, useMessages, msg } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { useBranches } from "./queries";
 import { threadEnvironment } from "./threads";
@@ -90,6 +91,9 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
+  // A commit runs the repository's hooks, so it takes the owner's own right.
+  const isOwner = useEnvironmentScope(selectedThread?.environmentId ?? null, AuthAccessWriteScope);
+  const canCommit = canWriteSourceControl && isOwner;
   const canChangeThreadBranch = canWriteSourceControl && canOperateThread;
   // Only the thread's own folder has a branch the thread records, which takes operating the thread.
   const followsThreadBranch = repository === undefined;
@@ -119,6 +123,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     nextState: {
       readonly branch?: string | null;
       readonly worktreePath?: string | null;
+      readonly expectedBranch?: string | null;
     },
   ) => {
     if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) {
@@ -137,6 +142,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
         threadId: thread.id,
         ...(nextState.branch !== undefined ? { branch: nextState.branch } : {}),
         ...(nextState.worktreePath !== undefined ? { worktreePath: nextState.worktreePath } : {}),
+        expectedBranch: nextState.expectedBranch,
       },
     });
   };
@@ -282,6 +288,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     readonly nextThreadState?: {
       readonly branch?: string | null;
       readonly worktreePath?: string | null;
+      readonly expectedBranch?: string | null;
     };
   }): Promise<AtomCommandResult<void, unknown>> => {
     // Git already changed; refresh even if metadata updates fail so the sheet shows the current branch.
@@ -363,7 +370,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           input: {
             cwd: project.workspaceRoot,
             refName: nextWorktree.baseBranch,
-            newRefName: sanitizeFeatureBranchName(nextWorktree.newBranch),
+            newRefName: sanitizeNewRefName(nextWorktree.newBranch),
             path: null,
           },
         });
@@ -432,17 +439,12 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
         }
 
         if (result.value.branch.status === "created" && result.value.branch.name) {
-          const syncResult = await syncSelectedThreadBranchState({
+          // The commit stands even when the server refuses this because the thread already moved on.
+          await syncSelectedThreadBranchState({
             thread,
             cwd,
-            nextThreadState: {
-              branch: result.value.branch.name,
-              worktreePath: selectedThreadWorktreePath,
-            },
+            nextThreadState: { branch: result.value.branch.name, expectedBranch: thread.branch },
           });
-          if (AsyncResult.isFailure(syncResult)) {
-            return AsyncResult.failure(syncResult.cause);
-          }
         } else {
           await refreshSelectedThreadGitStatus({ quiet: true, cwd });
         }
@@ -460,6 +462,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
 
   return {
     canWriteSourceControl,
+    canCommit,
     canChangeThreadBranch,
     canCreateFeatureBranch,
     refreshSelectedThreadGitStatus,

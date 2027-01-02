@@ -9,11 +9,9 @@ import {
   sourceControlClients,
   sourceControlProviderSummary,
 } from "@t3tools/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -23,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useEnvironments } from "../../state/environments";
 import { issueTrackerEnvironment } from "../../state/issueTrackers";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -183,7 +182,12 @@ export function SettingsIssueTrackerRouteScreen({
   const tracker = [...(query.data?.trackers ?? []), ...(query.data?.accounts ?? [])].find(
     (entry) => entry.tracker === route.params.tracker && entry.accountId === route.params.accountId,
   );
-  const disabled = !canWrite || !canEdit;
+  // No token goes to a computer before the user confirmed it as theirs.
+  const isConfirmed = useAtomValue(
+    environmentPresentations.presentationAtom(environmentId),
+    (presentation) => presentation?.entry.confirmed === true,
+  );
+  const disabled = !canWrite || !canEdit || !isConfirmed;
   const usable = tracker?.connected === true && tracker.account !== null;
   const canAddAccount =
     tracker !== undefined &&

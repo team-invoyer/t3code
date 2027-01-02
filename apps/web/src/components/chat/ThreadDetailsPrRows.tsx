@@ -1,11 +1,9 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   pullRequestListLines,
@@ -22,7 +20,7 @@ import {
 } from "@t3tools/client-runtime/change-request-links";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
-import { useProjects, useQuietThreadShell } from "~/state/entities";
+import { useProjects, useQuietThreadShell, useQuietThreadShellSelector } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { setThreadDetailsExpanded, useThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
@@ -34,6 +32,9 @@ import {
   useThreadDisplayedPullRequest,
 } from "../ThreadStatusIndicators";
 
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
+import { useChatStep } from "../harness/steps/nextSteps";
+import { useTestOfTicket } from "../harness/tests/testsData";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
 
 function ThreadDetailsPrLinkRow({
@@ -44,9 +45,11 @@ function ThreadDetailsPrLinkRow({
   onActed,
   onStopWatching,
   composerTarget,
+  chat,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
+  chat?: ComponentProps<typeof ThreadDetailsPrRow>["chat"];
   link: ThreadPullRequestLink;
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: (() => void) | undefined;
@@ -73,10 +76,11 @@ function ThreadDetailsPrLinkRow({
       reference={link}
       status={prStatusIndicator(pr, linked?.sourceControlProvider, m)}
       project={project}
-      label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
+      label={`#${link.number}${pr?.title ? `: ${ownerText(pr.title)}` : ""}`}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
       composerTarget={composerTarget}
+      chat={chat}
       {...(onActed ? { onActed } : {})}
     />
   );
@@ -97,6 +101,20 @@ function ThreadDetailsPrRows({
   onOpenLink: (event: ReactMouseEvent<HTMLElement>, url: string) => void;
 }) {
   const expanded = useThreadDetailsExpanded(threadRef, "pullRequests");
+  const step = useChatStep(threadRef)?.step;
+  const ticket = useQuietThreadShellSelector(threadRef, (shell) =>
+    shell === null ? null : ticketCodeOf(shell),
+  );
+  const test = useTestOfTicket(threadRef.environmentId, ticket);
+  const chat = {
+    repairs: test !== null,
+    saysOfChecks:
+      step?.kind === "none" && step.waitsForChecks !== undefined
+        ? "running"
+        : step?.kind === "mergeBlocked"
+          ? step.reason
+          : "",
+  };
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const stopWatching = (link: ThreadPullRequestLink | null) =>
     link?.watch === undefined
@@ -112,7 +130,9 @@ function ThreadDetailsPrRows({
               watching: false,
             },
           });
-  const currentRow = <ThreadDetailsPrRow {...row} onStopWatching={stopWatching(currentLink)} />;
+  const currentRow = (
+    <ThreadDetailsPrRow {...row} chat={chat} onStopWatching={stopWatching(currentLink)} />
+  );
   const rest =
     currentLink === null
       ? []
@@ -143,6 +163,7 @@ function ThreadDetailsPrRows({
               onActed={row.onActed}
               onStopWatching={stopWatching(link)}
               composerTarget={row.composerTarget}
+              chat={chat}
             />
           ))}
         </div>
@@ -203,7 +224,7 @@ export function ThreadDetailsThreadPrRows({
       reference={currentLink}
       status={displayed.status}
       project={rowProject}
-      label={`#${number}${pr?.title.trim() ? `: ${pr.title}` : ""}`}
+      label={`#${number}${pr?.title.trim() ? `: ${ownerText(pr.title)}` : ""}`}
       onOpen={(event) => openPrLink(event, url)}
       composerTarget={composerTarget}
       {...(onActed ? { onActed } : {})}

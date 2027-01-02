@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ManagedPolicyLimits } from "@t3tools/contracts";
+import type { ManagedPolicyLimits } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,6 +23,7 @@ vi.mock("electron", () => ({
 }));
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
@@ -31,6 +33,7 @@ import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { restoreBackgroundThrottling } from "../../window/backgroundThrottling.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
@@ -39,6 +42,7 @@ import {
   pickFolder,
   probeRemoteEditors,
   readMedia,
+  setRunsWhenClosed,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -308,19 +312,28 @@ describe("installRelayTelemetryEnabled", () => {
       return { beforeDiscovery, afterDiscovery: ask() };
     }).pipe(Effect.scoped);
 
+  const TELEMETRY_ON = { T3CODE_TELEMETRY_ENABLED: "true" };
+
   it.effect("reads the desktop host opt-out before returning the renderer policy", () =>
     Effect.gen(function* () {
+      // Resolver sends nothing unless the host asks for it.
+      assert.deepEqual(yield* relayTelemetryEnabled({}), {
+        beforeDiscovery: false,
+        afterDiscovery: false,
+      });
       assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "false" }), {
         beforeDiscovery: false,
         afterDiscovery: false,
       });
       // Undecided until the login shell is read, so the renderer asks again instead of opting out.
-      assert.deepEqual(yield* relayTelemetryEnabled({}), {
+      assert.deepEqual(yield* relayTelemetryEnabled({ ...TELEMETRY_ON }), {
         beforeDiscovery: null,
         afterDiscovery: true,
       });
       assert.deepEqual(
-        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "false" }),
+        yield* relayTelemetryEnabled({ ...TELEMETRY_ON }, undefined, {
+          T3CODE_TELEMETRY_ENABLED: "false",
+        }),
         { beforeDiscovery: null, afterDiscovery: false },
       );
     }),
@@ -336,11 +349,14 @@ describe("installRelayTelemetryEnabled", () => {
       const after = function* (...args: Parameters<typeof relayTelemetryEnabled>) {
         return (yield* relayTelemetryEnabled(...args)).afterDiscovery;
       };
-      assert.isFalse(yield* after({}, policy({ telemetry: false })));
-      assert.isTrue(yield* after({}, policy({ webhookTasks: false })));
+      assert.isFalse(yield* after({ ...TELEMETRY_ON }, policy({ telemetry: false })));
+      assert.isTrue(yield* after({ ...TELEMETRY_ON }, policy({ webhookTasks: false })));
       // A policy that cannot be read fails closed.
       assert.isFalse(
-        yield* after({}, new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" })),
+        yield* after(
+          { ...TELEMETRY_ON },
+          new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" }),
+        ),
       );
     }),
   );
@@ -425,6 +441,37 @@ describe("readMedia", () => {
       assert.isTrue(cancelled);
       // The stream pulls once to fill its queue before anyone reads.
       assert.isAtMost(pulls, 1);
+    }),
+  );
+});
+
+describe("setRunsWhenClosed", () => {
+  it.effect("keeps the main page awake and its window hidden, and nobody else's", () =>
+    Effect.gen(function* () {
+      const setBackgroundThrottling = vi.fn();
+      const contents = { id: 7, setBackgroundThrottling };
+      const main = { webContents: contents } as never as Electron.BrowserWindow;
+      const from = (id: number) => ({ sender: { id } }) as never;
+      yield* Effect.gen(function* () {
+        const { runsWhenClosed } = yield* DesktopState.DesktopState;
+        yield* setRunsWhenClosed.handler(true, from(8));
+        assert.equal(yield* Ref.get(runsWhenClosed), false);
+        yield* setRunsWhenClosed.handler(true, from(7));
+        assert.equal(yield* Ref.get(runsWhenClosed), true);
+        // The first reveal ends the start's own exemption, not this one.
+        restoreBackgroundThrottling(main.webContents);
+        yield* setRunsWhenClosed.handler(false, from(7));
+        assert.equal(yield* Ref.get(runsWhenClosed), false);
+        restoreBackgroundThrottling(main.webContents);
+        assert.deepEqual(setBackgroundThrottling.mock.calls, [[false], [false], [true], [true]]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            DesktopState.layer,
+            Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
+          ),
+        ),
+      );
     }),
   );
 });

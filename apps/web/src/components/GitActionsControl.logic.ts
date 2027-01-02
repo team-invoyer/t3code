@@ -1,10 +1,10 @@
 import type {
   GitRunStackedActionResult,
   GitStackedAction,
-  PullRequestChangeBreakdown,
-  ReviewDiffPreviewSource,
   VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type { PullRequestChangeBreakdown } from "@t3tools/contracts/pullRequest";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { summarizeChangedFiles } from "@t3tools/shared/changedFileKind";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import { mSource, msg, select } from "gt-react";
@@ -121,81 +121,24 @@ export function formatGitActionElapsed(
   return resolve(msg`${{ minutes }}m ${{ seconds }}s`);
 }
 
+/**
+ * A commit and a pull are offered, a push, a new pull request and a new repository on a host are
+ * not: the ticket's chat does them, once its test is recorded.
+ */
 export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
-  hasPrimaryRemote = true,
   resolve: MessageResolver = mSource,
 ): GitActionMenuItem[] {
   if (!gitStatus) return [];
-  const terminology = changeRequestTerminologyFor(gitStatus);
-
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
-  const isBehind = gitStatus.behindCount > 0;
-  const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
-  const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasOpenPr &&
-    hasDefaultBranchDelta &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-
-  const commitItem: GitActionMenuItem = {
-    id: "commit",
-    label: resolve(msg({ context: "verb, git action" })`Commit`),
-    disabled: !canCommit,
-    icon: "commit",
-    kind: "open_dialog",
-    dialogAction: "commit",
-  };
-
-  if (!hasPrimaryRemote) {
-    return [commitItem];
-  }
-
-  const pushItem: GitActionMenuItem = {
-    id: "push",
-    label: resolve(msg({ context: "verb, git action" })`Push`),
-    disabled: !canPush,
-    icon: "push",
-    kind: "open_dialog",
-    dialogAction: "push",
-  };
-
-  if (hasOpenPr) {
-    return [commitItem, pushItem];
-  }
-
   return [
-    commitItem,
-    pushItem,
     {
-      id: "pr",
-      label: resolve(
-        msg`Create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: !canCreatePr,
-      icon: "pr",
+      id: "commit",
+      label: resolve(msg({ context: "verb, git action" })`Commit`),
+      disabled: isBusy || !gitStatus.hasWorkingTreeChanges,
+      icon: "commit",
       kind: "open_dialog",
-      dialogAction: "create_pr",
+      dialogAction: "commit",
     },
   ];
 }
@@ -238,7 +181,7 @@ export function getMenuActionDisabledReason(
     if (isBehind) {
       return resolve(msg("Branch is behind upstream. Pull/rebase before pushing."));
     }
-    if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+    if (!hasPrimaryRemote) {
       return resolve(msg('Add an "origin" remote before pushing.'));
     }
     if (!isAhead) {
@@ -259,7 +202,7 @@ export function getMenuActionDisabledReason(
       )}.`,
     );
   }
-  if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+  if (!hasPrimaryRemote) {
     return resolve(
       msg`Add an "origin" remote before creating a ${select(
         { term: changeRequestTermKind(terminology) },
@@ -310,11 +253,9 @@ export function getMenuActionDisabledReason(
 export function hasUsableGitMenuContent(input: {
   readonly menuItems: readonly GitActionMenuItem[];
   readonly canWriteSourceControl: boolean;
-  readonly canPublishRepository: boolean;
   readonly hasNotice: boolean;
 }): boolean {
   return (
-    input.canPublishRepository ||
     input.hasNotice ||
     (input.canWriteSourceControl && input.menuItems.some((item) => !item.disabled))
   );
@@ -323,214 +264,30 @@ export function hasUsableGitMenuContent(input: {
 export function resolveQuickAction(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
-  isDefaultRef = false,
-  hasPrimaryRemote = true,
   resolve: MessageResolver = mSource,
 ): GitQuickAction {
-  if (isBusy) {
-    return {
-      label: resolve(msg({ context: "verb, git action" })`Commit`),
-      disabled: true,
-      kind: "show_hint",
-      hint: resolve(msg("Git action in progress.")),
-    };
-  }
-
-  if (!gitStatus) {
-    return {
-      label: resolve(msg({ context: "verb, git action" })`Commit`),
-      disabled: true,
-      kind: "show_hint",
-      hint: resolve(msg("Git status is unavailable.")),
-    };
-  }
-
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
-  const isAhead = gitStatus.aheadCount > 0;
-  const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const isBehind = gitStatus.behindCount > 0;
-  const isDiverged = isAhead && isBehind;
-  const terminology = changeRequestTerminologyFor(gitStatus);
-
-  if (!hasBranch) {
-    return {
-      label: resolve(msg({ context: "verb, git action" })`Commit`),
-      disabled: true,
-      kind: "show_hint",
-      hint: resolve(
-        msg`Create and checkout a ref before pushing or opening a ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "merge request",
-            cr: "change request",
-            other: "pull request",
-          },
-        )}.`,
-      ),
-    };
-  }
-
-  if (hasChanges) {
-    if (isBehind || (!gitStatus.hasUpstream && !hasPrimaryRemote)) {
-      return {
-        label: resolve(msg({ context: "verb, git action" })`Commit`),
-        disabled: false,
-        kind: "run_action",
-        action: "commit",
-      };
-    }
-    if (hasOpenPr || isDefaultRef) {
-      return {
-        label: resolve(msg("Commit & push")),
-        disabled: false,
-        kind: "run_action",
-        action: "commit_push",
-      };
-    }
-    return {
-      label: resolve(
-        msg`Commit, push & ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: false,
-      kind: "run_action",
-      action: "commit_push_pr",
-    };
-  }
-
-  if (!gitStatus.hasUpstream) {
-    if (!hasPrimaryRemote) {
-      return {
-        label: resolve(msg("Publish repository")),
-        disabled: false,
-        kind: "open_publish",
-      };
-    }
-    if (!isAhead) {
-      if (hasOpenPr) {
-        return {
-          label: resolve(msg({ context: "verb, git action" })`Commit`),
-          disabled: true,
-          kind: "show_hint",
-          hint: resolve(msg("Branch is up to date. No action needed.")),
-        };
-      }
-      return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
-        disabled: true,
-        kind: "show_hint",
-        hint: resolve(msg("No local commits to push.")),
-      };
-    }
-    if (hasOpenPr || isDefaultRef) {
-      return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
-        disabled: false,
-        kind: "run_action",
-        action: "push",
-      };
-    }
-    return {
-      label: resolve(
-        msg`Push & create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: false,
-      kind: "run_action",
-      action: "create_pr",
-    };
-  }
-
-  if (isDiverged) {
-    return {
-      label: resolve(msg("Sync ref")),
-      disabled: true,
-      kind: "show_hint",
-      hint: resolve(msg("Branch has diverged from upstream. Rebase/merge first.")),
-    };
-  }
-
-  if (isBehind) {
-    return {
-      label: resolve(msg("Pull")),
-      disabled: false,
-      kind: "run_pull",
-    };
-  }
-
-  if (isAhead) {
-    if (hasOpenPr || isDefaultRef) {
-      return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
-        disabled: false,
-        kind: "run_action",
-        action: "push",
-      };
-    }
-    return {
-      label: resolve(
-        msg`Push & create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: false,
-      kind: "run_action",
-      action: "create_pr",
-    };
-  }
-
-  if (hasOpenPr && gitStatus.hasUpstream) {
-    return {
-      label: resolve(msg({ context: "verb, git action" })`Commit`),
-      disabled: true,
-      kind: "show_hint",
-      hint: resolve(msg("Branch is up to date. No action needed.")),
-    };
-  }
-
-  if (hasDefaultBranchDelta && !isDefaultRef) {
-    return {
-      label: resolve(
-        msg`Create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: false,
-      kind: "run_action",
-      action: "create_pr",
-    };
-  }
-
-  return {
-    label: resolve(msg({ context: "verb, git action" })`Commit`),
+  const commit = resolve(msg({ context: "verb, git action" })`Commit`);
+  const hint = (text: string, label = commit): GitQuickAction => ({
+    label,
     disabled: true,
     kind: "show_hint",
-    hint: resolve(msg("Branch is up to date. No action needed.")),
-  };
+    hint: text,
+  });
+  if (isBusy) return hint(resolve(msg("Git action in progress.")));
+  if (!gitStatus) return hint(resolve(msg("Git status is unavailable.")));
+  if (gitStatus.refName === null) return hint(resolve(msg("Check out a branch first.")));
+  if (gitStatus.hasWorkingTreeChanges) {
+    return { label: commit, disabled: false, kind: "run_action", action: "commit" };
+  }
+  if (gitStatus.behindCount > 0) {
+    return gitStatus.aheadCount > 0
+      ? hint(
+          resolve(msg("Branch has diverged from upstream. Rebase/merge first.")),
+          resolve(msg("Sync ref")),
+        )
+      : { label: resolve(msg("Pull")), disabled: false, kind: "run_pull" };
+  }
+  return hint(resolve(msg("Worktree is clean. Make changes before committing.")));
 }
 
 export function resolveDefaultBranchActionDialogCopy(

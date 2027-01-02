@@ -3,7 +3,7 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
@@ -21,7 +21,7 @@ import {
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { unregisterHarnessPush } from "../agent-awareness/harnessPushRegistration";
+import { endHarnessPush } from "../agent-awareness/harnessPushRegistration";
 import { relayManagedEnvironmentIds } from "./environmentSections";
 
 export interface RelayEnvironmentView {
@@ -41,7 +41,7 @@ export function useConnectionController() {
   });
   const updateBearer = useAtomCommand(updateBearerConnection, { reportFailure: false });
   const registerEnvironment = useAtomCommand(environmentCatalog.register, "environment register");
-  const removeEnvironmentMutation = useAtomCommand(environmentCatalog.remove, "environment remove");
+  const remove = useAtomCommand(environmentCatalog.remove, "environment remove");
   const setEnvironmentEnabledMutation = useAtomCommand(
     environmentCatalog.setEnabled,
     "environment toggle",
@@ -89,13 +89,14 @@ export function useConnectionController() {
         }),
       }),
     );
-  // The host stops alerting this phone while it can still be reached.
-  const removeEnvironment = (environmentId: EnvironmentId) =>
-    unregisterHarnessPush(environmentId)
-      .catch(() => undefined)
-      .then(() => removeEnvironmentMutation(environmentId));
-  const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
-    setEnvironmentEnabledMutation({ environmentId, enabled });
+  const removeEnvironment = async (environmentId: EnvironmentId) => {
+    await endHarnessPush(environmentId);
+    return remove(environmentId);
+  };
+  const setEnvironmentEnabled = async (environmentId: EnvironmentId, enabled: boolean) => {
+    if (!enabled) await endHarnessPush(environmentId);
+    return setEnvironmentEnabledMutation({ environmentId, enabled });
+  };
   const setEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>
     setEnvironmentPinnedMutation({ environmentId, pinned });
   const updateEnvironment = (

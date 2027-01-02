@@ -1,16 +1,20 @@
 import {
   type AuthEnvironmentScope,
-  type AuthSessionId,
+  type AuthGrantScope,
   AuthStandardClientScopes,
-  EnvironmentHttpApi,
-  managedCapabilityDenial,
+  mcpClientScopes,
+} from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import {
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
   type PeerLinkClientPairingResult,
-  PeerLinkError,
   type PeerLinkLinkPairingInput,
-} from "@t3tools/contracts";
+  PeerLinkError,
+} from "@t3tools/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -23,6 +27,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -55,7 +60,9 @@ export class PeerClientPairingIssuer extends Context.Service<
       request: PeerLinkClientPairingRequest,
     ) => Effect.Effect<
       PeerLinkClientPairingCredential,
-      PeerClientPairingRefused | EnvironmentAuth.ServerAuthInternalError
+      | PeerClientPairingRefused
+      | EnvironmentAuth.ServerAuthInvalidCredentialError
+      | EnvironmentAuth.ServerAuthInternalError
     >;
   }
 >()("t3/peer/PeerClientPairing/PeerClientPairingIssuer") {}
@@ -86,6 +93,7 @@ export class PeerClientPairing extends Context.Service<
 >()("t3/peer/PeerClientPairing") {}
 
 const makeIssuer = Effect.gen(function* () {
+  const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
@@ -119,16 +127,23 @@ const makeIssuer = Effect.gen(function* () {
       // A link pairing code, as this machine's own Sharing & access would mint: the full-access
       // caller could mint it by running the CLI here, so no access level is more than it holds.
       const issued = yield* auth
-        .issuePairingCredential({
-          access: request.link.access,
-          purpose: "peer-link",
-          label: `Link · via ${via}`,
-        })
+        .issuePairingCredential(
+          { access: request.link.access, purpose: "peer-link", label: `Link · via ${via}` },
+          undefined,
+          caller.sessionId,
+        )
         .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
       return { credential: issued.credential, expiresAt: issued.expiresAt };
     }
-    // Never more than the client holds where it asked, nor more than a pairing code grants.
-    const scopes = AuthStandardClientScopes.filter((scope) => request.scopes.includes(scope));
+    // Never more than the client holds where it asked, nor more than a pairing code grants. In
+    // Resolver nor more than the link holds: its agents could give themselves a terminal here, or
+    // the owner's right to merge, and no Claude hook of this computer would see them.
+    const grants: ReadonlyArray<AuthGrantScope> = harness
+      ? mcpClientScopes(caller.access)
+      : AuthStandardClientScopes;
+    const scopes = AuthStandardClientScopes.filter(
+      (scope) => grants.includes(scope) && request.scopes.includes(scope),
+    );
     if (scopes.length === 0) {
       return yield* new PeerClientPairingRefused({
         reason: "no_scopes",
@@ -138,6 +153,7 @@ const makeIssuer = Effect.gen(function* () {
     const clientLabel = Array.from(request.clientLabel).slice(0, CLIENT_LABEL_MAX_LENGTH).join("");
     const issued = yield* auth
       .createPairingLink({
+        callerSessionId: caller.sessionId,
         scopes,
         ttl: CLIENT_PAIRING_TTL,
         label: `${clientLabel} · via ${via}`,

@@ -12,7 +12,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
+        // The default --background of src/index.css, so the page fades into the same color.
+        const LIGHT_BACKGROUND = "#eef0f4";
         const DARK_BACKGROUND = "#000000";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
@@ -21,7 +22,7 @@
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#ffffff",
+            background: "#eef0f4",
             foreground: "#262626",
             accent: "#4f46e5",
           },
@@ -402,7 +403,7 @@
       }
 
       body {
-        background: #ffffff;
+        background: #eef0f4;
         color: #262626;
         font-family:
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -433,15 +434,65 @@
         position: relative;
         z-index: 1;
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
-        width: 96px;
-        height: 96px;
+        gap: 14px;
+      }
+
+      #boot-shell-icon {
+        display: block;
+        width: 76px;
+        height: 76px;
+      }
+
+      #boot-shell-name {
+        margin: 0;
+        font: 500 18px/24px system-ui;
+      }
+
+      #boot-shell-version {
+        position: absolute;
+        inset: auto 16px calc(20px + env(safe-area-inset-bottom));
+        margin: 0;
+        opacity: 0.7;
+        font: 12px/16px system-ui;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+      }
+
+      /* In the lowest window the long progress needs the version's place. */
+      @media (max-height: 460px) {
+        #boot-shell:has(#boot-shell-progress:not([hidden])) #boot-shell-version {
+          display: none;
+        }
+      }
+
+      #boot-shell.leaving {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        animation: boot-shell-leave 350ms ease-out forwards;
+      }
+
+      #boot-shell.leaving #boot-shell-icon {
+        animation: boot-shell-icon-leave 350ms ease-out forwards;
+      }
+
+      @keyframes boot-shell-leave {
+        to {
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-shell-icon-leave {
+        to {
+          transform: scale(1.15);
+        }
       }
 
       #boot-shell-progress {
         position: absolute;
-        top: calc(100% + 8px);
+        top: calc(100% + 20px);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -484,7 +535,7 @@
       #boot-shell-progress-meta,
       #boot-shell-progress-hint {
         margin: 0;
-        opacity: 0.6;
+        opacity: 0.7;
         font-variant-numeric: tabular-nums;
       }
 
@@ -502,7 +553,7 @@
 
       #boot-error {
         --boot-error-fg: #262626;
-        --boot-error-bg: #ffffff;
+        --boot-error-bg: #eef0f4;
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
         flex-direction: column;
@@ -538,22 +589,10 @@
         text-wrap: pretty;
       }
 
-      #boot-error code,
       #boot-error pre {
         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
         font-size: 12px;
         overflow-wrap: anywhere;
-      }
-
-      #boot-error a {
-        color: inherit;
-        text-decoration-line: underline;
-        text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-        text-underline-offset: 3px;
-      }
-
-      #boot-error a:hover {
-        text-decoration-color: currentColor;
       }
 
       #boot-error button {
@@ -573,7 +612,7 @@
         cursor: default;
       }
 
-      #boot-error :is(button, a, summary, pre):focus-visible {
+      #boot-error :is(button, summary, pre):focus-visible {
         outline: 2px solid var(--boot-error-fg);
         outline-offset: 2px;
       }
@@ -644,49 +683,10 @@
         margin-top: 20px;
       }
 
-      #boot-error details > a {
-        display: block;
-        width: fit-content;
-      }
-
       #boot-error details p {
         margin: 0;
         font-size: 12px;
         line-height: 18px;
-      }
-
-      #boot-error-command {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 4px 4px 4px 10px;
-        border: 1px solid var(--boot-error-line);
-        border-radius: 6px;
-      }
-
-      #boot-error-command code {
-        flex: 1;
-        min-width: 0;
-        opacity: 0.8;
-      }
-
-      #boot-error .boot-error-icon {
-        display: grid;
-        flex: none;
-        place-items: center;
-        min-width: 24px;
-        height: 24px;
-        padding: 0 4px;
-        border: 0;
-        border-radius: 4px;
-        font-size: 12px;
-        font-weight: 400;
-        opacity: 0.7;
-      }
-
-      #boot-error .boot-error-icon:hover {
-        opacity: 1;
-        background: color-mix(in srgb, currentColor 8%, transparent);
       }
 
       #boot-error-details {
@@ -734,7 +734,20 @@
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="Resolver splash screen">
+        <div id="boot-shell-card">
+          <svg id="boot-shell-icon" viewBox="0 0 1024 1024" aria-hidden="true">
+            <rect width="1024" height="1024" rx="232" fill="#2e3192" />
+            <polyline
+              points="318,372 466,512 318,652"
+              fill="none"
+              stroke="#fff"
+              stroke-width="72"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <rect x="530" y="616" width="196" height="72" rx="36" fill="#fff" />
+          </svg>
+          <p id="boot-shell-name">Resolver</p>
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">
@@ -750,8 +763,44 @@
             </p>
           </div>
         </div>
+        <p id="boot-shell-version" data-version="%APP_VERSION%"></p>
       </div>
     </div>
+    <script id="boot-shell-version-script">
+      {
+        const line = document.getElementById("boot-shell-version");
+        const [, number, year, month, day, hour, minute] =
+          /^(\d\S*?)(?:-r(\d{4})(\d\d)(\d\d)(\d\d)(\d\d))?$/.exec(line.dataset.version) ?? [];
+        if (number) line.textContent = `Version ${number}`;
+        const built = new Date(`${year}-${month}-${day}T${hour}:${minute}Z`);
+        if (!Number.isNaN(built.getTime())) {
+          try {
+            // Packaged desktop builds ship only en-US, so Intl's default is not the user's locale.
+            const locale = window.desktopBridge?.getSystemLocale?.();
+            const date = built.toLocaleDateString(locale, { day: "numeric", month: "long" });
+            const time = built.toLocaleTimeString(locale, { timeStyle: "short" });
+            line.textContent += ` · ${date}, ${time}`;
+          } catch {}
+        }
+      }
+    </script>
+    <script>
+      {
+        // The app replaces this page when it mounts. Fading a page that already left keeps the
+        // app from ever waiting for it.
+        const shell = document.getElementById("boot-shell");
+        new MutationObserver((_, observer) => {
+          if (shell.isConnected) return;
+          observer.disconnect();
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          shell.inert = true;
+          shell.classList.add("leaving");
+          document.body.append(shell);
+          shell.addEventListener("animationend", () => shell.remove());
+          setTimeout(() => shell.remove(), 1000);
+        }).observe(document.getElementById("root"), { childList: true });
+      }
+    </script>
     <script>
       const migrationPanel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
@@ -772,8 +821,19 @@
           return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
         };
         const render = (progress) => {
-          migrationPanel.hidden = !progress;
-          if (!progress) return;
+          if (!migrationPanel.isConnected) return;
+          const connecting = migrationPanel.dataset.connecting;
+          const waiting = performance.now();
+          migrationPanel.hidden = !progress && (!connecting || waiting < 5000);
+          if (migrationPanel.hidden) return;
+          byId("title").hidden = !progress;
+          byId("track").hidden = !progress;
+          if (!progress) {
+            if (count.textContent !== connecting) count.textContent = connecting;
+            elapsedLabel.textContent = ` · ${formatElapsed(waiting)}`;
+            hint.hidden = true;
+            return;
+          }
           const key = `${progress.current}/${progress.total}`;
           if (key !== stepKey) {
             stepKey = key;

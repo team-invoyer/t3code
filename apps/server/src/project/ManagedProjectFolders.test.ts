@@ -1,15 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CommandId,
-  ProjectId,
-  ThreadId,
-  VcsProcessSpawnError,
-  VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+import { CommandId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { VcsProcessSpawnError, VcsProcessTimeoutError } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -20,10 +16,16 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as KnownRepositories from "../harness/projects/KnownRepositories.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -31,6 +33,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { type FolderGivenBy, GivenBy } from "../workspace/knownRepositories.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -64,6 +67,7 @@ interface HarnessOptions {
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
+  readonly databasePath?: string;
 }
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
@@ -81,11 +85,36 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess)),
     Layer.provideMerge(layerRealGit),
-    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provideMerge(
+      options?.databasePath === undefined
+        ? SqlitePersistence.layerMemory
+        : SqlitePersistence.layerFromPath(options.databasePath),
+    ),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
+
+const layerFirstGitCheckTimesOut = Layer.effect(
+  VcsProcess.VcsProcess,
+  Effect.gen(function* () {
+    const real = yield* VcsProcess.VcsProcess;
+    let calls = 0;
+    return {
+      run: (input) =>
+        ++calls > 1
+          ? real.run(input)
+          : Effect.fail(
+              new VcsProcessTimeoutError({
+                operation: input.operation,
+                command: input.command,
+                cwd: input.cwd,
+                timeoutMs: 5_000,
+              }),
+            ),
+    } satisfies VcsProcess.VcsProcess["Service"];
+  }),
+).pipe(Layer.provide(VcsProcess.layer), Layer.provide(NodeServices.layer));
 
 const withScratch = <A, E>(
   body: (input: {
@@ -98,6 +127,8 @@ const withScratch = <A, E>(
     | GitWorkflow.GitWorkflowService
     | NodeServices.NodeServices
     | Scope.Scope
+    | ServerConfig.ServerConfig
+    | SqlClient.SqlClient
   >,
   options?: HarnessOptions,
 ) =>
@@ -219,6 +250,125 @@ it.effect("creates one Scratch project, even for concurrent first requests", () 
       });
     }),
   ),
+);
+
+it.effect("keeps the same Scratch project and thread folders after the data folder moves", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-moved-home-" });
+    const oldBaseDir = path.join(home, "old");
+    const newBaseDir = path.join(home, "new");
+    yield* fileSystem.makeDirectory(oldBaseDir);
+    const ensure = ManagedProjectFolders.ManagedProjectFolders.pipe(
+      Effect.flatMap((scratch) => scratch.ensureScratchProject),
+    );
+    const threadId = ThreadId.make("thread-before-move");
+    let updates = 0;
+    const before = yield* Effect.gen(function* () {
+      const project = yield* ensure;
+      const now = yield* DateTime.now;
+      const events = yield* EventSink.EventSinkV2;
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("thread-before-move-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: makeThread(threadId, now, {
+              projectId: project.projectId,
+              worktreePath: path.join(oldBaseDir, "scratch", "notes"),
+            }),
+          },
+        ],
+      });
+      return project;
+    }).pipe(
+      Effect.provide(
+        RuntimeLayer.layerEventSink.pipe(
+          Layer.provideMerge(
+            layer(oldBaseDir, { databasePath: path.join(oldBaseDir, "state.sqlite") }),
+          ),
+        ),
+      ),
+    );
+
+    yield* fileSystem.rename(oldBaseDir, newBaseDir);
+
+    yield* Effect.gen(function* () {
+      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+      // The first Git check fails, so the move waits for the next caller.
+      yield* scratch.relocateScratchProject;
+      // A failed move must not create a second project, and is tried again.
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(ensure)));
+      assert.equal((yield* ensure).projectId, before.projectId);
+      const threads = yield* ProjectionStore.ProjectionStoreV2;
+      assert.equal(
+        (yield* threads.getThread(threadId)).worktreePath,
+        path.join(newBaseDir, "scratch", "notes"),
+      );
+      const folder = yield* scratch.folderForThread({
+        projectId: before.projectId,
+        threadId: ThreadId.make("thread-after-move"),
+        text: "Hello",
+      });
+      assert.equal(path.dirname(Option.getOrThrow(folder)), path.join(newBaseDir, "scratch"));
+    }).pipe(
+      Effect.provide(
+        ProjectionStore.layer.pipe(
+          Layer.provideMerge(
+            layer(newBaseDir, {
+              databasePath: path.join(newBaseDir, "state.sqlite"),
+              vcsProcess: layerFirstGitCheckTimesOut,
+              projects: (real) => ({
+                ...real,
+                update: (input) =>
+                  ++updates > 1
+                    ? real.update(input)
+                    : Effect.fail(
+                        new ProjectService.ProjectOperationError({
+                          operation: "dispatch-project-command",
+                          projectId: input.projectId,
+                          cause: "database is locked",
+                        }),
+                      ),
+              }),
+            }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("leaves the Scratch project alone when the data folder moves into a Git checkout", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-moved-checkout-" });
+    const oldBaseDir = path.join(home, "old");
+    const checkout = path.join(home, "checkout");
+    const newBaseDir = path.join(checkout, "data");
+    yield* fileSystem.makeDirectory(oldBaseDir);
+    yield* fileSystem.makeDirectory(checkout);
+    const { projectId } = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+      Effect.flatMap((scratch) => scratch.ensureScratchProject),
+      Effect.provide(layer(oldBaseDir, { databasePath: path.join(oldBaseDir, "state.sqlite") })),
+    );
+    yield* git(checkout, ["init"]);
+    yield* fileSystem.rename(oldBaseDir, newBaseDir);
+
+    yield* Effect.gen(function* () {
+      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      yield* scratch.relocateScratchProject;
+      const project = Option.getOrThrow(yield* projects.getById(projectId));
+      assert.equal(project.workspaceRoot, path.join(oldBaseDir, "scratch"));
+    }).pipe(
+      Effect.provide(layer(newBaseDir, { databasePath: path.join(newBaseDir, "state.sqlite") })),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("gives each Scratch thread its own folder, named from its message", () =>
@@ -407,6 +557,7 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         );
         assert.include(readme, "# Pinball Stats");
         assert.include(readme, `src="assets/icon.svg"`);
+        assert.notInclude(readme, "http");
         const icon = yield* fileSystem.readFileString(
           path.join(first.workspaceRoot, "assets", "icon.svg"),
         );
@@ -420,6 +571,12 @@ it.effect("starts a named project as a committed repository, and suffixes a take
           "main",
         );
         assert.equal(yield* gitOutput(first.workspaceRoot, ["status", "--porcelain"]), "");
+
+        // The first project still owns its path after its folder is deleted from disk.
+        yield* fileSystem.remove(first.workspaceRoot, { recursive: true });
+        const third = yield* folders.createNamedProject({ name: "Pinball Stats" });
+        assert.equal(third.workspaceRoot, path.join(root, "pinball-stats-3"));
+        assert.isFalse(yield* fileSystem.exists(first.workspaceRoot));
       }),
     ),
   ),
@@ -538,4 +695,127 @@ it.effect("preserves an owned named project folder when interrupted after commit
       },
     );
   }),
+);
+
+it.live(
+  "only what the owner gives a project counts of its repositories, and no start adds any",
+  () =>
+    withScratch(({ baseDir }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const projects = yield* ProjectService.ProjectService;
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const at = (name: string) => path.join(baseDir, "work", name);
+        const repository = Effect.fn(function* (name: string, hooks = false) {
+          yield* fileSystem.makeDirectory(at(name), { recursive: true });
+          yield* git(at(name), ["init"]);
+          if (hooks) yield* git(at(name), ["config", "core.hooksPath", ".hooks/_"]);
+        });
+        const by = (who: FolderGivenBy) => Effect.provideService(GivenBy, who);
+        const make = (name: string) =>
+          projects.create({
+            commandId: CommandId.make(`make-${name}`),
+            projectId: ProjectId.make(name),
+            title: name,
+            workspaceRoot: at(name),
+            createWorkspaceRootIfMissing: true,
+          });
+        const give = (name: string, to: string) =>
+          projects.update({
+            commandId: CommandId.make(`give-${name}`),
+            projectId: ProjectId.make(name),
+            workspaceRoot: at(to),
+          });
+        const cloned = (name: string) =>
+          projects.finishClone({
+            projectId: ProjectId.make(name),
+            workspaceRoot: at(name),
+            subdirectory: null,
+          });
+        const start = <A, E, R>(running: Effect.Effect<A, E, R>) =>
+          running.pipe(
+            Effect.provide(KnownRepositories.layer.pipe(Layer.provide(ProjectStore.layer)), {
+              local: true,
+            }),
+          );
+        const counted = Effect.fn(function* (folder: string) {
+          const known = yield* (yield* KnownRepositories.KnownRepositories).list(folder);
+          return known.flatMap((one) => (one.known ? [one.name] : []));
+        });
+        const all = Effect.gen(function* () {
+          const root = Option.getOrThrow(yield* folders.scratchRoot);
+          return {
+            scratch: yield* counted(root),
+            others: yield* counted(at("others")),
+            owners: yield* counted(at("owners")),
+            deeper: yield* counted(at("deeper")),
+            cloned: yield* counted(at("cloned")),
+            othersClone: yield* counted(at("othersClone")),
+            brokenClone: yield* counted(at("brokenClone")),
+            givenByOwner: yield* counted(at("givenByOwner")),
+            givenByOther: yield* counted(at("givenByOther")),
+          };
+        });
+        const expected = {
+          scratch: [],
+          others: [],
+          owners: ["."],
+          deeper: ["plain"],
+          cloned: ["."],
+          othersClone: [],
+          brokenClone: [],
+          givenByOwner: ["."],
+          givenByOther: [],
+        };
+
+        yield* start(Effect.void);
+        yield* start(
+          Effect.gen(function* () {
+            const left = path.join(Option.getOrThrow(yield* folders.scratchRoot), "left");
+            yield* fileSystem.makeDirectory(left, { recursive: true });
+            yield* git(left, ["init"]);
+            // Chats work in its folders, so not even the owner's click makes them the owner's.
+            yield* folders.ensureScratchProject.pipe(by("owner"));
+            yield* repository("others");
+            yield* make("others");
+            yield* repository("owners", true);
+            yield* make("owners").pipe(by("owner"));
+            yield* repository("deeper/plain");
+            yield* repository("deeper/hooks", true);
+            yield* make("deeper").pipe(by("owner"));
+            for (const name of ["cloned", "brokenClone"]) yield* make(name).pipe(by("owner"));
+            yield* make("othersClone");
+            for (const name of ["cloned", "othersClone", "brokenClone"]) yield* repository(name);
+            yield* cloned("cloned").pipe(by("ownersClone"));
+            yield* cloned("othersClone");
+            for (const name of ["first", "second"]) yield* make(name);
+            for (const name of ["givenByOwner", "givenByOther"]) yield* repository(name, true);
+            yield* give("first", "givenByOwner").pipe(by("owner"));
+            yield* give("second", "givenByOther");
+            assert.deepEqual(yield* all, expected);
+            // A list from before stays, also for the owner.
+            yield* projects.delete({
+              commandId: CommandId.make("delete-others"),
+              projectId: ProjectId.make("others"),
+            });
+            yield* projects
+              .create({
+                commandId: CommandId.make("make-again"),
+                projectId: ProjectId.make("again"),
+                title: "again",
+                workspaceRoot: at("others"),
+              })
+              .pipe(by("owner"));
+            assert.deepEqual(yield* all, expected);
+          }),
+        );
+        // What agents made in the meantime is there at the next start, and counts as little.
+        const root = Option.getOrThrow(yield* folders.scratchRoot);
+        yield* fileSystem.makeDirectory(path.join(root, "made"));
+        yield* git(path.join(root, "made"), ["init"]);
+        yield* repository("deeper/made");
+        yield* start(Effect.map(all, (now) => assert.deepEqual(now, expected)));
+      }),
+    ),
 );

@@ -20,7 +20,7 @@ import {
   type NativeStackNavigatorProps,
   type NativeStackTypeBag,
 } from "@react-navigation/native-stack";
-import { use, useCallback, useRef, useState, type ComponentProps } from "react";
+import { use, useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   NativeWorkspaceTabActivityContext,
   WorkspaceSlotOptionsContext,
@@ -73,14 +73,15 @@ export function V5CardStackView(
   // Back reveals the card beneath; a full-screen presentation covers the card without revealing one.
   const cardRevealed = useRef(false);
   const { onNativePopChange } = props;
-  const setNativePopSource = useCallback(
-    (key: string | null) => {
-      nativePopSource.current = key;
-      onNativePopChange?.(key);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the pop reported to the listener when this stack unmounts, since UIKit can no longer end it
+  useEffect(
+    () => () => {
+      if (nativePopSource.current !== null) onNativePopChange?.(null);
     },
     [onNativePopChange],
   );
   const [screens, setScreens] = useState({
+    nativelyPopping: null as string | null,
     completedNativeDismissals: new Set<string>(),
     nativeCompletingPops: new Set<string>(),
     routes: props.state.routes,
@@ -88,9 +89,32 @@ export function V5CardStackView(
     observedRoutes: props.state.routes,
     observedDescriptors: props.descriptors,
   });
+  const setNativePopSource = useCallback(
+    (key: string | null) => {
+      nativePopSource.current = key;
+      setScreens((current) => ({ ...current, nativelyPopping: key }));
+      onNativePopChange?.(key);
+    },
+    [onNativePopChange],
+  );
+  const tabHidden = tabActivity?.active === false;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- UIKit never reports the end of a pop whose tab it hid; the card stays with those it has yet to report, as detaching it would pop the one beneath
+  useEffect(() => {
+    const abandoned = nativePopSource.current;
+    if (!tabHidden || abandoned === null) return;
+    setScreens((current) => ({
+      ...current,
+      nativeCompletingPops: new Set([...current.nativeCompletingPops, abandoned]),
+    }));
+    setNativePopSource(null);
+  }, [setNativePopSource, tabHidden]);
+  // UIKit takes a card off its stack when native Back starts. A card the router swaps out before
+  // the pop ends would be popped twice, taking the one beneath it along, so the router's changes
+  // wait. `nativePopSource` ends every pop, finished or cancelled.
   if (
-    screens.observedRoutes !== props.state.routes ||
-    screens.observedDescriptors !== props.descriptors
+    screens.nativelyPopping === null &&
+    (screens.observedRoutes !== props.state.routes ||
+      screens.observedDescriptors !== props.descriptors)
   ) {
     const routes = reconcileStackScreens(
       screens.routes,
@@ -100,6 +124,7 @@ export function V5CardStackView(
     const active = new Set(props.state.routes.map((route) => route.key));
     const retainedKeys = new Set(routes.map((route) => route.key));
     setScreens({
+      nativelyPopping: null,
       nativeCompletingPops: new Set(
         [...screens.nativeCompletingPops].filter((key) => retainedKeys.has(key)),
       ),
@@ -148,6 +173,8 @@ export function V5CardStackView(
     [props.navigation, setNativePopSource, setScreens],
   );
   const removeDismissed = (key: string) => {
+    // A card JS detached mid-pop reports the pop's end here instead of as a native dismissal.
+    if (nativePopSource.current === key) setNativePopSource(null);
     if (!props.navigation.getState().routes.some((route) => route.key === key)) {
       setScreens((current) => {
         const descriptors = { ...current.descriptors };
@@ -167,7 +194,7 @@ export function V5CardStackView(
           const descriptor = props.descriptors[route.key] ?? screens.descriptors[route.key];
           if (!descriptor) return null;
           const options = slotScreenOptions(slot, route.key, descriptor.options);
-          const attached = props.state.routes.some((current) => current.key === route.key);
+          const attached = screens.observedRoutes.some((current) => current.key === route.key);
           return (
             <Stack.Screen
               key={route.key}
@@ -258,7 +285,8 @@ export function V5CardStackView(
                     options={options}
                     canGoBack={
                       attached
-                        ? props.state.routes.findIndex((current) => current.key === route.key) > 0
+                        ? screens.observedRoutes.findIndex((current) => current.key === route.key) >
+                          0
                         : index > 0
                     }
                   />

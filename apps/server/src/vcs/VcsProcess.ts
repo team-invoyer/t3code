@@ -6,26 +6,28 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   type VcsError,
   type VcsProcessErrorContext,
-  VcsProcessExitError,
   type VcsProcessExitFailureKind,
+  VcsProcessExitError,
   VcsProcessMissingExitCodeError,
   VcsProcessOutputLimitError,
   VcsProcessOutputReadError,
   VcsProcessSpawnError,
   VcsProcessStdinWriteError,
   VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
+import { commandAt, EntersNestedRepositories, withoutNestedWork } from "./nestedRepositories.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -102,6 +104,19 @@ export const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
   "-c",
   "core.untrackedCache=false",
 ] as const;
+
+/** Git writes neither an index nor a ref for these. `git diff` is none of them: it renews the index. */
+const STARTS_NO_HOOK =
+  /^(?:(?:cat-file|check-attr|check-ignore|commit-tree|config|count-objects|diff-files|diff-index|diff-tree|for-each-ref|grep|hash-object|log|ls-files|ls-remote|ls-tree|merge-base|merge-tree|rev-list|rev-parse|show|show-ref|var|version|worktree list|remote get-url)(?: |$)|(?:remote|remote -v|symbolic-ref --quiet HEAD)$)/;
+/** Whether git may start a hook for this, so that those its configuration names have to be known. */
+export const mayStartHook = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv): boolean => {
+  const command = args.slice(commandAt(args)).join(" ");
+  if (/^status(?: |$)/.test(command)) return env.GIT_OPTIONAL_LOCKS !== "0";
+  return command !== "" && !STARTS_NO_HOOK.test(command);
+};
+/** The hooks git's configuration names; git 2.54 and later run them beside those of the folder. */
+const NAMED_HOOKS = ["config", "--null", "--name-only", "--get-regexp", "^hook\\..+\\."];
+const HOOK_KEY = /^hook\.(.+)\.[^.]+$/s;
 
 // Caller operations are diagnostic strings; only known labels may become metric attributes.
 const gitMetricOperations = new Set([
@@ -195,6 +210,9 @@ const SERVER_GIT_CONFIG = [
   ["safe.bareRepository", "explicit"],
   ["maintenance.auto", "false"],
   ["gc.auto", "0"],
+  // A fetch checks the HEAD of every worktree, and up to Git 2.43 it fails at one that is still
+  // being made. Git before 2.41 ignores this setting.
+  ["fetch.hideRefs", "worktrees"],
 ] as const;
 
 export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
@@ -299,6 +317,7 @@ export const make = Effect.gen(function* () {
     yield* Effect.serviceOption(ServerConfig.ServerConfig),
     (config) => config.baseDir,
   );
+  const harness = Option.isSome(yield* Effect.serviceOption(HarnessSessionRule));
   const vcsProcesses = yield* Semaphore.make(VCS_PROCESS_CONCURRENCY);
   const nonGitProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY);
   const backgroundProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY - 1);
@@ -319,68 +338,120 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
-    const execution = processRunner
-      .run({
+    const args =
+      input.command === "git" && !(yield* EntersNestedRepositories)
+        ? withoutNestedWork(input.args)
+        : input.args;
+    const env: NodeJS.ProcessEnv = {
+      ...(input.command === "git" ? unsetInheritedRepositoryEnv(process.env, hostPlatform) : {}),
+      // Failures are read by English patterns; without LANG, macOS Git follows the system language.
+      // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
+      ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
+      // glab can wait on gitlab.com for updates even on --version. Older releases
+      // only read CHECK_UPDATE, while newer ones prefer GLAB_CHECK_UPDATE.
+      // Its telemetry adds a request to the GitLab host for every command.
+      ...(input.command === "glab"
+        ? {
+            CHECK_UPDATE: "false",
+            GLAB_CHECK_UPDATE: "false",
+            GLAB_SEND_TELEMETRY: "false",
+          }
+        : {}),
+      ...input.env,
+      ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
+      ...(input.command === "git" && Option.isSome(baseDir)
+        ? ceilingDirectoriesEnv({ ...process.env, ...input.env }, baseDir.value, hostPlatform)
+        : {}),
+    };
+    const place = {
+      cwd: input.cwd,
+      ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
+    };
+    // In Resolver an agent can write a repository's hooks. Only the owner's commit runs them, and
+    // that goes another way.
+    const isGit = input.command === "git";
+    const readHooks = processRunner.run({
+      command: "git",
+      args: [...(isGit ? args.slice(0, commandAt(args)) : []), ...NAMED_HOOKS],
+      ...place,
+      env: { ...env, GIT_CONFIG: undefined },
+      timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      timeoutBehavior: "error",
+      outputMode: "error",
+    });
+    const execution = Effect.gen(function* () {
+      const off = new Set<string>();
+      // A host's own program checks a branch out with git as well: `glab mr checkout`.
+      const mayStart = isGit
+        ? mayStartHook(args, { ...process.env, ...env })
+        : args.includes("checkout");
+      if (harness && mayStart) {
+        const hooks = yield* readHooks;
+        // Unread, they would run: the command fails in their place. Git exits 1 for none.
+        if (hooks.code !== 0 && hooks.code !== 1) return hooks;
+        for (const key of hooks.stdout.split("\0")) {
+          const name = HOOK_KEY.exec(key)?.[1];
+          if (name !== undefined) off.add(name);
+        }
+      }
+      return yield* processRunner.run({
         command: input.command,
-        args: input.args,
+        args: harness && isGit ? ["-c", "core.hooksPath=/dev/null", ...args] : args,
         ...(input.shell !== undefined ? { shell: input.shell } : {}),
-        cwd: input.cwd,
-        ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
+        ...place,
         ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
         ...(input.onStdoutChunk !== undefined ? { onStdoutChunk: input.onStdoutChunk } : {}),
         ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
         env: {
-          ...(input.command === "git"
-            ? unsetInheritedRepositoryEnv(process.env, hostPlatform)
-            : {}),
-          // Failures are read by English patterns; without LANG, macOS Git follows the system language.
-          // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
-          ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
-          ...input.env,
-          ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
-          ...(input.command === "git" && Option.isSome(baseDir)
-            ? ceilingDirectoriesEnv({ ...process.env, ...input.env }, baseDir.value, hostPlatform)
-            : {}),
+          ...env,
+          ...gitConfigEntriesEnv(
+            { ...process.env, ...env },
+            [
+              ...(harness && !isGit ? [["core.hooksPath", "/dev/null"] as const] : []),
+              ...[...off].map((name) => [`hook.${name}.enabled`, "false"] as const),
+            ],
+            hostPlatform,
+          ),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
         outputMode: input.outputMode ?? "truncate",
         truncatedMarker: input.appendTruncationMarker ? OUTPUT_TRUNCATED_MARKER : "",
         timeoutBehavior: "error",
-      })
-      .pipe(
-        Effect.tap((result) => {
-          failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
-          return Effect.void;
+      });
+    }).pipe(
+      Effect.tap((result) => {
+        failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
+        return Effect.void;
+      }),
+      Effect.mapError(
+        Match.valueTags({
+          ProcessSpawnError: (error) =>
+            VcsProcessSpawnError.fromProcessSpawnError(baseError, error),
+          ProcessOutputLimitError: (error) =>
+            new VcsProcessOutputLimitError({
+              ...baseError,
+              stream: error.stream,
+              maxBytes: error.maxBytes,
+              observedBytes: error.observedBytes,
+            }),
+          ProcessTimeoutError: (error) =>
+            VcsProcessTimeoutError.fromProcessTimeoutError(baseError, error),
+          ProcessStdinError: (error) =>
+            new VcsProcessStdinWriteError({
+              ...baseError,
+              stdinBytes: error.stdinBytes,
+              cause: error.cause,
+            }),
+          ProcessReadError: (error) =>
+            new VcsProcessOutputReadError({
+              ...baseError,
+              stream: error.stream,
+              cause: error.cause,
+            }),
         }),
-        Effect.mapError(
-          Match.valueTags({
-            ProcessSpawnError: (error) =>
-              VcsProcessSpawnError.fromProcessSpawnError(baseError, error),
-            ProcessOutputLimitError: (error) =>
-              new VcsProcessOutputLimitError({
-                ...baseError,
-                stream: error.stream,
-                maxBytes: error.maxBytes,
-                observedBytes: error.observedBytes,
-              }),
-            ProcessTimeoutError: (error) =>
-              VcsProcessTimeoutError.fromProcessTimeoutError(baseError, error),
-            ProcessStdinError: (error) =>
-              new VcsProcessStdinWriteError({
-                ...baseError,
-                stdinBytes: error.stdinBytes,
-                cause: error.cause,
-              }),
-            ProcessReadError: (error) =>
-              new VcsProcessOutputReadError({
-                ...baseError,
-                stream: error.stream,
-                cause: error.cause,
-              }),
-          }),
-        ),
-      );
+      ),
+    );
 
     return yield* input.command === "git"
       ? execution.pipe(

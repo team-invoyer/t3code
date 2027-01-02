@@ -39,7 +39,7 @@ const fakeThreads = () => {
     deleted: false,
   });
   const threads: Array<FakeThread> = [
-    thread("coded", [invoyer("INVR-595")]),
+    thread("coded", [invoyer("JKLM-595")]),
     thread("free", []),
     thread("linear-only", [linear]),
     thread("child", [], "coded"),

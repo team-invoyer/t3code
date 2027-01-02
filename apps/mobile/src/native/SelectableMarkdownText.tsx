@@ -1,8 +1,9 @@
 import { Platform } from "react-native";
 import { useState } from "react";
 import { useGT } from "gt-react-native";
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import { ownerText } from "@t3tools/shared/ownerText";
 import { AssistantCitationSheet } from "../components/AssistantCitationSheet";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
@@ -67,7 +68,7 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
                 const quote = parseAssistantCitationHref(href);
                 if (quote) {
                   if (actionId === "open-quote") setCitation(quote);
-                  else if (actionId === "copy-quote") copyTextWithHaptic(quote.text);
+                  else if (actionId === "copy-quote") copyTextWithHaptic(ownerText(quote.text));
                 } else props.onFileContextMenuAction?.(href, actionId);
               }
             : props.onFileContextMenuAction

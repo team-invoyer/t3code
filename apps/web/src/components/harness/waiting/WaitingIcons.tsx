@@ -1,6 +1,5 @@
+import type { WaitingIcon } from "@t3tools/client-runtime/harness/waiting-items";
 import type { ReactNode } from "react";
-
-import type { WaitingIcon } from "./waitingModel";
 
 /** Paper 03 / 10 row icons: 18 viewBox, 1.5 stroke, drawn at 14. */
 const PATHS: Record<WaitingIcon, ReactNode> = {

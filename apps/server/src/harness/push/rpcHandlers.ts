@@ -12,16 +12,18 @@ import { HarnessPush } from "./HarnessPush.ts";
 
 const failed = (error: HarnessStateError) => new HarnessPushError({ detail: error.message });
 
-const makeHarnessPushHandlers = Effect.gen(function* () {
-  const push = yield* HarnessPush;
-  return HarnessPushRpcs.of({
-    [M.register]: (device) =>
-      push.register(device).pipe(
-        Effect.map((sending) => ({ sending })),
-        Effect.mapError(failed),
-      ),
-    [M.unregister]: ({ token }) => push.unregister(token).pipe(Effect.mapError(failed)),
-  });
-});
-
-export const harnessPushRpcHandlers = HarnessPushRpcs.toLayer(makeHarnessPushHandlers);
+/** Handlers of one connection: what it registers belongs to its session. */
+export const harnessPushRpcHandlers = (currentSession: { readonly sessionId: string }) =>
+  HarnessPushRpcs.toLayer(
+    Effect.gen(function* () {
+      const push = yield* HarnessPush;
+      return HarnessPushRpcs.of({
+        [M.register]: ({ leaveKey, ...device }) =>
+          push.register(device, currentSession.sessionId, leaveKey).pipe(
+            Effect.map((sending) => ({ sending })),
+            Effect.mapError(failed),
+          ),
+        [M.unregister]: ({ token }) => push.unregister(token).pipe(Effect.mapError(failed)),
+      });
+    }),
+  );

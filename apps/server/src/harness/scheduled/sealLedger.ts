@@ -132,10 +132,13 @@ export class SealCheck extends Context.Service<
   );
 }
 
-/** Outside Harness (no seal check provided) every task may run. */
-export const mayRunScheduled = (task: ScheduledTask) =>
-  Effect.serviceOption(SealCheck).pipe(
-    Effect.flatMap(
-      Option.match({ onNone: () => Effect.succeed(true), onSome: (check) => check.mayRun(task) }),
-    ),
-  );
+/**
+ * Taken once, when the scheduled-task service starts: a caller's own context may lack the check.
+ * Outside Harness (no seal check provided) every task may run.
+ */
+export const makeMayRunScheduled = Effect.serviceOption(SealCheck).pipe(
+  Effect.map(
+    (check) => (task: ScheduledTask) =>
+      Option.isNone(check) ? Effect.succeed(true) : check.value.mayRun(task),
+  ),
+);

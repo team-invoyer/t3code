@@ -15,9 +15,17 @@ import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Argument, Command, Flag } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import { iosProjectName, MOBILE_APP_NAMES } from "./lib/mobile-app-names.ts";
 
 export type NativePlatform = "ios" | "android";
 const NativeClientRecord = Schema.Struct({ fingerprint: Schema.String, binary: Schema.String });
@@ -128,13 +136,15 @@ export const hashBundle = Effect.fn("hashBundle")(function* (root: string) {
 });
 type FileSystemError = import("effect/PlatformError").PlatformError;
 
-/** The Harness development client that `APP_VARIANT=development` prebuilds in apps/mobile. */
+const xcodeProject = iosProjectName(MOBILE_APP_NAMES.development);
+
+/** The Resolver development client that `APP_VARIANT=development` prebuilds in apps/mobile. */
 const clientApp = {
   directory: "apps/mobile",
   packageName: "@t3tools/mobile",
   bundleId: { ios: "com.invoyer.harness.dev", android: "com.invoyer.harness.dev" },
-  artifactNames: { ios: "HarnessDev.app", android: "app-debug.apk" },
-  xcodeProject: "HarnessDev",
+  artifactNames: { ios: `${xcodeProject}.app`, android: "app-debug.apk" },
+  xcodeProject,
   scheme: "harness-dev",
   install: "vp run mobile:install",
   next: "start Metro with vp run dev:client",
@@ -758,7 +768,8 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   }
   yield* prebuild;
   const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
-  yield* command("pod", ["install"], true, path.join(app, "ios"));
+  // CocoaPods dies without UTF-8, which an agent's shell does not set.
+  yield* command("env", ["LANG=en_US.UTF-8", "pod", "install"], true, path.join(app, "ios"));
   // One device-independent arm64 simulator build installs on every iPhone and iPad simulator.
   yield* command(
     "xcrun",

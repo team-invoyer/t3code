@@ -1,10 +1,12 @@
+import { ownerText } from "@t3tools/shared/ownerText";
+import { isSession } from "@t3tools/client-runtime/harness/ticket-groups";
+import { ticketCodeOf, ticketLinkOf } from "@t3tools/client-runtime/harness/ticket-code";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts/threadSearch";
 
-import { isSession, ticketCodeOf, ticketLinkOf } from "../shell/sidebarSessions";
 import type { HarnessArchivedThread, HarnessSearchHit } from "./harnessSource";
 
-type Shell = Pick<EnvironmentThreadShell, "id" | "title" | "archivedAt" | "issues">;
+type Shell = Pick<EnvironmentThreadShell, "id" | "title" | "archivedAt" | "issues" | "lineage">;
 
 /** Without a ticket only sessions count: a side chat comes back with the session it belongs to. */
 export function archivedThreads(
@@ -55,6 +57,8 @@ export function searchHits(input: {
   const byId = new Map(input.shells.map((shell) => [shell.id as string, shell]));
   const hits = new Map<string, HarnessSearchHit>();
   for (const match of input.matches) {
+    // What the owner typed stays as they typed it.
+    const shown = (text: string) => (match.source === "user" ? text : ownerText(text));
     const shell = byId.get(match.threadId);
     if (shell === undefined || hits.has(match.threadId)) continue;
     hits.set(match.threadId, {
@@ -63,7 +67,7 @@ export function searchHits(input: {
       ticketCode: ticketCodeOf(shell) ?? "",
       archived: shell.archivedAt !== null,
       matches: match.hits ?? 1,
-      excerpt: excerptOf(match.snippet, query),
+      excerpt: excerptOf(shown(match.snippet), shown(query)),
     });
   }
   const codes = new Set(input.ticketCodes);

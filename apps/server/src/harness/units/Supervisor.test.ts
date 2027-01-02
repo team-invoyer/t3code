@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ALWAYS_RESERVED_TICKET_PREFIXES } from "@t3tools/contracts/harnessAccounts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -24,9 +25,9 @@ import { line, recordingEngine, supervisorLayerTest as testLayer } from "./testE
 const LATER = 4_000_000_000;
 
 /** A unit's needs: no Chrome, so it may move to a token account. */
-const needs = { ticketCode: "INVR-1", chrome: false } as const;
+const needs = { ticketCode: "JKLM-1", chrome: false } as const;
 /** The ticket's main session: the only kind that rolls over. */
-const mainNeeds = { ticketCode: "INVR-1", chrome: true } as const;
+const mainNeeds = { ticketCode: "JKLM-1", chrome: true } as const;
 const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   threadId: "t1",
   needs,
@@ -35,7 +36,7 @@ const turn = (patch: Partial<TurnSettled> = {}): TurnSettled => ({
   fill: 0.3,
   backgroundWork: false,
   claudeSessionId: "claude-1",
-  cwd: "/work/invr",
+  cwd: "/work/jklm",
   authFailed: false,
   waits: false,
   mainSession: false,
@@ -222,9 +223,9 @@ describe("HarnessSupervisor", () => {
         assert.strictEqual(recorded.rolled.length, 1);
         const prompt = recorded.rolled[0]!.prompt;
         assert.include(prompt, "Handoff:\nGoal: X. Next: Y.");
-        assert.include(prompt, "Ticket: INVR-1");
+        assert.include(prompt, "Ticket: JKLM-1");
         const home = yield* testHome;
-        assert.include(prompt, `${home}/.claude/projects/-work-invr/claude-1.jsonl`);
+        assert.include(prompt, `${home}/.claude/projects/-work-jklm/claude-1.jsonl`);
         assert.deepStrictEqual(recorded.stopped, ["t1"]);
         // The old thread never rolls over twice.
         yield* supervisor.onTurnSettled(turn({ fill: 0.9, needs: mainNeeds, mainSession: true }));
@@ -834,8 +835,10 @@ describe("HarnessSupervisor after a usage limit", () => {
     return Effect.gen(function* () {
       const { supervisor } = yield* setUp;
       yield* allOut(100);
-      // Main is no Chrome account for BRC, and no account is reserved for it.
-      yield* refuse("t1", { needs: { ticketCode: "BRC-1", chrome: true } });
+      // Kept apart, and no account takes it.
+      yield* refuse("t1", {
+        needs: { ticketCode: `${ALWAYS_RESERVED_TICKET_PREFIXES[0]}-1`, chrome: true },
+      });
       yield* look(recorded, HALF_MINUTE, () => recorded.cuts.released.length === 1);
       yield* supervisor.idle;
       assert.deepStrictEqual(recorded.cuts.chosen, ["NoEligibleAccount"]);
@@ -1290,6 +1293,25 @@ describe("HarnessSupervisor with a wait that does not end", () => {
         assert.strictEqual(recorded.cuts.continued.length, 8);
       }).pipe(Effect.provide(testLayer(recorded)));
     },
+  );
+
+  it.effect("after a good turn its account's limits are read, after a failed one not", () =>
+    Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      const asked: Array<string> = [];
+      yield* router.readLimitsWith((account) =>
+        Effect.sync(() => {
+          asked.push(account.id);
+          return null;
+        }),
+      );
+      yield* supervisor.onTurnSettled(turn({ isError: true }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(asked, []);
+      yield* supervisor.onTurnSettled(turn());
+      yield* supervisor.idle;
+      assert.deepStrictEqual(asked, [MAIN_ACCOUNT_ID]);
+    }).pipe(Effect.provide(testLayer(recordingEngine()))),
   );
 
   it.effect("a session on its way is not started a second time", () => {

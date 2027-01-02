@@ -214,7 +214,7 @@ export const ClaudeSdkFrames = {
       readonly subtype?: string;
       readonly isError?: boolean;
       readonly numTurns?: number;
-      readonly origin?: { readonly kind: "task-notification" };
+      readonly origin?: { readonly kind: "task-notification"; readonly runId?: string };
       readonly errors?: ReadonlyArray<string>;
       readonly apiErrorStatus?: number;
       /** The CLI's own name for the API error; the SDK's types leave it out. */
@@ -297,6 +297,7 @@ export const ClaudeSdkFrames = {
     readonly summary?: string;
     readonly outputFile?: string;
     readonly ownedBySubagent?: boolean;
+    readonly runId?: string;
     readonly uuid?: string;
     readonly sessionId?: string;
   }): SDKMessage =>
@@ -304,6 +305,7 @@ export const ClaudeSdkFrames = {
       type: "system",
       subtype: "task_notification",
       task_id: i.taskId,
+      run_id: i.runId,
       tool_use_id: i.toolUseId,
       status: i.status ?? "completed",
       output_file: i.outputFile ?? `/tmp/${i.taskId}.output`,
@@ -508,9 +510,11 @@ export interface FakeClaudeQueryOptions {
   readonly onStopTask?: QueryHook<string>;
   readonly onBackgroundTasks?: QueryHook<string, boolean>;
   readonly onForkSession?: ClaudeAdapter.ClaudeAgentSdkQueryRunnerShape["forkSession"];
+  readonly hasListeningServer?: ClaudeAdapter.ClaudeAgentSdkQuerySession["hasListeningServer"];
   readonly mcp?: Partial<
     Pick<
       ClaudeAdapter.ClaudeAgentSdkQuerySession,
+      | "lostStdioRoute"
       | "mcpServerStatus"
       | "readMcpResource"
       | "callMcpTool"
@@ -523,6 +527,7 @@ export interface FakeClaudeQueryOptions {
   readonly onInterrupt?: (
     controller: FakeClaudeQueryController,
     processIndex: number,
+    options: { readonly cancelQueued: boolean },
   ) => Effect.Effect<void, ClaudeAdapter.ClaudeAgentSdkQueryRunnerError>;
   readonly onClose?: (
     controller: FakeClaudeQueryController,
@@ -930,6 +935,7 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
           }).pipe(
             Effect.andThen(options.onStopTask?.(taskId, controller, processIndex) ?? Effect.void),
           ),
+        lostStdioRoute: options.mcp?.lostStdioRoute ?? (() => false),
         mcpServerStatus: options.mcp?.mcpServerStatus ?? Effect.succeed([]),
         readMcpResource:
           options.mcp?.readMcpResource ??
@@ -943,10 +949,11 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
         ...(options.mcp?.unavailableMcpServers === undefined
           ? {}
           : { unavailableMcpServers: options.mcp.unavailableMcpServers }),
-        interrupt: Effect.suspend(() => {
-          interruptCount += 1;
-          return options.onInterrupt?.(controller, processIndex) ?? Effect.void;
-        }),
+        interrupt: (interruptOptions) =>
+          Effect.suspend(() => {
+            interruptCount += 1;
+            return options.onInterrupt?.(controller, processIndex, interruptOptions) ?? Effect.void;
+          }),
         close: Effect.suspend(() => {
           closes += 1;
           const finish = shouldEndOnClose ? controller.endProcess(processIndex) : Effect.void;
@@ -955,6 +962,7 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
             : finish;
         }),
         exited: Deferred.await(exited),
+        hasListeningServer: options.hasListeningServer ?? Effect.succeed(false),
       };
       return querySession;
     }),

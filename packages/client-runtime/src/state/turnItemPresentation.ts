@@ -1,8 +1,9 @@
 import {
+  HARNESS_SETTINGS_PENDING_ERROR_CODE,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 import type { ThreadStructureTurnItem } from "./models.ts";
 
@@ -27,6 +28,11 @@ export function turnItemIsWithdrawnReply(item: OrchestrationV2TurnItem): boolean
     item.text.length === 0 &&
     !item.attachments?.length
   );
+}
+
+/** Nothing failed: the turn starts again once the owner approved the folder, as the chat's bar asks. */
+export function turnItemIsSettingsWait(item: OrchestrationV2TurnItem): boolean {
+  return item.type === "error" && item.failure.code === HARNESS_SETTINGS_PENDING_ERROR_CODE;
 }
 
 export function workspacePreparationRetryRunIds(

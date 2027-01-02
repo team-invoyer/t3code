@@ -11,10 +11,13 @@ export interface PreviewPanelInlineSize {
 }
 
 const PREVIEW_PANEL_WIDTH_STORAGE_KEY = "t3code:preview-panel-width";
-const PREVIEW_PANEL_MIN_WIDTH = 360;
+export const PREVIEW_PANEL_MIN_WIDTH = 360;
 const PREVIEW_PANEL_MAX_WIDTH_FRACTION = 0.7;
-/** Below this, the sibling chat column's composer overflows. */
-const SIBLING_COLUMN_MIN_WIDTH = 360;
+/**
+ * Below this, the sibling chat column's composer overflows: its model's effort and context
+ * window, the compaction figure of a long chat and the microphone at once.
+ */
+export const SIBLING_COLUMN_MIN_WIDTH = 400;
 const PREVIEW_PANEL_DEFAULT_WIDTH = 540;
 
 export function usePreviewPanelInlineSize(
@@ -41,26 +44,37 @@ export function usePreviewPanelInlineSize(
     const row = container ?? (enabled ? host.parentElement : null) ?? null;
     // The panel's own window: a thread pop-out has its own width.
     const view = host.ownerDocument.defaultView ?? window;
-    // Ref callbacks run before paint, so the width is clamped without an over-wide
-    // flash on mount. Only the derived cap is stored: the row resizes every frame
-    // of a sidebar drag, but an unchanged cap skips re-rendering the owner.
-    const measure = () => {
-      setMaxWidth(getPreviewPanelMaxWidth(view.innerWidth, row?.clientWidth));
+    // Only the derived cap is stored: the row resizes every frame of a sidebar
+    // drag, but an unchanged cap skips re-rendering the owner.
+    let rowWidth: number | undefined;
+    const updateMaxWidth = () => {
+      setMaxWidth(getPreviewPanelMaxWidth(view.innerWidth, rowWidth));
     };
-    measure();
     let frame = 0;
     const onResize = () => {
       if (frame !== 0) return;
-      frame = window.requestAnimationFrame(() => {
+      frame = view.requestAnimationFrame(() => {
         frame = 0;
-        measure();
+        updateMaxWidth();
       });
     };
     view.addEventListener("resize", onResize);
-    const stopObserving = row ? observeResize(row, measure) : undefined;
+    // The first observation is flushed before paint, so the width is clamped without an
+    // over-wide flash and without forcing layout from the ref callback (a row clientWidth read).
+    let stopObserving: (() => void) | undefined;
+    if (row) {
+      stopObserving = observeResize(row, (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        rowWidth = entry.contentRect.width;
+        updateMaxWidth();
+      });
+    } else {
+      updateMaxWidth();
+    }
     return () => {
       view.removeEventListener("resize", onResize);
-      if (frame !== 0) window.cancelAnimationFrame(frame);
+      if (frame !== 0) view.cancelAnimationFrame(frame);
       stopObserving?.();
     };
   };

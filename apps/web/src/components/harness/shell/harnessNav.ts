@@ -8,12 +8,12 @@ export type HarnessRoutePath =
   | "/tickets"
   | "/waiting"
   | "/sessions"
-  | "/smoke-runs"
+  | "/testing-runs"
   | "/council"
   | "/accounts"
   | "/rules"
   | "/servers"
-  | "/harness/usage"
+  | "/usage"
   | "/harness/settings"
   | "/projects"
   | "/night-queue"
@@ -91,7 +91,12 @@ export const HARNESS_MAIN_NAV: ReadonlyArray<HarnessNavItem> = [
     icon: "sessions",
     badge: "sessions",
   },
-  { id: "smoke-runs", label: msg("Testing runs"), target: route("/smoke-runs"), icon: "smokeRuns" },
+  {
+    id: "testing-runs",
+    label: msg("Testing runs"),
+    target: route("/testing-runs"),
+    icon: "testingRuns",
+  },
   {
     id: "council",
     label: msg("Council"),
@@ -169,7 +174,7 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
     target: route("/scheduled"),
     icon: "scheduled",
   },
-  { id: "usage", label: msg("Usage"), target: route("/harness/usage"), icon: "usage" },
+  { id: "usage", label: msg("Usage"), target: route("/usage"), icon: "usage" },
   { id: "search", label: msg("Search"), target: route("/search"), icon: "search" },
   { id: "servers", label: msg("Servers"), target: route("/servers"), icon: "servers" },
   {

@@ -169,6 +169,12 @@ export function earliestReset(meters: ReadonlyArray<Meter>, now: number): number
   return times.length === 0 ? null : Math.min(...times);
 }
 
+/** The windows of a `/usage` answer that the meter keeps. */
+export interface UsageSnapshot {
+  readonly five_hour?: UsageSnapshotWindow | null;
+  readonly seven_day?: UsageSnapshotWindow | null;
+}
+
 export interface UsageSnapshotWindow {
   /** Percent, 0..100. */
   readonly utilization: number | null;
@@ -176,29 +182,28 @@ export interface UsageSnapshotWindow {
   readonly resets_at: string | null;
 }
 
-/** The `/usage` answer's `rate_limits`; it carries no status, so the status follows the fill. */
-export function applyUsageSnapshot(
-  meter: Meter,
-  limits: {
-    readonly five_hour?: UsageSnapshotWindow | null;
-    readonly seven_day?: UsageSnapshotWindow | null;
-  },
-  now: number,
-): Meter {
+/**
+ * The `/usage` answer's `rate_limits`; it carries no status, so the status follows the fill. Two
+ * marks say more than these windows: a sign-in that failed, and a refusal, which can be for a limit
+ * they do not show. A fresh refusal stays as it is, so that it also ends as it would without this.
+ */
+export function applyUsageSnapshot(meter: Meter, limits: UsageSnapshot, now: number): Meter {
   const read = (window: UsageSnapshotWindow | null | undefined, last: Window | null) => {
+    // Nobody used it yet, so it has no reset to name.
+    if (window?.utilization === 0 && !window.resets_at) return { utilization: 0, resetsAt: now };
     const resetsAt = window?.resets_at ? Date.parse(window.resets_at) / 1000 : NaN;
     return window?.utilization == null || !Number.isFinite(resetsAt)
       ? last
       : { utilization: window.utilization / 100, resetsAt };
   };
-  const next = withoutReset(
-    {
-      ...meter,
-      fiveHour: read(limits.five_hour, meter.fiveHour),
-      sevenDay: read(limits.seven_day, meter.sevenDay),
-      updatedAt: now,
-    },
-    now,
-  );
-  return meter.status === "needsSignIn" ? next : { ...next, status: statusByFill(next) };
+  const fiveHour = read(limits.five_hour, meter.fiveHour);
+  const sevenDay = read(limits.seven_day, meter.sevenDay);
+  const next = withoutReset({ ...meter, fiveHour, sevenDay, updatedAt: now }, now);
+  if (meter.status === "needsSignIn") return { ...next, updatedAt: meter.updatedAt };
+  const measured = fiveHour !== meter.fiveHour || sevenDay !== meter.sevenDay;
+  const fresh = now < (meter.updatedAt ?? 0) + DRY_MARK_SECONDS;
+  if (currentMeter(meter, now).status === "dry" && fullest(next) < 1 && (fresh || !measured)) {
+    return meter;
+  }
+  return { ...next, status: statusByFill(next) };
 }

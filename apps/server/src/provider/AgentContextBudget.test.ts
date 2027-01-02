@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolverCore from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -12,8 +12,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -39,8 +41,10 @@ import * as HarnessCards from "../harness/mcp/HarnessCards.ts";
 import { HarnessGate } from "../harness/gate/HarnessGate.ts";
 import * as ProjectRepositories from "../harness/projects/ProjectRepositories.ts";
 import * as TicketCopies from "../harness/repositories/TicketCopies.ts";
+import * as KnownRepositories from "../harness/projects/KnownRepositories.ts";
 import * as ProjectFolders from "../harness/projects/ProjectFolders.ts";
 import * as ProjectWorkspacesLive from "../harness/projects/workspacesLive.ts";
+import { LiveRuns } from "../harness/tests/LiveRuns.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
 import * as EngineLive from "../harness/units/engineLive.ts";
 import * as OwnerNotices from "../harness/waiting/OwnerNotices.ts";
@@ -169,6 +173,7 @@ const layerCloudManagedEndpointRuntime = Layer.succeed(
     requestRecovery: () => Effect.void,
     restartConnector: () => Effect.succeed(false),
     tunnelConnected: Stream.empty,
+    tunnelWanted: Stream.empty,
     withLinkStateLock: (effect) => effect,
   }),
 );
@@ -318,16 +323,25 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
+const layerTickets = TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer));
+
 // The Harness ticket tools' services, real and in memory; listing tools never calls them.
 const layerHarness = Layer.mergeAll(
   HarnessCards.layer,
   CouncilStore.layer,
+  Layer.succeed(LiveRuns, {} as LiveRuns["Service"]),
   CredentialsService.layer({ opPath: "", vaultId: "" }).pipe(
     Layer.provide(ExtensionBridge.layerUnavailable),
   ),
-  TicketService.layer.pipe(Layer.provide(IssueTrackerHostLive.layer)),
+  layerTickets,
   Layer.effect(HarnessEngine, EngineLive.make).pipe(
-    Layer.provide(ProjectFolders.layer.pipe(Layer.provide(ProjectWorkspacesLive.layer))),
+    Layer.provide(
+      ProjectFolders.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(ProjectWorkspacesLive.layer, KnownRepositories.layer, layerTickets),
+        ),
+      ),
+    ),
     Layer.provide(OwnerNotices.layer),
     Layer.provideMerge(TicketCopies.layer),
     Layer.provide(Layer.succeed(HarnessGate, {} as HarnessGate["Service"])),
@@ -371,7 +385,7 @@ const codexAdditionalContext = () =>
 it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
   it.effect(
-    "only t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+    "only t3_background_wait, request_secret, send_to_user, and report_live_step ask Claude Code to load them up front",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpServer.McpServer;
@@ -382,6 +396,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["t3_background_wait", { "anthropic/alwaysLoad": true }],
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
+          ["report_live_step", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );

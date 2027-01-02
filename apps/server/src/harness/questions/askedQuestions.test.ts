@@ -1,25 +1,19 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
   EventId,
   MessageId,
   NodeId,
-  ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
-import type { OrchestrationV2RuntimeRequest } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 import {
   HARNESS_QUESTIONS_WS_METHODS as M,
   HarnessQuestionsRpcs,
 } from "@t3tools/contracts/harnessQuestions";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Tracer from "effect/Tracer";
@@ -28,164 +22,19 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import { invoyerIssueLink } from "../tickets/sessionRule.ts";
+import { liveThreadId } from "../tests/liveThread.ts";
 import { harnessQuestionsRpcHandlers, listAskedQuestions } from "./askedQuestions.ts";
-
-const layerStore = ProjectionStore.layer.pipe(
-  Layer.provide(NodeCrypto.layerDigest),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-);
-
-const driver = ProviderDriverKind.make("claudeAgent");
-const providerInstanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId: providerInstanceId, model: "claude-opus-5-6" };
-const projectId = ProjectId.make("project:questions");
-const at = (minute: number) =>
-  DateTime.makeUnsafe(`2026-12-22T10:${String(minute).padStart(2, "0")}:00.000Z`);
-const iso = (minute: number) => DateTime.formatIso(at(minute));
-
-const seedThread = Effect.fnUntraced(function* (
-  id: string,
-  input: { ticket?: string; parent?: string; archived?: true; deleted?: true } = {},
-) {
-  const threadId = ThreadId.make(id);
-  const parentThreadId = input.parent === undefined ? null : ThreadId.make(input.parent);
-  yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
-    id: EventId.make(`event:thread:${id}`),
-    type: "thread.created",
-    threadId,
-    occurredAt: at(0),
-    payload: {
-      createdBy: "user",
-      creationSource: "web",
-      id: threadId,
-      projectId,
-      title: `Title of ${id}`,
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      activeProviderThreadId: null,
-      ...(input.ticket === undefined
-        ? {}
-        : {
-            issues: [
-              invoyerIssueLink({
-                code: input.ticket,
-                projectId,
-                createdBy: "user",
-                linkedAt: iso(0),
-              }),
-            ],
-          }),
-      lineage: {
-        parentThreadId,
-        relationshipToParent: parentThreadId === null ? null : "subagent",
-        rootThreadId: parentThreadId ?? threadId,
-      },
-      forkedFrom: null,
-      createdAt: at(0),
-      updatedAt: at(0),
-      archivedAt: input.archived ? at(50) : null,
-      settledOverride: null,
-      settledAt: null,
-      lastVisitedAt: null,
-      deletedAt: input.deleted ? at(50) : null,
-    },
-  });
-});
-
-const question = (id: string, text: string) => ({
-  id,
-  header: "Step",
-  question: text,
-  options: [
-    { label: "Pass", description: "It works" },
-    { label: "Feedback", description: "It does not" },
-  ],
-});
-
-const seedQuestion = Effect.fnUntraced(function* (
-  thread: string,
-  minute: number,
-  questions: ReadonlyArray<ReturnType<typeof question>>,
-  outcome: Partial<OrchestrationV2RuntimeRequest> & {
-    readonly status: OrchestrationV2RuntimeRequest["status"];
-  },
-  input: { readonly runId?: RunId; readonly file?: string } = {},
-) {
-  const store = yield* ProjectionStore.ProjectionStoreV2;
-  const threadId = ThreadId.make(thread);
-  const nodeId = NodeId.make(`node:${thread}:${minute}`);
-  const requestId = RuntimeRequestId.make(`request:${thread}:${minute}`);
-  yield* store.apply({
-    id: EventId.make(`event:${requestId}`),
-    type: "runtime-request.updated",
-    threadId,
-    nodeId,
-    occurredAt: at(minute),
-    payload: {
-      id: requestId,
-      nodeId,
-      providerTurnId: null,
-      nativeRequestRef: null,
-      kind: "user_input",
-      responseCapability: { type: "message" },
-      createdAt: at(minute),
-      resolvedAt: outcome.status === "pending" ? null : at(minute + 1),
-      ...outcome,
-    },
-  });
-  yield* store.apply({
-    id: EventId.make(`event:item:${requestId}`),
-    type: "turn-item.updated",
-    threadId,
-    nodeId,
-    driver,
-    occurredAt: at(minute),
-    payload: {
-      id: TurnItemId.make(`item:${requestId}`),
-      threadId,
-      runId: input.runId ?? null,
-      nodeId,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: minute,
-      status: outcome.status === "pending" ? "running" : "completed",
-      title: null,
-      startedAt: at(minute),
-      completedAt: null,
-      updatedAt: at(minute),
-      type: "user_input_request",
-      requestId,
-      questions,
-      ...(input.file === undefined
-        ? {}
-        : {
-            questionAnswer: {
-              requestId,
-              answers: outcome.answers ?? {},
-              attachmentsByQuestionId: {
-                [questions[0]!.id]: [
-                  {
-                    type: "image",
-                    id: ChatAttachmentId.make("shot"),
-                    name: input.file,
-                    mimeType: "image/png",
-                    sizeBytes: 1,
-                  },
-                ],
-              },
-            },
-          }),
-    },
-  });
-});
+import {
+  at,
+  driver,
+  iso,
+  layerStore,
+  question,
+  seedQuestion,
+  seedThread,
+  modelSelection,
+  providerInstanceId,
+} from "./askedQuestions.testkit.ts";
 
 const CHROME = "mcp__claude-in-chrome__";
 const PICTURE = [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }];
@@ -251,10 +100,10 @@ const summary = (list: Effect.Success<ReturnType<typeof listAskedQuestions>>) =>
 describe("asked questions", () => {
   it.effect("lists every session's questions newest first, with who asked and the answer", () =>
     Effect.gen(function* () {
-      yield* seedThread("a", { ticket: "INVR-595" });
+      yield* seedThread("a", { ticket: "JKLM-595" });
       yield* seedThread("b", { parent: "a" });
       yield* seedThread("archived", { archived: true });
-      yield* seedThread("deleted", { ticket: "INVR-1", deleted: true });
+      yield* seedThread("deleted", { ticket: "JKLM-1", deleted: true });
       const step = question("Step one works?", "Step one works?");
       yield* seedQuestion("a", 1, [step], {
         status: "resolved",
@@ -295,7 +144,7 @@ describe("asked questions", () => {
             threadId: ThreadId.make("b"),
             threadTitle: "Title of b",
             // A sub-session without its own code works on its parent's ticket.
-            ticketCode: "INVR-595",
+            ticketCode: "JKLM-595",
             requestId: RuntimeRequestId.make("request:b:3"),
             status: "pending",
             askedAt: iso(3),
@@ -313,7 +162,7 @@ describe("asked questions", () => {
           {
             threadId: ThreadId.make("a"),
             threadTitle: "Title of a",
-            ticketCode: "INVR-595",
+            ticketCode: "JKLM-595",
             requestId: RuntimeRequestId.make("request:a:1"),
             status: "answered",
             askedAt: iso(1),
@@ -330,6 +179,29 @@ describe("asked questions", () => {
           },
         ],
       });
+    }).pipe(Effect.provide(layerStore)),
+  );
+
+  it.effect("names no ticket for a live step's chat, so no answer there is one about it", () =>
+    Effect.gen(function* () {
+      const live = liveThreadId("1", false);
+      yield* seedThread(live, { ticket: "JKLM-595" });
+      yield* seedThread("under", { parent: live, ticket: "JKLM-595" });
+      yield* seedThread("ticket", { ticket: "JKLM-595" });
+      const asked = [question("one", "test-ok aaaaaaaaaaaa")];
+      for (const [minute, thread] of [live, "under", "ticket"].entries()) {
+        const answers = { one: "Works, put it live" };
+        yield* seedQuestion(thread, minute + 1, asked, { status: "resolved", answers });
+      }
+      const { rows } = yield* listAskedQuestions({});
+      assert.deepStrictEqual(
+        rows.map(({ threadId, ticketCode }) => [threadId, ticketCode]),
+        [
+          ["ticket", "JKLM-595"],
+          ["under", null],
+          [live, null],
+        ],
+      );
     }).pipe(Effect.provide(layerStore)),
   );
 

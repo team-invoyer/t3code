@@ -1,9 +1,20 @@
+import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  restoreSettingsLinkState,
+  settingsLinkAction,
+  settingsOpenIn,
+} from "../../settings/settings-navigation";
+import {
+  waitingLinkAction,
   workspaceSelectionsIn,
   workspaceTabNavigationState,
   workspaceTabPage,
 } from "./workspace-tab-navigation";
+
+const { getStateFromPath } = NodeModule.createRequire(
+  NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+)("@react-navigation/core") as Pick<typeof import("@react-navigation/native"), "getStateFromPath">;
 
 const home = { key: "home", name: "Home" };
 const thread = {
@@ -49,6 +60,24 @@ describe("workspace tab selections", () => {
   });
 });
 
+describe("Claude accounts", () => {
+  const accounts = { key: "accounts", name: "HarnessAccounts" };
+
+  it("is a Settings page over Settings, and a page of the tab it was opened from elsewhere", () => {
+    expect(settingsOpenIn([home, settings, accounts])).toBe(true);
+    expect(settingsOpenIn([home, accounts])).toBe(false);
+  });
+
+  it("is the page Settings shows again beside its list", () => {
+    const selections = workspaceSelectionsIn([home, settings, accounts], {});
+    const state = workspaceTabNavigationState({ routes: [home] }, "settings", selections, {
+      columns: true,
+      check: available,
+    });
+    expect(names(state)).toEqual(["Home", "Settings", "HarnessAccounts"]);
+  });
+});
+
 describe("opening a workspace tab", () => {
   const columns = { columns: true, check: available };
 
@@ -84,6 +113,10 @@ describe("opening a workspace tab", () => {
         workspaceTabNavigationState(state, "settings", { settings: "SettingsMicrophone" }, columns),
       ),
     ).toEqual(["Home", "Settings", "SettingsVoice"]);
+    // One page each: a chat opened before must not come back over them.
+    for (const tab of ["waiting", "tickets"] as const) {
+      expect(names(workspaceTabNavigationState(state, tab, selections, columns))).toEqual(["Home"]);
+    }
     // A hidden tab renders its page under the key that opening the tab later uses.
     for (const tab of ["pullRequests", "issues", "settings"] as const) {
       expect(workspaceTabNavigationState(state, tab, selections, columns).routes.at(-1)?.key).toBe(
@@ -171,5 +204,49 @@ describe("opening a workspace tab", () => {
         ),
       ),
     ).toEqual(["Home", "Settings", "SettingsEnvironments"]);
+  });
+});
+
+describe("the links of the widgets", () => {
+  // As in the root stack.
+  const screens = {
+    Home: { path: "", alias: ["waiting"] },
+    Settings: "settings",
+    HarnessAccounts: "settings/claude-accounts",
+    Thread: "threads/:environmentId?/:threadId?",
+  };
+  const linked = (path: string) =>
+    restoreSettingsLinkState(getStateFromPath(path, { screens }), undefined)!;
+  const current = {
+    key: "root",
+    index: 2,
+    routes: [home, thread, { key: "sheet", name: "HarnessMerge" }],
+    routeNames: [],
+    type: "stack",
+    stale: false,
+  } as const;
+
+  it("close what is open over Waiting, and keep its screen", () => {
+    const action = waitingLinkAction(linked("waiting"), current as never);
+    expect(action).toMatchObject({ type: "RESET", target: "root", payload: { index: 0 } });
+    expect(action?.payload.routes).toEqual([home]);
+    // The app starts there by itself.
+    expect(waitingLinkAction(linked("waiting"), undefined)).toBeUndefined();
+  });
+
+  it("open the Claude accounts in Settings", () => {
+    const link = linked("settings/claude-accounts");
+    expect(waitingLinkAction(link, current as never)).toBeUndefined();
+    const action = settingsLinkAction(link, current as never);
+    expect(names(action!.payload)).toEqual(["Home", "Settings", "HarnessAccounts"]);
+  });
+
+  it("leave a chat's link to the chat", () => {
+    const link = linked("threads/env/thread-b");
+    expect(link.routes.at(-1)).toMatchObject({
+      name: "Thread",
+      params: { environmentId: "env", threadId: "thread-b" },
+    });
+    expect(waitingLinkAction(link, current as never)).toBeUndefined();
   });
 });

@@ -1,16 +1,21 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import type { ChatSteps } from "@t3tools/client-runtime/harness/next-steps";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
+import { chatStep, chatStepMap } from "../../test/chatSteps";
 import { fakeTimers, stubGlobal } from "../../test/render";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
   inApp: false,
+  onlyWhenNeeded: false,
   toast: vi.fn(),
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
@@ -67,6 +72,10 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("./harness/steps/nextSteps"), async (original) => {
+  const { make } = await import("effect/reactivity/Atom");
+  return { ...(await original()), chatStepsAtom: make(new Map()) as never };
+});
 vi.mock(import("../state/projects"), async (original) => {
   const actual = await original();
   return {
@@ -88,6 +97,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
   getClientSettings: (() => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
+    notificationsOnlyWhenNeeded: state.onlyWhenNeeded,
     sidebarProjectGroupingMode: "repository",
     sidebarProjectGroupingOverrides: {},
   })) as never,
@@ -100,7 +110,9 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 }));
 
 import { WAITS_FOR_PROVIDER_CODE } from "@t3tools/shared/orchestrationV2ThreadError";
+import { useRightPanelStore } from "../rightPanelStore";
 import { useUiStateStore } from "../uiStateStore";
+import { chatStepsAtom } from "./harness/steps/nextSteps";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
@@ -108,6 +120,7 @@ const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
+const stepsAtom = chatStepsAtom as Atom.Writable<ChatSteps>;
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
     id,
@@ -228,11 +241,13 @@ function setup() {
   stack.defer(() => testRegistry.dispose());
   state.mode = "notifications";
   state.inApp = false;
+  state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   registry.set(noRequestsAtom, new Map());
+  registry.set(stepsAtom, new Map());
   state.shells.set("one", shell());
   state.shells.set("two", shell());
   focused = false;
@@ -309,6 +324,35 @@ it.each(["hasPendingApprovals"] as const)(
     expect(notification.close).toHaveBeenCalled();
   },
 );
+
+it("alerts in the ticket's chat for a sub-session of the chat it had before", async () => {
+  await using app = setup();
+  app.start();
+  const asks = (requestId: string): HarnessChatStep => ({
+    ...chatStep("thread", { kind: "working", plan: null }),
+    approvals: [
+      {
+        threadId: "unit",
+        requestId,
+        session: { threadId: "unit", title: "Cart unit" },
+        since: "2026-12-29T09:00:00.000Z",
+      },
+    ],
+  });
+  registry.set(stepsAtom, chatStepMap([asks("request-1")], "one"));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  const notification = TestNotification.sent[0]!;
+  expect(notification.title).toBe("Approval needed");
+  notification.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+  });
+  // The same one again, then answered: no second alert.
+  registry.set(stepsAtom, chatStepMap([asks("request-1")], "one"));
+  registry.set(stepsAtom, new Map());
+  expect(TestNotification.sent).toHaveLength(1);
+});
 
 it.each(["hasPendingApprovals"] as const)(
   "notifies once per %s request, not again as queued runs start behind it",
@@ -498,6 +542,65 @@ it("closes a completion notification once the thread is read on another client",
   expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
+it("stays quiet for finished turns but still alerts approvals when only notifying on need", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  state.onlyWhenNeeded = true;
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  expect(state.sound).toHaveBeenCalledTimes(1);
+  expect(state.sound).toHaveBeenCalledWith("input", expect.any(Function));
+});
+
+it("clears the macOS badge on focus without withdrawing the clickable banner", async () => {
+  await using app = setup();
+  const onNotificationBadgeClear = vi.fn<(_listener: () => void) => () => void>(() => () => {});
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    onNotificationBadgeClear,
+    revealWindow: async () => {},
+  });
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  const first = TestNotification.sent[0]!;
+  onNotificationBadgeClear.mock.calls[0]![0]();
+  window.dispatchEvent(new Event("focus"));
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+  expect(first.close).not.toHaveBeenCalled();
+
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  window.dispatchEvent(new Event("focus"));
+  expect(first.close).not.toHaveBeenCalled();
+  first.dispatchEvent(new Event("click"));
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+  });
+  const second = TestNotification.sent[1]!;
+  expect(second.close).not.toHaveBeenCalled();
+  state.shells.set("two", shell({ hasPendingApprovals: true, pendingRequestId: "request-2" }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(3));
+  const replacement = TestNotification.sent[2]!;
+  expect(replacement.tag).not.toBe(second.tag);
+  second.dispatchEvent(new Event("close"));
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  window.dispatchEvent(new Event("focus"));
+  app.openThread("two", "thread");
+  expect(replacement.close).toHaveBeenCalledOnce();
+});
+
 it("gives each Windows notification for a thread its own tag and closes the previous one", async () => {
   await using app = setup();
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
@@ -563,7 +666,7 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
 it("raises a closed thread's PushNotification once, and nothing while permission is denied", async () => {
   await using app = setup();
   app.setEnvironmentIds(["one"]);
-  const withNotice = (id: string | null, title = "KAS-042 coordinator") => ({
+  const withNotice = (id: string | null, title = "ABC-042 coordinator") => ({
     status: "live",
     snapshot: Option.some({
       threads: [
@@ -582,11 +685,11 @@ it("raises a closed thread's PushNotification once, and nothing while permission
 
   state.shells.set("one", withNotice("n1"));
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-  expect(TestNotification.sent[0]!.title).toBe("KAS-042 coordinator");
+  expect(TestNotification.sent[0]!.title).toBe("ABC-042 coordinator");
   expect(TestNotification.sent[0]!.options.body).toBe("Notice n1");
 
   // A later snapshot of the same notice is no new notice.
-  state.shells.set("one", withNotice("n1", "KAS-042 coordinator (renamed)"));
+  state.shells.set("one", withNotice("n1", "ABC-042 coordinator (renamed)"));
   TestNotification.permission = "denied";
   state.shells.set("one", withNotice("n2"));
   expect(TestNotification.sent).toHaveLength(1);
@@ -597,3 +700,84 @@ it("raises a closed thread's PushNotification once, and nothing while permission
     params: { environmentId: EnvironmentId.make("one"), threadId: "notice-thread" },
   });
 });
+
+const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals = false) => ({
+  status: "live",
+  snapshot: Option.some({
+    threads: [
+      toV2ThreadShell({ ...thread, id: "parent" }),
+      {
+        ...toV2ThreadShell({
+          ...thread,
+          id: "side-chat",
+          title: "Side question",
+          latestTurn,
+          hasPendingApprovals,
+        }),
+        lineage: {
+          rootThreadId: "parent",
+          parentThreadId: "parent",
+          relationshipToParent: "fork",
+          sideChat: true,
+        },
+      },
+    ],
+  }),
+});
+
+it("notifies when a side chat finishes", async () => {
+  await using app = setup();
+  state.shells.set("one", sideChat(thread.latestTurn));
+  app.start();
+  // Its requests notify through the parent, so only the result is its own.
+  state.shells.set("one", sideChat(thread.latestTurn, true));
+  state.shells.set(
+    "one",
+    sideChat({ turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" }),
+  );
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Thread completed");
+  expect(TestNotification.sent[0]?.options.body).toBe("Side question");
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
+  });
+});
+
+it.each(["macOS notification", "toast"])(
+  "closes a side chat's %s when its parent opens with it in the panel",
+  async (surface) => {
+    await using app = setup();
+    using _bridge = stubGlobal("desktopBridge", {
+      getClientPlatform: () => "darwin",
+      onNotificationBadgeClear: () => () => {},
+      revealWindow: async () => {},
+    });
+    const parentRef = {
+      environmentId: EnvironmentId.make("one"),
+      threadId: ThreadId.make("parent"),
+    };
+    useRightPanelStore.getState().openThread(parentRef, ThreadId.make("side-chat"));
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() => useRightPanelStore.getState().removeThread(parentRef));
+    state.inApp = true;
+    focused = surface === "toast";
+    state.toast.mockReturnValue("side-chat-toast");
+    state.shells.set("one", sideChat(thread.latestTurn));
+    app.start();
+    app.openThread("one", "elsewhere");
+    state.shells.set(
+      "one",
+      sideChat({ turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" }),
+    );
+    const sent = () => (surface === "toast" ? state.toast.mock.calls : TestNotification.sent);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+
+    focused = true;
+    window.dispatchEvent(new Event("focus"));
+    app.openThread("one", "parent");
+    if (surface === "toast") expect(state.closeToast).toHaveBeenCalledWith("side-chat-toast");
+    else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
+  },
+);

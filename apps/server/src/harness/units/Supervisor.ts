@@ -15,8 +15,8 @@ import { AccountRouter, type Wait } from "../accounts/AccountRouter.ts";
 import {
   HANDOFF_REQUEST,
   resumePrompt,
+  ownersStep,
   smokeRunBlocks,
-  smokeStep,
   transcriptPath,
   type SmokeStep,
 } from "../accounts/rollover.ts";
@@ -256,7 +256,7 @@ const make = Effect.gen(function* () {
       engine.notifyOwner({
         topic: dryTopic(cut.threadId),
         title: "Every account is out of room",
-        body: "A session waits and continues by itself when an account has room again. Nothing is lost; add or sign in an account to go on sooner.",
+        body: "It goes on by itself once one has room. Sign in another account to go on sooner.",
         threadId: cut.threadId,
       }),
     );
@@ -438,7 +438,7 @@ const make = Effect.gen(function* () {
             engine.notifyOwner({
               topic: CLAUDE_UNREACHABLE_TOPIC,
               title: "No connection to Claude",
-              body: "The sessions it cut off wait and continue by themselves once Claude can be reached again. Nothing is lost and there is nothing to do.",
+              body: "The sessions go on by themselves once Claude answers.",
               threadId: null,
             }),
           );
@@ -578,7 +578,7 @@ const make = Effect.gen(function* () {
       .notifyOwner({
         topic: `rollover_held:${rootOf(id)}`,
         title: "Context rollover stopped",
-        body: `This chain of sessions already rolled over ${CHAIN_CAP} times in the last 30 minutes, so the session keeps working where it is.`,
+        body: `It rolled over ${CHAIN_CAP} times in 30 minutes and works on where it is.`,
         threadId: id,
       })
       .pipe(Effect.ignore);
@@ -685,7 +685,10 @@ const make = Effect.gen(function* () {
     startCounts(state);
     if (state.accountId !== null) {
       if (input.authFailed) yield* router.markNeedsSignIn(state.accountId);
-      else if (!input.isError) yield* router.markSignedIn(state.accountId);
+      else if (!input.isError) {
+        yield* router.markSignedIn(state.accountId);
+        yield* background("reading an account's limits", router.askLimits(state.accountId));
+      }
     }
     // The router knows what the shell does not: an inherited ticket, an unattended run.
     const needs = yield* router.resolveNeeds(input.threadId, input.needs);
@@ -778,7 +781,7 @@ const make = Effect.gen(function* () {
       yield* Effect.sync(() => {
         const state = thread(input.threadId);
         state.prompts.add(input.requestId);
-        const step = smokeStep(input.text);
+        const step = ownersStep(input.text);
         if (step !== null) state.smoke = { step, requestId: input.requestId, turn: state.turn };
       });
       const handoff = thread(input.threadId).handoff;

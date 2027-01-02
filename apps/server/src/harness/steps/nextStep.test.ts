@@ -7,20 +7,26 @@ import { type ChatFacts, nextStepOf } from "./nextStep.ts";
 const QUIET: ChatFacts = {
   request: null,
   stuck: null,
+  carried: null,
   held: null,
   running: false,
+  background: null,
   plan: null,
   units: [],
+  unitsRest: false,
   wrapUp: null,
   ownerActedAt: null,
   ticket: null,
   pullRequest: null,
   unit: null,
+  live: null,
+  test: null,
+  heldChecks: null,
   failed: false,
   note: null,
 };
 const ticket = (stage: number, blockedReason: string | null = null) => ({
-  code: "INVR-598",
+  code: "JKLM-598",
   carried: true,
   failed: false,
   stage,
@@ -49,6 +55,15 @@ const pullRequest = {
   additions: 10,
   deletions: 5,
 } as const;
+const MAC_B = { computer: "Mac B", running: false };
+const CHECKS = { text: "Its checks failed.", next: "The chat asks again." };
+const tested = (
+  word: NonNullable<ChatFacts["test"]>["word"],
+  rest: Partial<NonNullable<ChatFacts["test"]>> = {},
+): ChatFacts["test"] => ({ word, liveBad: null, notLive: null, commandsWait: false, ...rest });
+const BROKEN = tested("goesLive", { liveBad: { note: "The page answers with an error." } });
+const ERROR = { liveBroken: { why: "The page answers with an error." } } as const;
+const STOPPED = { liveStopped: { computer: "Mac B", command: "php artisan migrate" } } as const;
 const questions = { request: "questions", questions: 2, signoff: null } as const;
 
 const ASK: HarnessNextStep = {
@@ -90,7 +105,7 @@ const TABLE: ReadonlyArray<
   ],
   [
     "2 a sub-session as well",
-    { stuck: "Press Stop in it.", unit: { reportsTo: "INVR-598" } },
+    { stuck: "Press Stop in it.", unit: { reportsTo: "JKLM-598" } },
     { kind: "stuck", reason: "Press Stop in it." },
     true,
   ],
@@ -109,7 +124,7 @@ const TABLE: ReadonlyArray<
   [
     "3 a turn runs, with the plan's current step",
     { running: true, plan: plan("completed", "in_progress", "pending", "pending") },
-    { kind: "working", plan: { step: 2, of: 4, name: "Step 2" } },
+    { kind: "working", plan: { step: 2, of: 4, name: "Step 2", next: "Step 3" } },
     false,
   ],
   [
@@ -126,7 +141,12 @@ const TABLE: ReadonlyArray<
   ],
   [
     "3 nor does one its wrap-up finished",
-    { running: true, plan: plan("completed", "in_progress"), wrapUp: wrapUp("Next?") },
+    {
+      running: true,
+      plan: plan("completed", "in_progress"),
+      wrapUp: wrapUp("Next?"),
+      ownerActedAt: 101,
+    },
     { kind: "working", plan: null },
     false,
   ],
@@ -144,6 +164,16 @@ const TABLE: ReadonlyArray<
     "4 its sub-sessions work, even when the wrap-up asks",
     { units: ["Task A", "Task B"], wrapUp: wrapUp("Start the test now?"), ticket: ticket(6) },
     { kind: "units", titles: ["Task A", "Task B"] },
+    false,
+  ],
+  [
+    "4 and it says where its own plan goes on",
+    { units: ["Task A"], plan: plan("completed", "in_progress", "pending") },
+    {
+      kind: "units",
+      titles: ["Task A"],
+      plan: { step: 2, of: 3, name: "Step 2", next: "Step 3" },
+    },
     false,
   ],
   [
@@ -208,6 +238,42 @@ const TABLE: ReadonlyArray<
   ["6 not before 8", { ticket: ticket(7), pullRequest }, stage(7), true],
   ["6 not at 11", { ticket: ticket(11), pullRequest }, stage(11), true],
   [
+    "8 merged by the owner's answer: not the test is left, but shipping",
+    {
+      ticket: ticket(8),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested("goesLive"),
+    },
+    {
+      ...stage(8),
+      merged: true,
+      why: "It is merged.",
+    } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 merged, and why its chat failed for good is said first",
+    {
+      ticket: ticket(8),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested("works"),
+      failed: true,
+      note: "Out of memory.",
+    },
+    { ...stage(8), merged: true, failed: true, note: "Out of memory." } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 but a test after the merge is a test",
+    {
+      ticket: ticket(8),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested(null),
+    },
+    stage(8),
+    true,
+  ],
+  [
     "6 not as a draft",
     { ticket: ticket(8), pullRequest: { ...pullRequest, isDraft: true } },
     stage(8),
@@ -264,15 +330,308 @@ const TABLE: ReadonlyArray<
   ],
   [
     "8 and it can't tell before the ticket is read",
-    { ticket: { code: "INVR-598", carried: false, failed: false }, pullRequest },
-    { kind: "unread", ticket: "INVR-598", failed: false },
+    { ticket: { code: "JKLM-598", carried: false, failed: false }, pullRequest },
+    { kind: "unread", ticket: "JKLM-598", failed: false },
     false,
+  ],
+  [
+    "8 but another computer is at its live step: nothing is the owner's",
+    { ticket: ticket(11), live: { ...MAC_B, running: true }, wrapUp: wrapUp(null) },
+    {
+      kind: "none",
+      recap: "Coding is done.",
+      reportsTo: null,
+      waitsFor: { computer: "Mac B", running: true },
+    },
+    false,
+  ],
+  [
+    "6 nor is the merge, which waits for that computer too",
+    { ticket: ticket(10), live: MAC_B, pullRequest },
+    { kind: "none", recap: null, reportsTo: null, waitsFor: MAC_B },
+    false,
+  ],
+  [
+    "6 also in another chat with that pull request, which says nothing of it",
+    { ticket: { ...ticket(10), carried: false }, live: MAC_B, pullRequest },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "1 a question comes to the owner meanwhile",
+    { live: MAC_B, ticket: ticket(11), request: questions },
+    { kind: "request", ...questions },
+    true,
+  ],
+  [
+    "5 so does what its wrap-up asks",
+    { live: MAC_B, ticket: ticket(11), wrapUp: wrapUp(ASK.ask) },
+    ASK,
+    true,
+  ],
+  [
+    "6 so does a pull request that computer can't merge",
+    {
+      live: MAC_B,
+      ticket: ticket(10),
+      pullRequest: { ...pullRequest, mergeability: "conflicting" },
+    },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "conflicts", on: null },
+    true,
+  ],
+  [
+    "7 so does a blocked ticket",
+    { live: MAC_B, ticket: ticket(13, "No key") },
+    { kind: "unblock", reason: "No key" },
+    true,
+  ],
+  [
+    "6 a ticket with a test is merged by its question alone",
+    { ticket: ticket(10), pullRequest, test: tested(null) },
+    stage(10),
+    true,
+  ],
+  [
+    "6 but what keeps its pull request from being merged is still said",
+    {
+      ticket: ticket(10),
+      pullRequest: { ...pullRequest, checksState: "failing" },
+      test: tested(null),
+    },
+    { kind: "mergeBlocked", pullRequest: 1, reason: "checks", on: null },
+    true,
+  ],
+  [
+    "8 after Not right the chat goes on fixing",
+    { ticket: ticket(8), pullRequest, test: tested("notRight") },
+    { ...stage(8), test: "notRight" } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 the owner parked it: it does not wait on them",
+    {
+      ticket: ticket(9),
+      pullRequest: { ...pullRequest, checksState: "failing" },
+      test: tested("parked"),
+      wrapUp: wrapUp(null),
+    },
+    { kind: "none", recap: "Coding is done.", reportsTo: null, parked: true },
+    false,
+  ],
+  [
+    "8 parked, in another chat on the ticket",
+    {
+      ticket: { ...ticket(9), carried: false },
+      pullRequest,
+      test: tested("parked"),
+    },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "5 parked, but the chat asks something since",
+    { ticket: ticket(9), test: tested("parked"), wrapUp: wrapUp(ASK.ask) },
+    ASK,
+    true,
+  ],
+  [
+    "8 the check of the live version failed",
+    { ticket: ticket(11), test: tested("goesLive", { liveBad: { note: null } }) },
+    { ...stage(11), test: "liveBad", liveBroken: { why: null } } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 and what failed, in the words of who looked",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveBad: { note: "The page answers with an error." } }),
+    },
+    {
+      ...stage(11),
+      test: "liveBad",
+      why: "The page answers with an error.",
+      liveBroken: { why: "The page answers with an error." },
+    } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 the live version was checked: the owner's look is left, in the words of who looked",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: "The page needs a sign-in.", at: 90 } }),
+    },
+    { ...stage(11), look: { what: "The page needs a sign-in." } } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 or of the chat, when it said something since",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: "The page needs a sign-in.", at: 90 } }),
+      wrapUp: wrapUp(null),
+    },
+    { ...stage(11), look: { what: wrapUp(null).recap } } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 not after a turn that failed",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: null, at: 90 } }),
+      failed: true,
+    },
+    { ...stage(11), failed: true } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 nor before it is shipped",
+    { ticket: ticket(10), test: tested("goesLive", { liveGood: { note: null, at: 90 } }) },
+    stage(10),
+    true,
+  ],
+  [
+    "4 nor while a sub-session works",
+    {
+      ticket: ticket(11),
+      test: tested("goesLive", { liveGood: { note: null, at: 90 } }),
+      units: ["Cart"],
+    },
+    { kind: "units", titles: ["Cart"] },
+    false,
+  ],
+  [
+    "7 the ticket is blocked with it: the live version is still broken",
+    { ticket: ticket(13, "The live check failed"), test: BROKEN },
+    { kind: "unblock", reason: "The live check failed", ...ERROR },
+    true,
+  ],
+  [
+    "5 so it is while the chat asks how to go on",
+    { ticket: ticket(13), test: BROKEN, wrapUp: wrapUp(ASK.ask) },
+    { ...ASK, ...ERROR } as HarnessNextStep,
+    true,
+  ],
+  [
+    "1 or asks with a card",
+    { request: questions, ticket: ticket(11), test: BROKEN },
+    { kind: "request", ...questions, ...ERROR },
+    true,
+  ],
+  [
+    "4 and while it works on it",
+    { running: true, ticket: ticket(6), test: BROKEN },
+    { kind: "working", plan: null, ...ERROR },
+    false,
+  ],
+  [
+    "9 but not once the ticket is verified live",
+    { ticket: ticket(12), test: BROKEN },
+    { kind: "done" },
+    false,
+  ],
+  [
+    "10 nor in another chat on the ticket",
+    { running: true, ticket: { ...ticket(11), carried: false }, test: BROKEN },
+    { kind: "working", plan: null },
+    false,
+  ],
+  [
+    "10 nor in a sub-session",
+    { running: true, ticket: ticket(11), unit: { reportsTo: "JKLM-598" }, test: BROKEN },
+    { kind: "working", plan: null },
+    false,
+  ],
+  [
+    "4 their OK put nothing live: the chat works, and says on what",
+    { running: true, ticket: ticket(9), test: tested(null, { notLive: CHECKS }) },
+    { kind: "working", plan: null, why: "Its checks failed. The chat asks again." },
+    false,
+  ],
+  [
+    "8 the chat stopped before that: what the host says of its pull request is no step beside it",
+    {
+      ticket: ticket(9),
+      pullRequest: { ...pullRequest, checksState: "failing" },
+      test: tested(null, { notLive: CHECKS }),
+    },
+    // It does nothing more about it by itself.
+    { ...stage(9), why: "Its checks failed." } as HarnessNextStep,
+    true,
+  ],
+  [
+    "8 but no longer once somebody merged it",
+    {
+      ticket: ticket(9),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested(null, { notLive: CHECKS }),
+    },
+    stage(9),
+    true,
+  ],
+  [
+    "8 merged, and its commands taken back",
+    { ticket: ticket(11), test: tested("parked", { commandsWait: true }) },
+    { kind: "none", recap: null, reportsTo: null, commandsWait: true },
+    false,
+  ],
+  [
+    "1 an answer that waits for checks is not asked for again",
+    { request: null, running: true, heldChecks: 7, ticket: ticket(9) },
+    { kind: "none", recap: null, reportsTo: null, waitsForChecks: 7 },
+    false,
+  ],
+  [
+    "6 nor is a merge while the checks run",
+    { ticket: ticket(9), pullRequest: { ...pullRequest, checksState: "pending" } },
+    { kind: "none", recap: null, reportsTo: null, waitsForChecks: 1 },
+    false,
+  ],
+  [
+    "8 so does a turn that failed",
+    { live: MAC_B, ticket: ticket(11), failed: true },
+    { ...stage(11), failed: true } as HarnessNextStep,
+    true,
   ],
   ["9 verified live", { ticket: ticket(12) }, { kind: "done" }, false],
   [
+    "0 its live step stopped at a command nobody allowed: that stands on whatever comes next",
+    {
+      ticket: ticket(10),
+      pullRequest: { ...pullRequest, state: "merged" },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { ...stage(10), merged: true, why: "It is merged.", ...STOPPED } as HarnessNextStep,
+    true,
+  ],
+  [
+    "0 also beside the question its chat asks about it",
+    {
+      ticket: ticket(10),
+      request: { request: "questions", questions: 1, signoff: "go-live" },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { kind: "request", request: "questions", questions: 1, signoff: "go-live", ...STOPPED },
+    true,
+  ],
+  [
+    "0 but in no other chat on the ticket",
+    {
+      ticket: { ...ticket(10), carried: false },
+      test: tested("goesLive", { stopped: STOPPED.liveStopped }),
+    },
+    { kind: "none", recap: null, reportsTo: null },
+    false,
+  ],
+  [
+    "8 a new pull request while Invoyer still says that it is live: no merge that would be refused",
+    { ticket: { ...ticket(8), invoyerStage: 12 }, pullRequest },
+    stage(8),
+    true,
+  ],
+  [
     "- a ticket Invoyer did not give",
-    { ticket: { code: "INVR-598", carried: true, failed: true } },
-    { kind: "unread", ticket: "INVR-598", failed: true },
+    { ticket: { code: "JKLM-598", carried: true, failed: true } },
+    { kind: "unread", ticket: "JKLM-598", failed: true },
     false,
   ],
   [
@@ -284,17 +643,17 @@ const TABLE: ReadonlyArray<
   [
     "10 a sub-session reports to its coordinator, whatever its wrap-up asks",
     {
-      unit: { reportsTo: "INVR-598" },
+      unit: { reportsTo: "JKLM-598" },
       wrapUp: wrapUp("Merge it?"),
       ticket: ticket(8),
       pullRequest,
     },
-    { kind: "none", recap: "Coding is done.", reportsTo: "INVR-598" },
+    { kind: "none", recap: "Coding is done.", reportsTo: "JKLM-598" },
     false,
   ],
   [
     "10 a sub-session that asks something still waits on the owner",
-    { unit: { reportsTo: "INVR-598" }, request: questions },
+    { unit: { reportsTo: "JKLM-598" }, request: questions },
     { kind: "request", ...questions },
     true,
   ],

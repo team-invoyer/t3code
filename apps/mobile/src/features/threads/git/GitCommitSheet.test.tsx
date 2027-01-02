@@ -146,7 +146,7 @@ vi.mock("../../../state/use-selected-thread-git-state", () => ({
 }));
 vi.mock("../../../state/use-selected-thread-git-actions", () => ({
   useSelectedThreadGitActions: () => ({
-    canWriteSourceControl: true,
+    canCommit: true,
     canCreateFeatureBranch: true,
     onRunSelectedThreadGitAction: async ({
       onProgress,

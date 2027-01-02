@@ -49,7 +49,7 @@ export const harnessNavIcons = {
       <path d="M5 7L7 9L5 11M9 11H12" />
     </NavSvg>
   ),
-  smokeRuns: (
+  testingRuns: (
     <NavSvg>
       <path d="M15 4.5V14C15 14.6 14.6 15 14 15H4C3.4 15 3 14.6 3 14V4C3 3.4 3.4 3 4 3H12" />
       <path d="M6.5 8.5L9 11L16 4" />

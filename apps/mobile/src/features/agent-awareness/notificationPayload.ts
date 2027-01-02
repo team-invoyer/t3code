@@ -1,3 +1,5 @@
+import { harnessTaskCode } from "@t3tools/contracts/harnessTools";
+
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
   if (typeof response !== "object" || response === null) {
     return null;
@@ -99,19 +101,34 @@ export function extractAgentNotificationDeepLink(response: unknown): string | nu
   return null;
 }
 
+/** The ticket whose test an alert is about. No link leads there, so it has no address. */
+function testOfNotification(response: unknown): AlertedTest | null {
+  const data = dataFromNotificationResponse(response);
+  const ticket = typeof data?.test === "string" ? harnessTaskCode(data.test) : null;
+  return ticket === null || typeof data?.environmentId !== "string"
+    ? null
+    : { environmentId: data.environmentId, ticket };
+}
+
+export interface AlertedTest {
+  readonly environmentId: string;
+  readonly ticket: string;
+}
+
 export function routeAgentNotificationResponseOnce(input: {
   readonly handledResponseIds: Set<string>;
   readonly response: unknown;
   readonly navigate: (deepLink: string) => void;
+  readonly openTest: (test: AlertedTest) => void;
 }): void {
   const responseId = identifierFromNotificationResponse(input.response);
   if (responseId && input.handledResponseIds.has(responseId)) {
     return;
   }
+  const test = testOfNotification(input.response);
   const deepLink = extractAgentNotificationDeepLink(input.response);
-  if (deepLink) {
-    input.navigate(deepLink);
-  }
+  if (test) input.openTest(test);
+  else if (deepLink) input.navigate(deepLink);
   if (responseId) {
     input.handledResponseIds.add(responseId);
   }

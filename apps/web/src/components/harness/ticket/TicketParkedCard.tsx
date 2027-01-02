@@ -1,8 +1,9 @@
+import { ownerText } from "@t3tools/shared/ownerText";
+import type { ParkedQuestion } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { HarnessParkedAnswer } from "@t3tools/contracts/harnessUnits";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
-
-import type { ParkedQuestion } from "./ticketDetail.logic";
+import { steady } from "~/lib/steadyPresses";
 
 export type AnswerOutcome =
   | { readonly ok: true }
@@ -18,6 +19,8 @@ export function TicketParkedCard(props: {
   readonly onSubmit:
     | ((answers: ReadonlyArray<HarnessParkedAnswer>) => Promise<AnswerOutcome>)
     | null;
+  /** Why no answer can be sent now, e.g. the ticket's computer is not connected. */
+  readonly writesOff?: string | null | undefined;
 }) {
   const gt = useGT();
   const [answers, setAnswers] = useState<ReadonlyArray<HarnessParkedAnswer>>([]);
@@ -33,10 +36,10 @@ export function TicketParkedCard(props: {
     return (
       <T>
         <p
-          className="rounded-harness-card border border-border p-3 text-xs text-success"
+          className="mt-4 rounded-harness-card border border-border p-3 text-xs text-success"
           role="status"
         >
-          Answers sent to the coordinator ✓
+          Answers sent ✓
         </p>
       </T>
     );
@@ -44,7 +47,7 @@ export function TicketParkedCard(props: {
   if (current === undefined) return null;
 
   const record = (answer: string | null) => {
-    const next = [...answers, { question: current.question, answer }];
+    const next = [...answers, { unit: current.unit, question: current.question, answer }];
     setDraft("");
     if (next.length < total) {
       setAnswers(next);
@@ -66,7 +69,8 @@ export function TicketParkedCard(props: {
   };
   const last = answers.length === total - 1;
   const sending = state.kind === "sending";
-  const disabled = props.onSubmit === null || sending;
+  const off = props.writesOff ?? null;
+  const disabled = props.onSubmit === null || off !== null || sending;
 
   return (
     <section className="flex flex-col gap-2 pt-4" aria-label={gt`Parked questions`}>
@@ -76,21 +80,21 @@ export function TicketParkedCard(props: {
             Parked questions
           </h2>
         </T>
-        <p className="grow text-xs text-label-secondary">
-          {gt`${{ position: index + 1 }} of ${{ total }} · answers go straight to the coordinator`}
-        </p>
+        {total === 1 ? null : (
+          <p className="text-xs text-label-secondary">{gt`${{ position: index + 1 }} of ${{ total }}`}</p>
+        )}
       </div>
       <div className="flex flex-col gap-1.5 rounded-harness-card border border-border p-3">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-secondary px-1.5 text-2xs font-medium text-label-secondary">
-            {current.unitTitle ?? gt`Handoff`}
+        {current.unitTitle === null ? null : (
+          <span className="self-start rounded-md bg-secondary px-1.5 text-2xs font-medium text-label-secondary">
+            {current.unitTitle}
           </span>
-        </div>
+        )}
         <p
           className="text-harness-nav leading-4.5 font-semibold text-label-primary"
           data-parked-question=""
         >
-          {current.question}
+          {ownerText(current.question)}
         </p>
         <textarea
           className="min-h-14 resize-y rounded-harness-row border border-border bg-card px-2.5 py-1.5 text-xs text-label-primary outline-none placeholder:text-label-tertiary focus:border-primary focus:ring-3 focus:ring-accent-subtle focus:ring-inset"
@@ -107,12 +111,12 @@ export function TicketParkedCard(props: {
           >
             {state.kind === "failed"
               ? gt`Not sent: ${{ reason: state.message }}`
-              : props.onSubmit === null
-                ? gt`No coordinator session yet: answer there once it starts.`
-                : gt`Your answer goes into the deviation log and the plan.`}
+              : off ||
+                (props.onSubmit === null ? gt`No chat yet. Answer there once it starts.` : null)}
           </p>
           <button
             type="button"
+            {...steady(current.question)}
             className="h-6 cursor-pointer rounded-xl border border-input px-2.5 text-xs font-medium text-label-primary disabled:cursor-default disabled:opacity-55"
             disabled={disabled}
             onClick={() => record(null)}
@@ -121,6 +125,7 @@ export function TicketParkedCard(props: {
           </button>
           <button
             type="button"
+            {...steady(current.question)}
             className="h-6 cursor-pointer rounded-xl bg-primary px-2.5 text-xs font-medium text-card disabled:cursor-default disabled:opacity-55"
             disabled={disabled || draft.trim() === ""}
             onClick={() => record(draft.trim())}

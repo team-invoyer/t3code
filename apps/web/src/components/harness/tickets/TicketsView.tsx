@@ -1,10 +1,17 @@
+import {
+  groupBySeverity,
+  isoDateToLocal,
+  isVerifiedLive,
+  shiftIsoDate,
+  ticketDayState,
+  ticketTotals,
+} from "@t3tools/client-runtime/harness/ticket-groups";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { Link } from "@tanstack/react-router";
-import { Plural, T, useGT, useLocale, Var } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
-import { useRelativeTimeState } from "~/hooks/useRelativeTimeState";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatShortTimestamp } from "~/timestampFormat";
@@ -14,17 +21,22 @@ import { HarnessTopBar } from "../shell/HarnessTopBar";
 import { StagePill } from "./StagePill";
 import {
   TicketSessionButton,
+  useSessionButtonColumn,
   useTicketCoordinators,
   type TicketCoordinators,
 } from "./TicketSessionButton";
-import {
-  groupBySeverity,
-  isoDateToLocal,
-  severityDotClass,
-  shiftIsoDate,
-  ticketDayState,
-  ticketTotals,
-} from "./ticketGroups";
+
+/** Paper's severity dots for the labels Invoyer uses today. */
+const SEVERITY_DOT: Record<string, string> = {
+  "sev 1": "bg-destructive",
+  "sev 2": "bg-[#E8710A]",
+  "sev 3": "bg-[#D4A20B]",
+  "sev e": "bg-[#0F8A86]",
+};
+
+function severityDotClass(label: string | null): string {
+  return (label && SEVERITY_DOT[label.toLowerCase()]) || "bg-label-tertiary";
+}
 
 export interface TicketsFailure {
   /** Invoyer (or the server) could not be reached, as opposed to a refused request. */
@@ -65,19 +77,10 @@ export function TicketsView(props: TicketsViewProps) {
   const syncedClock = useClockLabel(props.syncedAt);
   const offline = props.failure !== null;
   const count = props.tickets?.length ?? 0;
-  const subtitle = offline
-    ? syncedClock && props.tickets
-      ? gt`${{ day }} · offline, showing list from ${{ time: syncedClock }}`
-      : gt`${{ day }} · offline`
-    : props.tickets === null
-      ? day
-      : count === 0
-        ? gt`${{ day }} · nothing planned in invoyer.cloud`
-        : gt`${{ day }} · ${{ count }} planned in invoyer.cloud`;
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
-        <HarnessTopBar title={gt`Today's tickets`} subtitle={subtitle} />
+        <HarnessTopBar title={gt`Today's tickets`} />
         <HarnessContentCard className="gap-3.5">
           <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
             <DateSwitcher {...props} day={day} locked={offline} />
@@ -86,12 +89,15 @@ export function TicketsView(props: TicketsViewProps) {
             ) : (
               <div className="grow" />
             )}
-            <SyncStatus
-              syncedAt={props.syncedAt}
-              clock={syncedClock}
-              offline={offline}
-              onRefresh={props.onRefresh}
-            />
+            {offline ? null : (
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer text-xs font-medium text-accent-text outline-none focus-visible:underline"
+                onClick={props.onRefresh}
+              >
+                <T>Refresh</T>
+              </button>
+            )}
           </div>
           {props.failure ? (
             <OfflineBanner
@@ -101,7 +107,9 @@ export function TicketsView(props: TicketsViewProps) {
             />
           ) : null}
           {props.tickets !== null && count === 0 && !offline ? (
-            <EmptyDay day={day} isToday={props.date === props.today} />
+            <p className="m-auto text-xs text-label-secondary" data-harness-empty-day="">
+              <T>Nothing planned</T>
+            </p>
           ) : null}
           {count > 0 ? <TicketTable tickets={props.tickets ?? []} dimmed={offline} /> : null}
         </HarnessContentCard>
@@ -189,8 +197,13 @@ function Totals({
   readonly tickets: ReadonlyArray<TicketSummary>;
   readonly dimmed: boolean;
 }) {
-  const totals = ticketTotals(tickets);
-  const number = "text-harness-nav font-semibold";
+  const gt = useGT();
+  const { done, failed, open } = ticketTotals(tickets);
+  const totals = [
+    { n: open, tone: "text-accent-text", label: gt`open` },
+    { n: done, tone: "text-success", label: gt`done` },
+    { n: failed, tone: "text-destructive", label: gt`failed` },
+  ].filter(({ n }) => n > 0);
   return (
     <div
       className={cn(
@@ -199,80 +212,11 @@ function Totals({
       )}
       data-harness-totals=""
     >
-      <T>
-        <span>
-          <span className={cn(number, "text-label-primary")}>
-            <Var>{totals.scheduled}</Var>
-          </span>{" "}
-          scheduled
+      {totals.map(({ n, tone, label }) => (
+        <span key={label}>
+          <span className={cn("text-harness-nav font-semibold", tone)}>{n}</span> {label}
         </span>
-      </T>
-      <T>
-        <span>
-          <span className={cn(number, "text-accent-text")}>
-            <Var>{totals.open}</Var>
-          </span>{" "}
-          open
-        </span>
-      </T>
-      <T>
-        <span>
-          <span className={cn(number, "text-success")}>
-            <Var>{totals.done}</Var>
-          </span>{" "}
-          done
-        </span>
-      </T>
-      <T>
-        <span>
-          <span className={cn(number, "text-destructive")}>
-            <Var>{totals.failed}</Var>
-          </span>{" "}
-          failed
-        </span>
-      </T>
-    </div>
-  );
-}
-
-function SyncStatus({
-  syncedAt,
-  clock,
-  offline,
-  onRefresh,
-}: {
-  readonly syncedAt: number | null;
-  readonly clock: string | null;
-  readonly offline: boolean;
-  readonly onRefresh: () => void;
-}) {
-  const gt = useGT();
-  const relative = useRelativeTimeState(
-    syncedAt === null ? null : new Date(syncedAt).toISOString(),
-  );
-  if (offline) {
-    return (
-      <div className="flex shrink-0 items-center gap-1.5 text-xs text-label-secondary">
-        <span className="size-1.5 shrink-0 rounded-full bg-destructive" />
-        {clock ? gt`Offline · last synced ${{ time: clock }}` : gt`Offline`}
-      </div>
-    );
-  }
-  return (
-    <div className="flex shrink-0 items-center gap-1.5 text-xs text-label-secondary">
-      {relative.status === "relative" ? (
-        <>
-          <span className="size-1.5 shrink-0 rounded-full bg-success" />
-          <span>{gt`synced ${{ when: relative.label }} ·`}</span>
-        </>
-      ) : null}
-      <button
-        type="button"
-        className="cursor-pointer font-medium text-accent-text outline-none focus-visible:underline"
-        onClick={onRefresh}
-      >
-        <T>Refresh</T>
-      </button>
+      ))}
     </div>
   );
 }
@@ -309,53 +253,12 @@ function OfflineBanner({
           {failure.unreachable ? gt`Invoyer unreachable` : gt`Invoyer refused the request`}
         </p>
         <p className="text-label-secondary">
-          {clock
-            ? gt`Showing the plan as synced at ${{ time: clock }}. Changes made in invoyer.cloud since then are not here. Retrying every minute.`
-            : failure.message}
+          {clock ? gt`The list is from ${{ time: clock }}.` : failure.message}
         </p>
       </div>
       <Button size="xs" variant="outline" onClick={onRetry}>
         <T>Retry now</T>
       </Button>
-    </div>
-  );
-}
-
-function EmptyDay({ day, isToday }: { readonly day: string; readonly isToday: boolean }) {
-  const gt = useGT();
-  return (
-    <div className="flex flex-col items-center gap-3.5 pt-30 pb-40" data-harness-empty-day="">
-      <div className="flex size-12 items-center justify-center rounded-xl bg-muted">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 22 22"
-          className="size-5.5 text-label-tertiary"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        >
-          <rect x="3" y="4.5" width="16" height="14" rx="2.5" />
-          <path d="M3 9h16M7.5 2.5v4M14.5 2.5v4" />
-        </svg>
-      </div>
-      <div className="flex flex-col items-center gap-1.5">
-        <p className="text-lg leading-5.5 font-semibold tracking-tight text-label-primary">
-          {isToday ? <T>Nothing planned for today</T> : <T>Nothing planned for this day</T>}
-        </p>
-        <p className="w-95 text-center text-harness-nav leading-4.75 text-label-secondary">
-          {gt`invoyer.cloud has no tickets on ${{ day }}. Plan the day there, or pick up work that is already running.`}
-        </p>
-      </div>
-      <div className="flex items-center gap-5 pt-1 text-harness-nav font-medium text-accent-text">
-        <Link to="/night-queue">
-          <T>Night queue →</T>
-        </Link>
-        <span className="h-3.5 w-px shrink-0 bg-border" />
-        <Link to="/projects">
-          <T>Projects →</T>
-        </Link>
-      </div>
     </div>
   );
 }
@@ -369,6 +272,9 @@ function TicketTable({
 }) {
   const head = "text-2xs leading-3.5 font-medium text-label-secondary";
   const coordinators = useTicketCoordinators();
+  const column = useSessionButtonColumn();
+  const dayLabel = useTicketDayLabel();
+  const hasLabels = tickets.some((ticket) => dayLabel(ticket) !== null);
   return (
     <div
       className={cn(
@@ -387,10 +293,10 @@ function TicketTable({
         <span className={cn(head, "w-30 shrink-0")}>
           <T>Stage</T>
         </span>
-        <span className={cn(head, "w-19 shrink-0")}>
+        <span className={cn(head, "w-19 shrink-0 max-xl:hidden", !hasLabels && "hidden")}>
           <T>Today</T>
         </span>
-        <span className={cn(head, "w-24 shrink-0 text-right")}>
+        <span className={cn(head, "w-24 shrink-0 text-right", column)}>
           <T>Session</T>
         </span>
       </div>
@@ -401,23 +307,15 @@ function TicketTable({
             <span className="grow font-semibold text-label-primary">
               {group.label ?? <T>No severity</T>}
             </span>
-            <span className="font-mono text-2xs text-label-tertiary">
-              <T>
-                <Plural
-                  n={group.tickets.length}
-                  one={
-                    <>
-                      <Var>{group.tickets.length}</Var> ticket
-                    </>
-                  }
-                >
-                  <Var>{group.tickets.length}</Var> tickets
-                </Plural>
-              </T>
-            </span>
+            <span className="font-mono text-2xs text-label-tertiary">{group.tickets.length}</span>
           </div>
           {group.tickets.map((ticket) => (
-            <TicketRow key={ticket.code} ticket={ticket} coordinators={coordinators} />
+            <TicketRow
+              key={ticket.code}
+              ticket={ticket}
+              hasLabels={hasLabels}
+              coordinators={coordinators}
+            />
           ))}
         </section>
       ))}
@@ -425,19 +323,41 @@ function TicketTable({
   );
 }
 
+/** How the ticket stands on the day; null while it is only planned, which every row here is. */
+function useTicketDayLabel(): (ticket: TicketSummary) => string | null {
+  const gt = useGT();
+  return (ticket) => {
+    switch (ticketDayState(ticket)) {
+      case "done":
+        return gt`Done`;
+      case "failed":
+        return gt`Failed`;
+      case "open":
+        return ticket.dailyStatusLabel?.trim().toLowerCase() === "planned"
+          ? null
+          : ticket.dailyStatusLabel || null;
+    }
+  };
+}
+
 function TicketRow({
   ticket,
+  hasLabels,
   coordinators,
 }: {
+  /** Some ticket of the day has more to say than that it is planned. */
+  readonly hasLabels: boolean;
   readonly ticket: TicketSummary;
   readonly coordinators: TicketCoordinators;
 }) {
-  const gt = useGT();
+  const column = useSessionButtonColumn();
+  const dayLabel = useTicketDayLabel();
   const state = ticketDayState(ticket);
+  const label = dayLabel(ticket);
   return (
     <div
       className={cn(
-        "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary",
+        "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary max-xl:h-12",
         state !== "open" && "opacity-50",
       )}
       data-harness-ticket={ticket.code}
@@ -448,72 +368,53 @@ function TicketRow({
         params={{ code: ticket.code }}
         className="flex h-full min-w-0 grow items-center gap-3 ps-4"
       >
-        <span className="flex w-24 shrink-0 items-center gap-1.5">
-          <span className="font-mono text-xs font-medium text-accent-text">{ticket.code}</span>
-          {state === "done" ? (
-            <svg
-              role="img"
-              aria-label={gt`Done`}
-              viewBox="0 0 12 12"
-              className="size-3 shrink-0 text-success"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M2.5 6.2L5 8.5L9.5 3.5" />
-            </svg>
-          ) : state === "failed" ? (
-            <svg
-              role="img"
-              aria-label={gt`Failed`}
-              viewBox="0 0 12 12"
-              className="size-3 shrink-0 text-destructive"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            >
-              <path d="M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8" />
-            </svg>
-          ) : null}
+        <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
+          {ticket.code}
         </span>
-        <span className="flex min-w-0 grow items-baseline gap-2 overflow-clip">
-          <span className="shrink-0 text-harness-nav whitespace-pre text-label-primary">
+        <span className="flex min-w-0 grow items-baseline gap-x-2 overflow-clip max-xl:flex-col">
+          <span className="max-w-full min-w-0 truncate text-harness-nav text-label-primary">
             {ticket.title}
           </span>
           {ticket.project ? (
-            <span className="min-w-0 shrink truncate text-xs text-label-tertiary">
+            <span className="max-w-full min-w-0 flex-1 truncate text-xs text-label-tertiary">
               {ticket.project.name}
             </span>
           ) : null}
         </span>
-        <span className="flex w-30 shrink-0">
-          <StagePill ticket={ticket} />
-        </span>
-        <span className="flex w-19 shrink-0">
-          {ticket.dailyStatusLabel ? (
-            <span
-              className={cn(
-                "rounded-full px-1.75 py-px text-2xs leading-3.5 font-medium whitespace-nowrap",
-                state === "done"
-                  ? "bg-success-subtle text-success"
-                  : state === "failed"
-                    ? "bg-destructive-subtle text-destructive"
-                    : "border border-border text-label-secondary",
-              )}
-            >
-              {ticket.dailyStatusLabel}
-            </span>
-          ) : null}
+        <span className="flex shrink-0 gap-x-3 gap-y-0.5 max-xl:w-30 max-xl:flex-col">
+          <span className="flex w-30 shrink-0">
+            <StagePill ticket={ticket} />
+          </span>
+          <span
+            className={cn(
+              "flex w-19 shrink-0",
+              label === null && "max-xl:hidden",
+              !hasLabels && "hidden",
+            )}
+          >
+            {label === null ? null : (
+              <span
+                className={cn(
+                  "rounded-full px-1.75 py-px text-2xs leading-3.5 font-medium whitespace-nowrap",
+                  state === "done"
+                    ? "bg-success-subtle text-success"
+                    : state === "failed"
+                      ? "bg-destructive-subtle text-destructive"
+                      : "border border-border text-label-secondary",
+                )}
+              >
+                {label}
+              </span>
+            )}
+          </span>
         </span>
       </Link>
-      <span className="flex w-24 shrink-0 justify-end">
+      <span className={cn("flex w-24 shrink-0 justify-end", column)}>
         <TicketSessionButton
           code={ticket.code}
           coordinator={coordinators.coordinatorOf(ticket.code)}
           onDone={coordinators.refresh}
+          finished={isVerifiedLive(ticket)}
         />
       </span>
     </div>

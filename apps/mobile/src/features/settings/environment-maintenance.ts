@@ -2,9 +2,9 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
@@ -12,7 +12,7 @@ import {
   newestCliReleaseVersion,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import { getMessages, msg } from "gt-react-native";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
@@ -51,21 +51,16 @@ const Release = Schema.Struct({
   tag_name: Schema.String,
   draft: Schema.optionalKey(Schema.Boolean),
 });
-const decodeRelease = Schema.decodeUnknownSync(Release);
+const releaseIn = Schema.decodeUnknownOption(Release);
 const decodeReleases = Schema.decodeUnknownSync(Schema.Array(Release));
 
 async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
   const response = await fetch(url, { signal, headers: { Accept: accept } });
-  if (!response.ok) {
-    throw new Error(
-      (await getMessages())(
-        msg`Could not check releases (${{ status: response.status }}). Try again.`,
-      ),
-    );
-  }
+  if (!response.ok) throw new Error(`Releases answered ${response.status}.`);
   return response;
 }
 
+/** The newest version, or null when none is newer, also where nothing was released yet. */
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
   const channel = cliReleaseChannelOf(currentVersion);
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
@@ -76,7 +71,8 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
   );
   const releases =
     channel === "stable"
-      ? [decodeRelease(await response.json())]
+      ? // Without a release GitHub leads to its overview, which has none; the list below says for sure.
+        Option.toArray(releaseIn(await response.json()))
       : Array.from(
           (await response.text()).matchAll(
             /<id>tag:github\.com,2008:Repository\/\d+\/([^<]+)<\/id>/g,
@@ -97,7 +93,7 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
     if (releases.length < 100) break;
   }
 
-  if (version === undefined)
-    throw new Error((await getMessages())(msg`No ${{ channel }} release was found.`));
-  return compareSemverVersions(version, currentVersion) > 0 ? version : null;
+  return version !== undefined && compareSemverVersions(version, currentVersion) > 0
+    ? version
+    : null;
 }

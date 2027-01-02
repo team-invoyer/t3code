@@ -1,16 +1,28 @@
+import { ownerText, splitLiveCommands } from "@t3tools/shared/ownerText";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { Button } from "../../components/ui/Button";
+import { useScreenSight } from "../../components/ui/useScreenSight";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import {
+  markdownFieldsDirection,
   markdownProseDirection,
   textDirection,
   type TextDirection,
 } from "@t3tools/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, plural, part } from "gt-react-native";
-import { useRef } from "react";
-import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
+import { type ComponentRef, type ReactNode, useRef } from "react";
+import {
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -29,6 +41,9 @@ import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { useLargeText } from "../harness/CardText";
+import { LiveCommands } from "../harness/LiveCommands";
+import { commandsAsked, useCommandsFirst } from "../harness/useCommandsFirst";
 import {
   fileRoutePathSegments,
   resolveFileLinkPath,
@@ -40,6 +55,7 @@ import { serverEnvironment } from "../../state/server";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
+  questionsLeftEmpty,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
@@ -50,6 +66,8 @@ export interface PendingUserInputCardProps {
   readonly canOperateThread: boolean;
   readonly pendingUserInput: PendingUserInput;
   readonly maxHeight: DerivedValue<number>;
+  /** What the card would cover: on iOS it lies over all that stands above it. */
+  readonly above?: ReactNode;
   readonly collapsed: boolean;
   readonly onToggleCollapsed: () => void;
   readonly onStopThread?: () => void;
@@ -110,7 +128,7 @@ function QuestionText(props: {
       environmentId: String(props.environmentId),
       threadId: String(props.threadId),
       path: fileRoutePathSegments(
-        resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path,
+        projectPanelPath(resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path),
       ),
       ...(link.line ? { line: String(link.line) } : {}),
     });
@@ -130,21 +148,45 @@ function QuestionText(props: {
   );
 }
 
+/** Another question is another card: what was seen of one says nothing about the next. */
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
+  const large = useLargeText();
+  return (
+    <QuestionCard key={`${props.pendingUserInput.requestId} ${large}`} {...props} large={large} />
+  );
+}
+
+function QuestionCard({
+  large,
+  ...props
+}: PendingUserInputCardProps & {
+  /** The commands of a question scroll with it: a list of its own would have no room. */
+  readonly large: boolean;
+}) {
   const gt = useGT();
   const { colorScheme } = useControlTheme();
   const count = props.pendingUserInput.questions.length;
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
-  const setDirection = markdownProseDirection(
-    props.pendingUserInput.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
+  const empty = questionsLeftEmpty(props.pendingUserInput.questions, props.drafts);
+  // Said once the owner began: before that every question is open, and the button is off.
+  const begun = empty.length < count || props.answers !== null;
+  const { commands, letsRun } = commandsAsked(props.pendingUserInput.questions, props.answers);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const first = useCommandsFirst(commands, {
+    screen: useScreenSight(),
+    isFolded: props.collapsed,
+    now: () => Date.now(),
+    scrollTo: (y) => scroller.current?.scrollTo({ y }),
+    inCard: large,
+  });
+  const setDirection = markdownFieldsDirection(
+    props.pendingUserInput.questions.flatMap((question) => [
+      question.header,
+      question.question,
+      ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    ]),
   );
 
   const { cardCoverage, cardProgress, maxHeight } = props;
@@ -239,6 +281,14 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       style={cardAnimatedStyle}
     >
       <ScrollView
+        {...(large && {
+          ref: scroller,
+          scrollEventThrottle: 16,
+          onLayout: (event: LayoutChangeEvent) =>
+            first.list({ height: event.nativeEvent.layout.height }),
+          onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) =>
+            first.list({ offset: event.nativeEvent.contentOffset.y }),
+        })}
         bounces={false}
         className="min-h-0"
         contentContainerClassName="gap-2.5 pb-1"
@@ -247,6 +297,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         showsVerticalScrollIndicator
         style={{ flexShrink: 1 }}
       >
+        {props.above}
         {!canRespond ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
             <T>
@@ -255,12 +306,13 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </T>
           </Text>
         ) : null}
+        {large ? <LiveCommands commands={commands} first={first} scroller={null} /> : null}
         {props.pendingUserInput.questions.map((question) => {
           const draft = props.drafts[question.id];
           return (
             <View key={question.id} className="gap-2 pt-1">
               <QuestionText
-                markdown={question.question}
+                markdown={splitLiveCommands(question.question).besides}
                 environmentId={props.environmentId}
                 threadId={props.threadId}
                 workspaceRoot={props.workspaceRoot}
@@ -273,7 +325,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   className="font-t3-medium text-foreground-secondary"
                   style={proseDirectionStyle(question.header, setDirection)}
                 >
-                  {question.header}
+                  {ownerText(question.header)}
                 </Text>
               ) : null}
               {question.multiSelect ? (
@@ -313,7 +365,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                             textRole="body"
                             style={proseDirectionStyle(option.label, setDirection)}
                           >
-                            {option.label}
+                            {ownerText(option.label)}
                           </Text>
                           {description ? (
                             <Text
@@ -321,7 +373,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                               className="text-foreground-secondary"
                               style={proseDirectionStyle(description, setDirection)}
                             >
-                              {description}
+                              {ownerText(description)}
                             </Text>
                           ) : null}
                         </View>
@@ -375,6 +427,16 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           );
         })}
       </ScrollView>
+      {large ? null : <LiveCommands commands={commands} first={first} scroller={scroller} />}
+      {count > 1 && empty.length > 0 && begun ? (
+        <Text numberOfLines={2} className="text-sm text-warning-foreground">
+          {gt`No answer yet: ${{
+            questions: empty
+              .map(({ header, question }) => ownerText(header.trim() || question))
+              .join(", "),
+          }}`}
+        </Text>
+      ) : null}
       <View className="flex-row items-center gap-3">
         <ControlPill
           accessibilityLabel={gt`Collapse user input`}
@@ -383,11 +445,26 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         />
         <View className="min-w-0 flex-1">
           <Button
-            label={gt`Submit answers`}
+            label={count === 1 ? gt`Submit answer` : gt`Submit answers`}
+            // Unfolded, it slides in under the finger that unfolded it.
+            answers={`${props.pendingUserInput.requestId} ${props.collapsed}`}
             fullWidth
             tone={props.answers ? "primary" : "secondary"}
-            disabled={!props.canOperateThread || responseDisabled || props.answers === null}
-            onPress={() => void props.onSubmit()}
+            disabled={
+              !props.canOperateThread ||
+              responseDisabled ||
+              props.answers === null ||
+              (letsRun && !first.isWhole)
+            }
+            accessibilityHint={
+              letsRun && first.more !== null
+                ? gt`Show all ${{ count: commands.length }} commands`
+                : undefined
+            }
+            onPress={() => {
+              if (letsRun) first.press(() => void props.onSubmit());
+              else void props.onSubmit();
+            }}
           />
         </View>
         {stopButton(false)}
@@ -395,6 +472,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       {props.pendingUserInput.dismissible ? (
         <Button
           label={gt`Dismiss without answering`}
+          answers={`${props.pendingUserInput.requestId} ${props.collapsed}`}
           tone="text"
           disabled={isResponding}
           onPress={() => void props.onDismiss()}

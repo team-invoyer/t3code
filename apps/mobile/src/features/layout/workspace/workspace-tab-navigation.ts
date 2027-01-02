@@ -1,3 +1,5 @@
+import type { NavigationState } from "@react-navigation/native";
+
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import {
   SETTINGS_PAGE_TARGETS,
@@ -327,6 +329,23 @@ export function workspaceTabNavigationState<
       : undefined;
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];
   return { ...state, index: routes.length - 1, routes };
+}
+
+/**
+ * A link to the root alone, such as `waiting`, shows Waiting: it closes what is open over it, as a
+ * tap on its tab does. The caller selects the tab.
+ */
+export function waitingLinkAction(
+  link: { readonly routes: readonly RouteLike[] },
+  current: NavigationState | undefined,
+) {
+  if (!current || link.routes.length !== 1 || link.routes[0]?.name !== "Home") return undefined;
+  const home = keyed(current.routes.find((route) => route.name === "Home") ?? { name: "Home" });
+  return {
+    type: "RESET" as const,
+    payload: { ...current, index: 0, routes: [home] },
+    target: current.key,
+  };
 }
 
 /** The page opening `tab` would show beside its list, which the hidden tab renders ahead. */

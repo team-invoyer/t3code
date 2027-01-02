@@ -9,13 +9,14 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { useSeveralComputers } from "../computers";
+import { StartOnComputer } from "../tickets/StartOnComputer";
 import {
   Dot,
   ErrorLine,
   HarnessPage,
   ListBox,
   Muted,
-  PageHeading,
   PillButton,
   ROW,
   SectionHeading,
@@ -96,17 +97,13 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
   return (
     <HarnessPage
       title={gt`New session`}
-      subtitle={gt`Every session belongs to one Invoyer task`}
+      everyComputer
       action={
         <TopBarAction
           onClick={() => void navigate({ to: "/new-task" })}
         >{gt`New task`}</TopBarAction>
       }
     >
-      <PageHeading
-        title={gt`Which task?`}
-        description={gt`Type a task code. Resolver reads the ticket, picks the part from its stage and opens the folder its project is linked to.`}
-      />
       <form className="flex w-130 flex-col gap-1" onSubmit={submit} noValidate>
         <label htmlFor="harness-task-code" className="text-xs font-medium text-label-secondary">
           {gt`Task code`}
@@ -119,18 +116,16 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
             autoComplete="off"
             spellCheck={false}
             // oxlint-disable-next-line t3code/no-untranslated-copy -- An example task code.
-            placeholder="KAS-042"
+            placeholder="ABC-042"
             onChange={(event) => setCode(event.target.value)}
           />
           <span className="text-xs text-label-tertiary">{gt`↵ to start`}</span>
         </div>
         {lookup.status === "invalid" ? (
           <p role="alert" className="text-xs text-destructive">
-            {gt`That is not a task code. Type only a code, such as KAS-042.`}
+            {gt`That is not a task code, such as ABC-042.`}
           </p>
-        ) : (
-          <Muted>{gt`Only a code. Subtasks work too, for example NORD-121-2.`}</Muted>
-        )}
+        ) : null}
       </form>
 
       {lookup.status === "loading" ? <Muted>{gt`Reading the ticket…`}</Muted> : null}
@@ -153,69 +148,59 @@ export function NewSessionScreen(props: { readonly initialCode?: string | undefi
         />
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <SectionHeading
-          title={gt`Planned today`}
-          note={gt`from Invoyer's day plan · click a row to fill the code`}
-        />
-        {today.status === "failed" ? <ErrorLine>{today.error.message}</ErrorLine> : null}
-        {today.status === "ready" ? (
-          today.data.length === 0 ? (
-            <Muted>{gt`No tasks planned today.`}</Muted>
-          ) : (
-            <ListBox>
-              {today.data.map((ticket) => (
-                <button
-                  key={ticket.code}
-                  type="button"
+      {today.status === "failed" ? <ErrorLine>{today.error.message}</ErrorLine> : null}
+      {today.status === "ready" && today.data.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <SectionHeading title={gt`Planned today`} />
+          <ListBox>
+            {today.data.map((ticket) => (
+              <button
+                key={ticket.code}
+                type="button"
+                className={cn(ROW, "cursor-pointer text-left outline-none focus-visible:bg-muted")}
+                onClick={() => {
+                  setCode(ticket.code);
+                  look(ticket.code);
+                }}
+              >
+                <span
                   className={cn(
-                    ROW,
-                    "cursor-pointer text-left outline-none focus-visible:bg-muted",
+                    "w-24 shrink-0 font-mono text-xs",
+                    ticket.finished ? "text-label-tertiary" : "font-medium text-accent-text",
                   )}
-                  onClick={() => {
-                    setCode(ticket.code);
-                    look(ticket.code);
-                  }}
                 >
-                  <span
-                    className={cn(
-                      "w-24 shrink-0 font-mono text-xs",
-                      ticket.finished ? "text-label-tertiary" : "font-medium text-accent-text",
-                    )}
-                  >
-                    {ticket.code}
-                  </span>
-                  <span
-                    className={cn(
-                      "grow truncate text-harness-nav",
-                      ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
-                    )}
-                  >
-                    {ticket.title}
-                  </span>
-                  <span className="w-37.5 shrink-0 text-xs text-label-secondary">
-                    {ticket.stage} {ticket.stageLabel}
-                  </span>
-                  <span
-                    className={cn(
-                      "w-16 shrink-0 text-right text-xs",
-                      selected === ticket.code
-                        ? "font-medium text-accent-text"
-                        : "text-label-secondary",
-                    )}
-                  >
-                    {selected === ticket.code
-                      ? gt`Selected`
-                      : ticket.finished
-                        ? gt({ context: "ticket state" })`Done`
-                        : gt({ context: "verb, fills the task code" })`Use`}
-                  </span>
-                </button>
-              ))}
-            </ListBox>
-          )
-        ) : null}
-      </div>
+                  {ticket.code}
+                </span>
+                <span
+                  className={cn(
+                    "grow truncate text-harness-nav",
+                    ticket.finished ? "text-label-tertiary line-through" : "text-label-primary",
+                  )}
+                >
+                  {ticket.title}
+                </span>
+                <span className="w-37.5 shrink-0 text-xs text-label-secondary">
+                  {ticket.stage} {ticket.stageLabel}
+                </span>
+                <span
+                  className={cn(
+                    "w-16 shrink-0 text-right text-xs",
+                    selected === ticket.code
+                      ? "font-medium text-accent-text"
+                      : "text-label-secondary",
+                  )}
+                >
+                  {selected === ticket.code
+                    ? gt`Selected`
+                    : ticket.finished
+                      ? gt({ context: "ticket state" })`Done`
+                      : gt({ context: "verb, fills the task code" })`Use`}
+                </span>
+              </button>
+            ))}
+          </ListBox>
+        </div>
+      ) : null}
     </HarnessPage>
   );
 }
@@ -229,17 +214,15 @@ function PreviewCard(props: {
   readonly onOpen: (threadId: string) => void;
 }) {
   const gt = useGT();
+  const several = useSeveralComputers();
   const { preview } = props;
   const part = harnessPartOfStage(preview.stage);
-  const partLabel =
-    part === "blocked"
-      ? gt`Blocked · opens on its questions`
-      : part === 1
-        ? gt`→ 1 · Brainstorm`
-        : part === 2
-          ? gt`→ 2 · Coding`
-          : gt`→ 3 · Testing and shipping`;
-  const branch = `feature/${preview.code}`;
+  const partLabel = {
+    blocked: null,
+    1: gt`1 · Brainstorm`,
+    2: gt`2 · Coding`,
+    3: gt`3 · Testing & shipping`,
+  }[part];
   return (
     <section
       aria-label={gt`Session preview`}
@@ -256,67 +239,56 @@ function PreviewCard(props: {
         <PreviewRow label={gt`Stage`}>
           <StagePill stage={preview.stage} label={preview.stageLabel} />
         </PreviewRow>
-        <PreviewRow label={gt`Part`}>
-          <span
-            className={cn(
-              "font-medium",
-              part === "blocked" ? "text-destructive" : "text-label-primary",
-            )}
-          >
-            {partLabel}
-          </span>
-        </PreviewRow>
-        <PreviewRow label={gt`Folder`}>
-          {preview.folder ? (
+        {partLabel === null ? null : (
+          <PreviewRow label={gt`Part`}>
+            <span className="font-medium text-label-primary">{partLabel}</span>
+          </PreviewRow>
+        )}
+        {several || preview.folder === null ? null : (
+          <PreviewRow label={gt`Folder`}>
             <span className="font-mono text-label-primary">{preview.folder}</span>
-          ) : (
-            <span className="text-destructive">{gt`Project has no folder`}</span>
-          )}
-        </PreviewRow>
+          </PreviewRow>
+        )}
         <PreviewRow label={gt`Branch`}>
-          <span className="font-mono text-label-primary">{gt`${{ branch }} · own branch`}</span>
-        </PreviewRow>
-        {}
-        <PreviewRow label="Chrome">
-          <span className="flex items-center gap-1.5 text-label-primary">
-            <Dot tone="success" />
-            {gt`On for this main session`}
-          </span>
+          <span className="font-mono text-label-primary">{`feature/${preview.code}`}</span>
         </PreviewRow>
       </dl>
       {preview.blockedReason ? (
         <p className="text-xs text-destructive">{preview.blockedReason}</p>
       ) : null}
       {props.startError ? <ErrorLine>{props.startError}</ErrorLine> : null}
-      <div className="flex items-center gap-2">
-        {props.running !== null ? (
-          <>
-            <p className="grow text-xs text-label-secondary">{gt`A session already runs for this task.`}</p>
-            <PillButton tone="primary" onClick={() => props.onOpen(props.running ?? "")}>
-              {gt({ context: "verb, opens a session" })`Open`}
-            </PillButton>
-          </>
-        ) : preview.folder === null ? (
-          <>
-            <p className="grow text-xs text-label-secondary">{gt`Link the project to a folder first.`}</p>
-            <Link to="/projects" className="text-xs font-medium text-accent-text">
-              {gt`Link →`}
-            </Link>
-          </>
-        ) : props.starting ? (
-          <p className="flex grow items-center gap-1.5 text-xs text-label-primary">
-            <Dot tone="primary" />
-            {gt`Starting… opens when ready`}
-          </p>
-        ) : (
-          <>
-            <p className="grow text-xs text-label-secondary">{gt`No session runs for this task yet.`}</p>
-            <PillButton tone="primary" onClick={props.onStart}>
+      {several ? (
+        <StartOnComputer key={preview.code} code={preview.code} />
+      ) : (
+        <div className="flex items-center gap-2">
+          {props.running !== null ? (
+            <>
+              <p className="grow text-xs text-label-secondary">{gt`A session already runs for this task.`}</p>
+              <PillButton tone="primary" onClick={() => props.onOpen(props.running ?? "")}>
+                {gt({ context: "verb, opens a session" })`Open`}
+              </PillButton>
+            </>
+          ) : preview.cannotStart !== undefined ? (
+            <p className="text-xs text-destructive">{preview.cannotStart}</p>
+          ) : preview.folder === null ? (
+            <>
+              <p className="grow text-xs text-label-secondary">{gt`Link the project to a folder first.`}</p>
+              <Link to="/projects" className="text-xs font-medium text-accent-text">
+                {gt`Link →`}
+              </Link>
+            </>
+          ) : props.starting ? (
+            <p className="flex grow items-center gap-1.5 text-xs text-label-primary">
+              <Dot tone="primary" />
+              {gt`Starting…`}
+            </p>
+          ) : (
+            <PillButton tone="primary" className="ms-auto" onClick={props.onStart}>
               {gt({ context: "verb, starts a session" })`Start`}
             </PillButton>
-          </>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

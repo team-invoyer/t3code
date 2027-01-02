@@ -1,4 +1,10 @@
-import type { HarnessTicketCoordinator } from "@t3tools/contracts/harnessTools";
+import {
+  groupByPart,
+  isVerifiedLive,
+  localIsoDate,
+  type TicketPart,
+} from "@t3tools/client-runtime/harness/ticket-groups";
+import type { HarnessChatStep } from "@t3tools/contracts/harnessSessions";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -8,34 +14,41 @@ import { cn } from "~/lib/utils";
 
 import { HarnessContentCard } from "../shell/HarnessContentCard";
 import { HarnessTopBar } from "../shell/HarnessTopBar";
+import { useTicketSteps } from "../steps/nextSteps";
+import { TicketStep } from "../steps/TicketStep";
 import { StagePill } from "../tickets/StagePill";
-import { localIsoDate } from "../tickets/ticketGroups";
 import { useNowMs, useTicketsToday } from "../tickets/TicketsPage";
-import { TicketSessionButton, useTicketCoordinators } from "../tickets/TicketSessionButton";
+import {
+  TicketSessionButton,
+  useSessionButtonColumn,
+  useTicketCoordinators,
+} from "../tickets/TicketSessionButton";
 import type { TicketsFailure } from "../tickets/TicketsView";
-import { ConfirmationHint, UnplannedHint } from "../today/ConfirmationHint";
-import { groupByPart, type TicketPart } from "../today/todayModel";
-import { PART_DOT, usePartCopy } from "../today/TodayView";
+import { ConfirmationHint, ProjectHint, UnplannedHint } from "../today/ConfirmationHint";
+import { PART_DOT, usePartTitle } from "../today/TodayView";
 
 export interface PartsViewProps {
   readonly part: TicketPart;
   /** Null while the first answer is on its way. */
   readonly tickets: ReadonlyArray<TicketSummary> | null;
   readonly failure: TicketsFailure | null;
+  /** What comes next in each ticket's chat, by ticket code. */
+  readonly steps: ReadonlyMap<string, HarnessChatStep>;
 }
 
 /** Open tickets in one Part, planned today or with an open session, with their coordinator. */
 export function PartsView(props: PartsViewProps) {
   const gt = useGT();
-  const copy = usePartCopy(props.part);
+  const title = usePartTitle(props.part);
   const coordinators = useTicketCoordinators();
+  const column = useSessionButtonColumn();
   const tickets =
     groupByPart(props.tickets ?? []).find((group) => group.part === props.part)?.tickets ?? [];
   const head = "text-2xs leading-3.5 font-medium text-label-secondary";
   return (
     <SidebarInset className="h-dvh">
       <div className="flex min-h-0 grow flex-col gap-2.5 p-2.5">
-        <HarnessTopBar title={copy.title} subtitle={copy.note} />
+        <HarnessTopBar title={title} />
         <HarnessContentCard className="gap-3.5" data-harness-parts={props.part}>
           {props.failure ? (
             <p role="alert" className="text-xs text-destructive">
@@ -44,11 +57,11 @@ export function PartsView(props: PartsViewProps) {
           ) : null}
           {props.tickets === null ? (
             <p className="text-harness-nav text-label-secondary">
-              <T>Loading today's tickets…</T>
+              <T>Loading…</T>
             </p>
           ) : tickets.length === 0 ? (
             <p className="text-harness-nav text-label-secondary" data-harness-parts-empty="">
-              <T>No ticket planned today or with an open session is in this part.</T>
+              <T>No tickets</T>
             </p>
           ) : (
             <div className="flex min-h-0 flex-col overflow-clip rounded-harness-card border border-border">
@@ -60,20 +73,23 @@ export function PartsView(props: PartsViewProps) {
                 <span className={cn(head, "grow")}>
                   <T>Title</T>
                 </span>
-                <span className={cn(head, "w-30 shrink-0")}>
+                <span className={cn(head, "w-36 shrink-0 xl:w-30")}>
                   <T>Stage</T>
                 </span>
-                <span className={cn(head, "w-28 shrink-0")}>
-                  <T>Coordinator</T>
+                <span className={cn(head, "w-44 shrink-0 max-xl:hidden")}>
+                  <T>Session</T>
                 </span>
-                <span className="w-24 shrink-0" />
+                <span className={cn("w-24 shrink-0", column)} />
               </div>
               {tickets.map((ticket) => {
                 const coordinator = coordinators.coordinatorOf(ticket.code);
                 return (
                   <div
                     key={ticket.code}
-                    className="flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary"
+                    className={cn(
+                      "flex h-9 shrink-0 items-center gap-3 border-b border-border pe-4 last:border-b-0 hover:bg-secondary max-xl:h-12",
+                      isVerifiedLive(ticket) && "opacity-50",
+                    )}
                     data-harness-part-ticket={ticket.code}
                   >
                     <Link
@@ -85,28 +101,32 @@ export function PartsView(props: PartsViewProps) {
                       <span className="w-24 shrink-0 font-mono text-xs font-medium text-accent-text">
                         {ticket.code}
                       </span>
-                      <span className="flex min-w-0 grow items-baseline gap-2 overflow-hidden">
-                        <span className="min-w-0 truncate text-harness-nav text-label-primary">
+                      <span className="flex min-w-0 grow items-baseline gap-x-2 overflow-hidden max-xl:flex-col">
+                        <span className="min-w-0 max-w-full truncate text-harness-nav text-label-primary">
                           {ticket.title}
                         </span>
-                        <ConfirmationHint ticket={ticket} />
-                        <UnplannedHint ticket={ticket} />
-                        {ticket.project ? (
-                          <span className="min-w-0 flex-1 truncate text-xs text-label-tertiary">
-                            {ticket.project.name}
-                          </span>
-                        ) : null}
+                        <span className="flex w-full min-w-0 items-baseline gap-2 xl:contents">
+                          <ConfirmationHint ticket={ticket} />
+                          <UnplannedHint ticket={ticket} />
+                          <ProjectHint ticket={ticket} />
+                        </span>
                       </span>
-                      <span className="flex w-30 shrink-0">
-                        <StagePill ticket={ticket} />
+                      <span className="flex shrink-0 gap-x-3 gap-y-0.5 max-xl:w-36 max-xl:flex-col">
+                        <span className="flex w-30 shrink-0">
+                          <StagePill ticket={ticket} />
+                        </span>
+                        <TicketStep
+                          chat={props.steps.get(ticket.code) ?? null}
+                          className="w-36 xl:w-44"
+                        />
                       </span>
                     </Link>
-                    <CoordinatorState coordinator={coordinator} />
-                    <span className="flex w-24 shrink-0 justify-end">
+                    <span className={cn("flex w-24 shrink-0 justify-end", column)}>
                       <TicketSessionButton
                         code={ticket.code}
                         coordinator={coordinator}
                         onDone={coordinators.refresh}
+                        finished={isVerifiedLive(ticket)}
                       />
                     </span>
                   </div>
@@ -120,33 +140,7 @@ export function PartsView(props: PartsViewProps) {
   );
 }
 
-function CoordinatorState({
-  coordinator,
-}: {
-  readonly coordinator: HarnessTicketCoordinator | null;
-}) {
-  const gt = useGT();
-  const state = coordinator?.state ?? "none";
-  const { label, dot } =
-    state === "working"
-      ? { label: gt`Working`, dot: "bg-primary" }
-      : state === "waiting"
-        ? { label: gt`Waiting on you`, dot: "bg-warning" }
-        : state === "idle"
-          ? { label: gt`Idle`, dot: "bg-label-tertiary" }
-          : { label: gt`No session`, dot: null };
-  return (
-    <span
-      className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-label-secondary"
-      data-harness-coordinator-state={state}
-    >
-      {dot ? <span className={cn("size-1.5 shrink-0 rounded-full", dot)} /> : null}
-      {label}
-    </span>
-  );
-}
-
 export function PartsPage({ part }: { readonly part: TicketPart }) {
   const { tickets, failure } = useTicketsToday(localIsoDate(useNowMs()), { withOpen: true });
-  return <PartsView part={part} tickets={tickets} failure={failure} />;
+  return <PartsView part={part} tickets={tickets} failure={failure} steps={useTicketSteps()} />;
 }

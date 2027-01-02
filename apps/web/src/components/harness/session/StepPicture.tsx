@@ -63,7 +63,7 @@ export function StepPicture({
       ) : (
         <p className="my-auto w-full text-center">
           {picture === undefined ? (
-            <T>No picture was taken for this step.</T>
+            <T>No picture</T>
           ) : detail.data === null && detail.error === null ? (
             <T>Loading the picture…</T>
           ) : (

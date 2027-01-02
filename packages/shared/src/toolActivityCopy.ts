@@ -20,6 +20,8 @@ export function dynamicToolTitle(
       return resolve(msg("Computer use"));
     case "run-javascript":
       return resolve(msg("Run JavaScript"));
+    case "question":
+      return resolve(msg("Question for you"));
     case "skill":
       return resolve(msg`Skill: ${{ name: title.name }}`);
   }
@@ -31,7 +33,8 @@ export function formatSearchToolLabel(
   resolve: M = mSource,
 ): string | undefined {
   const { query, glob, target } = searchToolLabelParts(data);
-  if (query && target) return resolve(msg`Searched ${{ query }} in ${{ target }}`);
+  const scope = target ?? glob;
+  if (query && scope) return resolve(msg`Searched ${{ query }} in ${{ target: scope }}`);
   if (glob && target) return resolve(msg`Searched files ${{ glob }} in ${{ target }}`);
   if (glob) return resolve(msg`Searched files ${{ glob }}`);
   if (query) return resolve(msg`Searched ${{ query }}`);

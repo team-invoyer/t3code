@@ -21,8 +21,8 @@ export const HARNESS_QUESTIONS_MAX = 500;
 
 export const HarnessQuestionsListInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
-  /** Only requests with this text in a question: the testing steps and sign-offs. */
-  contains: Schema.optional(Schema.Literal("smoke-")),
+  /** Only requests with this text in a question: the testing steps, sign-offs and OKs. */
+  contains: Schema.optional(Schema.Literals(["smoke-", "test-ok ", "go-live "])),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: HARNESS_QUESTIONS_MAX })),
   ),

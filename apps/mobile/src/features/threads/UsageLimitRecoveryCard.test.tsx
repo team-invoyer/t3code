@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
@@ -57,11 +57,7 @@ function failedThread(
 
 describe("UsageLimitRecoveryCard", () => {
   it.each([
-    [
-      "waits",
-      false,
-      "Usage limit reached. This session waits and continues by itself once an account has room.",
-    ],
+    ["waits", false, "Usage limit reached. Continues once an account has room."],
     [
       "was stopped while it waited",
       true,

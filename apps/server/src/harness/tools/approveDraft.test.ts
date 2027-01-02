@@ -8,7 +8,8 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as HarnessCards from "../mcp/HarnessCards.ts";
 import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
@@ -37,7 +38,7 @@ const setup = Effect.fn("setupApproveDraft")(function* (options: { readonly fail
                   {
                     id: 7,
                     body: "<p>Hi</p>",
-                    author: { id: 1, name: "Karolis" },
+                    author: { id: 1, name: "Alex" },
                     created_at: "2026-12-19T10:00:00Z",
                     is_internal: false,
                     author_type: "user",
@@ -72,7 +73,7 @@ const setup = Effect.fn("setupApproveDraft")(function* (options: { readonly fail
   const tickets = yield* TicketService.TicketService.pipe(Effect.provideContext(context));
   const proposed = yield* cards.propose({
     threadId: "thread-1",
-    ticketCode: "BRC-2497",
+    ticketCode: "DEF-2497",
     maxPending: 20,
     proposal: { kind: "clientDraft", label: "Reply", text: "Hi" },
   });
@@ -129,7 +130,7 @@ describe("approveDraft", () => {
           Deferred.succeed(started, undefined).pipe(
             Effect.andThen(Deferred.await(release)),
             Effect.andThen(Effect.sync(() => posted.push("posted"))),
-            Effect.as({ outcome: "confirmed" as const, code: "BRC-2497", message: "ok" }),
+            Effect.as({ outcome: "confirmed" as const, code: "DEF-2497", message: "ok" }),
           ),
       } as never;
       const fiber = yield* Effect.forkChild(
@@ -154,7 +155,7 @@ describe("approveDraft", () => {
       assert.strictEqual((yield* cards.list).length, 1);
       const proposed = yield* cards.propose({
         threadId: "thread-1",
-        ticketCode: "BRC-2497",
+        ticketCode: "DEF-2497",
         maxPending: 20,
         proposal: {
           kind: "timeEntry",

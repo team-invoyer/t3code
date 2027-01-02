@@ -1,6 +1,8 @@
 // Ported from Harness `server/src/services/rollover.rs`: what decides a context rollover and
 // the two messages it sends. The supervisor (U6b) runs the steps.
 
+import { testTokenIn } from "../steps/signoff.ts";
+
 export const HANDOFF_REQUEST =
   "Your context is nearly full, so this work continues in a fresh session. Write the handoff now and reply with nothing else. " +
   "Cover: the goal, the decisions made, the state of the work, the files touched, open questions, and the exact next action. " +
@@ -72,6 +74,10 @@ export function smokeStep(text: string): SmokeStep | null {
   }
   return null;
 }
+
+/** The step a question is, for the rule below; one about a test's result is a run of its own. */
+export const ownersStep = (text: string): SmokeStep | null =>
+  smokeStep(text) ?? (testTokenIn(text) === null ? null : { run: "", n: 1, total: 1 });
 
 /**
  * A smoke run keeps all its step answers in one transcript for the owner's hooks, so no

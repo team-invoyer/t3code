@@ -104,16 +104,29 @@ function ApprovalTextBox({
       data-approval-detail={detail}
       tabIndex={0}
     >
-      {parts.map((part, index) =>
-        part.named ? (
-          // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
-          <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
-            {part.text}
-          </span>
-        ) : (
-          part.text
-        ),
-      )}
+      <ApprovalParts parts={parts} />
     </code>
+  );
+}
+
+const NO_LIMIT = {
+  length: Number.POSITIVE_INFINITY,
+  namedRuns: Number.POSITIVE_INFINITY,
+  tailLength: 0,
+  tailNamedRuns: 0,
+};
+/** All of a text, with the name of every character that a screen would not draw. */
+export const wholeText = (text: string) => approvalTextParts(text, NO_LIMIT).parts;
+
+export function ApprovalParts({ parts }: { parts: ReadonlyArray<ApprovalTextPart> }) {
+  return parts.map((part, index) =>
+    part.named ? (
+      // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+      <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
+        {part.text}
+      </span>
+    ) : (
+      part.text
+    ),
   );
 }

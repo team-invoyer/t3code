@@ -47,6 +47,7 @@ it.each(["resume", "draft", "question"] as const)(
     const pendingAction =
       mode === "question"
         ? {
+            id: "question",
             questionIndex: 0,
             isLastQuestion: true,
             canAdvance: true,
@@ -212,4 +213,22 @@ it("swaps the collapsed composer's send button for Stop while a turn can be stop
   await act(() => send.click());
   expect(onSend).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Send message" }).element()).toBe(send);
+});
+
+it("previews the action the held modifier selects after paste resets shortcut state", async () => {
+  const props = setup();
+  await using screen = await render(<ComposerPrimaryActions {...props} hasSendableContent />);
+  const send = () => screen.getByRole("button", { name: /(Steer|Queue) message/ }).element();
+  const modifier = navigator.platform.toLowerCase().includes("mac") ? "metaKey" : "ctrlKey";
+  const key = modifier === "metaKey" ? "Meta" : "Control";
+
+  await act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, [modifier]: true }));
+    window.dispatchEvent(new Event("paste"));
+    send().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, [modifier]: true }));
+  });
+  expect(send()).toHaveAccessibleName("Queue message");
+
+  await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
+  expect(send()).toHaveAccessibleName("Steer message");
 });

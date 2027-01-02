@@ -23,18 +23,25 @@ import {
   INVOYER_KIND,
   INVOYER_ORIGIN,
   taskCode,
+  ticketUrl,
 } from "@t3tools/issue-tracker-invoyer/shared/issueUrl";
 import type { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { parseHandoff } from "./handoff.ts";
 
@@ -42,6 +49,8 @@ const CONFIRMATION_TTL_MS = 60_000;
 import { isOwnerConfirmation, type OwnerConfirmation } from "./ownerConfirmation.ts";
 
 const REQUEST_TIMEOUT = "15 seconds";
+/** A ticket is shown without its address rather than late. */
+const URL_TIMEOUT = "3 seconds";
 const MAX_HOURS = 24;
 const MAX_DESCRIPTION = 2_000;
 const MAX_COMMENT_PAGES = 50;
@@ -50,6 +59,7 @@ const Text = Schema.optional(Schema.NullOr(Schema.String));
 const Hours = Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String])));
 const InvoyerTask = Schema.Struct({
   ticket_id: Schema.String,
+  uuid: Text,
   title: Schema.String,
   internal_stage: Schema.Number,
   internal_stage_label: Text,
@@ -91,6 +101,10 @@ export interface TicketReading {
   readonly blockedReason: string | null;
 }
 
+/** 11 Shipped and 12 Verified live. */
+export const isShipped = (stage: number): boolean =>
+  stage === TICKET_STAGE_VERIFIED_LIVE - 1 || stage === TICKET_STAGE_VERIFIED_LIVE;
+
 type Read<A> = Effect.Effect<A, TicketError>;
 type Write = Effect.Effect<TicketWriteResult, TicketError>;
 
@@ -101,6 +115,8 @@ export class TicketService extends Context.Service<
     readonly get: (code: string) => Read<TicketDetail>;
     readonly comments: (code: string, page?: number) => Read<TicketCommentsPage>;
     readonly projects: () => Read<ReadonlyArray<TicketProject>>;
+    /** The clone addresses of a project's repositories, its primary one first; kept a while. */
+    readonly repositories: (projectId: number) => Read<ReadonlyArray<string>>;
     /** `html` posts as written, client-visible. */
     readonly postComment: (owner: OwnerConfirmation, code: string, html: string) => Write;
     readonly createTask: (owner: OwnerConfirmation, input: TicketsCreateTaskInput) => Write;
@@ -111,6 +127,8 @@ export class TicketService extends Context.Service<
       code: string,
       stage: number,
       blockedReason?: string,
+      /** Only while the ticket is there; one at `stage` already is confirmed. */
+      from?: number,
     ) => Write;
     /** The agent's own progress report: stage (never 12), flowchart and handoff. */
     readonly updateTicket: (input: UpdateTicketInput) => Write;
@@ -118,6 +136,10 @@ export class TicketService extends Context.Service<
     readonly connected: () => Effect.Effect<boolean>;
     /** Where each ticket stands, every time anything here reads or writes one, from now on. */
     readonly readings: Stream.Stream<TicketReading>;
+    /** Its last reading when that says shipped, else null; no request is made. */
+    readonly shipped: (code: string) => Effect.Effect<TicketReading | null>;
+    /** A ticket became shipped, or is no longer. */
+    readonly shippedChanges: Stream.Stream<void>;
   }
 >()("t3/harness/tickets/TicketService") {}
 
@@ -217,7 +239,44 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const api = yield* InvoyerApi.InvoyerApi;
+  // Invoyer's project list names none, so the Projects page asks once per project.
+  const repositories = yield* Cache.makeWith(
+    (projectId: number) => api.listRepositories(projectId).pipe(Effect.mapError(fromTracker)),
+    {
+      capacity: 500,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.zero),
+    },
+  );
+  // It never changes, so each project is asked once.
+  const projectUuids = yield* Cache.makeWith(api.getProjectUuid, {
+    capacity: 500,
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.minutes(1)),
+  });
+  const urlOf = Effect.fn("TicketService.urlOf")(function* ({ uuid, project }: InvoyerTask) {
+    if (uuid == null || project == null) return null;
+    return yield* Cache.get(projectUuids, project.id).pipe(
+      Effect.timeout(URL_TIMEOUT),
+      Effect.map((projectUuid) => ticketUrl(projectUuid, uuid)),
+      Effect.orElseSucceed(() => null),
+    );
+  });
   const readings = yield* PubSub.unbounded<TicketReading>();
+  const shipped = yield* SubscriptionRef.make<ReadonlyMap<string, TicketReading>>(new Map());
+  const learn = Effect.fnUntraced(function* (news: ReadonlyArray<TicketReading>) {
+    yield* SubscriptionRef.update(shipped, (known) => {
+      const isNews = ({ code, stage }: TicketReading) => known.get(code)?.stage !== stage;
+      if (!news.some((one) => (isShipped(one.stage) ? isNews(one) : known.has(one.code)))) {
+        return known;
+      }
+      const after = new Map(known);
+      for (const one of news) {
+        if (isShipped(one.stage)) after.set(one.code, one);
+        else after.delete(one.code);
+      }
+      return after;
+    });
+    yield* PubSub.publishAll(readings, news);
+  });
 
   const validCode = (operation: string, raw: string) => {
     const code = taskCode(raw);
@@ -281,7 +340,7 @@ export const make = Effect.gen(function* () {
     const decoded = yield* decodeTask(answer.json).pipe(
       Effect.mapError(() => fail(operation, "unexpected", "Invoyer returned an unexpected task.")),
     );
-    yield* PubSub.publish(readings, readingOf(decoded.data));
+    yield* learn([readingOf(decoded.data)]);
     return decoded.data;
   });
 
@@ -325,6 +384,9 @@ export const make = Effect.gen(function* () {
     return { data };
   });
 
+  /** Two clicks at the same time make one change. */
+  const oneChange = yield* Semaphore.make(1);
+
   const isResult = (value: unknown): value is TicketWriteResult =>
     record(value)?.outcome !== undefined;
 
@@ -337,7 +399,15 @@ export const make = Effect.gen(function* () {
     const written = yield* write(operation, "PUT", `/api/tasks/${code}`, fields);
     if (isResult(written)) return { ...written, code };
     const held = yield* readTask(operation, code).pipe(Effect.option);
-    if (held._tag === "None") return notConfirmed("The task could not be read back.", code);
+    if (held._tag === "None") {
+      const { internal_stage: stage, internal_stage_blocked_reason: reason } = fields;
+      // Done is said only of a ticket that was read.
+      if (typeof stage === "number" && stage !== TICKET_STAGE_VERIFIED_LIVE) {
+        const blockedReason = typeof reason === "string" ? reason : null;
+        yield* learn([{ code, stage, stageLabel: null, blockedReason }]);
+      }
+      return notConfirmed("The task could not be read back.", code);
+    }
     const task: Record<string, unknown> = held.value;
     const kept = Object.entries(fields).every(([name, value]) =>
       // Invoyer may store markup its own way: only that something is there is checked.
@@ -403,6 +473,14 @@ export const make = Effect.gen(function* () {
 
   return TicketService.of({
     readings: Stream.fromPubSub(readings),
+    shipped: Effect.fn("TicketService.shipped")(function* (code) {
+      return (yield* SubscriptionRef.get(shipped)).get(code) ?? null;
+    }),
+    shippedChanges: SubscriptionRef.changes(shipped).pipe(
+      Stream.changes,
+      Stream.drop(1),
+      Stream.as(undefined),
+    ),
     connected: Effect.fn("TicketService.connected")(function* () {
       return yield* token("connected").pipe(
         Effect.as(true),
@@ -415,10 +493,7 @@ export const make = Effect.gen(function* () {
         const code = taskCode(row.ticket.ticket_id ?? "");
         return code === null ? [] : [{ code, row }];
       });
-      yield* PubSub.publishAll(
-        readings,
-        planned.map(({ code, row }) => readingOf({ ...row.ticket, ticket_id: code })),
-      );
+      yield* learn(planned.map(({ code, row }) => readingOf({ ...row.ticket, ticket_id: code })));
       // Only stages 5–8 route by the coding-start confirmation, so only those handoffs are read.
       return yield* Effect.forEach(
         planned,
@@ -444,7 +519,9 @@ export const make = Effect.gen(function* () {
     }),
     get: Effect.fn("TicketService.get")(function* (raw) {
       const code = yield* validCode("get", raw);
-      return toDetail(yield* readTask("get", code));
+      const task = yield* readTask("get", code);
+      const url = yield* urlOf(task);
+      return { ...toDetail(task), ...(url === null ? {} : { url }) };
     }),
     comments: Effect.fn("TicketService.comments")(function* (raw, page = 1) {
       const code = yield* validCode("comments", raw);
@@ -465,6 +542,9 @@ export const make = Effect.gen(function* () {
     projects: Effect.fn("TicketService.projects")(function* () {
       return yield* api.listProjects().pipe(Effect.mapError(fromTracker));
     }),
+    repositories: Effect.fn("TicketService.repositories")((projectId) =>
+      Cache.get(repositories, projectId),
+    ),
 
     postComment: Effect.fn("TicketService.postComment")(function* (owner, raw, html) {
       yield* requireOwner("postComment", owner);
@@ -549,15 +629,28 @@ export const make = Effect.gen(function* () {
       // No time-entry read route is known, so Invoyer's explicit success answer is the check.
       return confirmed("Invoyer booked the time entry.", code);
     }),
-    setStage: Effect.fn("TicketService.setStage")(function* (owner, raw, stage, reason) {
+    setStage: Effect.fn("TicketService.setStage")(function* (owner, raw, stage, reason, from) {
       yield* requireOwner("setStage", owner);
       const code = yield* validCode("setStage", raw);
       yield* validStage("setStage", stage);
       const blocked = yield* blockedReasonFor("setStage", stage, reason);
-      return yield* putTask("setStage", code, {
+      const put = putTask("setStage", code, {
         internal_stage: stage,
         ...(blocked === null ? {} : { internal_stage_blocked_reason: blocked }),
       });
+      if (from === undefined) return yield* put;
+      return yield* oneChange.withPermits(1)(
+        Effect.gen(function* () {
+          const { internal_stage: at } = yield* readTask("setStage", code);
+          if (at === stage) return confirmed("Invoyer has it already.", code);
+          if (at === from) return yield* put;
+          return yield* fail(
+            "setStage",
+            "rejected",
+            "The ticket's stage changed meanwhile, so nothing was written.",
+          );
+        }),
+      );
     }),
     updateTicket: Effect.fn("TicketService.updateTicket")(function* (input) {
       const code = yield* validCode("updateTicket", input.code);

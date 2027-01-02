@@ -1,14 +1,16 @@
 import {
   errorDisplayMessage,
+  errorI18nMessage,
   MarkedText,
   messageFromError,
   translatableMessage,
 } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, msg } from "gt-react-native";
 
 import { findEnvironmentUpdate } from "./environment-maintenance";
@@ -27,11 +29,12 @@ export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentU
   },
 ) {}
 
+/** Only words that were written to be read are shown; any other message can be a machine's. */
 const asError = (cause: unknown) =>
   new EnvironmentUpdateCheckError({
-    ...(cause instanceof Error
+    ...(cause instanceof Error && errorI18nMessage(cause) !== undefined
       ? messageFromError(cause)
-      : translatableMessage(msg("Could not check for updates."))),
+      : translatableMessage(msg("Could not check for updates. Try again."))),
     cause,
   });
 

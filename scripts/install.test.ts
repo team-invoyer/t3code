@@ -29,10 +29,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
       if (failures-- > 0) return response.writeHead(504).end();
       const url = new URL(request.url ?? "/", "http://fixture");
       const body =
-        url.pathname === "/pingdotgg/t3code/releases/latest" &&
+        url.pathname === "/team-invoyer/t3code/releases/latest" &&
         request.headers.accept === "application/json"
           ? { tag_name: "v1.2.3" }
-          : url.pathname === "/repos/pingdotgg/t3code/releases"
+          : url.pathname === "/repos/team-invoyer/t3code/releases"
             ? { "1": nightlies, "2": [{ tag_name: `v${version}` }, { tag_name: "v1.2.3" }] }[
                 url.searchParams.get("page") ?? ""
               ]
@@ -45,6 +45,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
       // An existing completed install isolates release resolution from archive downloads.
       await NodeFSP.mkdir(target, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), `${version}\n`);
+      await NodeFSP.writeFile(NodePath.join(target, "t3"), "#!/bin/sh\n", { mode: 0o755 });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
@@ -86,6 +87,87 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
   });
 });
 
+// Resolver has no releases; T3's installer, npm package and download pages give T3's own program.
+// Its issue list and its triage agent are for T3's program too.
+it("no text of ours sends anyone to T3's own program or support", async () => {
+  const root = NodePath.resolve(import.meta.dirname, "..");
+  const folders = ["desktop", "mobile", "server", "web"].map((app) => `apps/${app}/src`);
+  const files = NodeChildProcess.execFileSync(
+    "git",
+    ["ls-files", ...folders, "packages", "scripts"],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  )
+    .split("\n")
+    .filter(
+      (file) =>
+        /\.(?:tsx?|mjs|sh|ps1)$/.test(file) &&
+        !/\.(?:test|testkit|generated)\.|\/i18n\/translations\//.test(file),
+    );
+  const program =
+    /t3\.codes\/(?:install|download|mobile)|\b(?:npx|bunx|pnpm dlx) t3\b|\bnpm (?:i|install)\b[^\n]*\bt3@|pingdotgg\/t3code(?:\/releases|\/issues\/new|"$)|\bt3 triage\b|\]\(https:\/\/t3\.codes\)/;
+  const found: Array<string> = [];
+  for (const file of files) {
+    const text = await NodeFSP.readFile(NodePath.join(root, file), "utf8");
+    for (const [index, line] of text.split("\n").entries()) {
+      if (program.test(line) && !/^\s*(?:\/\/|\/?\*)/.test(line))
+        found.push(`${file}:${index + 1}`);
+    }
+  }
+  expect(files.length).toBeGreaterThan(1000);
+  expect(found).toEqual([]);
+});
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("without a release", () => {
+  it.each([
+    ["a version", { T3CODE_VERSION: "1.2.3" }],
+    ["the newest one", { T3CODE_VERSION: "" }],
+  ])("asks for Resolver, not for T3's program, when %s is not there", async (_label, env) => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-none-"));
+    const asked: Array<string> = [];
+    const server = NodeHttp.createServer((request, response) => {
+      asked.push(request.url ?? "");
+      response.writeHead(404).end("Not Found");
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+      const source = await NodeFSP.readFile(
+        NodePath.resolve(import.meta.dirname, "install.sh"),
+        "utf8",
+      );
+      const installer = NodePath.join(root, "install.sh");
+      await NodeFSP.writeFile(
+        installer,
+        source.replace(/https:\/\/(api\.)?github\.com/g, `http://127.0.0.1:${address.port}`),
+      );
+      const { code, output } = await new Promise<{ code: number | null; output: string }>(
+        (resolve, reject) => {
+          const child = NodeChildProcess.spawn("sh", [installer], {
+            env: { PATH: process.env.PATH, HOME: root, ...env },
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let output = "";
+          child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+          child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+          child.on("error", reject);
+          child.on("close", (code) => resolve({ code, output }));
+        },
+      );
+      expect(code, output).toBe(1);
+      expect(output).toContain("Install Resolver on that computer.");
+      expect(output).not.toMatch(/npm install|t3\.codes/);
+      expect(asked.length).toBeGreaterThan(0);
+      for (const url of asked) expect(url).toMatch(/^\/team-invoyer\/t3code\/releases\//);
+      expect(await NodeFSP.readdir(root)).not.toContain(".t3");
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 /** Runs an installer for a version that is already unpacked, so only the t3 command step runs. */
 async function installOver(input: {
   readonly script: "install.sh" | "install.ps1";
@@ -97,6 +179,8 @@ async function installOver(input: {
   const target = NodePath.join(input.home, "runtime", "versions", "1.2.3");
   await NodeFSP.mkdir(target, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), "1.2.3\n");
+  const binary = input.script === "install.sh" ? "t3" : "t3.exe";
+  await NodeFSP.writeFile(NodePath.join(target, binary), "", { mode: 0o755 });
   const installer = NodePath.resolve(import.meta.dirname, input.script);
   const [command, args] =
     input.script === "install.sh"
@@ -316,14 +400,16 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
   });
 });
 
-describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer checksum", () => {
-  it.each(
-    ["home\\data", "home\ndata"].flatMap((homeName) =>
-      [true, false].map((validChecksum) => ({ homeName, validChecksum })),
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer archive", () => {
+  it.each([
+    ...["home\\data", "home\ndata"].flatMap((homeName) =>
+      [true, false].map((validChecksum) => ({ homeName, validChecksum, cache: "empty" })),
     ),
-  )(
-    "verifies home $homeName with valid checksum $validChecksum",
-    async ({ homeName, validChecksum }) => {
+    { homeName: "home", validChecksum: true, cache: "missing binary" },
+    { homeName: "home", validChecksum: true, cache: "non-executable binary" },
+  ])(
+    "installs with $cache in $homeName and valid checksum $validChecksum",
+    async ({ homeName, validChecksum, cache }) => {
       const availableTools = ["sha256sum", "shasum"].filter(
         (tool) =>
           NodeChildProcess.spawnSync("sh", ["-c", 'command -v "$1"', "sh", tool]).status === 0,
@@ -345,6 +431,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             "tar",
             "gzip",
             "cut",
+            "cat",
             "curl",
             "grep",
             "mkdir",
@@ -369,6 +456,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             "#!/bin/sh\necho 't3 v1.2.3'\n",
             { mode: 0o755 },
           );
+          if (cache !== "empty") {
+            const cached = NodePath.join(home, "runtime", "versions", version);
+            await NodeFSP.mkdir(cached, { recursive: true });
+            await NodeFSP.writeFile(NodePath.join(cached, ".install-complete"), `${version}\n`);
+            if (cache === "non-executable binary")
+              await NodeFSP.writeFile(NodePath.join(cached, "t3"), "#!/bin/sh\n", {
+                mode: 0o644,
+              });
+          }
           const archivePath = NodePath.join(root, archiveName);
           NodeChildProcess.execFileSync("tar", ["-czf", archivePath, "-C", root, stem]);
           const archive = await NodeFSP.readFile(archivePath);

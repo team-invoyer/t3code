@@ -1,3 +1,4 @@
+import { ownerMarkdown } from "@t3tools/shared/ownerMarkdown";
 import { type M, mSource } from "gt-react-native";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
@@ -77,8 +78,10 @@ function citationSegments(
             {
               path: `${path}${index}:${segmentIndex}`,
               text: citationText(
-                renderCodexInlineDirectivesAsMarkdown(
-                  withReferenceDefinitions(segment.markdown, definitions),
+                ownerMarkdown(
+                  renderCodexInlineDirectivesAsMarkdown(
+                    withReferenceDefinitions(segment.markdown, definitions),
+                  ),
                 ),
               ),
             },
@@ -95,6 +98,9 @@ function occurrences(text: string, quote: string): number[] {
   return result;
 }
 
+const normalize = (value: string) => value.replace(/\s+/g, " ");
+
+/** Finds the selected `text` in what the reply shows of `markdown`. */
 export function collectMobileAssistantTextSelectors(
   markdown: string,
   path: string,
@@ -102,28 +108,28 @@ export function collectMobileAssistantTextSelectors(
   m: M = mSource,
 ) {
   if (!text.trim()) return [];
-  const normalize = (value: string) => value.replace(/\s+/g, " ");
   const quote = normalize(text);
   const segments = citationSegments(markdown, undefined, undefined, m).filter(
-    (segment) => segment.text.trim().length > 0,
+    (segment) => segment.text.trim() !== "",
   );
   const segmentIndex = segments.findIndex((segment) => segment.path === path);
   const segment = segments[segmentIndex];
   if (!segment) return [];
-  const fullText = normalize(segments.map((entry) => entry.text).join("\n"));
   const throughSegment = segments
     .slice(0, segmentIndex + 1)
     .map((entry) => entry.text)
     .join("\n");
-  const offset = normalize(throughSegment).length - normalize(segment.text).length;
-  const matches = occurrences(fullText, quote);
-  const localMatches = occurrences(normalize(segment.text), quote);
+  const whole = normalize(segments.map((entry) => entry.text).join("\n"));
+  const own = normalize(segment.text);
+  const offset = normalize(throughSegment).length - own.length;
+  const matches = occurrences(whole, quote);
+  const localMatches = occurrences(own, quote);
   if (localMatches.length > 20) return [];
   return localMatches.flatMap((localStart) => {
     const start = offset + localStart;
     const index = matches.indexOf(start);
     if (index === -1) return [];
-    const selector = createAssistantTextSelector(fullText, start, start + quote.length);
+    const selector = createAssistantTextSelector(whole, start, start + quote.length);
     return selector ? [{ selector: { ...selector, text }, index, count: matches.length }] : [];
   });
 }

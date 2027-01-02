@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { RelayEnvironmentView } from "../connection/useConnectionController";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
@@ -46,6 +46,7 @@ export const SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS: ReadonlyArray<ConnectedEnvir
     isRelayManaged: true,
     isEnabled: true,
     isPinned: false,
+    isConfirmed: true,
     connectionState: "connected",
     connectionError: null,
     connectionErrorTraceId: null,

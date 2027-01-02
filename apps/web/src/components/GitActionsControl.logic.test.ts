@@ -1,4 +1,4 @@
-import { type VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { assert, describe, it } from "vite-plus/test";
 import {
@@ -7,7 +7,6 @@ import {
   resolveChangesTotals,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
-  getMenuActionDisabledReason,
 } from "./GitActionsControl.logic";
 
 function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
@@ -30,145 +29,73 @@ function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
   };
 }
 
-function pushDisabledReason(gitStatus: VcsStatusResult): string | null {
-  const item = buildMenuItems(gitStatus, false).find((menuItem) => menuItem.id === "push");
-  assert.isDefined(item);
-  return getMenuActionDisabledReason({ item, gitStatus, isBusy: false, hasPrimaryRemote: true });
-}
+const PR = {
+  number: 13,
+  title: "Open PR",
+  url: "https://example.com/pr/13",
+  baseRef: "main",
+  headRef: "feature/test",
+  state: "open",
+} as const;
 
-describe("when: ref is clean, ahead, and has an open PR", () => {
-  it("resolveQuickAction prefers push", () => {
-    const quick = resolveQuickAction(
-      status({
-        aheadCount: 3,
-        pr: {
-          number: 13,
-          title: "Open PR",
-          url: "https://example.com/pr/13",
-          baseRef: "main",
-          headRef: "feature/test",
-          state: "open",
-        },
-      }),
-      false,
-    );
-    assert.deepInclude(quick, { kind: "run_action", action: "push", label: "Push" });
-  });
-});
-
-describe("when: ref is clean, up to date, and has no open PR", () => {
-  it("enables create PR when synced with upstream but ahead of default, even with local changes", () => {
-    const syncedFeature = status({
-      aheadCount: 0,
-      behindCount: 0,
-      aheadOfDefaultCount: 1,
-      pr: null,
-    });
-
-    const quick = resolveQuickAction(syncedFeature, false);
-    assert.deepInclude(quick, {
-      label: "Create PR",
-      disabled: false,
-      kind: "run_action",
-      action: "create_pr",
-    });
-
-    const items = buildMenuItems(syncedFeature, false);
-    assert.equal(items.find((item) => item.id === "pr")?.disabled, false);
-
-    const dirtyFeature = { ...syncedFeature, hasWorkingTreeChanges: true };
-    assert.equal(
-      buildMenuItems(dirtyFeature, false).find((item) => item.id === "pr")?.disabled,
-      false,
-    );
-    assert.equal(pushDisabledReason(dirtyFeature), "No local commits to push.");
-  });
-});
-
-describe("when: on default ref without open PR", () => {
-  it("resolveQuickAction returns commit and push when local changes exist", () => {
-    const quick = resolveQuickAction(
-      status({ refName: "main", hasWorkingTreeChanges: true }),
-      false,
-      true,
-    );
-    assert.deepInclude(quick, {
-      kind: "run_action",
-      action: "commit_push",
-      label: "Commit & push",
-      disabled: false,
-    });
-  });
-});
-
-describe("when: local changes are behind upstream", () => {
-  it("keeps the commit action available without pushing, with or without an open PR", () => {
-    const behind = status({ hasWorkingTreeChanges: true, behindCount: 2 });
-    const commit = {
-      label: "Commit",
-      disabled: false,
-      kind: "run_action",
-      action: "commit",
-    } as const;
-    assert.deepEqual(resolveQuickAction(behind, false), commit);
-    assert.equal(
-      pushDisabledReason({ ...behind, aheadCount: 1 }),
-      "Branch is behind upstream. Pull/rebase before pushing.",
-    );
-    assert.deepEqual(
-      resolveQuickAction(
-        {
-          ...behind,
-          pr: {
-            number: 13,
-            title: "Open PR",
-            url: "https://example.com/pr/13",
-            baseRef: "main",
-            headRef: "feature/test",
-            state: "open",
-          },
-        },
-        false,
+/** Every mix of what decides an action; a push belongs to the ticket's chat, after its test. */
+const everyStatus = [false, true].flatMap((hasWorkingTreeChanges) =>
+  [false, true].flatMap((isDefaultRef) =>
+    [false, true].flatMap((hasUpstream) =>
+      [0, 2].flatMap((aheadCount) =>
+        [0, 2].flatMap((behindCount) =>
+          [null, PR].map((pr) =>
+            status({
+              hasWorkingTreeChanges,
+              isDefaultRef,
+              hasUpstream,
+              aheadCount,
+              aheadOfDefaultCount: aheadCount,
+              behindCount,
+              pr,
+            }),
+          ),
+        ),
       ),
-      commit,
-    );
-  });
-});
+    ),
+  ),
+);
 
-describe("when: ref has no upstream configured", () => {
-  it("resolveQuickAction runs push and create PR when no upstream and commits are ahead", () => {
-    const quick = resolveQuickAction(
-      status({
-        hasUpstream: false,
-        aheadCount: 2,
-        pr: null,
-      }),
-      false,
+describe("what the Git control offers", () => {
+  it("is a commit and a pull, and never a push or a pull request", () => {
+    assert.lengthOf(everyStatus, 64);
+    const actions = everyStatus.map((each) => resolveQuickAction(each, false));
+    assert.sameMembers(
+      [...new Set(actions.map((quick) => quick.action ?? quick.kind))],
+      ["commit", "run_pull", "show_hint"],
     );
-    assert.deepInclude(quick, {
-      kind: "run_action",
-      action: "create_pr",
-      label: "Push & create PR",
-      disabled: false,
+    const items = everyStatus.flatMap((each) => buildMenuItems(each, false));
+    assert.deepEqual([...new Set(items.map(({ id }) => id))], ["commit"]);
+  });
+
+  it("is a commit of what changed, also behind the remote or without one", () => {
+    const changed = status({ hasWorkingTreeChanges: true });
+    const commit = { label: "Commit", disabled: false, kind: "run_action", action: "commit" };
+    assert.deepEqual(resolveQuickAction(changed, false), commit as never);
+    assert.deepEqual(resolveQuickAction({ ...changed, behindCount: 2 }, false), commit as never);
+    assert.deepEqual(
+      resolveQuickAction({ ...changed, hasPrimaryRemote: false }, false),
+      commit as never,
+    );
+    assert.deepInclude(resolveQuickAction(status({ aheadCount: 1 }), false), {
+      disabled: true,
+      hint: "Worktree is clean. Make changes before committing.",
     });
   });
 
-  it("resolveQuickAction publishes when no origin remote exists", () => {
-    const quick = resolveQuickAction(
-      status({
-        hasUpstream: false,
-        aheadCount: 2,
-        pr: null,
-      }),
-      false,
-      false,
-      false,
+  it("publishes nothing, also of a folder without a remote", () => {
+    const actions = everyStatus.map((each) =>
+      resolveQuickAction({ ...each, hasPrimaryRemote: false }, false),
     );
-    assert.deepEqual(quick, {
-      kind: "open_publish",
-      label: "Publish repository",
-      disabled: false,
-    });
+    assert.sameMembers(
+      [...new Set(actions.map((quick) => quick.action ?? quick.kind))],
+      ["commit", "run_pull", "show_hint"],
+    );
   });
 });
 

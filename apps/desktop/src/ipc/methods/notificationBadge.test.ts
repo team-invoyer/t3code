@@ -34,6 +34,7 @@ vi.mock("electron", () => ({
 import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
+import * as DesktopTray from "../../window/DesktopTray.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import { getClientSettings, setClientSettings } from "./clientSettings.ts";
 import { installNotificationBadge } from "./notificationBadge.ts";
@@ -117,6 +118,7 @@ it.effect("asks macOS to allow notifications once they are wanted and setup is o
       }),
       Layer.mock(ElectronApp.ElectronApp, { preferredSystemLanguages: Effect.succeed([]) }),
       Layer.mock(DesktopSnapShot.DesktopSnapShot, { configure: () => Effect.void }),
+      Layer.mock(DesktopTray.DesktopTray, { configure: () => Effect.void }),
     );
     const settingUp = DEFAULT_CLIENT_SETTINGS;
     const ready = { ...settingUp, onboardingCompletedAt: "2026-01-01T00:00:00.000Z" };

@@ -1,23 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
+import {
+  subagentResultForRun,
+  subagentThreadTitle,
+  withExecutedModelNote,
+} from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
-import { HarnessPush } from "../push/HarnessPush.ts";
 import { parkedItems } from "../waiting/items.ts";
 import { column, parkedQuestions } from "./board.ts";
-import { reconcileWorking, unitIdFor } from "./delegation.ts";
+import { reconcileWorking, unitAskedFor, unitIdFor } from "./delegation.ts";
 import { HarnessSupervisor } from "./Supervisor.ts";
 import { HarnessEngine } from "./HarnessEngine.ts";
 import { layer as unitBoardLayer, UnitBoard, type UnitRequest } from "./UnitBoard.ts";
 import { baseLayer, recordingEngine } from "./testEngine.testkit.ts";
 
-const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
+const unit = (id: string, folder = "/work/jklm"): UnitRequest => ({
   id,
-  ticket: "invr-595",
+  ticket: "jklm-595",
   folder,
   title: `Unit ${id}`,
   coordinatorThreadId: "coordinator",
@@ -25,16 +30,7 @@ const unit = (id: string, folder = "/work/invr"): UnitRequest => ({
   branch: `feature/${id}`,
 });
 
-/** Phone alerts the board raised, by kind and title. */
-const pushed: Array<string> = [];
-const recordingPush = HarnessPush.of({
-  register: () => Effect.succeed(false),
-  unregister: () => Effect.void,
-  alert: (alert) => Effect.sync(() => void pushed.push(`${alert.kind} ${alert.title}`)),
-  drain: Effect.void,
-});
-
-/** What two units of INVR-598 reported on 2026-12-22, listed as questions then. */
+/** What two units once reported, listed as questions then. */
 const NONE_TEXTS = [
   "none. Decisions: none beyond the plan and the owner's rulings. Deviations: none.",
   "none. Deviations: none.",
@@ -43,9 +39,43 @@ const NONE_TEXTS = [
 const testLayer = (recorded: ReturnType<typeof recordingEngine>) =>
   unitBoardLayer.pipe(
     Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
-    Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
     Layer.provideMerge(baseLayer("harness-units-test-")),
   );
+
+/** The owner answers every question that is open now. */
+const answerAll = Effect.fnUntraced(function* (board: UnitBoard["Service"]) {
+  yield* board.answerParked(
+    "JKLM-595",
+    (yield* board.records()).flatMap(({ id, parked }) =>
+      parked.map((question) => ({ unit: id, question })),
+    ),
+  );
+});
+
+/** A coordinator starts a sub-session, as `delegateTask` asks the board for it. */
+const delegate = Effect.fnUntraced(function* (
+  board: UnitBoard["Service"],
+  title: string | undefined,
+  over: { readonly task?: string; readonly coordinator?: string; readonly ticket?: string } = {},
+) {
+  const { task = "Do it.", coordinator = "coordinator", ticket = "JKLM-595" } = over;
+  const { id, name, askedAs } = yield* unitAskedFor(board, {
+    ticket,
+    parentThreadId: coordinator,
+    title,
+    task,
+    name: "Do it.",
+  });
+  const slot = yield* board.request({
+    ...unit(id),
+    ticket,
+    title: name,
+    askedAs,
+    coordinatorThreadId: coordinator,
+    worktree: true,
+  });
+  return { id, name, slot };
+});
 
 describe("parkedQuestions", () => {
   it("reads the questions a report parks, and none when it says so", () => {
@@ -110,7 +140,7 @@ describe("parkedQuestions", () => {
 
   it("parks nothing once the entry says it was answered", () => {
     for (const text of [
-      "ANSWERED 2026-12-22 by Karolis: users who may tick are managers and sales",
+      "ANSWERED 2026-12-22 by Alex: users who may tick are managers and sales",
       "Answered: CSV",
       "All answered 2026-12-22: CSV; keep the order.",
       "none open. ANSWERED 2026-12-22: who may tick? Managers and sales.",
@@ -229,7 +259,6 @@ describe("parkedQuestions", () => {
 describe("UnitBoard", () => {
   it.effect("queues a second unit of the same ticket folder while one works", () => {
     const recorded = recordingEngine();
-    pushed.length = 0;
     return Effect.gen(function* () {
       const board = yield* UnitBoard;
       assert.strictEqual(yield* board.request(unit("u1")), "started");
@@ -252,12 +281,10 @@ describe("UnitBoard", () => {
       // Ending u1 again (a late duplicate event) must not start anything else.
       yield* board.ended({ id: "u1", end: "completed", report: "again" });
       assert.strictEqual(recorded.launched.length, 1);
-      // The owner's phone hears of u1's end once.
-      assert.deepStrictEqual(pushed.splice(0), ["unitFinished Unit u1"]);
       assert.strictEqual(yield* board.request(unit("u3")), "queued");
 
       const [ticket] = yield* board.board();
-      assert.strictEqual(ticket?.ticket, "INVR-595");
+      assert.strictEqual(ticket?.ticket, "JKLM-595");
       assert.deepStrictEqual(
         ticket?.units.map((entry) => [entry.id, entry.column]),
         [
@@ -297,6 +324,45 @@ describe("UnitBoard", () => {
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
+  it.effect("the board tells whose chat a unit is, how it ended and what it reported", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      const row = (id: string) =>
+        board.board().pipe(
+          Effect.map(([ticket]) => ticket!.units.find((entry) => entry.id === id)!),
+          Effect.map(({ threadId, end, report, past, column: at }) => ({
+            threadId,
+            end,
+            report,
+            past,
+            at,
+          })),
+        );
+      yield* board.request({ ...unit("a"), worktree: true });
+      yield* board.request({ ...unit("b"), worktree: true });
+      const working = { threadId: null, end: null, report: null, past: false, at: "working" };
+      assert.deepStrictEqual(yield* row("a"), working as never);
+      yield* TestClock.adjust("1 minute");
+      yield* board.ended({ id: "a", end: "failed", report: "\nNo room.\nMore", threadId: "t-a" });
+      // A column alone would say that it is done.
+      const failed = { threadId: "t-a", end: "failed", report: "No room.", at: "done" };
+      assert.deepStrictEqual(yield* row("a"), { ...failed, past: false } as never);
+      // It was started before the other one ended, so they belong together.
+      yield* TestClock.adjust("1 minute");
+      yield* board.ended({ id: "b", end: "completed", report: "Done.", threadId: "t-b" });
+      assert.isFalse((yield* row("a")).past);
+      yield* TestClock.adjust("1 minute");
+      yield* board.request({ ...unit("c"), worktree: true });
+      assert.isTrue((yield* row("a")).past);
+      assert.isTrue((yield* row("b")).past);
+      assert.isFalse((yield* row("c")).past);
+      // Another ticket's units make nothing past, and one that works again is not.
+      yield* board.threadResumed("t-a");
+      assert.isFalse((yield* row("a")).past);
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
   it.effect("a sent message works an ended unit again; archiving ends it, questions kept", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {
@@ -308,7 +374,7 @@ describe("UnitBoard", () => {
         report: "Parked questions:\n1. CSV?",
         threadId: "thread-w1",
       });
-      yield* board.answerParked("INVR-595");
+      yield* answerAll(board);
       const notified = recorded.notified.length;
       yield* board.threadResumed("thread-w1");
       assert.strictEqual((yield* board.records())[0]?.state, "working");
@@ -337,7 +403,7 @@ describe("UnitBoard", () => {
         threadId: "thread-w1",
       });
       assert.lengthOf(recorded.notified, 1);
-      yield* board.answerParked("INVR-595");
+      yield* answerAll(board);
       yield* board.threadResumed("thread-w1");
       // The follow-up task has its own brief, so it ends under another id, on the same thread.
       const followUp = {
@@ -356,12 +422,9 @@ describe("UnitBoard", () => {
 
       // After a restart the answered questions are still known.
       const restarted = yield* Layer.build(
-        unitBoardLayer.pipe(
-          Layer.provide(Layer.succeed(HarnessEngine, recorded.engine)),
-          Layer.provide(Layer.succeed(HarnessPush, recordingPush)),
-        ),
+        unitBoardLayer.pipe(Layer.provide(Layer.succeed(HarnessEngine, recorded.engine))),
       ).pipe(Effect.map((context) => Context.get(context, UnitBoard)));
-      yield* restarted.answerParked("INVR-595");
+      yield* answerAll(restarted);
       yield* restarted.threadResumed("thread-w1");
       yield* restarted.ended(followUp);
       assert.deepStrictEqual((yield* restarted.records())[0]?.parked, []);
@@ -392,9 +455,9 @@ describe("UnitBoard", () => {
         path.join(stateDir, "harness-units.json"),
         JSON.stringify({
           units: [
-            stored("a", "INVR-598", [NONE_TEXTS[0]!]),
-            stored("b", "INVR-598", [NONE_TEXTS[1]!]),
-            stored("c", "INVR-599", ["None of the options fits: use A or B?"]),
+            stored("a", "JKLM-598", [NONE_TEXTS[0]!]),
+            stored("b", "JKLM-598", [NONE_TEXTS[1]!]),
+            stored("c", "JKLM-599", ["None of the options fits: use A or B?"]),
           ],
         }),
       );
@@ -407,7 +470,7 @@ describe("UnitBoard", () => {
       // Waiting on you, then the units board and the ticket page.
       assert.deepStrictEqual(
         parkedItems(records).map((item) => item.kind === "parked" && item.ticket),
-        ["INVR-599"],
+        ["JKLM-599"],
       );
       const [none, real] = yield* board.board();
       assert.deepStrictEqual(
@@ -420,11 +483,11 @@ describe("UnitBoard", () => {
       assert.deepStrictEqual(real?.units[0]?.column, "parked");
 
       // The next real question of the ticket is the only one in its batch.
-      yield* board.request({ ...unit("d"), ticket: "INVR-598" });
+      yield* board.request({ ...unit("d"), ticket: "JKLM-598" });
       yield* board.ended({ id: "d", end: "completed", report: "Parked questions: CSV or XLSX?" });
       assert.deepStrictEqual(
         recorded.notified.map((item) => item.title),
-        ["INVR-598: 1 parked question"],
+        ["JKLM-598: 1 parked question"],
       );
     }).pipe(Effect.provide(testLayer(recorded)));
   });
@@ -466,7 +529,7 @@ describe("UnitBoard", () => {
       assert.deepStrictEqual(recorded.notified, []);
       yield* board.request(unit("u2"));
       yield* board.ended({ id: "u2", end: "completed", report: "Done. No parked questions." });
-      assert.strictEqual(recorded.notified[0]?.title, "INVR-595: 1 parked question");
+      assert.strictEqual(recorded.notified[0]?.title, "JKLM-595: 1 parked question");
     }).pipe(Effect.provide(testLayer(recorded)));
   });
 
@@ -490,8 +553,8 @@ describe("UnitBoard", () => {
       });
       assert.strictEqual(recorded.notified.length, 1);
       const [item] = recorded.notified;
-      assert.strictEqual(item?.topic, "parked:INVR-595");
-      assert.strictEqual(item?.title, "INVR-595: 3 parked questions");
+      assert.strictEqual(item?.topic, "parked:JKLM-595");
+      assert.strictEqual(item?.title, "JKLM-595: 3 parked questions");
       assert.strictEqual(item?.body.split("\n").length, 3);
       assert.include(item?.body ?? "", "Unit u2: Round up or down?");
 
@@ -499,12 +562,203 @@ describe("UnitBoard", () => {
       yield* board.request(unit("u4"));
       yield* board.ended({ id: "u4", end: "completed", report: "Done. No parked questions." });
       assert.strictEqual(recorded.notified.length, 1);
-      yield* board.answerParked("INVR-595");
+      yield* answerAll(board);
       yield* board.request(unit("u5"));
       yield* board.ended({ id: "u5", end: "completed", report: "Done.\nParked: Ship Friday?" });
       assert.strictEqual(recorded.notified.length, 2);
-      assert.strictEqual(recorded.notified[1]?.title, "INVR-595: 1 parked question");
+      assert.strictEqual(recorded.notified[1]?.title, "JKLM-595: 1 parked question");
     }).pipe(Effect.provide(testLayer(recorded)));
+  });
+});
+
+describe("sub-sessions of the same name", () => {
+  const inBoard = <A, E>(
+    run: (
+      board: UnitBoard["Service"],
+      recorded: ReturnType<typeof recordingEngine>,
+    ) => Effect.Effect<A, E>,
+  ) => {
+    const recorded = recordingEngine();
+    return Effect.flatMap(UnitBoard, (board) => run(board, recorded)).pipe(
+      Effect.provide(testLayer(recorded)),
+    );
+  };
+  const namesOf = (board: UnitBoard["Service"], ticket = "JKLM-595") =>
+    Effect.map(board.board(), (tickets) =>
+      tickets.find((entry) => entry.ticket === ticket)?.units.map(({ title }) => title),
+    );
+
+  it.effect("the second one gets a number, and each stands on the board", () =>
+    inBoard((board, { notified }) =>
+      Effect.gen(function* () {
+        const first = yield* delegate(board, "Part two");
+        assert.deepInclude(first, { name: "Part two", slot: "started" });
+        // Asked for again while it works, it is the same one.
+        assert.deepStrictEqual(yield* delegate(board, "Part two"), { ...first, slot: "running" });
+        const parked = "Done.\nParked: CSV or XLSX?";
+        yield* board.ended({ id: first.id, end: "completed", report: parked, threadId: "t1" });
+
+        const second = yield* delegate(board, "Part two");
+        assert.deepInclude(second, { name: "Part two (2)", slot: "started" });
+        for (const again of ["Part two", "Part two (2)"]) {
+          assert.deepStrictEqual(yield* delegate(board, again), { ...second, slot: "running" });
+        }
+        const alsoParked = "Done.\nParked: Round up?";
+        yield* board.ended({ id: second.id, end: "completed", report: alsoParked, threadId: "t2" });
+        assert.strictEqual(
+          notified.at(-1)?.body,
+          "1. Part two: CSV or XLSX?\n2. Part two (2): Round up?",
+        );
+
+        assert.strictEqual((yield* delegate(board, "Part two (2)")).name, "Part two (3)");
+        assert.deepStrictEqual(yield* namesOf(board), ["Part two", "Part two (2)", "Part two (3)"]);
+        const [ticket] = yield* board.board();
+        assert.deepStrictEqual(
+          ticket?.units.map(({ parked: open, threadId }) => [open, threadId]),
+          [
+            [["CSV or XLSX?"], "t1"],
+            [["Round up?"], "t2"],
+            [[], null],
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.effect("counts within its ticket, whichever chat of it asks, and with a brief alone", () =>
+    inBoard((board) =>
+      Effect.gen(function* () {
+        yield* delegate(board, "Part two");
+        const other = yield* delegate(board, "Part two", { coordinator: "after a rollover" });
+        assert.deepInclude(other, { name: "Part two (2)", slot: "started" });
+        assert.strictEqual(
+          (yield* delegate(board, "Part two", { ticket: "ACME-7", coordinator: "c" })).name,
+          "Part two",
+        );
+        const short = yield* delegate(board, undefined, { task: "Do it.\nIn A" });
+        const same = yield* delegate(board, undefined, { task: "Do it.\nIn A" });
+        assert.deepStrictEqual(same, { ...short, slot: "running" });
+        assert.strictEqual(
+          (yield* delegate(board, undefined, { task: "Do it.\nIn B" })).name,
+          "Do it. (2)",
+        );
+        assert.deepStrictEqual(yield* namesOf(board), [
+          "Part two",
+          "Part two (2)",
+          "Do it.",
+          "Do it. (2)",
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("one that never came to a chat is asked for again as itself", () =>
+    inBoard((board) =>
+      Effect.gen(function* () {
+        const first = yield* delegate(board, "Part two");
+        yield* board.ended({ id: first.id, end: "failed", report: "It could not start." });
+        assert.deepStrictEqual(yield* delegate(board, "Part two"), first);
+        assert.deepStrictEqual(yield* namesOf(board), ["Part two"]);
+      }),
+    ),
+  );
+
+  it.effect("a task that ends in the first one's chat never ends the second", () =>
+    inBoard((board) =>
+      Effect.gen(function* () {
+        const first = yield* delegate(board, "Part two");
+        const report = "Done.";
+        yield* board.ended({ id: first.id, end: "completed", report, threadId: "t1" });
+        const second = yield* delegate(board, "Part two");
+        const states = Effect.map(board.records(), (units) => units.map(({ state }) => state));
+        // The owner gave the first chat the second one's name, and then wrote in it.
+        yield* board.ended({ id: second.id, end: "completed", report, threadId: "t1" });
+        assert.deepStrictEqual(yield* states, ["ended", "working"]);
+        yield* board.threadResumed("t1");
+        yield* board.ended({ id: second.id, end: "completed", report, threadId: "t1" });
+        assert.deepStrictEqual(yield* states, ["ended", "working"]);
+        yield* board.ended({ id: second.id, end: "completed", report, threadId: "t2" });
+        assert.deepStrictEqual(yield* states, ["ended", "ended"]);
+      }),
+    ),
+  );
+
+  it.effect("the number is still there where a long name is cut for the chat's title", () =>
+    inBoard((board) =>
+      Effect.gen(function* () {
+        const long =
+          "The price list is read from the file and checked line by line before it goes in";
+        const first = yield* delegate(board, long);
+        yield* board.ended({ id: first.id, end: "completed", report: "Done.", threadId: "t1" });
+        const { name } = yield* delegate(board, long);
+        assert.match(name, /^The price list .+\.\.\. \(2\)$/u);
+        const chat = { parentTitle: "", prompt: "", ordinal: 1, title: name };
+        assert.strictEqual(subagentThreadTitle(chat), name);
+      }),
+    ),
+  );
+});
+
+/** What the engine reports for a task that ended before its agent wrote anything. */
+const silent = (status: "cancelled" | "interrupted" | "failed") =>
+  subagentResultForRun({ messages: [], turnItems: [], providerTurns: [] }, {
+    id: "run-1",
+    status,
+    activeAttemptId: null,
+  } as never).text;
+
+describe("a unit that was stopped", () => {
+  it.effect.each(["cancelled", "interrupted"] as const)(
+    "%s before it reported anything, says only that",
+    (end) => {
+      const recorded = recordingEngine();
+      return Effect.gen(function* () {
+        const board = yield* UnitBoard;
+        const text = silent(end);
+        assert.include(text, end);
+        for (const [id, report] of [
+          ["alone", text],
+          ["with why", `${text}\n\nNo longer needed.`],
+          ["with a model", withExecutedModelNote(text, "claude-opus-5-6", "claude-haiku-5-5")],
+          ["unread", null],
+        ] as const) {
+          yield* board.request({ ...unit(id), worktree: true });
+          yield* board.ended({ id, end, report, threadId: `t-${id}` });
+          const row = (yield* board.board())[0]!.units.at(-1);
+          assert.deepInclude(row, { id, end, report: null, note: "stopped", column: "parked" });
+        }
+        // Given a new turn, it works, and nothing of the engine's stands beside that.
+        yield* board.threadResumed("t-alone");
+        const [again] = (yield* board.board())[0]!.units;
+        assert.deepInclude(again, { column: "working", note: "working", report: null });
+      }).pipe(Effect.provide(testLayer(recorded)));
+    },
+  );
+
+  it.effect("keeps the report its agent wrote, also one about the same words", () => {
+    const recorded = recordingEngine();
+    return Effect.gen(function* () {
+      const board = yield* UnitBoard;
+      for (const [id, report] of [
+        ["half", "The import reads the file.\nThe export is not begun."],
+        ["log", `The log says it.\n${silent("cancelled")}`],
+        ["quote", `${silent("cancelled")} is what the log says.`],
+      ] as const) {
+        yield* board.request({ ...unit(id), worktree: true });
+        yield* board.ended({ id, end: "cancelled", report });
+        const line = report.split("\n")[0]!;
+        const row = (yield* board.board())[0]!.units.at(-1);
+        assert.deepInclude(row, { id, end: "cancelled", report: line, note: line });
+      }
+    }).pipe(Effect.provide(testLayer(recorded)));
+  });
+
+  it("one that failed without a word is no report either", () => {
+    const base = { working: false, queued: false, merged: false } as const;
+    assert.deepStrictEqual(column({ ...base, end: "failed", report: silent("failed") }), {
+      column: "parked",
+      note: "failed without a report",
+    });
   });
 });
 

@@ -1,16 +1,18 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ServerNpmReleaseError } from "@t3tools/contracts";
+import { ServerNpmReleaseError } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Fiber from "effect/Fiber";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as NpmRelease from "./npmRelease.ts";
 
@@ -50,6 +52,16 @@ const makeService = Effect.fnUntraced(function* (
     }),
   );
 }, Effect.provide(NodeServices.layer));
+
+it.effect("asks nobody for a release of T3 in Resolver, which has its own", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService(() => Effect.die("npm is not asked")).pipe(
+      Effect.provide(HarnessSessionRule.layer),
+    );
+    expect(yield* service.get({ spec: "latest" })).toBeNull();
+    expect(yield* service.get({ spec: "nightly" })).toBeNull();
+  }),
+);
 
 it.effect.each([
   {
@@ -149,6 +161,22 @@ it.effect("falls back to public npm only when npm is not installed", () =>
       "https://registry.npmjs.org/t3/9.9.9",
       "https://registry.npmjs.org/t3/latest",
     ]);
+  }),
+);
+
+it.effect("retries a failed lookup instead of caching the failure", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const service = yield* makeService(() => {
+      calls += 1;
+      return calls === 1
+        ? Effect.succeed({ ...output(""), timedOut: true })
+        : Effect.succeed(output(JSON.stringify(version)));
+    });
+    const first = yield* service.get({ spec: "latest" }).pipe(Effect.result);
+    expect(Result.isFailure(first)).toBe(true);
+    expect(yield* service.get({ spec: "latest" })).toEqual({ version });
+    expect(calls).toBe(2);
   }),
 );
 

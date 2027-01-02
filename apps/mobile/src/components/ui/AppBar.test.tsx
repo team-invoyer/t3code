@@ -3,11 +3,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 const header = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
+const shown = vi.hoisted(() => ({ usesSplitView: false, selectedTab: "threads" }));
 
 vi.mock("react-native", () => ({
   View: (props: { readonly children?: ReactNode }) => props.children,
 }));
 vi.mock("gt-react-native", () => ({
+  msg: () => () => "",
   useGT: () => (text: unknown) => String(text),
   useLocale: () => "en",
   useMessages: () => (message: string) => message,
@@ -40,7 +42,11 @@ vi.mock("../../native/use-native-mail-search-toolbar", () => ({
   useNativeMailSearchToolbar: () => false,
 }));
 vi.mock("../../features/layout/AdaptiveWorkspaceLayout", () => ({
-  useAdaptiveWorkspaceLayout: () => ({ layout: { usesSplitView: false } }),
+  useAdaptiveWorkspaceLayout: () => ({ layout: { usesSplitView: shown.usesSplitView } }),
+}));
+vi.mock("../../features/layout/workspace/WorkspaceTabsContext", () => ({
+  useWorkspaceTabsSelector: (select: (state: unknown) => unknown) =>
+    select({ selectedTab: shown.selectedTab }),
 }));
 vi.mock("../../features/layout/useSidebarToggle", () => ({ useSidebarToggle: () => null }));
 vi.mock("../../features/layout/inspector-bar-store", () => ({
@@ -62,6 +68,7 @@ afterEach(() => {
   if (root) act(() => root?.unmount());
   root = null;
   header.options = {};
+  Object.assign(shown, { usesSplitView: false, selectedTab: "threads" });
 });
 
 it("turns swipe-back on again when a guarded form has nothing left to lose", () => {
@@ -78,4 +85,20 @@ it("turns swipe-back on again when a guarded form has nothing left to lose", () 
 
   render(false);
   expect(header.options).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
+});
+
+it("gives a chat Back in a split view, unless its list stands beside it", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const appBarRoot = createRoot(document.createElement("div"));
+  root = appBarRoot;
+  const render = (selectedTab: string) => {
+    Object.assign(shown, { usesSplitView: true, selectedTab });
+    act(() => appBarRoot.render(<AppBar title={selectedTab} onBackToList={() => {}} />));
+  };
+
+  render("threads");
+  expect(header.options).toMatchObject({ headerBackVisible: false });
+
+  render("waiting");
+  expect(header.options).toMatchObject({ headerBackVisible: true });
 });

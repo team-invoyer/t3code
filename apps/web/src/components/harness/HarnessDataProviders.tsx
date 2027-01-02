@@ -4,9 +4,11 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { ticketCodeOf } from "@t3tools/client-runtime/harness/ticket-code";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -26,15 +28,16 @@ import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useContext, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
@@ -43,7 +46,19 @@ import {
   type HarnessAccountsClient,
   type HarnessDataState,
   type HarnessLoginsClient,
+  type HarnessOpenAiSignIn,
 } from "./accounts/harnessAccountsClient";
+import {
+  askedComputersAtom,
+  computersAtom,
+  connectionsAtom,
+  continueSession,
+  invoyerReadersAtom,
+  startChoicesAtom,
+  ticketHomeAtom,
+  ticketHomesAtom,
+  useChosenComputerId,
+} from "./computers";
 import { HarnessGateClientContext, type HarnessGateClient } from "./servers/harnessGateClient";
 import { ChromeMirrorSourceContext, type ChromeMirrorSource } from "./smoke/LiveChromeMirror";
 import {
@@ -59,13 +74,13 @@ import {
   type HarnessSource,
 } from "./tools/harnessSource";
 
-// The Harness screens' data over the primary environment's RPCs. Screens keep their own client
+// The Harness screens' data over the chosen computer's RPCs. Screens keep their own client
 // interfaces (tests pass fakes); this file is the only place they meet the wire.
 
 const label = (tag: string) => `environment-data:${tag}`;
 const OLD_HARNESS_PAGE = 50;
 // idleTtlMs 0: the stream must end when the last viewer leaves, or Chrome keeps capturing.
-const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+export const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:harness-chrome:mirror",
   tag: HARNESS_CHROME_WS_METHODS.mirror,
   idleTtlMs: 0,
@@ -74,6 +89,11 @@ const chromeMirror = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRu
 const loginState = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: label(HARNESS_ACCOUNT_WS_METHODS.watchLogin),
   tag: HARNESS_ACCOUNT_WS_METHODS.watchLogin,
+  idleTtlMs: 0,
+});
+const openAiSignInState = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: label(HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn),
+  tag: HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn,
   idleTtlMs: 0,
 });
 const command = {
@@ -101,10 +121,6 @@ const command = {
     label: label(HARNESS_TOOLS_WS_METHODS.sessionPreview),
     tag: HARNESS_TOOLS_WS_METHODS.sessionPreview,
   }),
-  sessionContinue: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: label(HARNESS_TOOLS_WS_METHODS.sessionContinue),
-    tag: HARNESS_TOOLS_WS_METHODS.sessionContinue,
-  }),
   ticketCoordinators: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_TOOLS_WS_METHODS.ticketCoordinators),
     tag: HARNESS_TOOLS_WS_METHODS.ticketCoordinators,
@@ -120,6 +136,10 @@ const command = {
   projectsUnlink: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_PROJECT_WS_METHODS.unlink),
     tag: HARNESS_PROJECT_WS_METHODS.unlink,
+  }),
+  projectsAddRepository: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_PROJECT_WS_METHODS.addRepository),
+    tag: HARNESS_PROJECT_WS_METHODS.addRepository,
   }),
   projectsSetRoot: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_PROJECT_WS_METHODS.setRoot),
@@ -237,6 +257,18 @@ const command = {
     label: label(HARNESS_ACCOUNT_WS_METHODS.confirmLogin),
     tag: HARNESS_ACCOUNT_WS_METHODS.confirmLogin,
   }),
+  openAiStart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn),
+    tag: HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn,
+  }),
+  openAiCancel: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn),
+    tag: HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn,
+  }),
+  openAiSignOut: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: label(HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi),
+    tag: HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi,
+  }),
   gateDistrust: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: label(HARNESS_GATE_WS_METHODS.distrust),
     tag: HARNESS_GATE_WS_METHODS.distrust,
@@ -255,6 +287,11 @@ const accountsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime,
   label: label(HARNESS_ACCOUNT_WS_METHODS.list),
   tag: HARNESS_ACCOUNT_WS_METHODS.list,
   refreshIntervalMs: 30_000,
+});
+const openAiQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: label(HARNESS_ACCOUNT_WS_METHODS.openAi),
+  tag: HARNESS_ACCOUNT_WS_METHODS.openAi,
+  refreshIntervalMs: 60_000,
 });
 const gateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: label(HARNESS_GATE_WS_METHODS.snapshot),
@@ -308,7 +345,10 @@ async function call<W, A, E>(
     reportDefect: true,
   });
   if (result._tag === "Success") return result.value;
-  throw sourceError(squashAtomCommandFailure(result));
+  const error = sourceError(squashAtomCommandFailure(result));
+  throw isAtomCommandOutcomeUnknown(result)
+    ? new HarnessSourceError("no-answer", error.message)
+    : error;
 }
 
 function dataState<A>(query: EnvironmentQueryView<A, unknown>): HarnessDataState<A> {
@@ -335,20 +375,35 @@ function makeSource(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
   live: () => { readonly shells: ThreadShells; readonly projects: Projects },
-  open: (threadId: string) => void,
+  open: HarnessSource["openSession"],
   unarchive: (threadId: string) => Promise<{ readonly _tag: string }>,
 ): HarnessSource {
   const run = <W, A, E>(
     atomCommand: AtomCommand<W, A, E>,
     input: W extends { input: infer I } ? I : never,
   ) => call(registry, atomCommand, { environmentId, input } as W);
+  /** Invoyer reads the same from everywhere, so the next computer is asked where one refuses. */
+  const readInvoyer = async <W, A, E>(
+    atomCommand: AtomCommand<W, A, E>,
+    input: W extends { input: infer I } ? I : never,
+  ): Promise<A> => {
+    const [first, ...others] = registry.get(invoyerReadersAtom);
+    if (first === undefined) throw new Error("None of your computers is connected.");
+    const ask = (reader: EnvironmentId) =>
+      call(registry, atomCommand, { environmentId: reader, input } as W);
+    return others.reduce(
+      (answer, reader) =>
+        answer.catch((refused) => ask(reader).catch(() => Promise.reject(refused))),
+      ask(first),
+    );
+  };
   const liveShells = () => live().shells.filter((shell) => shell.environmentId === environmentId);
   const shellsWithCode = (code: string) =>
     live().shells.filter(
       (shell) =>
         shell.environmentId === environmentId &&
         shell.archivedAt === null &&
-        (shell.issues ?? []).some((issue) => issue.displayKey === code),
+        ticketCodeOf(shell) === code,
     );
   const archivedShells = async (fresh: boolean) => {
     const cached = archivedCache.get(environmentId);
@@ -363,7 +418,7 @@ function makeSource(
   };
   // Invoyer's side of a search: a task code, or today's plan titles. Unreachable Invoyer adds nothing.
   const invoyerCodes = async (query: string) => {
-    const today = await run(command.ticketsToday, { date: todayIsoDate() }).catch(() => []);
+    const today = await readInvoyer(command.ticketsToday, { date: todayIsoDate() }).catch(() => []);
     const lower = query.toLowerCase();
     return [
       ...today.filter((ticket) => ticket.title.toLowerCase().includes(lower)).map((t) => t.code),
@@ -371,18 +426,35 @@ function makeSource(
     ];
   };
   return {
-    today: (date) => run(command.ticketsToday, { date }),
-    ticket: (code) => run(command.ticketsGet, { code }),
-    invoyerProjects: () => run(command.ticketsProjects, {}),
+    connectionsAtom,
+    today: (date) => readInvoyer(command.ticketsToday, { date }),
+    ticket: (code) => readInvoyer(command.ticketsGet, { code }),
+    invoyerProjects: () => readInvoyer(command.ticketsProjects, {}),
     createTask: (input) => run(command.createTask, input),
     createSubtask: (input) => run(command.createSubtask, input),
-    sessionPreview: (code) => run(command.sessionPreview, { code }),
+    sessionPreview: (code) => readInvoyer(command.sessionPreview, { code }),
     runningSession: async (code) =>
       shellsWithCode(code).find((shell) => resolveThreadListStatus(shell) === "working")?.id ??
       null,
-    continueSession: (code) => run(command.sessionContinue, { code }),
-    coordinators: () => run(command.ticketCoordinators, {}),
+    continueSession: (code, on = environmentId) =>
+      call(registry, continueSession, { environmentId: on, input: { code } }),
+    coordinators: async () => {
+      const connected = registry.get(askedComputersAtom).filter((computer) => computer.connected);
+      if (registry.get(computersAtom).length < 2) return run(command.ticketCoordinators, {});
+      const answers = await Promise.allSettled(
+        connected.map((computer) =>
+          call(registry, command.ticketCoordinators, {
+            environmentId: computer.environmentId,
+            input: {},
+          }),
+        ),
+      );
+      return answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
+    },
     openSession: open,
+    ticketHomeAtom,
+    ticketHomesAtom,
+    startChoicesAtom,
     projects: () => run(command.projectsList, {}),
     linkProject: (invoyerProjectId, folder) =>
       run(
@@ -390,6 +462,7 @@ function makeSource(
         folder === undefined ? { invoyerProjectId } : { invoyerProjectId, folder },
       ),
     unlinkProject: (invoyerProjectId) => run(command.projectsUnlink, { invoyerProjectId }),
+    addRepository: (shown) => run(command.projectsAddRepository, shown),
     folderSessions: async (folder) => {
       const projectIds = new Set(
         live()
@@ -462,6 +535,20 @@ function makeSource(
   };
 }
 
+/** A chat's tab is in the Chrome of the computer it runs on, whichever one the pages show. */
+export function ChromeMirrorProvider(props: {
+  readonly environmentId: EnvironmentId;
+  readonly children: ReactNode;
+}) {
+  const registry = useContext(RegistryContext);
+  const environmentId = useThreadRouteRef()?.environmentId ?? props.environmentId;
+  const source: ChromeMirrorSource = (tabId, onEvent) =>
+    registry.subscribe(chromeMirror({ environmentId, input: { tabId } }), (result) => {
+      if (result._tag === "Success") onEvent(result.value);
+    });
+  return <ChromeMirrorSourceContext value={source}>{props.children}</ChromeMirrorSourceContext>;
+}
+
 function HarnessLiveProviders(props: {
   readonly environmentId: EnvironmentId;
   readonly children: ReactNode;
@@ -472,12 +559,8 @@ function HarnessLiveProviders(props: {
   const shells = useQuietThreadShells();
   const projects = useProjects();
   const live = useStableCallback(() => ({ shells, projects }));
-  const chromeMirrorSource: ChromeMirrorSource = (tabId, onEvent) =>
-    registry.subscribe(chromeMirror({ environmentId, input: { tabId } }), (result) => {
-      if (result._tag === "Success") onEvent(result.value);
-    });
-  const open = useStableCallback((threadId: string) => {
-    void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+  const open = useStableCallback((threadId: string, on: EnvironmentId = environmentId) => {
+    void navigate({ to: "/$environmentId/$threadId", params: { environmentId: on, threadId } });
   });
 
   const accounts = useEnvironmentQuery(accountsQuery({ environmentId, input: {} }));
@@ -555,8 +638,34 @@ function HarnessLiveProviders(props: {
     fetchList: fetchAccounts,
   };
 
+  const watchOpenAi: HarnessOpenAiSignIn["watch"] = useStableCallback((onState, onFailed) =>
+    registry.subscribe(
+      openAiSignInState({ environmentId, input: {} }),
+      (result) => {
+        if (result._tag === "Success") onState(result.value);
+        if (result._tag === "Failure") onFailed(sourceError(Cause.squash(result.cause)).message);
+      },
+      { immediate: true },
+    ),
+  );
+  const openAiSignIn: HarnessOpenAiSignIn = {
+    start: async () => {
+      const callbackMode = readProviderAuthCallbackMode(environmentId);
+      await call(registry, command.openAiStart, { environmentId, input: { callbackMode } });
+    },
+    cancel: async (flowId) => {
+      await call(registry, command.openAiCancel, { environmentId, input: { flowId } });
+    },
+    watch: watchOpenAi,
+    signOut: async () => {
+      await call(registry, command.openAiSignOut, { environmentId, input: {} });
+    },
+  };
+
   const accountsClient: HarnessAccountsClient = {
     accounts: dataState(accounts),
+    measure: () =>
+      write(command.accountsList, { environmentId, input: { measure: true } }, accounts.refresh),
     add: canWriteAccounts
       ? (input) => write(command.accountsAdd, { environmentId, input }, accounts.refresh)
       : null,
@@ -588,6 +697,10 @@ function HarnessLiveProviders(props: {
         }
       : null,
     logins: canWriteAccounts && servesLogins ? loginsClient : null,
+    openAi: {
+      account: openAiQuery({ environmentId, input: {} }),
+      signIn: canWriteAccounts ? openAiSignIn : null,
+    },
   };
 
   const gateClient: HarnessGateClient = {
@@ -598,7 +711,9 @@ function HarnessLiveProviders(props: {
     revokeSession: async (threadId) => {
       await write(command.gateRevokeSession, { environmentId, input: { threadId } }, gate.refresh);
     },
-    sessionTitle: (threadId) => shells.find((shell) => shell.id === threadId)?.title ?? null,
+    sessionTitle: (threadId) =>
+      shells.find((shell) => shell.environmentId === environmentId && shell.id === threadId)
+        ?.title ?? null,
   };
 
   return (
@@ -619,9 +734,9 @@ function HarnessLiveProviders(props: {
           }}
         >
           <HarnessSourceProvider source={source}>
-            <ChromeMirrorSourceContext value={chromeMirrorSource}>
+            <ChromeMirrorProvider environmentId={environmentId}>
               {props.children}
-            </ChromeMirrorSourceContext>
+            </ChromeMirrorProvider>
           </HarnessSourceProvider>
         </HarnessSettingsBase>
       </HarnessGateClientContext>
@@ -647,10 +762,13 @@ function HarnessSettingsBase(
 
 /** Mounted once around the app's routes; without an environment the screens keep their defaults. */
 export function HarnessDataProviders({ children }: { readonly children: ReactNode }) {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useChosenComputerId();
   return environmentId === null ? (
     children
   ) : (
-    <HarnessLiveProviders environmentId={environmentId}>{children}</HarnessLiveProviders>
+    // Another computer is another page: no tick, dialog or error of the last one stays.
+    <HarnessLiveProviders key={environmentId} environmentId={environmentId}>
+      {children}
+    </HarnessLiveProviders>
   );
 }

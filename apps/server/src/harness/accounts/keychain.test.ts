@@ -289,22 +289,22 @@ it.effect("the gate ledger keeps signed marks and drops tampered or unsigned one
     );
     yield* Effect.gen(function* () {
       const ledger = yield* GateLedger;
-      yield* ledger.write("trusted-hosts", { "github.com": "INVR-1", "evil.dev": "INVR-2" });
+      yield* ledger.write("trusted-hosts", { "github.com": "JKLM-1", "evil.dev": "JKLM-2" });
       assert.deepStrictEqual(yield* ledger.read("trusted-hosts"), {
-        "github.com": "INVR-1",
-        "evil.dev": "INVR-2",
+        "github.com": "JKLM-1",
+        "evil.dev": "JKLM-2",
       });
       assert.match(keychain.items.get("harness-account-ledger-hmac")!.value, /^[0-9a-f]{64}$/);
 
       const item = keychain.items.get("harness-account-gate-trusted-hosts")!;
       const stored = JSON.parse(item.value) as Record<string, { value: unknown; mac: string }>;
-      stored["evil.dev"]!.value = "INVR-9";
-      stored["copied"] = { value: "INVR-1", mac: stored["github.com"]!.mac };
-      (stored as Record<string, unknown>)["unsigned"] = "INVR-1";
+      stored["evil.dev"]!.value = "JKLM-9";
+      stored["copied"] = { value: "JKLM-1", mac: stored["github.com"]!.mac };
+      (stored as Record<string, unknown>)["unsigned"] = "JKLM-1";
       item.value = JSON.stringify(stored);
-      assert.deepStrictEqual(yield* ledger.read("trusted-hosts"), { "github.com": "INVR-1" });
+      assert.deepStrictEqual(yield* ledger.read("trusted-hosts"), { "github.com": "JKLM-1" });
 
-      item.value = JSON.stringify({ "github.com": "INVR-1" });
+      item.value = JSON.stringify({ "github.com": "JKLM-1" });
       assert.deepStrictEqual(yield* ledger.read("trusted-hosts"), {});
     }).pipe(Effect.provide(layer));
   }),
@@ -339,7 +339,7 @@ it.effect("the seal ledger drops a seal whose signature does not match", () =>
     );
     yield* Effect.gen(function* () {
       const ledger = yield* SealLedger;
-      const seal = { code: "INVR-1", digest: "abc", note: null };
+      const seal = { code: "JKLM-1", digest: "abc", note: null };
       yield* ledger.write({ t1: seal, t2: { ...seal, digest: "def" } });
       assert.deepStrictEqual(yield* ledger.read, { t1: seal, t2: { ...seal, digest: "def" } });
 

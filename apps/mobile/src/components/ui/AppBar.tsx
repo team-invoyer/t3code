@@ -24,6 +24,8 @@ import {
   createNativeMailSearchToolbarItem,
   NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED,
 } from "../../features/layout/native-mail-search-toolbar";
+import { useWorkspaceTabsSelector } from "../../features/layout/workspace/WorkspaceTabsContext";
+import { workspaceUsesColumns } from "../../features/layout/workspace/workspace-tabs-state";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
@@ -99,7 +101,15 @@ export function AppBar(props: AppBarProps) {
       return route?.name === "Thread" && index > 0 && routes?.[index - 1]?.name === "Thread";
     },
   );
-  const listBeside = layout.usesSplitView && props.onBackToList !== undefined && !threadBelow;
+  // Waiting and Tickets have no list column: a chat opened from them covers them.
+  const tabUsesColumns = useWorkspaceTabsSelector((state) =>
+    workspaceUsesColumns(state.selectedTab),
+  );
+  const listBeside =
+    layout.usesSplitView &&
+    tabUsesColumns !== false &&
+    props.onBackToList !== undefined &&
+    !threadBelow;
   const rootBack =
     ownsInspectorBar && props.onBack
       ? props.onBack
@@ -111,7 +121,8 @@ export function AppBar(props: AppBarProps) {
   const { themeVariables } = useAppearancePreferences();
   const { colors } = useControlTheme();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();
-  const { search, menus } = props;
+  const { menus } = props;
+  const search = props.search ?? undefined;
   const menu = menus?.[0];
   const searchBarRef = useRef<SearchBarCommands>(null);
   const nativeSearchText = useRef(search?.value ?? "");
@@ -251,7 +262,9 @@ export function AppBar(props: AppBarProps) {
                       onSearchButtonPress: search.onSubmit,
                     },
               }
-            : undefined),
+            : props.search === null
+              ? { unstable_headerToolbarItems: () => [], headerSearchBarOptions: undefined }
+              : undefined),
         }}
       />
       {props.onClose ? (
@@ -324,7 +337,7 @@ export function AppBar(props: AppBarProps) {
             </Toolbar.Custom>
           ) : props.confirm ? (
             <Toolbar.Button
-              icon="checkmark"
+              icon={props.confirm.forward ? "arrow.right" : "checkmark"}
               variant="prominent"
               visibilityPriority="high"
               tintColor={colors["--color-prominent-action"]}

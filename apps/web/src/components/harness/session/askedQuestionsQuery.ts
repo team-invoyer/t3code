@@ -3,7 +3,7 @@ import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/sta
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { HARNESS_QUESTIONS_WS_METHODS } from "@t3tools/contracts/harnessQuestions";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";

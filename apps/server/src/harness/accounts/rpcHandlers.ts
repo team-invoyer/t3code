@@ -13,6 +13,7 @@ import { mintOwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { AccountLogins } from "./AccountLogins.ts";
 import { AccountRouter, nowSeconds } from "./AccountRouter.ts";
 import { currentMeter } from "./meter.ts";
+import { OpenAiAccount } from "./OpenAiAccount.ts";
 import type { Account, ChromeSeen } from "./router.ts";
 import { isLogin, ROLLOVER_AT, SWITCH_AT } from "./router.ts";
 
@@ -65,6 +66,7 @@ export const harnessAccountRpcHandlers = (currentSession: {
     Effect.gen(function* () {
       const router = yield* AccountRouter;
       const logins = yield* AccountLogins;
+      const openAi = yield* OpenAiAccount;
       /** An agent's connection may neither declare an account signed in nor change a login. */
       const ownerOnly = Effect.fnUntraced(function* (operation: string) {
         if (mintOwnerConfirmation(currentSession) !== null) return;
@@ -86,8 +88,11 @@ export const harnessAccountRpcHandlers = (currentSession: {
         effect: Effect.Effect<A, { readonly _tag: string; readonly message: string }>,
       ) => Effect.andThen(ownerOnly(operation), Effect.mapError(effect, toRpcError(operation)));
       return HarnessAccountRpcs.of({
-        [HARNESS_ACCOUNT_WS_METHODS.list]: () =>
-          Effect.all([router.list(), router.signedInAs(), router.chromeSeen(), nowSeconds]).pipe(
+        [HARNESS_ACCOUNT_WS_METHODS.list]: ({ measure }) =>
+          Effect.andThen(
+            measure === true ? router.askLimits() : Effect.void,
+            Effect.all([router.list(), router.signedInAs(), router.chromeSeen(), nowSeconds]),
+          ).pipe(
             Effect.map(([accounts, signedInAs, chrome, now]) => ({
               accounts: accounts.map((account) =>
                 view(account, now, {
@@ -160,6 +165,17 @@ export const harnessAccountRpcHandlers = (currentSession: {
           ),
         [HARNESS_ACCOUNT_WS_METHODS.confirmLogin]: (input) =>
           forOwner("confirmLogin", Effect.flatMap(logins.confirm(input), viewNow)),
+        [HARNESS_ACCOUNT_WS_METHODS.openAi]: () =>
+          openAi.read.pipe(Effect.mapError(toRpcError("openAi"))),
+        [HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn]: (input) =>
+          forOwner("startOpenAiSignIn", openAi.start({ ...input, ...flowOwner })),
+        [HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn]: (input) =>
+          forOwner("cancelOpenAiSignIn", openAi.cancel({ ...input, ...flowOwner })),
+        [HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn]: () =>
+          Stream.unwrap(
+            Effect.as(ownerOnly("watchOpenAiSignIn"), openAi.watch(currentSession.sessionId)),
+          ),
+        [HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi]: () => forOwner("signOutOpenAi", openAi.signOut),
       });
     }),
   );

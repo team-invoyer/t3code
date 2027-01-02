@@ -14,6 +14,14 @@ export function taskCode(raw: string): string | null {
   return TASK_CODE.test(code) ? code : null;
 }
 
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
+
+/** A ticket's page in Invoyer; null unless both are ids as Invoyer makes them. */
+export const ticketUrl = (projectUuid: string, ticketUuid: string): string | null =>
+  UUID.test(projectUuid) && UUID.test(ticketUuid)
+    ? `${INVOYER_ORIGIN}/projects/${projectUuid}?ticket=${ticketUuid}`
+    : null;
+
 /**
  * The task's own https link, else the bare origin: the tracker port needs a URL, and Invoyer
  * gives schedule rows only an `invoyer://` app deeplink. Never a guessed path.

@@ -1,8 +1,10 @@
 import { useGT, useMessages } from "gt-react-native";
+import { useDeviceType } from "../../../native/native-layout-metrics";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
+import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
@@ -65,7 +67,11 @@ export function useSectionHeaderCompose() {
   const floatingTabs = useFloatingWorkspaceTabs();
   const compose = useWorkspaceCompose();
   const activeNewTask = useActiveNewTask();
-  return compose !== null && sidebarTabs !== "picker" && !floatingTabs && activeNewTask === null
+  const deviceType = useDeviceType();
+  const { layout } = useAdaptiveWorkspaceLayout();
+  // As in WorkspaceTabDock: a split iPad has compose beside its tabs.
+  const besideTabs = floatingTabs || (deviceType === "pad" && layout.usesSplitView);
+  return compose !== null && sidebarTabs !== "picker" && !besideTabs && activeNewTask === null
     ? compose
     : null;
 }

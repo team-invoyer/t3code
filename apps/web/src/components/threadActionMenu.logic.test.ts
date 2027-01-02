@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 
 import {
   buildSidebarThreadMenuItems,
@@ -82,6 +82,26 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
+});
+
+it("offers no link to a thread: it would lead to T3's website", () => {
+  const ids = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+    list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
+  const threadMenu = ids(buildThreadActionMenuItems(baseState));
+  const sidebarMenu = ids(
+    buildSidebarThreadMenuItems({
+      ...baseState,
+      canTriage: false,
+      grouped: false,
+      canContinueElsewhere: false,
+      canMoveWorkspace: false,
+      confirmsDelete: true,
+    }),
+  );
+  for (const menu of [threadMenu, sidebarMenu]) {
+    expect(menu).toContain("copy-thread-id");
+    expect(menu).not.toContain("copy-thread");
+  }
 });
 
 describe("buildSidebarThreadMenuItems", () => {

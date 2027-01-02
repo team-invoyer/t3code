@@ -84,7 +84,7 @@ export function sanitizeLinkedPrompt(raw: string): LinkedPrompt {
 
 // `owner/name` and `owner/name/123` (or `#123`) are short for GitHub.
 const SHORT_FORM_HOST = "github.com";
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9-])?$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
 function shortFormRepositoryUrl(owner: string, name: string): string | null {
@@ -210,24 +210,6 @@ export function withoutPromptLinkParams(search: string): string {
   for (const key of ["prompt", "repo", "pr", "provider", "model"]) params.delete(key);
   const rest = params.toString();
   return rest ? `?${rest}` : "";
-}
-
-export function buildNewThreadLink(input: {
-  readonly prompt: string;
-  readonly repository?: PromptLinkRepository | null;
-  readonly provider?: string | null;
-  readonly model?: string | null;
-  readonly origin?: string;
-}): string {
-  const url = new URL("/new", input.origin ?? DEFAULT_HOSTED_APP_URL);
-  url.searchParams.set("prompt", input.prompt);
-  if (input.repository) {
-    const { host, path, url: repositoryUrl } = input.repository;
-    url.searchParams.set("repo", host === SHORT_FORM_HOST ? path : repositoryUrl);
-  }
-  if (input.provider) url.searchParams.set("provider", input.provider);
-  if (input.provider && input.model) url.searchParams.set("model", input.model);
-  return url.toString();
 }
 
 const APP_SCHEME = /^harness(?:-[a-z]+)?:$/;

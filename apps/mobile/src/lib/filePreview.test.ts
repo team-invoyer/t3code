@@ -10,7 +10,7 @@ import {
 } from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
@@ -57,6 +57,8 @@ const audio = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
 }));
+/** What went to the clipboard or the share sheet. */
+const copied = vi.hoisted((): string[] => []);
 vi.mock("../features/read-aloud/ReadAloudButton", () => ({
   ReadAloudButton: () => null,
   useReadAloudHighlight: () => null,
@@ -96,6 +98,12 @@ vi.mock("react-native", () => ({
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => true,
     addEventListener: () => ({ remove() {} }),
+  },
+  Share: {
+    share: ({ message }: { message: string }) => {
+      copied.push(message);
+      return Promise.resolve();
+    },
   },
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
@@ -158,6 +166,7 @@ vi.mock("./videoAudioSession", () => ({
   useFullscreenVideoOpen: () => false,
 }));
 vi.mock("../state/assets", () => ({
+  useNewSession() {},
   useRefreshAssetUrl: () => audio.refresh,
   useRefreshAssetUrlSuccess: () => async () => {
     const url = await audio.refresh();
@@ -206,12 +215,14 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
+vi.mock("../features/harness/TurnSuggestions", () => ({ TurnSuggestions: () => null }));
 vi.mock("../features/threads/HandoffRequestCard", () => ({ HandoffRequestCard: () => null }));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),
 }));
 vi.mock("../state/presentation", () => ({
   useEnvironmentPresentation: () => ({ isReady: true, presentation: null }),
+  useEnvironmentConnection: () => ({ isReady: true, connection: null }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/use-atom-command", () => ({}));
@@ -336,18 +347,25 @@ vi.mock("./useUniwindTheme", () => ({
   useUniwindTheme: () => new Proxy({}, { get: () => "#000000" }),
 }));
 vi.mock("./composerContextClipboard", () => ({}));
-vi.mock("./copyTextWithHaptic", () => ({}));
+vi.mock("./copyTextWithHaptic", () => ({
+  tryCopyTextWithHaptic: (text: string) => {
+    copied.push(text);
+    return Promise.resolve(true);
+  },
+}));
 vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
 vi.mock("../features/threads/thread-context-divider", () => ({}));
-vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));
+vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchNote: () => null }));
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
 vi.mock("../features/threads/worktree-setup-card", () => ({}));
-vi.mock("../features/threads/CopyTextButton", () => ({ CopyTextButton: () => null }));
-vi.mock("../features/threads/thread-work-log", () => ({ THREAD_DISCLOSURE_TRANSITION_MS: 100 }));
+vi.mock("../features/threads/thread-work-log", () => ({
+  THREAD_DISCLOSURE_TRANSITION_MS: 100,
+  ThreadDisclosureChevron: () => null,
+}));
 vi.mock("../features/threads/thread-subagent-group", () => ({ ThreadSubagentGroup: () => null }));
 vi.mock("../features/threads/CollapsibleUserMessageBody", () => ({
   CollapsibleUserMessageBody: (props: { children: ReactNode }) => props.children,
@@ -455,7 +473,11 @@ describe("ThreadInlineFilePreview playback", () => {
     root = createRoot(container);
     const openViewer = () =>
       root!.render(
-        createElement(AudioFilePreview, { uri: "https://example.com/sound.mp3", onRetry() {} }),
+        createElement(AudioFilePreview, {
+          uri: "https://example.com/sound.mp3",
+          environmentId: null,
+          onRetry() {},
+        }),
       );
     await act(async () =>
       root!.render(
@@ -605,56 +627,65 @@ describe("inline file previews", () => {
   });
 });
 
-describe("ThreadFeed previews", () => {
+type FeedMessage = Extract<ThreadFeedEntry, { type: "message" }>["message"];
+
+/** A chat's feed with one message. */
+function feedWith(message: Pick<FeedMessage, "role" | "text"> & Partial<FeedMessage>) {
+  const threadId = ThreadId.make("thread-1");
+  const id = MessageId.make("message-1");
+  const createdAt = "2026-10-20T00:00:00.000Z";
+  return createElement(ThreadFeed, {
+    environmentId: EnvironmentId.make("environment-1"),
+    threadId,
+    detailRef: null,
+    threadTitle: "preview",
+    workspaceRoot: "/repo",
+    feed: [
+      {
+        type: "message",
+        id,
+        createdAt,
+        message: {
+          id,
+          attachments: [],
+          createdAt,
+          updatedAt: createdAt,
+          runId: null,
+          streaming: false,
+          visibility: "local",
+          sourceThreadId: threadId,
+          ...message,
+        },
+      },
+    ],
+    queuedMessages: [],
+    dispatchingMessageId: null,
+    onEditPendingMessage: null,
+    contentPresentation: { kind: "ready" },
+    latestRun: null,
+    activeWorkStartedAt: null,
+    listRef: { current: null },
+    freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
+    contentInsetEndAdjustment: { value: 0 } as Parameters<
+      typeof ThreadFeed
+    >[0]["contentInsetEndAdjustment"],
+    anchorMessageId: null,
+    keyboardOffset: 0,
+  });
+}
+
+const TOLD = "Smoke test: PASS. Run `pnpm smoke`. smoke-pass 111111111111";
+const SHOWN = "Test: PASS. Run `pnpm smoke`.";
+
+describe("ThreadFeed", () => {
   it("opens a tapped workspace image on its own gallery page, in message order", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const threadId = ThreadId.make("thread-1");
-    const messageId = MessageId.make("message-1");
-    const timestamp = "2026-10-20T00:00:00.000Z";
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
       await act(async () =>
         root.render(
-          createElement(ThreadFeed, {
-            environmentId: EnvironmentId.make("environment-1"),
-            threadId,
-            detailRef: null,
-            threadTitle: "preview",
-            workspaceRoot: "/repo",
-            feed: [
-              {
-                type: "message",
-                id: messageId,
-                createdAt: timestamp,
-                message: {
-                  id: messageId,
-                  role: "assistant",
-                  text: "![Red](./red.png)\n\n![Blue](./blue.png)",
-                  attachments: [],
-                  createdAt: timestamp,
-                  updatedAt: timestamp,
-                  runId: null,
-                  streaming: false,
-                  visibility: "local",
-                  sourceThreadId: threadId,
-                },
-              },
-            ],
-            queuedMessages: [],
-            dispatchingMessageId: null,
-            onEditPendingMessage: null,
-            contentPresentation: { kind: "ready" },
-            latestRun: null,
-            activeWorkStartedAt: null,
-            listRef: { current: null },
-            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
-            contentInsetEndAdjustment: { value: 0 } as Parameters<
-              typeof ThreadFeed
-            >[0]["contentInsetEndAdjustment"],
-            anchorMessageId: null,
-            keyboardOffset: 0,
-          }),
+          feedWith({ role: "assistant", text: "![Red](./red.png)\n\n![Blue](./blue.png)" }),
         ),
       );
       await act(async () =>
@@ -665,6 +696,68 @@ describe("ThreadFeed previews", () => {
       expect(preview?.getAttribute("data-gallery")).toBe(
         JSON.stringify(["/repo/./red.png", "/repo/./blue.png"]),
       );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each<[string, Parameters<typeof feedWith>[0], ReadonlyArray<string>, string]>([
+    [
+      "an agent's reply",
+      { role: "assistant", text: TOLD },
+      ["Copy message", "Share response"],
+      SHOWN,
+    ],
+    [
+      "a note of the app",
+      { role: "user", createdBy: "agent", creationSource: "server", text: TOLD },
+      ["Copy message"],
+      SHOWN,
+    ],
+    ["the owner's own words", { role: "user", text: TOLD }, ["Copy message"], TOLD],
+  ])("copies %s as it is shown", async (_, message, buttons, out) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    copied.length = 0;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(feedWith(message)));
+      for (const label of buttons) {
+        await act(async () =>
+          container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click(),
+        );
+      }
+      expect(copied.map((text) => text.trim())).toEqual(buttons.map(() => out));
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("folds a note the server sent to its first sentence, until it is tapped", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          feedWith({
+            role: "user",
+            createdBy: "agent",
+            creationSource: "server",
+            text: "[Resolver: app note] PR #4 is merged. Go on with shipping.",
+          }),
+        ),
+      );
+      expect(container.textContent).toContain("PR #4 is merged.");
+      expect(container.textContent).not.toContain("Go on with shipping.");
+      expect(container.textContent).not.toContain("app note");
+      const header = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "PR #4 is merged.",
+      )!;
+      await act(async () => header.click());
+      expect(container.textContent).toContain("Go on with shipping.");
+      // Open, its first sentence still stands once.
+      expect(container.textContent!.split("PR #4 is merged.")).toHaveLength(2);
     } finally {
       await act(async () => root.unmount());
     }

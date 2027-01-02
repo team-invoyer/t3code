@@ -38,6 +38,21 @@ const clip = (text: string, chars = NOTE_CHARS) => {
   return all.length <= chars ? all.join("") : `${all.slice(0, chars - 1).join("")}…`;
 };
 
+/** The first line that says something, as long as a row can show; null without one. */
+export const firstLine = (text: string | null | undefined): string | null =>
+  clip(text?.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "") || null;
+
+/**
+ * What the engine writes for a task that ended before its agent wrote anything (`resultOfRun`): this
+ * sentence, behind a note about its model if there is one, and before the reason.
+ */
+const WITHOUT_A_WORD =
+  /^(?:Requested model [^\n]+; the provider reported running [^\n]+\.\n\n)?Child task ended with status [a-z_]+\.(?:\n\n|$)/u;
+
+/** The report its agent wrote, if any. */
+export const ownReport = (report: string | null): string | null =>
+  report === null || WITHOUT_A_WORD.test(report) ? null : report;
+
 const plainLine = (line: string) =>
   line
     .replace(/[*_`]/gu, "")
@@ -98,18 +113,21 @@ export function column(input: {
   readonly report: string | null;
   readonly merged: boolean;
 }): { readonly column: Column; readonly note: string } {
-  const report = input.report?.trim() || null;
-  const firstLine = report?.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "";
+  const report = ownReport(input.report)?.trim() || null;
   if (input.merged) return { column: "merged", note: "merged into the coordinator's branch" };
   if (input.queued) return { column: "working", note: "queued: another unit works in this folder" };
   if (input.working || input.end === null) {
-    return { column: "working", note: report === null ? "working" : clip(firstLine) };
+    return { column: "working", note: firstLine(report) ?? "working" };
+  }
+  if (report === null && (input.end === "cancelled" || input.end === "interrupted")) {
+    return { column: "parked", note: "stopped" };
   }
   if (input.end === "interrupted") {
     return { column: "parked", note: "its process ended in the middle of a turn" };
   }
   const parked = parkedQuestions(report);
   if (parked.length > 0) return { column: "parked", note: clip(`Parked: ${parked.join("; ")}`) };
-  if (report === null) return { column: "parked", note: `${input.end} without a report` };
-  return { column: "done", note: clip(firstLine) };
+  const note = firstLine(report);
+  if (note === null) return { column: "parked", note: `${input.end} without a report` };
+  return { column: "done", note };
 }

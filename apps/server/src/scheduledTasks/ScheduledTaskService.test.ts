@@ -6,15 +6,17 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  ScheduledTaskError,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ScheduledTaskError,
+  type ScheduledTaskUpsertInput,
+} from "@t3tools/contracts/scheduledTask";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -38,6 +40,7 @@ import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
 } from "../../testkit/ScheduledTaskHarness.ts";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -310,7 +313,11 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-const restartAfterInterruptedRun = (accepted: boolean, schedule: "once" | "interval" = "once") =>
+const restartAfterInterruptedRun = (
+  accepted: boolean,
+  schedule: "once" | "interval" = "once",
+  savedNext?: string,
+) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const runAt = "2026-09-09T12:00:00.000Z";
@@ -319,7 +326,7 @@ const restartAfterInterruptedRun = (accepted: boolean, schedule: "once" | "inter
       sql,
       {
         id: "once-interrupted",
-        next: runAt,
+        next: savedNext ?? runAt,
         enabled: 1,
         status: "running",
         scheduleJson:
@@ -396,7 +403,145 @@ it.effect("a restart does not resend an interval run with an accepted receipt", 
     assert.deepEqual(launches, []);
     // The next run stays on the hourly cadence of the slot that was due.
     assert.equal(row?.next_run_at, "2026-09-09T13:00:00.000Z");
+
+    // Editing the interval while dispatch is in flight saves a new, future slot.
+    const saved = "2026-09-09T13:00:30.000Z";
+    const edited = yield* restartAfterInterruptedRun(true, "interval", saved);
+    assert.deepEqual(edited.launches, []);
+    assert.equal(edited.row?.next_run_at, saved);
   }),
+);
+
+it.effect("a server stop before a one-time run is dispatched still sends it after restart", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const runAt = "2026-09-09T12:00:00.000Z";
+    yield* insertRow(
+      sql,
+      {
+        id: "once-stopped",
+        next: runAt,
+        enabled: 1,
+        status: "never",
+        scheduleJson: `{"type":"once","runAt":"${runAt}"}`,
+      },
+      runAt,
+    );
+    yield* TestClock.setTime(Date.parse(runAt));
+    const dispatching = yield* Deferred.make<void>();
+    // Closing the layer is what SIGTERM does to the server.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          makeScheduledTaskServiceLayer({
+            sql,
+            decorateLaunch: (real) => ({
+              ...real,
+              launch: () =>
+                Deferred.succeed(dispatching, undefined).pipe(Effect.andThen(Effect.never)),
+            }),
+          }),
+        );
+        yield* TestClock.adjust("6 seconds");
+        yield* Deferred.await(dispatching);
+      }),
+    );
+
+    const launches = yield* Ref.make<ReadonlyArray<string>>([]);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          makeScheduledTaskServiceLayer({
+            sql,
+            decorateLaunch: (real) => ({
+              ...real,
+              launch: (input) =>
+                Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
+                  Effect.as(makeStubLaunchResult(ThreadId.make("thread:once-stopped"), input)),
+                ),
+            }),
+          }),
+        );
+        yield* TestClock.adjust("6 seconds");
+      }),
+    );
+    assert.deepEqual(yield* Ref.get(launches), ["Run task"]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a server stop after a continue task's first launch was accepted keeps its thread", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const runAt = "2026-09-09T12:00:00.000Z";
+    yield* insertRow(
+      sql,
+      { id: "continue-stopped", next: runAt, enabled: 1, status: "never" },
+      runAt,
+    );
+    yield* sql`UPDATE scheduled_tasks SET thread_mode = 'continue' WHERE task_id = 'continue-stopped'`;
+    yield* TestClock.setTime(Date.parse(runAt));
+    const first = ThreadId.make("thread:continue-first");
+    const second = ThreadId.make("thread:continue-second");
+    const accepted = yield* Deferred.make<void>();
+    const launches = yield* Ref.make(0);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      decorateLaunch: (real) => ({
+        ...real,
+        // The stop lands after thread.create committed and before the launch returned.
+        launch: (input) =>
+          Ref.updateAndGet(launches, (n) => n + 1).pipe(
+            Effect.andThen((n) =>
+              n > 1
+                ? Effect.succeed(makeStubLaunchResult(second, input))
+                : sql`
+                    INSERT INTO orchestration_command_receipts
+                      (command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
+                        result_sequence, status, error)
+                    VALUES (${input.commandId}, 'thread', ${first}, 'thread.create', ${runAt},
+                      1, 'accepted', NULL)
+                  `.pipe(
+                    Effect.orDie,
+                    Effect.andThen(Deferred.succeed(accepted, undefined)),
+                    Effect.andThen(Effect.never),
+                  ),
+            ),
+          ),
+      }),
+      decorateThreadManagement: (real) => ({
+        ...real,
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input.threadId]).pipe(
+            Effect.andThen(real.sendToThread(input)),
+          ),
+      }),
+    });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const context = yield* Layer.build(layer);
+        for (const threadId of [first, second]) {
+          yield* seedThread(threadId, ProjectId.make("project:test")).pipe(Effect.provide(context));
+        }
+        yield* TestClock.adjust("6 seconds");
+        yield* Deferred.await(accepted);
+      }),
+    );
+
+    // After the restart, the next slot continues in the accepted thread.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(layer);
+        yield* TestClock.adjust("1 minute");
+      }),
+    );
+    const [row] = yield* sql<{
+      thread_id: string | null;
+    }>`SELECT thread_id FROM scheduled_tasks WHERE task_id = 'continue-stopped'`;
+    assert.equal(row?.thread_id, first);
+    assert.equal(yield* Ref.get(launches), 1);
+    assert.deepEqual(yield* Ref.get(sends), [first]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 const restartAfterInterruptedFixedTimeRun = (options: {
@@ -1564,6 +1709,94 @@ it.effect("checks a task's destination thread only when the destination changes"
       });
       assert.equal((yield* save(destination)).task.threadId, destination);
     }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("under Resolver, a task without a chat is refused, and an older one never fails", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-01T08:00:00.000Z"));
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:test");
+    const chat = ThreadId.make("thread:chat");
+    let launches = 0;
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (input) =>
+          Effect.suspend(() => {
+            launches += 1;
+            return real.launch(input);
+          }),
+      }),
+    });
+    const saving = (threadId: ThreadId | null, rest: Partial<ScheduledTaskUpsertInput> = {}) =>
+      ({
+        title: "Morning check",
+        prompt: "Check it and report",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId,
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        ...rest,
+      }) satisfies ScheduledTaskUpsertInput;
+    const id = ScheduledTaskId.make("task:own-chat");
+    // Made before Resolver refused it, and failed since.
+    yield* Effect.gen(function* () {
+      yield* seedThread(chat, projectId);
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      yield* service.upsert(saving(null, { id }));
+      yield* sql`UPDATE scheduled_tasks SET last_run_status = 'failed', last_run_error = 'No code'`;
+    }).pipe(Effect.provide(layer));
+
+    const says =
+      "A scheduled task can't start a chat of its own: every chat needs an Invoyer task code. Let it run in an existing chat.";
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const only = service.list().pipe(Effect.map(({ tasks }) => tasks[0]!));
+      const before = yield* only;
+      const stands = {
+        blockedByPolicy: says,
+        lastRunStatus: "never",
+        lastRunError: null,
+      } as const;
+      assert.deepInclude(before, stands);
+
+      const refused = <A>(act: Effect.Effect<A, ScheduledTaskError>) =>
+        Effect.flip(act).pipe(Effect.map(({ message }) => message));
+      assert.equal(yield* refused(service.runNow({ id })), says);
+      yield* TestClock.adjust("66 seconds");
+      yield* service.subscribeList().pipe(
+        Stream.filter(({ tasks }) => tasks[0]?.nextRunAt !== before.nextRunAt),
+        Stream.runHead,
+      );
+      assert.deepInclude(yield* only, { ...stands, runCount: 0 });
+      assert.equal(launches, 0);
+
+      // Neither a new one, nor an old one with another text, nor switched on again.
+      assert.equal(yield* refused(service.upsert(saving(null))), says);
+      assert.equal(yield* refused(service.upsert(saving(null, { id, title: "Later" }))), says);
+      // An agent pauses it with a save.
+      const paused = yield* service.upsert(saving(null, { id, enabled: false }));
+      assert.isFalse(paused.task.enabled);
+      assert.equal(yield* refused(service.setEnabled({ id, enabled: true })), says);
+      const another = saving(null, { enabled: false });
+      assert.equal(yield* refused(service.upsert(another)), says);
+      assert.lengthOf((yield* service.list()).tasks, 1);
+
+      const { task } = yield* service.upsert(saving(chat, { id }));
+      assert.equal(task.threadId, chat);
+      assert.notProperty(task, "blockedByPolicy");
+      assert.equal(
+        yield* refused(service.upsert(saving(null, { id, threadMode: "new_thread" }))),
+        says,
+      );
+      assert.equal((yield* only).threadId, chat);
+    }).pipe(Effect.provide(layer.pipe(Layer.provide(HarnessSessionRule.layer))));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

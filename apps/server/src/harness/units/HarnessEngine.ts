@@ -22,7 +22,24 @@ export class HarnessEngineError extends Schema.TaggedError<HarnessEngineError>()
 export const pushNoticeTopic = (threadId: string) => `push:${threadId}`;
 
 /** Where an injected message came from; the gate tags it so it is never taken as the owner's. */
-export type InjectedKind = "handoffRequest" | "scheduled" | "nightQueue" | "ownerMerged";
+export type InjectedKind =
+  | "handoffRequest"
+  | "scheduled"
+  | "nightQueue"
+  | "ownerMerged"
+  | "liveStep";
+
+/** A live step handed over from another computer. */
+export interface LiveStepChat {
+  readonly threadId: string;
+  /** The ticket it runs under. Its chat is not the ticket's own: `isLiveStepChat`. */
+  readonly ticket: string;
+  readonly folder: string;
+  readonly title: string;
+  readonly prompt: string;
+  /** It works in a folder of its own that holds this commit; null: in the project's folder. */
+  readonly commit: string | null;
+}
 
 export interface QueuedUnit {
   readonly id: string;
@@ -64,14 +81,29 @@ export type CutStanding = "ready" | "ending" | "held" | "over";
 
 type Run<A = void> = Effect.Effect<A, HarnessEngineError>;
 
+/** The app's own words in a chat, told apart from the owner's and an agent's. */
+export const noteText = (text: string) => `[Resolver: app note] ${text}`;
+export const isNote = (text: string) => text.startsWith(noteText(""));
+
 export class HarnessEngine extends Context.Service<
   HarnessEngine,
   {
+    /** False for a note whose `once` was said before, in this process or an earlier one. */
     readonly sendMessage: (input: {
       readonly threadId: string;
       readonly text: string;
       readonly kind: InjectedKind;
-    }) => Run;
+      readonly once?: string;
+    }) => Run<boolean>;
+    /**
+     * Puts `text` in place of the note that `begins` like this, while the chat has yet to read it;
+     * false when it has.
+     */
+    readonly replaceNote: (input: {
+      readonly threadId: string;
+      readonly begins: string;
+      readonly text: string;
+    }) => Run<boolean>;
     /**
      * Closes the thread's live provider query between turns, so the next one opens under its
      * new account placement; the provider session (and transcript) resumes, as Harness did.
@@ -91,6 +123,11 @@ export class HarnessEngine extends Context.Service<
       readonly prompt: string;
     }) => Run<string>;
     readonly stopThread: (threadId: string) => Run;
+    /**
+     * Why no chat can start on this computer, as the owner reads it; null when one can. Every start
+     * below asks it itself. Asked before a start, nothing else is made for it either.
+     */
+    readonly whyNoStart: () => Run<string | null>;
     /** Starts a unit that waited in the queue, as `delegate_task` would have. */
     readonly launchUnit: (unit: QueuedUnit) => Run;
     /**
@@ -104,6 +141,8 @@ export class HarnessEngine extends Context.Service<
       readonly folder: string;
       readonly unattended: boolean;
     }) => Run<string>;
+    /** The chat of a live step. It runs under its ticket's code and is never the ticket's own chat. */
+    readonly startLiveStep: (input: LiveStepChat) => Run;
     /** Each ticket's open coordinator: its newest unarchived root session. */
     readonly ticketCoordinators: () => Run<ReadonlyArray<HarnessTicketCoordinator>>;
     /**
@@ -114,6 +153,8 @@ export class HarnessEngine extends Context.Service<
       readonly code: string;
       readonly title: string;
       readonly folder: string;
+      /** What a new session starts with instead of its code; it goes out as the owner's words. */
+      readonly firstMessage?: string;
     }) => Run<{ readonly threadId: string; readonly reopened: boolean }>;
     /** Lists the item under Waiting on you; it never goes into a thread. */
     readonly notifyOwner: (item: WaitingItem) => Run;
@@ -131,6 +172,13 @@ export class HarnessEngine extends Context.Service<
      * folder, and in every project without several repositories.
      */
     readonly ticketFolder: (threadId: string) => Run<TicketFolder | null>;
+    /**
+     * The Invoyer tickets that the owner linked to a chat, to the one it was started from and to its
+     * sub-sessions. A title, a brief or a branch says nothing: agents write those.
+     */
+    readonly linkedTickets: (threadId: string) => Run<ReadonlyArray<string>>;
+    /** The `.git` of each repository in the project's folder, for a chat that works right there. */
+    readonly mainRepositories: (threadId: string) => Run<ReadonlyArray<string>>;
     /** The local folder linked to an Invoyer project, if any. */
     readonly projectFolder: (invoyerProjectId: number) => Run<string | null>;
   }

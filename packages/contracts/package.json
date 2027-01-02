@@ -1,419 +1,116 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "files": [
     "dist"
   ],
   "type": "module",
   "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts"
-    },
-    "./acpRegistry": {
-      "types": "./src/acpRegistry.ts",
-      "import": "./src/acpRegistry.ts"
-    },
-    "./agentFeedback": {
-      "types": "./src/agentFeedback.ts",
-      "import": "./src/agentFeedback.ts"
-    },
-    "./agentSessions": {
-      "types": "./src/agentSessions.ts",
-      "import": "./src/agentSessions.ts"
-    },
-    "./agentTools": {
-      "types": "./src/agentTools.ts",
-      "import": "./src/agentTools.ts"
-    },
-    "./applicationEvent": {
-      "types": "./src/applicationEvent.ts",
-      "import": "./src/applicationEvent.ts"
-    },
-    "./assets": {
-      "types": "./src/assets.ts",
-      "import": "./src/assets.ts"
-    },
-    "./assistantCitations": {
-      "types": "./src/assistantCitations.ts",
-      "import": "./src/assistantCitations.ts"
-    },
-    "./auth": {
-      "types": "./src/auth.ts",
-      "import": "./src/auth.ts"
-    },
-    "./background": {
-      "types": "./src/background.ts",
-      "import": "./src/background.ts"
-    },
-    "./baseSchemas": {
-      "types": "./src/baseSchemas.ts",
-      "import": "./src/baseSchemas.ts"
-    },
-    "./browserImport": {
-      "types": "./src/browserImport.ts",
-      "import": "./src/browserImport.ts"
-    },
-    "./browserProfile": {
-      "types": "./src/browserProfile.ts",
-      "import": "./src/browserProfile.ts"
-    },
-    "./canonicalDigest": {
-      "types": "./src/canonicalDigest.ts",
-      "import": "./src/canonicalDigest.ts"
-    },
-    "./chatAttachment": {
-      "types": "./src/chatAttachment.ts",
-      "import": "./src/chatAttachment.ts"
-    },
-    "./checkpointDiff": {
-      "types": "./src/checkpointDiff.ts",
-      "import": "./src/checkpointDiff.ts"
-    },
-    "./clientRpcPermissions": {
-      "types": "./src/clientRpcPermissions.ts",
-      "import": "./src/clientRpcPermissions.ts"
-    },
-    "./composerContext": {
-      "types": "./src/composerContext.ts",
-      "import": "./src/composerContext.ts"
-    },
-    "./composerContextClipboard": {
-      "types": "./src/composerContextClipboard.ts",
-      "import": "./src/composerContextClipboard.ts"
-    },
-    "./desktopAppActivation": {
-      "types": "./src/desktopAppActivation.ts",
-      "import": "./src/desktopAppActivation.ts"
-    },
-    "./desktopBootstrap": {
-      "types": "./src/desktopBootstrap.ts",
-      "import": "./src/desktopBootstrap.ts"
-    },
-    "./desktopBrowser": {
-      "types": "./src/desktopBrowser.ts",
-      "import": "./src/desktopBrowser.ts"
-    },
-    "./device": {
-      "types": "./src/device.ts",
-      "import": "./src/device.ts"
-    },
-    "./editor": {
-      "types": "./src/editor.ts",
-      "import": "./src/editor.ts"
-    },
-    "./environment": {
-      "types": "./src/environment.ts",
-      "import": "./src/environment.ts"
-    },
-    "./environmentHttp": {
-      "types": "./src/environmentHttp.ts",
-      "import": "./src/environmentHttp.ts"
-    },
-    "./filesystem": {
-      "types": "./src/filesystem.ts",
-      "import": "./src/filesystem.ts"
-    },
-    "./git": {
-      "types": "./src/git.ts",
-      "import": "./src/git.ts"
-    },
-    "./guestShare": {
-      "types": "./src/guestShare.ts",
-      "import": "./src/guestShare.ts"
-    },
-    "./guestStream": {
-      "types": "./src/guestStream.ts",
-      "import": "./src/guestStream.ts"
-    },
-    "./homeWidget": {
-      "types": "./src/homeWidget.ts",
-      "import": "./src/homeWidget.ts"
-    },
-    "./ipc": {
-      "types": "./src/ipc.ts",
-      "import": "./src/ipc.ts"
-    },
-    "./issue": {
-      "types": "./src/issue.ts",
-      "import": "./src/issue.ts"
-    },
-    "./keybindings": {
-      "types": "./src/keybindings.ts",
-      "import": "./src/keybindings.ts"
-    },
-    "./managedPolicy": {
-      "types": "./src/managedPolicy.ts",
-      "import": "./src/managedPolicy.ts"
-    },
-    "./mcpApps": {
-      "types": "./src/mcpApps.ts",
-      "import": "./src/mcpApps.ts"
-    },
-    "./milestones": {
-      "types": "./src/milestones.ts",
-      "import": "./src/milestones.ts"
-    },
-    "./model": {
-      "types": "./src/model.ts",
-      "import": "./src/model.ts"
-    },
-    "./modelSelection": {
-      "types": "./src/modelSelection.ts",
-      "import": "./src/modelSelection.ts"
-    },
-    "./orchestrationDispatch": {
-      "types": "./src/orchestrationDispatch.ts",
-      "import": "./src/orchestrationDispatch.ts"
-    },
-    "./orchestrationProject": {
-      "types": "./src/orchestrationProject.ts",
-      "import": "./src/orchestrationProject.ts"
-    },
-    "./orchestrationV2": {
-      "types": "./src/orchestrationV2.ts",
-      "import": "./src/orchestrationV2.ts"
-    },
-    "./orchestratorMcp": {
-      "types": "./src/orchestratorMcp.ts",
-      "import": "./src/orchestratorMcp.ts"
-    },
-    "./peerLink": {
-      "types": "./src/peerLink.ts",
-      "import": "./src/peerLink.ts"
-    },
-    "./preview": {
-      "types": "./src/preview.ts",
-      "import": "./src/preview.ts"
-    },
-    "./previewAutomation": {
-      "types": "./src/previewAutomation.ts",
-      "import": "./src/previewAutomation.ts"
-    },
-    "./previewCapture": {
-      "types": "./src/previewCapture.ts",
-      "import": "./src/previewCapture.ts"
-    },
-    "./project": {
-      "types": "./src/project.ts",
-      "import": "./src/project.ts"
-    },
-    "./projectClone": {
-      "types": "./src/projectClone.ts",
-      "import": "./src/projectClone.ts"
-    },
-    "./provider": {
-      "types": "./src/provider.ts",
-      "import": "./src/provider.ts"
-    },
-    "./providerInstance": {
-      "types": "./src/providerInstance.ts",
-      "import": "./src/providerInstance.ts"
-    },
-    "./providerPolicy": {
-      "types": "./src/providerPolicy.ts",
-      "import": "./src/providerPolicy.ts"
-    },
-    "./providerRuntime": {
-      "types": "./src/providerRuntime.ts",
-      "import": "./src/providerRuntime.ts"
-    },
-    "./providerSetup": {
-      "types": "./src/providerSetup.ts",
-      "import": "./src/providerSetup.ts"
-    },
-    "./providerUsageLimits": {
-      "types": "./src/providerUsageLimits.ts",
-      "import": "./src/providerUsageLimits.ts"
-    },
-    "./pullRequest": {
-      "types": "./src/pullRequest.ts",
-      "import": "./src/pullRequest.ts"
-    },
-    "./pullRequestReviewGuide": {
-      "types": "./src/pullRequestReviewGuide.ts",
-      "import": "./src/pullRequestReviewGuide.ts"
-    },
-    "./readAloud": {
-      "types": "./src/readAloud.ts",
-      "import": "./src/readAloud.ts"
-    },
-    "./relay": {
-      "types": "./src/relay.ts",
-      "import": "./src/relay.ts"
-    },
-    "./relayClient": {
-      "types": "./src/relayClient.ts",
-      "import": "./src/relayClient.ts"
-    },
-    "./remoteAccess": {
-      "types": "./src/remoteAccess.ts",
-      "import": "./src/remoteAccess.ts"
-    },
-    "./resourceTelemetry": {
-      "types": "./src/resourceTelemetry.ts",
-      "import": "./src/resourceTelemetry.ts"
-    },
-    "./review": {
-      "types": "./src/review.ts",
-      "import": "./src/review.ts"
-    },
-    "./rpc": {
-      "types": "./src/rpc.ts",
-      "import": "./src/rpc.ts"
-    },
-    "./scheduledTask": {
-      "types": "./src/scheduledTask.ts",
-      "import": "./src/scheduledTask.ts"
-    },
-    "./secretReference": {
-      "types": "./src/secretReference.ts",
-      "import": "./src/secretReference.ts"
-    },
-    "./secretRequest": {
-      "types": "./src/secretRequest.ts",
-      "import": "./src/secretRequest.ts"
-    },
-    "./server": {
-      "types": "./src/server.ts",
-      "import": "./src/server.ts"
-    },
-    "./settings": {
-      "types": "./src/settings.ts",
-      "import": "./src/settings.ts"
-    },
-    "./settingsSecretValue": {
-      "types": "./src/settingsSecretValue.ts",
-      "import": "./src/settingsSecretValue.ts"
-    },
-    "./sourceControl": {
-      "types": "./src/sourceControl.ts",
-      "import": "./src/sourceControl.ts"
-    },
-    "./speech": {
-      "types": "./src/speech.ts",
-      "import": "./src/speech.ts"
-    },
-    "./t3ProjectFile": {
-      "types": "./src/t3ProjectFile.ts",
-      "import": "./src/t3ProjectFile.ts"
-    },
-    "./terminal": {
-      "types": "./src/terminal.ts",
-      "import": "./src/terminal.ts"
-    },
-    "./threadMetadataMcp": {
-      "types": "./src/threadMetadataMcp.ts",
-      "import": "./src/threadMetadataMcp.ts"
-    },
-    "./threadPullRequest": {
-      "types": "./src/threadPullRequest.ts",
-      "import": "./src/threadPullRequest.ts"
-    },
-    "./threadSearch": {
-      "types": "./src/threadSearch.ts",
-      "import": "./src/threadSearch.ts"
-    },
-    "./threadTitle": {
-      "types": "./src/threadTitle.ts",
-      "import": "./src/threadTitle.ts"
-    },
-    "./usage": {
-      "types": "./src/usage.ts",
-      "import": "./src/usage.ts"
-    },
-    "./usageLimitSourceId": {
-      "types": "./src/usageLimitSourceId.ts",
-      "import": "./src/usageLimitSourceId.ts"
-    },
-    "./vcs": {
-      "types": "./src/vcs.ts",
-      "import": "./src/vcs.ts"
-    },
-    "./workflow": {
-      "types": "./src/workflow.ts",
-      "import": "./src/workflow.ts"
-    },
-    "./workspaceFolders": {
-      "types": "./src/workspaceFolders.ts",
-      "import": "./src/workspaceFolders.ts"
-    },
-    "./worktreeMcp": {
-      "types": "./src/worktreeMcp.ts",
-      "import": "./src/worktreeMcp.ts"
-    },
-    "./worktreeSetup": {
-      "types": "./src/worktreeSetup.ts",
-      "import": "./src/worktreeSetup.ts"
-    },
-    "./tickets": {
-      "types": "./src/tickets.ts",
-      "import": "./src/tickets.ts"
-    },
-    "./credentialVault": {
-      "types": "./src/credentialVault.ts",
-      "import": "./src/credentialVault.ts"
-    },
-    "./harnessProjects": {
-      "types": "./src/harnessProjects.ts",
-      "import": "./src/harnessProjects.ts"
-    },
-    "./harnessUnits": {
-      "types": "./src/harnessUnits.ts",
-      "import": "./src/harnessUnits.ts"
-    },
-    "./harnessArchive": {
-      "types": "./src/harnessArchive.ts",
-      "import": "./src/harnessArchive.ts"
-    },
-    "./harnessCouncil": {
-      "types": "./src/harnessCouncil.ts",
-      "import": "./src/harnessCouncil.ts"
-    },
-    "./harnessQuestions": {
-      "types": "./src/harnessQuestions.ts",
-      "import": "./src/harnessQuestions.ts"
-    },
-    "./harnessImports": {
-      "types": "./src/harnessImports.ts",
-      "import": "./src/harnessImports.ts"
-    },
-    "./harnessWaiting": {
-      "types": "./src/harnessWaiting.ts",
-      "import": "./src/harnessWaiting.ts"
-    },
-    "./harnessSessions": {
-      "types": "./src/harnessSessions.ts",
-      "import": "./src/harnessSessions.ts"
-    },
-    "./harnessAccounts": {
-      "types": "./src/harnessAccounts.ts",
-      "import": "./src/harnessAccounts.ts"
-    },
-    "./harnessGate": {
-      "types": "./src/harnessGate.ts",
-      "import": "./src/harnessGate.ts"
-    },
-    "./harnessTools": {
-      "types": "./src/harnessTools.ts",
-      "import": "./src/harnessTools.ts"
-    },
-    "./harnessChrome": {
-      "types": "./src/harnessChrome.ts",
-      "import": "./src/harnessChrome.ts"
-    },
-    "./harnessPush": {
-      "types": "./src/harnessPush.ts",
-      "import": "./src/harnessPush.ts"
-    },
-    "./harnessCcd": {
-      "types": "./src/harnessCcd.ts",
-      "import": "./src/harnessCcd.ts"
-    }
-  },
-  "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "./acpRegistry": "./src/acpRegistry.ts",
+    "./agentFeedback": "./src/agentFeedback.ts",
+    "./agentSessions": "./src/agentSessions.ts",
+    "./agentTools": "./src/agentTools.ts",
+    "./applicationEvent": "./src/applicationEvent.ts",
+    "./assets": "./src/assets.ts",
+    "./assistantCitations": "./src/assistantCitations.ts",
+    "./auth": "./src/auth.ts",
+    "./background": "./src/background.ts",
+    "./baseSchemas": "./src/baseSchemas.ts",
+    "./browserImport": "./src/browserImport.ts",
+    "./browserProfile": "./src/browserProfile.ts",
+    "./canonicalDigest": "./src/canonicalDigest.ts",
+    "./chatAttachment": "./src/chatAttachment.ts",
+    "./checkpointDiff": "./src/checkpointDiff.ts",
+    "./clientRpcPermissions": "./src/clientRpcPermissions.ts",
+    "./composerContext": "./src/composerContext.ts",
+    "./composerContextClipboard": "./src/composerContextClipboard.ts",
+    "./desktopAppActivation": "./src/desktopAppActivation.ts",
+    "./desktopBootstrap": "./src/desktopBootstrap.ts",
+    "./desktopBrowser": "./src/desktopBrowser.ts",
+    "./device": "./src/device.ts",
+    "./editor": "./src/editor.ts",
+    "./environment": "./src/environment.ts",
+    "./environmentConnectHttp": "./src/environmentConnectHttp.ts",
+    "./environmentHttp": "./src/environmentHttp.ts",
+    "./filesystem": "./src/filesystem.ts",
+    "./git": "./src/git.ts",
+    "./guestShare": "./src/guestShare.ts",
+    "./guestStream": "./src/guestStream.ts",
+    "./homeWidget": "./src/homeWidget.ts",
+    "./ipc": "./src/ipc.ts",
+    "./issue": "./src/issue.ts",
+    "./keybindings": "./src/keybindings.ts",
+    "./managedPolicy": "./src/managedPolicy.ts",
+    "./mcpApps": "./src/mcpApps.ts",
+    "./milestones": "./src/milestones.ts",
+    "./model": "./src/model.ts",
+    "./modelSelection": "./src/modelSelection.ts",
+    "./orchestrationDispatch": "./src/orchestrationDispatch.ts",
+    "./orchestrationProject": "./src/orchestrationProject.ts",
+    "./orchestrationV2": "./src/orchestrationV2.ts",
+    "./orchestratorMcp": "./src/orchestratorMcp.ts",
+    "./peerLink": "./src/peerLink.ts",
+    "./preview": "./src/preview.ts",
+    "./previewAutomation": "./src/previewAutomation.ts",
+    "./previewCapture": "./src/previewCapture.ts",
+    "./project": "./src/project.ts",
+    "./projectClone": "./src/projectClone.ts",
+    "./provider": "./src/provider.ts",
+    "./providerInstance": "./src/providerInstance.ts",
+    "./providerPolicy": "./src/providerPolicy.ts",
+    "./providerRuntime": "./src/providerRuntime.ts",
+    "./providerSetup": "./src/providerSetup.ts",
+    "./providerUsageLimits": "./src/providerUsageLimits.ts",
+    "./pullRequest": "./src/pullRequest.ts",
+    "./pullRequestReviewGuide": "./src/pullRequestReviewGuide.ts",
+    "./readAloud": "./src/readAloud.ts",
+    "./relay": "./src/relay.ts",
+    "./relayClient": "./src/relayClient.ts",
+    "./remoteAccess": "./src/remoteAccess.ts",
+    "./resourceTelemetry": "./src/resourceTelemetry.ts",
+    "./review": "./src/review.ts",
+    "./rpc": "./src/rpc.ts",
+    "./scheduledTask": "./src/scheduledTask.ts",
+    "./secretReference": "./src/secretReference.ts",
+    "./secretRequest": "./src/secretRequest.ts",
+    "./server": "./src/server.ts",
+    "./settings": "./src/settings.ts",
+    "./settingsSecretValue": "./src/settingsSecretValue.ts",
+    "./sourceControl": "./src/sourceControl.ts",
+    "./speech": "./src/speech.ts",
+    "./t3ProjectFile": "./src/t3ProjectFile.ts",
+    "./terminal": "./src/terminal.ts",
+    "./threadMetadataMcp": "./src/threadMetadataMcp.ts",
+    "./threadPullRequest": "./src/threadPullRequest.ts",
+    "./threadSearch": "./src/threadSearch.ts",
+    "./threadTitle": "./src/threadTitle.ts",
+    "./usage": "./src/usage.ts",
+    "./usageLimitSourceId": "./src/usageLimitSourceId.ts",
+    "./vcs": "./src/vcs.ts",
+    "./workflow": "./src/workflow.ts",
+    "./workspaceFolders": "./src/workspaceFolders.ts",
+    "./worktreeMcp": "./src/worktreeMcp.ts",
+    "./worktreeSetup": "./src/worktreeSetup.ts",
+    "./wrapped": "./src/wrapped.ts",
+    "./tickets": "./src/tickets.ts",
+    "./credentialVault": "./src/credentialVault.ts",
+    "./harnessProjects": "./src/harnessProjects.ts",
+    "./harnessUnits": "./src/harnessUnits.ts",
+    "./harnessArchive": "./src/harnessArchive.ts",
+    "./harnessCouncil": "./src/harnessCouncil.ts",
+    "./harnessQuestions": "./src/harnessQuestions.ts",
+    "./harnessTests": "./src/harnessTests.ts",
+    "./harnessLive": "./src/harnessLive.ts",
+    "./harnessImports": "./src/harnessImports.ts",
+    "./harnessWaiting": "./src/harnessWaiting.ts",
+    "./harnessSessions": "./src/harnessSessions.ts",
+    "./harnessAccounts": "./src/harnessAccounts.ts",
+    "./harnessGate": "./src/harnessGate.ts",
+    "./harnessTools": "./src/harnessTools.ts",
+    "./harnessChrome": "./src/harnessChrome.ts",
+    "./harnessPush": "./src/harnessPush.ts",
+    "./harnessCcd": "./src/harnessCcd.ts"
   },
   "dependencies": {
     "effect": "catalog:"

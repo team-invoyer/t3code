@@ -23,7 +23,7 @@ import { assertSharedHomeQuery, buildAccountEnvironment } from "./sharedHome.ts"
 // Owner-run proof before U4: HARNESS_PROOF=1 with the account token stored in the
 // Keychain item "harness-proof". It spends real model turns.
 const PROOF_ENABLED = process.env.HARNESS_PROOF === "1";
-// HARNESS_PROOF_LOGIN=brc runs the proof for that extra login instead; it needs no stored token.
+// HARNESS_PROOF_LOGIN=def runs the proof for that extra login instead; it needs no stored token.
 const PROOF_LOGIN = process.env.HARNESS_PROOF_LOGIN ?? "";
 // SDK prompts are not recorded as human turns; the owner decides, so the chat-turn check can be skipped.
 const SKIP_CHAT_TURN = process.env.HARNESS_PROOF_SKIP_CHAT_TURN === "1";

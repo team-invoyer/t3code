@@ -1,21 +1,23 @@
 import { RegistryContext } from "@effect/atom-react";
+import { localIsoDate } from "@t3tools/client-runtime/harness/ticket-groups";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketSummary } from "@t3tools/contracts/tickets";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
-import { render } from "../../../../test/render";
-import { localIsoDate } from "../tickets/ticketGroups";
+import { act, render } from "../../../../test/render";
 import { TicketsPage } from "../tickets/TicketsPage";
 import { ticketsTodayQuery } from "../tickets/ticketsQuery";
 import { TodayPage } from "../today/TodayPage";
 import { HarnessSourceProvider, type HarnessSource } from "../tools/harnessSource";
-import { mockHarnessSource } from "../tools/mockHarnessSource";
+import { mockHarnessSource } from "../../../../test/harnessSource";
 import { PartsPage, PartsView, type PartsViewProps } from "./PartsScreen";
 
 function ticket(code: string, stage: number): TicketSummary {
@@ -40,7 +42,7 @@ const confirm = (...codes: string[]) =>
 function view(source: Partial<HarnessSource>, props: Partial<PartsViewProps> = {}) {
   return (
     <HarnessSourceProvider source={{ ...mockHarnessSource, ...source }}>
-      <PartsView part="brainstorm" tickets={TICKETS} failure={null} {...props} />
+      <PartsView part="brainstorm" tickets={TICKETS} failure={null} steps={new Map()} {...props} />
     </HarnessSourceProvider>
   );
 }
@@ -51,11 +53,26 @@ const listed = (container: HTMLElement) =>
   );
 
 const unknown = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLElement>("[data-harness-confirmation-unknown]")].map(
+  [...container.querySelectorAll<HTMLElement>('[data-harness-missing-start="unknown"]')].map(
     (hint) => hint.closest<HTMLElement>("[data-harness-part-ticket]")?.dataset.harnessPartTicket,
   );
 
 describe("Part pages", () => {
+  it("asks for the coordinators again once a computer connects", async () => {
+    const registry = AtomRegistry.make();
+    const connectionsAtom = Atom.make({ connected: "", connecting: true });
+    const coordinators: HarnessSource["coordinators"] = () =>
+      registry.get(connectionsAtom).connected === ""
+        ? Promise.reject(new Error("Mac A is not connected."))
+        : Promise.resolve([{ code: "NEW-1", threadId: "t-1", state: "working" }]);
+    await using _screen = await render(
+      <RegistryContext value={registry}>{view({ connectionsAtom, coordinators })}</RegistryContext>,
+    );
+    await expect.element(page.getByRole("button", { name: "Start NEW-1" })).toBeVisible();
+    await act(() => registry.set(connectionsAtom, { connected: "a", connecting: false }));
+    await expect.element(page.getByRole("button", { name: "Continue NEW-1" })).toBeVisible();
+  });
+
   it("routes a stage 5 ticket by its coding-start confirmation", async () => {
     const coordinators = () => Promise.resolve([]);
     await using screen = await render(view({ coordinators }));
@@ -68,8 +85,13 @@ describe("Part pages", () => {
     await screen.rerender(view({ coordinators }, { tickets: confirm("FIVE-1") }));
     await expect.element(page.getByText("NEW-1", { exact: true })).toBeVisible();
     expect(listed(screen.container)).toEqual(["NEW-1", "SIX-1"]);
-    // Read and not confirmed: no mark.
+    // Read and not confirmed: the row says why it stands here.
     expect(unknown(screen.container)).toEqual([]);
+    const row = screen.container.querySelector('[data-harness-part-ticket="SIX-1"]')!;
+    expect(row.textContent).toContain("no coding start");
+    expect(
+      screen.container.querySelector('[data-harness-part-ticket="NEW-1"]')!.textContent,
+    ).not.toContain("coding start");
 
     await screen.rerender(
       view({ coordinators }, { part: "coding", tickets: confirm("FIVE-1", "SIX-1") }),
@@ -106,9 +128,7 @@ describe("Part pages", () => {
     );
 
     await screen.rerender(view({}, { tickets, part: "coding" }));
-    await expect
-      .element(page.getByText("No ticket planned today or with an open session is in this part."))
-      .toBeVisible();
+    await expect.element(page.getByText("No tickets")).toBeVisible();
   });
 
   it("lists open sessions' tickets on Today and the Part pages, not on the dated Tickets page", async () => {
@@ -157,17 +177,12 @@ describe("Part pages", () => {
       Promise.resolve([{ code: "FIVE-1", threadId: "thread-five", state: "waiting" as const }]),
     );
     const openSession = vi.fn();
-    await using screen = await render(
+    await using _screen = await render(
       view({ coordinators, continueSession, openSession }, { part: "brainstorm" }),
     );
     const resume = page.getByRole("button", { name: "Continue FIVE-1" });
     await expect.element(resume).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Start NEW-1" })).toBeVisible();
-    expect(
-      screen.container.querySelector(
-        '[data-harness-part-ticket="FIVE-1"] [data-harness-coordinator-state]',
-      )?.textContent,
-    ).toBe("Waiting on you");
     const readsBefore = coordinators.mock.calls.length;
 
     await userEvent.dblClick(resume);
@@ -180,6 +195,27 @@ describe("Part pages", () => {
     await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith("thread-five"));
     await expect.element(resume).toBeEnabled();
     expect(coordinators.mock.calls.length).toBeGreaterThan(readsBefore);
+  });
+
+  it("only opens the chat of a ticket that is verified live, and still lists it", async () => {
+    const coordinators = () =>
+      Promise.resolve([
+        { code: "SHIP-1", threadId: "thread-ship", state: "waiting" as const },
+        { code: "LIVE-1", threadId: "thread-live", state: "waiting" as const },
+      ]);
+    const continueSession = vi.fn(mockHarnessSource.continueSession);
+    const openSession = vi.fn();
+    await using screen = await render(
+      view(
+        { coordinators, continueSession, openSession },
+        { part: "testing", tickets: [ticket("SHIP-1", 11), ticket("LIVE-1", 12)] },
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Continue SHIP-1" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Open chat LIVE-1" }));
+    expect(openSession).toHaveBeenCalledWith("thread-live");
+    expect(continueSession).not.toHaveBeenCalled();
+    expect(listed(screen.container)).toEqual(["SHIP-1", "LIVE-1"]);
   });
 
   it("reads the coordinators again when the window regains focus", async () => {

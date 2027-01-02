@@ -48,6 +48,19 @@ export const HarnessOwnerCardProposal = Schema.Union([
     parentCode: Schema.NullOr(Schema.String),
     project: Schema.Struct({ id: Schema.Number, name: Schema.String }),
   }),
+  /** A session an agent suggests: nothing runs and no ticket is made until the owner starts it. */
+  Schema.Struct({
+    kind: Schema.Literal("session"),
+    title: Schema.String,
+    why: Schema.String,
+    /** The brief as the agent wrote it: exactly what the session gets. */
+    prompt: Schema.String,
+    /** Starts as a ticket and chat of its own, or as a sub-session of the chat that suggests it. */
+    place: Schema.Literals(["newTicket", "ticket"]),
+    project: Schema.NullOr(Schema.Struct({ id: Schema.Number, name: Schema.String })),
+    /** The repository a sub-session works on, in a project with several. */
+    repository: Schema.NullOr(Schema.String),
+  }),
 ]);
 export type HarnessOwnerCardProposal = typeof HarnessOwnerCardProposal.Type;
 
@@ -60,12 +73,31 @@ export const HarnessOwnerCard = Schema.Struct({
   /** Its write went out but Invoyer did not confirm it: check Invoyer before acting again. */
   unconfirmedAt: Schema.NullOr(Schema.String),
   proposal: HarnessOwnerCardProposal,
+  /** The turn that made it, so its chat shows it under that answer. */
+  runId: Schema.optionalKey(Schema.String),
+  /** A suggestion put aside until then. */
+  asideUntil: Schema.optionalKey(Schema.String),
+  /** A suggestion the owner started; without a thread its ticket was made but no chat opened. */
+  started: Schema.optionalKey(
+    Schema.Struct({ code: Schema.String, threadId: Schema.NullOr(Schema.String) }),
+  ),
+  /**
+   * Where a suggestion can be started: `row` in a list, `view` only where its whole brief and
+   * `worksOn` are shown. Absent, from an older server: `view`.
+   */
+  startsAt: Schema.optionalKey(Schema.Literals(["row", "view"])),
+  /**
+   * The repository a suggestion works on; for a new ticket the folder of its project. Absent: this
+   * computer has none for it.
+   */
+  worksOn: Schema.optionalKey(Schema.String),
   /** Sent back unchanged with the click, so the act names exactly the card the owner saw. */
   seen: Schema.String,
 });
 export type HarnessOwnerCard = typeof HarnessOwnerCard.Type;
 
-export const HarnessCardAction = Schema.Literals(["accept", "dismiss"]);
+/** `later` is for suggestions only. */
+export const HarnessCardAction = Schema.Literals(["accept", "dismiss", "later"]);
 export type HarnessCardAction = typeof HarnessCardAction.Type;
 
 export const HarnessSettingsCard = Schema.Struct({
@@ -162,16 +194,27 @@ export class HarnessWaitingError extends Schema.TaggedError<HarnessWaitingError>
 
 export const HarnessWaitingRpcs = RpcGroup.make(
   Rpc.make(HARNESS_WAITING_WS_METHODS.cards, {
-    payload: Schema.Struct({}),
+    payload: Schema.Struct({
+      /** Only a client that knows suggestions asks for them: another could not read the list. */
+      withSuggestions: Schema.optionalKey(Schema.Boolean),
+    }),
     success: Schema.Array(HarnessOwnerCard),
     error: HarnessWaitingError,
   }),
   /**
-   * accept: the card's Invoyer write (book, post, create); dismiss: drop it, nothing written.
+   * accept: the card's Invoyer write (book, post, create) or a suggestion's start; dismiss: drop
+   * it, nothing written; later: put a suggestion aside until `until`.
    * "stale": the card changed since `seen`; the client shows the new card.
    */
   Rpc.make(HARNESS_WAITING_WS_METHODS.actOnCard, {
-    payload: Schema.Struct({ id: Schema.String, action: HarnessCardAction, seen: Schema.String }),
+    payload: Schema.Struct({
+      id: Schema.String,
+      action: HarnessCardAction,
+      seen: Schema.String,
+      until: Schema.optionalKey(Schema.String),
+      /** Sent by the view with the whole brief: a suggestion that starts at `view` needs it. */
+      seenBrief: Schema.optionalKey(Schema.Boolean),
+    }),
     success: Schema.NullOr(TicketWriteResult),
     error: HarnessWaitingError,
   }),
@@ -196,7 +239,10 @@ export const HarnessWaitingRpcs = RpcGroup.make(
     success: Schema.Array(HarnessWaitingServerItem),
     error: HarnessWaitingError,
   }),
-  /** When a notice was put or taken back, in epoch milliseconds: `items` is read again then. */
+  /**
+   * When a notice was put or taken back, a card changed, or Chrome's helper came or went, in
+   * epoch milliseconds, and once on subscribing: `items` and `cards` are read again then.
+   */
   Rpc.make(HARNESS_WAITING_WS_METHODS.itemsChanged, {
     payload: Schema.Struct({}),
     success: Schema.Number,

@@ -1,13 +1,19 @@
 import { CODE, codeReaches } from "./inlineCode.ts";
+import { areOwn, jsonFields } from "./ticketBody.ts";
+import { isCodeFolder, namesSecret, onlyLooks, readsDatabase } from "./looking.ts";
 import {
   given,
   interpreted,
+  isCut,
   MARK,
   marks,
   MAX_DEPTH,
   MAX_READS,
+  MAX_TEXT,
   MAX_VALUE,
+  optionsOf,
   plain,
+  functionsIn,
   read,
   SHELLS,
   split,
@@ -25,8 +31,16 @@ export interface GateHit {
   readonly host: string | null;
   /** It only fetches from the server, so a trusted one is not asked about. */
   readonly reads?: true;
+  /** Nothing is changed there and nothing sent, or it is the ticket itself: no question, trusted or not. */
+  readonly free?: true;
   /** Inline code sends something there, which the words of the command do not show. */
   readonly sends?: true;
+  /** What the server answers is run here. */
+  readonly runs?: true;
+  /** The address `git` is given; without one `host` is the short name of a remote. */
+  readonly address?: string;
+  /** `git` takes the remote its settings say, `origin` where they say none. */
+  readonly byDefault?: true;
 }
 
 // `undefined`: local, no hit. `null`: a server that cannot be named. A string: that server.
@@ -141,7 +155,25 @@ const REMOTE_WORDS = [
   "wrangler",
   "railway",
 ];
-const GIT_REMOTE_COMMANDS = ["push", "fetch", "pull", "clone", "ls-remote"];
+const GIT_REMOTE_COMMANDS = [
+  "push",
+  "send-pack",
+  "http-push",
+  "fetch",
+  "fetch-pack",
+  "pull",
+  "clone",
+  "ls-remote",
+];
+/** Options of git itself that take the word behind them, beside `-c` and `--config-env`. */
+const GIT_OWN_VALUES = [
+  "-C",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--attr-source",
+];
 const GIT_VALUE_OPTIONS = [
   "-o",
   "--push-option",
@@ -167,42 +199,36 @@ const GIT_VALUE_OPTIONS = [
   "--shallow-exclude",
 ];
 export const SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw";
-const WEB_VALUE_OPTIONS = [
-  "-X",
-  "-d",
-  "-F",
-  "-T",
-  "-H",
-  "-o",
-  "-u",
-  "-A",
-  "-e",
-  "-b",
-  "-c",
-  "-m",
-  "-w",
-  "-x",
-  "-K",
-  "-E",
-  "-t",
-  "-z",
-  "-r",
-  "-D",
-  "-C",
-  "--request",
-  "--data",
-  "--data-binary",
-  "--data-raw",
-  "--data-urlencode",
-  "--form",
-  "--upload-file",
-  "--header",
-  "--output",
-  "--user",
-  "--user-agent",
-  "--referer",
-  "--json",
-];
+interface WebProgram {
+  /** The letters that take a value. */
+  readonly letters: string;
+  /** The long options that take the word behind them. One that is missing here has its value judged. */
+  readonly longs: RegExp;
+  /** Options whose value stays on this Mac: a file, a time limit, the form of the answer. */
+  readonly keeps: RegExp;
+}
+const WEB: Readonly<Record<"curl" | "wget" | "other", WebProgram>> = {
+  curl: {
+    letters: "AbcCdDeEFhHKmoPQrtTuUwxXyYz",
+    longs:
+      /^--(?:(?:proxy-)?(?:cacert|capath|cert|cert-type|ciphers|header|key|key-type|pass|user)|config|connect-timeout|connect-to|continue-at|cookie|cookie-jar|data(?:-ascii|-binary|-raw|-urlencode)?|doh-url|dump-header|form|form-string|interface|json|limit-rate|max-filesize|max-redirs|max-time|netrc-file|noproxy|oauth2-bearer|output|output-dir|preproxy|proto|proto-default|proto-redir|proxy|proxy1\.0|quote|range|rate|referer|request|request-target|resolve|retry|retry-delay|retry-max-time|socks4a?|socks5|socks5-hostname|speed-limit|speed-time|stderr|time-cond|tls-max|trace|trace-ascii|unix-socket|upload-file|url|url-query|user-agent|write-out)$/,
+    keeps:
+      /^(?:-[omwcD]|--(?:output|output-dir|max-time|connect-timeout|retry[\w-]*|write-out|cookie-jar|dump-header|cacert|capath|cert|key))$/,
+  },
+  wget: {
+    letters: "aABDeiIloOPQRtTUwX",
+    longs:
+      /^--(?:accept|append-output|body-data|body-file|ca-certificate|connect-timeout|directory-prefix|domains|execute|header|input-file|level|limit-rate|load-cookies|method|output-document|output-file|password|post-data|post-file|read-timeout|referer|reject|save-cookies|timeout|tries|user|user-agent|wait)$/,
+    keeps:
+      /^(?:-[aoOPtTwQ]|--(?:append-output|output-document|output-file|directory-prefix|[\w-]*timeout|tries|wait|save-cookies|ca-certificate))$/,
+  },
+  other: {
+    letters: "aAops",
+    longs:
+      /^--(?:auth|auth-type|cert|cert-key|output|print|proxy|raw|session|style|timeout|verify)$/,
+    keeps: /^(?:-[ops]|--(?:output|timeout|print|style|cert|cert-key))$/,
+  },
+};
 const POSTGRES_CLIENTS = [
   "psql",
   "pg_dump",
@@ -277,13 +303,28 @@ const SAFE_OPTION_KEYS = [
   "port",
   "user",
 ];
-const REDIRECT_VARIABLES = ["RSYNC_RSH", "RSYNC_CONNECT_PROG", "GIT_SSH", "GIT_SSH_COMMAND"];
+/** How a program connects, or settings of git's own, which can hold an alias that is a push. */
+const REDIRECT_VARIABLES =
+  /^(?:RSYNC_RSH|RSYNC_CONNECT_PROG|GIT_SSH|GIT_SSH_COMMAND|GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM))$/;
+
+/** What a database client takes from around it, past who it is and where it connects. */
+const STEERS_CLIENT =
+  /^(?!PG(?:HOST|HOSTADDR|PORT|USER|PASSWORD|DATABASE|CONNECT_TIMEOUT|SSLMODE)$|MYSQL_(?:PWD|HOST|DATABASE|USER|PASSWORD)$)(?:PG|PSQL|MYSQL|MARIADB|LIBMYSQL|\w*PAGER$|EDITOR$|HOME$|PATH$|LD_|DYLD_)/;
+
+/** What git takes from around it: its settings, its helpers, where it looks for programs. */
+const STEERS_GIT = /^(?:GIT_|XDG_|SSH_|LD_|DYLD_|HOME$|PATH$)|_proxy$/i;
 
 interface Place {
   readonly unwrap: boolean;
   readonly strict: boolean;
   /** What it prints is run. */
   readonly ran: boolean;
+  /** No variable of its words was filled in. */
+  readonly literal: boolean;
+  /** The words as the shell reads them: what it fills in itself differs from what it hands on. */
+  readonly raw: ReadonlyArray<string>;
+  /** What it reads, the same way: none of it, or `undefined` when that is not all written out. */
+  readonly input: ReadonlyArray<string> | undefined;
 }
 
 const isDbClient = (word: string) =>
@@ -300,20 +341,32 @@ const splitOnce = (
   const width = typeof separator === "string" ? separator.length : 1;
   return [text.slice(0, at), text.slice(at + width)];
 };
+/** It runs the command that follows it. */
+export const isWrapper = (word: string) => WRAPPERS.includes(asciiLower(lastSegment(word)));
 const startsWithDash = (word: string) => word.startsWith("-");
 const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--");
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
 
-/** `known`: which of the text's own commands are judged elsewhere, and are no hit. */
+/**
+ * `known`: which of the text's own commands are judged elsewhere, and are no hit. `tickets`: the codes
+ * of those the chat works for. `sendsOwn`: whether what is sent from a file or a variable, which the
+ * text itself does not show, holds only the work's own fields.
+ */
 export function gateHits(
   command: string,
   known: (simple: Simple) => boolean = () => false,
+  tickets: ReadonlyArray<string> = [],
+  sendsOwn: () => boolean = () => false,
 ): Array<GateHit> {
   const reading: Reading = {
     values: new Map(),
     hits: [],
     reads: 0,
+    text: 0,
     known,
+    tickets,
+    sendsOwn,
+    asked: new Set(),
   };
   scan(command, 0, reading);
   return reading.hits;
@@ -326,13 +379,36 @@ interface Reading {
   readonly values: Values;
   readonly hits: Array<GateHit>;
   reads: number;
+  text: number;
   readonly known: (simple: Simple) => boolean;
+  readonly tickets: ReadonlyArray<string>;
+  readonly sendsOwn: () => boolean;
+  /** The names that `read` and its like give a value the text does not show. */
+  readonly asked: Set<string>;
 }
 
+/** Git then reads less, and nothing else: the word as it is written, never what the run makes of it. */
+const READS_LESS = /^GIT_CONFIG_(?:GLOBAL|SYSTEM)=\/dev\/null$/;
+
 /** `ran`: what the text prints is run. */
-function scan(text: string, depth: number, reading: Reading, ran = false): void {
-  if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
+function scan(
+  text: string,
+  depth: number,
+  reading: Reading,
+  ran = false,
+  /** The text stands in the command as it is: no variable is filled in. */
+  literal = true,
+  /** What runs the text hands its own input on, and that is not empty. */
+  fed = false,
+): void {
   const { values, hits } = reading;
+  if ((reading.text += text.length) > MAX_TEXT) {
+    // what is left unread can reach any server
+    addHit(hits, { tool: "shell", host: null });
+    return;
+  }
+  if (depth > MAX_DEPTH || ++reading.reads > MAX_READS) return;
+  const functions = functionsIn(text);
   for (const { commands, subs } of read(text)) {
     // `$(which ssh)` is ssh
     const words = (raw: ReadonlyArray<string>) =>
@@ -342,50 +418,140 @@ function scan(text: string, depth: number, reading: Reading, ran = false): void 
           (_, index) =>
             /^\s*(?:which|command -v|type -p|echo)\s+([\w./-]+)\s*$/.exec(
               subs[Number(index)]!,
-            )?.[1] ?? SUBSTITUTED,
+            )?.[1] ??
+            // one that puts another's output together is no plain value
+            (/\$\(|`|\b(?:echo|printf)\b(?:(?!\b(?:echo|printf)\b)[^|;$])*\$/.test(
+              subs[Number(index)]!,
+            )
+              ? SUBSTITUTED + SUBSTITUTED
+              : SUBSTITUTED),
         ),
       );
-    for (const simple of commands) remember(words(simple.words), values);
+    for (const simple of commands) {
+      remember(words(simple.words), values);
+      const [tool = "", ...names] = split(simple.words).command;
+      if (/^(?:read|mapfile|readarray|getopts|printf)$/.test(tool))
+        for (const name of names) reading.asked.add(name);
+    }
     const { outputs, names } = runs(commands);
+    const around = feeds(functions, commands, fed);
     for (const simple of commands) {
       const targets = simple.redirects.map(({ target }) => target);
       const isRun = ran || outputs.has(simple);
       const { assigned, command } = split(simple.words);
       // `eval "$(curl …)"`, `$(curl …)`, `X=$(curl …); eval "$X"`
-      const feeds =
+      const isCode =
         isRun ||
         runner(simple) !== undefined ||
         marks(command[0] ?? "").length > 0 ||
         assigned.some(({ name }) => names.has(name));
+      const input = inputOf(simple, around.has(simple));
+      // a substitution reads what its shell does, not what the command is given
+      const isFed =
+        around.has(simple) ||
+        simple.from !== undefined ||
+        (command.length === 0 && input?.length !== 0);
       for (const mark of [...simple.words, ...targets, ...simple.bodies].flatMap(marks))
-        scan(subs[mark]!, depth + 1, reading, feeds);
-      for (const body of simple.bodies) scan(plain(body), depth + 1, reading);
+        scan(subs[mark]!, depth + 1, reading, isCode, literal, isFed);
+      for (const body of simple.bodies) scan(plain(body), depth + 1, reading, false, literal);
       for (const target of targets) {
         const connection = /^\/dev\/(tcp|udp)\/([^/]+)/.exec(plain(target));
         if (connection !== null)
           addHit(hits, { tool: connection[1]!, host: plainHost(connection[2]!) });
       }
       if (depth === 0 && !isRun && reading.known(simple)) continue;
-      for (const filled of fill(words(simple.words), values))
+      const harmless = simple.words.map((word) =>
+        literal && READS_LESS.test(word) ? "GIT_CONFIG_NOSYSTEM=1" : word,
+      );
+      const written = harmless.map((word) => plain(word.replace(MARK, SUBSTITUTED))).join(" ");
+      for (const raw of fill(words(harmless), values)) {
+        const filled = raw.map(plain);
         run(
           filled,
           given(simple).map(plain),
           depth,
-          { unwrap: true, strict: true, ran: isRun },
+          {
+            unwrap: true,
+            strict: true,
+            ran: isRun,
+            literal: literal && filled.join(" ") === written,
+            raw,
+            input,
+          },
           reading,
         );
+      }
     }
   }
+}
+
+const readsFrom = ({ redirects }: Simple) => redirects.filter(({ op }) => /^<[>&]?$/.test(op));
+
+/** What a command reads, as far as it is written out; `undefined` when some of it is not. */
+function inputOf(simple: Simple, isFed: boolean): ReadonlyArray<string> | undefined {
+  const files = readsFrom(simple);
+  const texts = given(simple);
+  if (files.length > 0)
+    return simple.bodies.length === 0 && files.every(({ target }) => plain(target) === "/dev/null")
+      ? []
+      : undefined;
+  if (simple.opens !== undefined) return undefined;
+  return (isFed || simple.from !== undefined) && texts.length === 0 ? undefined : texts;
+}
+
+const OPENERS: Readonly<Record<string, RegExp>> = {
+  done: /^(?:for|while|until|select)$/,
+  fi: /^if$/,
+  esac: /^case$/,
+  "}": /^\{$/,
+};
+/** The commands that share an input with others: a block's, a function's, or what `exec` opened. */
+function feeds(
+  functions: ReadonlySet<string>,
+  commands: ReadonlyArray<Simple>,
+  fed: boolean,
+): ReadonlySet<Simple> {
+  if (fed) return new Set(commands);
+  const found = new Set<Simple>();
+  const takesIn = (simple: Simple) =>
+    simple.opens !== undefined || simple.redirects.some(({ op }) => op.startsWith("<"))
+      ? inputOf(simple, false)?.length !== 0
+      : false;
+  for (const [at, simple] of commands.entries()) {
+    const [word] = simple.words;
+    if (
+      (simple.from !== undefined || takesIn(simple)) &&
+      functions.has(split(simple.words).command[0] ?? "")
+    )
+      for (const each of commands) if (each.later) found.add(each);
+    // the word behind `in` splits it, so what it reads is lost to the ones inside
+    if (simple.from !== undefined && /^(?:case|select)$/.test(word ?? ""))
+      for (const each of commands.slice(at)) found.add(each);
+    if (!takesIn(simple)) continue;
+    if (word === "exec") for (const each of commands.slice(at)) found.add(each);
+    const opener = word === undefined ? undefined : OPENERS[word];
+    if (word !== undefined && opener === undefined) continue;
+    let depth = 1;
+    for (let back = at - 1; back >= 0 && depth > 0; back--) {
+      const inner = commands[back]!;
+      if (opener === undefined && inner.subshells.length <= simple.subshells.length) break;
+      found.add(inner);
+      if (opener === undefined) continue;
+      if (inner.words[0] === word) depth += 1;
+      depth -= inner.words.slice(0, 3).filter((each) => opener.test(each)).length;
+    }
+  }
+  return found;
 }
 
 /** The program that runs a text as code, and its arguments. */
 function runner(simple: Simple) {
   const { command } = split(simple.words);
-  const wrapped = WRAPPERS.includes(asciiLower(lastSegment(command[0] ?? "")));
+  const wrapped = isWrapper(command[0] ?? "");
   const at = command.findIndex(
     (word, index) =>
       (index === 0 || wrapped) &&
-      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|nodejs|bun|deno|lua|ruby|perl|php)$/i.test(
+      /^(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source|\.|python[0-9.]*|node|nodejs|bun|deno|lua|ruby|perl|php|parallel|make|at|batch)$/i.test(
         lastSegment(plain(word)),
       ),
   );
@@ -413,7 +579,11 @@ function runs(commands: ReadonlyArray<Simple>) {
     if (run === undefined) continue;
     const { code, file } = interpreted(run.tool, run.args);
     if (file !== undefined) files.add(lastSegment(file));
-    else if (code.length === 0)
+    // `xargs sh -c` puts what it reads into the code
+    if (
+      /^(?:xargs|parallel|make|at|batch)$/.test(lastSegment(program)) ||
+      (file === undefined && code.length === 0)
+    )
       for (let from = simple.from; from !== undefined; from = from.from) {
         outputs.add(from);
         uses(from);
@@ -439,7 +609,9 @@ function runs(commands: ReadonlyArray<Simple>) {
       ) &&
       runner(simple) === undefined
     )
-      outputs.add(simple);
+      // `curl … | tee x.sh; sh x.sh`
+      for (let from: Simple | undefined = simple; from !== undefined; from = from.from)
+        outputs.add(from);
   return { outputs, names };
 }
 
@@ -472,7 +644,7 @@ function fill(raw: ReadonlyArray<string>, values: Values): Array<ReadonlyArray<s
             ? value.replace(/\s+/g, BREAK)
             : value;
       });
-      return text.split(BREAK).flatMap((part) => (part === "" && word !== "" ? [] : [plain(part)]));
+      return text.split(BREAK).flatMap((part) => (part === "" && word !== "" ? [] : [part]));
     }),
   );
 }
@@ -486,11 +658,12 @@ function remember(raw: ReadonlyArray<string>, values: Values): void {
     );
   const { assigned, command } = split(raw);
   for (const { name, adds, value } of assigned)
-    for (const filled of fill([value], values)) keep(name, adds ? `$${name}` : filled.join(" "));
+    for (const filled of fill([value], values))
+      keep(name, adds ? `$${name}` : filled.map(plain).join(" "));
   const [tool = "", ...args] = command;
   if (tool === "for" && args[1] === "in")
     for (const filled of fill(args.slice(2), values))
-      for (const value of filled) keep(args[0]!, value);
+      for (const value of filled) keep(args[0]!, plain(value));
   if (["read", "mapfile", "readarray", "getopts", "unset", "printf"].includes(tool))
     for (const name of args) if (values.has(name)) keep(name, `$${name}`);
 }
@@ -512,12 +685,19 @@ function run(
   const args = rest.slice(1);
   const hosts: Array<string | null> = [];
   const proxyCommands: Array<string> = [];
-  const again = (text: string) => scan(text, depth + 1, reading, place.ran);
+  const isFed = place.input?.length !== 0;
+  const again = (text: string, fed = isFed) =>
+    scan(text, depth + 1, reading, place.ran, place.literal, fed);
   let reads = false;
+  let free = false;
+  let answers = false;
+  /** The arguments as they stand, one for each of `args`. */
+  const rawArgs = args.length === 0 ? [] : place.raw.slice(-args.length);
+  let remote: Pick<GateHit, "address" | "byDefault"> | undefined;
 
   // `command -v ssh` only looks it up
   if (tool === "command" && /^-[vV]$/.test(args[0] ?? "")) return;
-  if (WRAPPERS.includes(tool) && place.unwrap) {
+  if (isWrapper(program) && place.unwrap) {
     // `env -S` splits a string into a command line of its own
     const splitAt = tool === "env" ? args.findIndex((a) => /^(--split-string|-\w*S)/.test(a)) : -1;
     if (splitAt >= 0)
@@ -543,7 +723,14 @@ function run(
         !runner ||
         args.slice(0, at).every(startsWithDash) ||
         (at > 0 && ["exec", "dlx", "x", "--"].includes(args[at - 1]!));
-      run(args.slice(at), inputs, depth, { ...place, unwrap: false, strict }, reading);
+      // `xargs` and `find` put words behind it that are not written here
+      const input = ["xargs", "find", "parallel", "coproc"].includes(tool)
+        ? undefined
+        : place.input;
+      const raw = ["xargs", "find", "parallel"].includes(tool)
+        ? [...rawArgs.slice(at), SUBSTITUTED]
+        : rawArgs.slice(at);
+      run(args.slice(at), inputs, depth, { ...place, unwrap: false, strict, raw, input }, reading);
     }
   } else if (SHELLS.includes(tool) || tool === "su") {
     const short = (a: string, letter: string) => shortFlag(a) && a.includes(letter);
@@ -556,7 +743,8 @@ function run(
     const reads = code.length === 0 && file === undefined;
     // options and their values may stand between `-c` and the script
     for (const script of [...afterFlag.slice(0, 4), ...attached, ...(reads ? inputs : [])])
-      again(script);
+      // what it runs is what it reads: nothing else is left for the commands in it
+      again(script, reads ? place.input?.some(isOpen) !== false : isFed);
     if (flag < 0 && file !== undefined && place.strict) codeReach(tool, [], assigned, again, hits);
   } else if (tool === "eval") {
     again(args.join(" "));
@@ -585,6 +773,12 @@ function run(
       if (host !== null && isLocal(host)) again(positional.slice(1).join(" "));
     }
     if (hosts.length === 0 || !remoteOptionsSafe(tool, args)) hosts.push(null);
+    free =
+      hosts.length === 1 &&
+      hosts[0] !== null &&
+      place.raw.length === all.length &&
+      !place.ran &&
+      onlyReadsThere(tool, rawArgs, place.input, valueFlags);
     for (const [flag, value] of values) {
       const split = splitOnce(value, /[= ]/);
       const [key, setting] = split ?? [value, ""];
@@ -622,16 +816,33 @@ function run(
         else if (!remoteShellSafe(value)) hosts.push(null);
       }
     }
+    free =
+      hosts.length === 1 &&
+      hosts[0] !== null &&
+      place.raw.length === all.length &&
+      !place.ran &&
+      fetches(rawArgs);
   } else if (["forge", "envoy", "dep", "vapor"].includes(tool)) {
     hosts.push(null);
   } else if (tool === "git" && place.strict) {
-    reads = gitReach(args, hosts);
-  } else if ((tool === "docker" || tool === "podman") && place.strict) {
+    const sets = [...reading.values.keys(), ...reading.asked];
+    const git = gitReach(
+      args,
+      hosts,
+      assigned.length > 0 || sets.some((name) => STEERS_GIT.test(name)),
+    );
+    reads = git.reads;
+    free = git.free === true;
+    remote = git.remote;
+  } else if (/^(?:docker(?:-compose)?|podman)$/.test(tool) && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
-    const web = webReach(tool, args, place.ran);
+    const web = webReach(tool, args, { ...place, ...reading });
     hosts.push(...web.hosts);
     reads = web.reads;
+    // a proxy reads along, and curl's own settings can add what it does
+    free = web.free && ![...reading.values.keys()].some((name) => /_proxy$|^CURL_/i.test(name));
+    answers = place.ran;
   } else if (["nc", "ncat", "netcat", "telnet", "ftp", "lftp"].includes(tool) && place.strict) {
     hosts.push(...rawNetwork(tool, args));
   } else if (tool === "open" && place.strict) {
@@ -652,12 +863,39 @@ function run(
     byVariable.push(...databaseReach(tool, args));
     if (byVariable.length > 0) hosts.push(byVariable.pop()!);
     byVariable.length = 0;
+    free =
+      !place.ran &&
+      place.input?.every((text) => !isOpen(text)) === true &&
+      place.raw.length === all.length &&
+      readsDatabase(tool, args, inputs) &&
+      // the address may come from a variable, in quotes; an address is one word without them too
+      !rawArgs.some((arg) => {
+        // any other one could be a secret that goes out as a name
+        const name = /^(?:-p\$\{?(\w+)|[$\u0003]\{?(\w*(?:URL|URI|DSN)))\}?$/
+          .exec(arg)
+          ?.slice(1)
+          .find((one) => one !== undefined);
+        return isOpen(arg) && (name === undefined || reading.asked.has(name));
+      }) &&
+      !rawArgs.some(
+        (arg, at) =>
+          isOpen(arg) && /^-\w*[ec]$|^--(?:execute|command)$/.test(rawArgs[at - 1] ?? ""),
+      ) &&
+      ![...reading.values.keys()].some((name) => STEERS_CLIENT.test(name));
   } else if (place.strict && runsScript(tool, program)) {
     // a script or an interpreter: only what the line itself shows is judged
     codeReach(tool, args, assigned, again, hits, inputs);
   }
 
-  for (const host of hosts) addHit(hits, reads ? { tool, host, reads } : { tool, host });
+  for (const host of hosts)
+    addHit(hits, {
+      tool,
+      host,
+      ...(reads ? { reads } : {}),
+      ...(free ? { free } : {}),
+      ...(answers ? { runs: true as const } : {}),
+      ...remote,
+    });
   // a database variable set for anything but a client: what runs behind it is not read here
   for (const host of byVariable) addHit(hits, { tool: "env", host });
   for (const proxy of proxyCommands) again(proxy);
@@ -665,10 +903,97 @@ function run(
 
 function addHit(hits: Array<GateHit>, hit: GateHit) {
   if (hit.host !== null && isLocal(hit.host)) return;
-  const at = hits.findIndex((known) => known.tool === hit.tool && known.host === hit.host);
-  if (at < 0) hits.push(hit);
-  else if (!hit.reads) hits[at] = hit;
+  // one entry stands for all that reach this server with this tool, so it is what the worst of them is
+  const at = hits.findIndex(
+    (known) =>
+      known.tool === hit.tool &&
+      known.host === hit.host &&
+      known.address === hit.address &&
+      known.byDefault === hit.byDefault,
+  );
+  const known = hits[at];
+  if (known === undefined) {
+    hits.push(hit);
+    return;
+  }
+  const { reads, free, sends, runs, ...same } = { ...known, ...hit };
+  hits[at] = {
+    ...same,
+    ...(known.reads && hit.reads ? { reads } : {}),
+    ...(known.free && hit.free ? { free } : {}),
+    ...(sends ? { sends } : {}),
+    ...(runs ? { runs } : {}),
+  };
 }
+
+/** The run still puts something in that the text does not show. */
+const isOpen = (word: string) => /[$\u0000\u0003]/.test(word);
+
+/** `ssh host '…'` with a line that only looks, or a copy from the server to here. */
+function onlyReadsThere(
+  tool: string,
+  raw: ReadonlyArray<string>,
+  input: ReadonlyArray<string> | undefined,
+  valueFlags: string,
+): boolean {
+  const [[host = "", ...rest]] = options(raw, valueFlags);
+  // `-l "$X"` goes out as the name it signs in with
+  if (raw.slice(0, tool === "scp" ? -1 : raw.indexOf(host)).some(isOpen)) return false;
+  if (tool === "scp") {
+    const from = [host, ...rest.slice(0, -1)];
+    return (
+      rest.length > 0 &&
+      !isRemote(rest.at(-1)!) &&
+      from.every((one) => !isOpen(one) && isRemote(one) && bringsNoSecret(one))
+    );
+  }
+  if (tool !== "ssh") return false;
+  // `ssh host -p 22 uptime`: what follows the host may still be its option
+  if (rest[0]?.startsWith("-")) return false;
+  const at = raw.indexOf(host);
+  const line = raw.slice(at + 1);
+  const own = optionsOf(raw.slice(0, Math.max(at, 0)), valueFlags);
+  const isClosed = input?.length === 0 || own.some(({ option }) => option === "-n");
+  if (line.some((word) => isOpen(word)) || line[0]?.startsWith("-")) return false;
+  // what goes in would stay there: `tar c . | ssh host cat`
+  if (line.length > 0) return isClosed && onlyLooks(line.map(plain).join(" "));
+  return input?.length === 1 && !isOpen(input[0]!) && onlyLooks(plain(input[0]!));
+}
+
+/** An rsync that brings files from a server and takes none away there. */
+function fetches(raw: ReadonlyArray<string>): boolean {
+  const named: Array<string> = [];
+  for (let at = 0; at < raw.length; at++) {
+    const arg = raw[at]!;
+    if (isOpen(arg) && at < raw.length - 1) return false;
+    if (
+      /^(?:-[avzhrltpogDPnciqxHAXSuL]*e|--rsh|--exclude|--include|--bwlimit|--timeout)$/.test(arg)
+    )
+      at += 1;
+    else if (!arg.startsWith("-")) named.push(arg);
+    else if (
+      !/^(?:-[avzhrltpogDPnciqxHAXSuL]+|--(?:progress|stats|dry-run|archive|compress|verbose|partial|human-readable|itemize-changes|delete|ignore-existing)|--(?:exclude|include|info|rsh|bwlimit|timeout)=.*)$/s.test(
+        arg,
+      )
+    )
+      return false;
+  }
+  return (
+    named.length > 1 &&
+    !isRemote(named.at(-1)!) &&
+    named.slice(0, -1).every((one) => isRemote(one) && bringsNoSecret(one))
+  );
+}
+
+const PLAIN_FILE =
+  /\w\.(?:log|txt|csv|tsv|json|xml|sql|sqlite|gz|tgz|zip|tar|bz2|xz|php|[cm]?[jt]sx?|vue|css|scss|html?|tpl|twig|png|jpe?g|gif|webp|svg|ico|pdf|docx?|xlsx?)$/i;
+/** One file, or a folder that is not the whole application with its settings. */
+const bringsNoSecret = (from: string) => {
+  const path = from.slice(from.indexOf(":") + 1);
+  return (
+    !namesSecret(from) && (isCodeFolder(path) || (PLAIN_FILE.test(path) && !/[*?[]/.test(path)))
+  );
+};
 
 function pushReach(into: Array<string | null>, reach: Reach) {
   if (reach !== undefined) into.push(reach);
@@ -747,7 +1072,7 @@ function reach(value: string): Reach {
 
 function variableReach(name: string, value: string): Reach {
   if (name === "PGSERVICE" || name === "DOCKER_CONTEXT") return null;
-  if (REDIRECT_VARIABLES.includes(name)) return null;
+  if (REDIRECT_VARIABLES.test(name)) return null;
   if (DATABASE_VARIABLES.includes(name) || name === "DOCKER_HOST") return reach(value);
   return undefined;
 }
@@ -778,7 +1103,7 @@ function codeReach(
   for (const code of awk ? args : interpreted(tool, args).code) {
     const named = code
       .split(/[^A-Za-z0-9_.-]/)
-      .map((word) => asciiLower(word.replace(/^[.-]+|[.-]+$/g, "")));
+      .map((word) => asciiLower(word.replace(/^[.-]+|(?<![.-])[.-]+$/g, "")));
     const remote = named.find((word) => REMOTE_WORDS.includes(word));
     if (remote !== undefined) addHit(hits, { tool: remote, host: null });
     const client = named.find(isDbClient);
@@ -801,32 +1126,32 @@ function runsScript(tool: string, program: string): boolean {
 
 /**
  * The servers `git` reaches by itself: push, fetch, pull, clone, ls-remote, and settings that change
- * how it connects. The result says whether it only reads from them.
+ * how it connects. The result says whether it only reads from them, and how the command names them.
  */
-function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boolean {
-  const connects = (setting: string) => {
-    const lower = asciiLower(setting);
-    return lower.includes("core.sshcommand") || lower.includes("core.gitproxy");
-  };
+function gitReach(
+  args: ReadonlyArray<string>,
+  hosts: Array<string | null>,
+  /** Variables are set that it may obey. */
+  isSteered: boolean,
+): {
+  readonly reads: boolean;
+  readonly free?: boolean;
+  readonly remote?: Pick<GateHit, "address" | "byDefault">;
+} {
+  // an alias may be a push, or a shell command, and an included file may hold one
+  const connects = (setting: string) =>
+    /core\.sshcommand|core\.gitproxy|\.(?:upload|receive)pack|(?:^|=)alias\.|^(?:--config-env=)?include(?:if)?\./.test(
+      asciiLower(setting),
+    );
   let at = 0;
   let subcommand: string | undefined;
   while (at < args.length) {
     const arg = args[at]!;
     at += 1;
-    if (arg === "-c") {
+    if (arg === "-c" || arg === "--config-env") {
       if (args[at] !== undefined && connects(args[at]!)) hosts.push(null);
       at += 1;
-    } else if (
-      [
-        "-C",
-        "--git-dir",
-        "--work-tree",
-        "--namespace",
-        "--super-prefix",
-        "--exec-path",
-        "--config-env",
-      ].includes(arg)
-    ) {
+    } else if (GIT_OWN_VALUES.includes(arg)) {
       at += 1;
     } else if (arg.startsWith("--config-env=") && connects(arg)) {
       hosts.push(null);
@@ -837,12 +1162,19 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
       break;
     }
   }
-  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand)) return false;
-  const reads = ["fetch", "pull", "ls-remote"].includes(subcommand);
-  const rest = args.slice(at);
-  if (rest.some((arg) => ["--all", "--multiple", "--mirror"].includes(arg))) {
+  // they push too, each in its own way
+  if (/^(?:subtree|lfs)$/.test(subcommand ?? "") && args.slice(at).includes("push"))
     hosts.push(null);
-    return reads;
+  if (subcommand === undefined || !GIT_REMOTE_COMMANDS.includes(subcommand))
+    return { reads: false };
+  const rest = args.slice(at);
+  // the other side runs the program it is told to
+  const reads =
+    ["fetch", "pull", "ls-remote"].includes(subcommand) &&
+    !rest.some((arg) => isCut(arg, "--upload-pack", "--exec"));
+  if (rest.some((arg) => /^--(?:all|multiple|mirror|repo(?:=.*)?)$/s.test(arg))) {
+    hosts.push(null);
+    return { reads };
   }
   let repository: string | undefined;
   for (let i = 0; i < rest.length; i++) {
@@ -853,10 +1185,13 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
       break;
     }
   }
+  // an address can carry something along
+  const plain = { reads: reads && !carriesSecret(repository ?? "") };
   if (repository === undefined) {
-    // the default remote of the checkout
     if (subcommand !== "clone") hosts.push("origin");
-  } else if (repository.includes("://")) {
+    return { ...plain, remote: { byDefault: true } };
+  }
+  if (repository.includes("://")) {
     pushReach(hosts, reach(repository));
   } else if (/^[/.~]/.test(repository)) {
     // a local path
@@ -865,33 +1200,51 @@ function gitReach(args: ReadonlyArray<string>, hosts: Array<string | null>): boo
     if (!(host !== null && isLocal(host))) hosts.push(host);
   } else {
     hosts.push(plainHost(repository));
+    return plain;
   }
-  // an address can carry something along
-  return reads && !carriesSecret(repository ?? "");
+  const words = clonesPlainly(rest);
+  const free =
+    subcommand === "clone" &&
+    at === 1 &&
+    !isSteered &&
+    words?.[0] === repository &&
+    words.length < 3 &&
+    /^(?:(?:https|ssh):\/\/|[\w.-]+@[\w.-]+:(?!:))/.test(repository) &&
+    !/[$\s]/.test(repository);
+  return { ...plain, free, remote: { address: repository } };
+}
+
+/** What a clone is given beside its options, when it has none that could run a program of its own. */
+function clonesPlainly(rest: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
+  const words: Array<string> = [];
+  for (let at = 0; at < rest.length; at++) {
+    const arg = rest[at]!;
+    if (/^(?:-b|-o|--(?:branch|depth|origin))$/.test(arg)) at += 1;
+    else if (!startsWithDash(arg)) words.push(arg);
+    else if (
+      !/^(?:-[qvn]+|--(?:quiet|verbose|progress|(?:no-)?single-branch|no-tags|no-checkout)|--(?:branch|depth|origin)=.*)$/s.test(
+        arg,
+      )
+    )
+      return undefined;
+  }
+  return words;
 }
 
 /** `docker -H ssh://…`, `--host`, `--context` and `docker context use` name another server. */
 function dockerReach(args: ReadonlyArray<string>, hosts: Array<string | null>): void {
-  let at = 0;
-  while (at < args.length) {
-    const arg = args[at]!;
-    at += 1;
-    if (arg === "-H" || arg === "--host") {
-      if (args[at] !== undefined) pushReach(hosts, reach(args[at]!));
-      at += 1;
-    } else if (arg === "--context") {
-      hosts.push(null);
-      at += 1;
-    } else if (arg.startsWith("--context=")) hosts.push(null);
-    else if (arg.startsWith("--host=")) pushReach(hosts, reach(arg.slice("--host=".length)));
-    else if (arg.startsWith("-H") && !arg.startsWith("--")) pushReach(hosts, reach(arg.slice(2)));
-    else if (startsWithDash(arg)) {
-      // another option
-    } else if (arg === "context") {
-      if (args[at] === "use") hosts.push(null);
-      return;
-    } else return;
+  const given = optionsOf(args, "Hcl", (long) =>
+    /^--(?:host|context|connection|url|config|log-level|identity|tls(?:cacert|cert|key))$/.test(
+      long,
+    ),
+  );
+  // behind the first word the options are the command's own
+  const first = given.findIndex(({ option }) => option === "");
+  for (const { option, value } of given.slice(0, first < 0 ? undefined : first)) {
+    if (/^(?:-H|--host|--url)$/.test(option)) pushReach(hosts, reach(value));
+    else if (/^(?:-c|--context|--connection)$/.test(option)) hosts.push(null);
   }
+  if (given[first]?.value === "context" && given[first + 1]?.value === "use") hosts.push(null);
 }
 
 function webHost(arg: string): Reach {
@@ -912,10 +1265,6 @@ function looksLikeAddress(arg: string): boolean {
   );
 }
 
-/** An option whose value stays on this Mac: a file, a time limit, the form of the answer. */
-const KEPT_HERE =
-  /^(?:-\w*[omwcOP]|--(?:output|output-dir|output-document|directory-prefix|max-time|connect-timeout|timeout|retry[\w-]*|write-out|cookie-jar|cacert|capath|cert|key)(?:=.*)?)$/s;
-
 /** It names a variable that by its name holds a secret: `$GITHUB_TOKEN`, `${dbPassword}`. */
 const holdsSecret = (text: string) =>
   [...text.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some(([, name]) =>
@@ -927,6 +1276,17 @@ const holdsSecret = (text: string) =>
 /** An address that carries a command's output or a secret. */
 const carriesSecret = (address: string) => address.includes(SUBSTITUTED) || holdsSecret(address);
 
+/** `host:$PORT` is that host, when the line gives the name no value that only the run knows. */
+const OPEN_PORT = /:\$\{?((?=\w*port)\w+)\}?$/i;
+/** The servers an address leads to; `null` stands for one that only the run knows. */
+function ledBy(address: string, asked: ReadonlySet<string>): Array<Reach> {
+  const authority = (splitOnce(address, "://")?.[1] ?? address).split(/[/?#]/)[0]!;
+  const port = OPEN_PORT.exec(authority)?.[1];
+  const known =
+    port === undefined || asked.has(port) ? authority : authority.replace(OPEN_PORT, "");
+  return known.includes("$") ? [webHost(address), null] : [webHost(address)];
+}
+
 /**
  * curl, wget and HTTPie read freely from a server that is written out. A request that sends data, one
  * whose answer is run, one that carries a command's output or a secret in its address, and one whose
@@ -935,85 +1295,180 @@ const carriesSecret = (address: string) => address.includes(SUBSTITUTED) || hold
 function webReach(
   tool: string,
   args: ReadonlyArray<string>,
-  ran: boolean,
-): { readonly hosts: Array<string | null>; readonly reads: boolean } {
-  const httpie = tool !== "curl" && tool !== "wget";
+  around: Pick<Place, "ran" | "input" | "raw" | "unwrap"> &
+    Pick<Reading, "tickets" | "values" | "asked" | "sendsOwn">,
+): {
+  readonly hosts: Array<string | null>;
+  readonly reads: boolean;
+  readonly free: boolean;
+} {
+  const { ran, tickets, values, asked } = around;
+  const program = tool === "curl" || tool === "wget" ? tool : "other";
+  const { letters, longs, keeps } = WEB[program];
+  const httpie = program === "other";
+  const given = optionsOf(
+    // wget has options of two letters: `-nv`
+    program === "wget" ? args.map((arg) => arg.replace(/^(-[a-zA-Z]*?)n[vcdHp]/, "$1v")) : args,
+    letters,
+    (long) => longs.test(long),
+  );
+  /** Whether it is one of these. wget and HTTPie take a long one cut short as well. */
+  const isOne = (option: string, ...names: ReadonlyArray<string>) =>
+    names.includes(option) || (program !== "curl" && isCut(option, ...names));
   const sends = (method: string) => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
   let writes = false;
   let unknown = false;
   const addresses: Array<string> = [];
-  const perhaps: Array<string> = [];
-  let at = 0;
-  const value = () => args[at++] ?? "";
-  const longSends = [
-    "--data",
-    "--url-query",
-    "--form",
-    "--upload-file",
-    "--json",
-    "--post-data",
-    "--post-file",
-    "--body-data",
-    "--body-file",
-  ];
-  while (at < args.length) {
-    const arg = args[at]!;
-    at += 1;
-    if (/^(-\w*X|--request|--method)$/.test(arg)) writes ||= sends(value());
-    else if (arg.startsWith("--request=") || arg.startsWith("--method="))
-      writes ||= sends(splitOnce(arg, "=")?.[1] ?? "");
-    else if (/^-[a-zA-WYZ]*X\w+$/.test(arg)) writes ||= sends(arg.slice(arg.indexOf("X") + 1));
-    else if (arg === "-d" || arg === "-F" || arg === "-T") {
-      writes = true;
-      at += 1;
-    } else if (longSends.some((long) => arg.startsWith(long))) {
-      writes = true;
-      if (!arg.includes("=") && !arg.startsWith("--post-") && !arg.startsWith("--body-")) at += 1;
-    } else if (shortFlag(arg) && arg.length > 2 && /[dFT]$/.test(arg) && !httpie) {
-      writes = true;
-      at += 1;
-    } else if (shortFlag(arg) && arg.length > 2 && /^[dFT]/.test(arg.slice(1)) && !httpie) {
-      writes = true;
-    } else if ((tool === "wget" ? ["-i", "--input-file"] : ["-K", "--config"]).includes(arg)) {
-      // the address is in a file
-      unknown = true;
-      at += 1;
-    } else if (WEB_VALUE_OPTIONS.includes(arg)) at += 1;
-    else if (startsWithDash(arg)) {
-      // another option
-    } else if (httpie && !arg.includes("://") && /^[A-Z]+$/.test(arg)) writes ||= sends(arg);
+  /** Servers that it goes through. */
+  const through = [...values].flatMap(([name, held]) =>
+    /^(?:https?|all)_proxy$/i.test(name) ? [...held].filter((value) => value !== "") : [],
+  );
+  const address = (word: string) => {
+    // `$BASE/x`; `localhost:$PORT/x` names its host all the same
+    const named = word.replace(/^[\w.-]+:\$\{?(?=\w*port)\w+\}?(?=\/|$)/i, "");
+    if (/^[^/]*\$/.test(named) && !word.includes("://")) unknown = true;
+    else if (word !== "") addresses.push(word);
+  };
+  for (const { option, value } of given) {
+    if (option === "") {
+      if (!httpie) address(value);
+      else if (/^[A-Z]+$/.test(value)) writes ||= sends(value);
+      else if (value.includes("://")) address(value);
+      // `name=value`, `name:=1`, `name@file`, `Header:@file`
+      else if (/^[^/?.]+=(?!=)|@/.test(value)) writes = true;
+      // what follows the address as `Name:value` is a header
+      else if (addresses.length > 0 && /^[\w-]+:/.test(value)) continue;
+      else if (looksLikeAddress(value) || /^[^/]*\$/.test(value)) address(value);
+    } else if (isOne(option, "-X", "--request", "--method")) writes ||= sends(value);
     else if (
-      httpie &&
-      !arg.includes("==") &&
-      (() => {
-        const name = splitOnce(arg, "=")?.[0];
-        return name !== undefined && name !== "" && !/[/?.]/.test(name);
-      })()
-    ) {
+      (program === "curl" &&
+        /^(?:-[dFTQ]|--(?:data|form|json|upload-file|url-query|quote))/.test(option)) ||
+      isOne(option, "--post-data", "--post-file", "--body-data", "--body-file", "--raw")
+    )
       writes = true;
-    } else if (looksLikeAddress(arg)) {
-      // `--connect-timeout 2.5` is no address
-      if (arg.includes("://") || !startsWithDash(args[at - 2] ?? "")) addresses.push(arg);
-      else perhaps.push(arg);
-    } else if (/^[^/]*\$/.test(arg)) unknown = true;
+    else if (program === "curl" ? /^(?:-K|--config)$/.test(option) : isOne(option, "--input-file"))
+      unknown = true;
+    else if (program === "wget" && option === "-i") unknown = true;
+    // a line of its settings can be any option
+    else if (program === "wget" && (option === "-e" || isOne(option, "--execute", "--config")))
+      unknown = writes = true;
+    else if (option === "--url") address(value);
+    else if (/^(?:-x|--(?:proxy|preproxy|proxy1\.0|socks.*|doh-url))$/.test(option))
+      through.push(value.replace(/^\w+=/, ""));
+    else if (/^--(?:connect-to|resolve)$/.test(option))
+      through.push(value.split(":").slice(2).join(":"));
   }
-  if (addresses.length === 0) addresses.push(...perhaps);
+  // it sends what it reads
+  if (httpie && addresses.length > 0 && around.input?.length !== 0)
+    writes ||= !args.includes("--ignore-stdin");
+  const isHeader = (option: string) => /^(?:-H|--(?:proxy-)?header)$/.test(option);
   const reads = !writes && !ran;
   // a command's output goes along in a header, a cookie or a name as well as in the address
-  const carries = args.some((arg, at) => {
-    const option = args[at - 1] ?? "";
-    return (
-      (arg.includes(SUBSTITUTED) && !KEPT_HERE.test(option) && !KEPT_HERE.test(arg)) ||
-      (arg.startsWith("@") && /^(?:-\w*H|--(?:proxy-)?header)$/.test(option))
-    );
-  });
-  if (addresses.length === 0) return { hosts: unknown || writes ? [null] : [], reads };
-  const hosts: Array<string | null> = [];
-  for (const address of addresses) {
-    const host = webHost(address);
-    if (!reads || host === null || carries || holdsSecret(address)) pushReach(hosts, host);
-  }
-  return { hosts, reads };
+  const carries = given.some(
+    ({ option, value }) =>
+      (value.includes(SUBSTITUTED) && !keeps.test(option)) ||
+      (value.startsWith("@") && isHeader(option)) ||
+      // it builds the address, or anything else, from a file
+      /^--(?:expand-|variable$)/.test(option),
+  );
+  if (addresses.length === 0) return { hosts: unknown || writes ? [null] : [], reads, free: false };
+  const hosts: Array<string | null> = unknown ? [null] : [];
+  for (const each of addresses)
+    for (const host of ledBy(each, asked))
+      if (!reads || host === null || carries || holdsSecret(each)) pushReach(hosts, host);
+  if (!reads || carries)
+    for (const each of through) if (each !== "") pushReach(hosts, webHost(each));
+  return {
+    hosts,
+    reads,
+    free:
+      !ran &&
+      !unknown &&
+      tool === "curl" &&
+      isTicket(given, writes, tickets, () => around.unwrap && around.sendsOwn()),
+  };
+}
+
+const INVOYER = "https://invoyer.cloud/api/";
+const TICKET = /^tasks\/[A-Za-z][A-Za-z0-9]*-\d+(?:-\d+)?$/;
+/** The options of curl that are understood where a ticket is written: these, and those with a value. */
+const CURL_FLAGS =
+  /^(?:-[sSfigvL]|--(?:silent|show-error|fail|fail-with-body|include|globoff|compressed))$/;
+const CURL_VALUED =
+  /^(?:-[mowHdX]|--(?:max-time|connect-timeout|retry|output|write-out|header|data|data-binary|data-raw|json|request))$/;
+
+/** A header can turn a change into a delete: `X-HTTP-Method-Override`. */
+const PLAIN_HEADER = /^(?:authorization|accept|accept-language|content-type|user-agent)\s*:/i;
+
+export const IS_JSON = /^content-type\s*:\s*application\/json\b/i;
+/** What curl is told to send as its body, and the addresses it is given. */
+export function webParts(args: ReadonlyArray<string>) {
+  const given = optionsOf(args, WEB.curl.letters, (long) => WEB.curl.longs.test(long));
+  const valuesOf = (names: RegExp) =>
+    given.flatMap(({ option, value }) => (names.test(option) ? [value] : []));
+  return {
+    bodies: valuesOf(/^(?:-d|--(?:data(?:-binary|-raw)?|json))$/),
+    addresses: valuesOf(/^(?:--url)?$/),
+  };
+}
+
+/** A look at Invoyer, or a change of the chat's own ticket there. Every word of it is understood. */
+function isTicket(
+  given: ReadonlyArray<{ readonly option: string; readonly value: string }>,
+  writes: boolean,
+  tickets: ReadonlyArray<string>,
+  sendsOwn: () => boolean,
+): boolean {
+  const paths = given.flatMap(({ option, value }) =>
+    option !== "" ? [] : [value.startsWith(INVOYER) ? value.slice(INVOYER.length) : undefined],
+  );
+  if (
+    paths.length === 0 ||
+    paths.some((path) => path === undefined || /\.\.|[$\\@{[]/.test(path)) ||
+    given.some(
+      ({ option }) => option !== "" && !CURL_FLAGS.test(option) && !CURL_VALUED.test(option),
+    )
+  )
+    return false;
+  const isOwn = paths.every((path) => tickets.some((ticket) => isOfTicket(path!, ticket)));
+  const valuesOf = (names: RegExp) =>
+    given.flatMap(({ option, value }) => (names.test(option) ? [value] : []));
+  const headers = valuesOf(/^(?:-H|--header)$/);
+  if (!headers.every((header) => PLAIN_HEADER.test(header))) return false;
+  // it can write its text to a file of its own: `%output{a}`
+  if (valuesOf(/^(?:-w|--write-out)$/).some((text) => /%output|^@/.test(text))) return false;
+  const method = valuesOf(/^(?:-X|--request)$/)
+    .at(-1)
+    ?.toUpperCase();
+  const bodies = valuesOf(/^(?:-d|--(?:data|data-binary|data-raw|json))$/);
+  const types = [
+    ...headers.filter((header) => /^content-type\s*:/i.test(header)),
+    ...valuesOf(/^--json$/).map(() => "content-type: application/json"),
+  ];
+  return writes
+    ? /^(?:PUT|PATCH)$/.test(method ?? "") &&
+        // what another ticket says, its own chat works by
+        isOwn &&
+        bodies.length === 1 &&
+        // what stands elsewhere, or is put into it by the run
+        (/^@|\$/.test(bodies[0]!)
+          ? sendsOwn()
+          : isTicketBody(bodies[0]!, types.length === 1 && IS_JSON.test(types[0]!)))
+    : method === undefined || method === "GET";
+}
+
+/** Whether `tasks/<code>` is this ticket, one it is a part of, or a part of it. */
+function isOfTicket(path: string, ticket: string): boolean {
+  if (!TICKET.test(path)) return false;
+  const code = path.slice("tasks/".length).toLowerCase();
+  const own = ticket.toLowerCase();
+  return code === own || own.startsWith(`${code}-`) || code.startsWith(`${own}-`);
+}
+
+/** A body with nothing but the work's own fields. */
+function isTicketBody(body: string, isJson: boolean): boolean {
+  // sent as a form, what stands behind a `&` is a field
+  return (isJson || !body.includes("&")) && areOwn(jsonFields(body));
 }
 
 /** nc, telnet and ftp name their server as the first word that is not an option. */
@@ -1033,12 +1488,22 @@ function databaseReach(tool: string, args: ReadonlyArray<string>): Array<string 
   const found: Array<string | null> = [];
   let namedAny = false;
   let elsewhere = false;
+  // letters before the `h` that take the rest of the word for themselves
+  const takes = POSTGRES_CLIENTS.includes(tool)
+    ? "cdfFhLopPRTUv"
+    : /^(?:mysql|mariadb|mycli)$/.test(tool)
+      ? "eDhPSupR"
+      : /^(?:mysql|mariadb)/.test(tool)
+        ? "DhPSuprTw"
+        : "a-zA-Z";
+  const host = new RegExp(`^-[^-${takes}]*h(.*)$`, "s");
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     let named: string | undefined;
-    if (arg === "-h" || arg === "--host") named = args[++i];
-    else if (arg.startsWith("--host=")) named = arg.slice("--host=".length);
-    else if (arg.startsWith("-h") && !arg.startsWith("--")) named = arg.slice(2);
+    const attached = host.exec(arg)?.[1];
+    if (attached === "" || (isCut(arg, "--host") && !arg.includes("="))) named = args[++i];
+    else if (isCut(arg, "--host")) named = arg.slice(arg.indexOf("=") + 1);
+    else if (attached !== undefined) named = attached;
     if (named !== undefined) {
       namedAny = true;
       pushReach(found, reach(named));
@@ -1498,7 +1963,7 @@ function reasonFor(
 function gitSubcommand(rest: ReadonlyArray<string>): string {
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!;
-    if (["-c", "-C", "--git-dir", "--work-tree"].includes(word)) i += 1;
+    if (["-c", "--config-env", ...GIT_OWN_VALUES].includes(word)) i += 1;
     else if (!startsWithDash(word)) return word;
   }
   return "";

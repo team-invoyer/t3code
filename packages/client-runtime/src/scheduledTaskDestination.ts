@@ -1,7 +1,28 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+
+import { ScheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
 
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { filterSearchableThreads, threadTitleMatchesQuery } from "./state/threadSearch.ts";
+
+/**
+ * What a run can go to. A server that starts no thread for a task (`needsThread`) offers no new one:
+ * a new task then takes another mode, and only a saved one still shows that it has it.
+ */
+export function scheduledTaskThreadModes(
+  mode: ScheduledTaskThreadMode,
+  { needsThread, saved }: { readonly needsThread: string | undefined; readonly saved: boolean },
+): {
+  readonly mode: ScheduledTaskThreadMode;
+  readonly offered: ReadonlyArray<ScheduledTaskThreadMode>;
+} {
+  const all = ScheduledTaskThreadMode.literals;
+  if (needsThread === undefined) return { mode, offered: all };
+  return {
+    mode: mode === "new_thread" && !saved ? "continue" : mode,
+    offered: all.filter((one) => one !== "new_thread"),
+  };
+}
 
 /** Picker rows for a task's destination: the current thread first, then the rest newest first. */
 export function scheduledTaskDestinationRows(

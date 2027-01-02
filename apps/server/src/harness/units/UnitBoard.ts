@@ -1,14 +1,21 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { HarnessPush } from "../push/HarnessPush.ts";
-import { pushAlert } from "../push/senders.ts";
-import { column, parkedQuestions, parksNothing, type Column, type UnitEnd } from "./board.ts";
+import {
+  column,
+  firstLine,
+  ownReport,
+  parkedQuestions,
+  parksNothing,
+  type Column,
+  type UnitEnd,
+} from "./board.ts";
+import type { HarnessParkedAnswer } from "@t3tools/contracts/harnessUnits";
 import { HarnessEngine, type QueuedUnit, type WaitingItem } from "./HarnessEngine.ts";
 import { jsonState, type HarnessStateError } from "./jsonState.ts";
 
@@ -50,8 +57,13 @@ const UnitSchema = Schema.Struct({
   worktree: Schema.optionalKey(Schema.Boolean),
   /** The repository its folder is a copy of, in a project with several. */
   repository: Schema.optionalKey(Schema.String),
+  /** The id its asked name has, where the name got a number. */
+  askedAs: Schema.optional(Schema.String),
   /** Questions the owner already answered; a later report repeating one does not ask again. */
   answered: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** When it was asked for and last ended (epoch ms); absent on units recorded before. */
+  startedAt: Schema.optionalKey(Schema.Number),
+  endedAt: Schema.optionalKey(Schema.Number),
 });
 export type UnitRecord = typeof UnitSchema.Type;
 type Unit = typeof UnitSchema.Type;
@@ -60,7 +72,6 @@ type Unit = typeof UnitSchema.Type;
 interface Ended {
   readonly next: Unit | undefined;
   readonly batch: WaitingItem | null;
-  readonly finished: Unit | null;
 }
 const StateSchema = Schema.Struct({ units: Schema.Array(UnitSchema) });
 type State = typeof StateSchema.Type;
@@ -69,6 +80,7 @@ export interface UnitRequest extends QueuedUnit {
   readonly branch: string | null;
   readonly worktree?: boolean;
   readonly repository?: string;
+  readonly askedAs?: string | undefined;
 }
 
 export interface BoardUnit {
@@ -80,6 +92,12 @@ export interface BoardUnit {
   readonly note: string;
   /** Its questions still open for the owner. */
   readonly parked: ReadonlyArray<string>;
+  readonly threadId: string | null;
+  readonly end: UnitEnd | null;
+  /** The first line of its report. */
+  readonly report: string | null;
+  /** Its ticket has started others since it ended. */
+  readonly past: boolean;
 }
 
 export interface TicketBoard {
@@ -110,15 +128,26 @@ export class UnitBoard extends Context.Service<
     /** `archive_session` archived the unit's thread: a unit still working ends. */
     readonly threadArchived: (threadId: string) => Effect.Effect<void, HarnessStateError>;
     readonly markMerged: (id: string) => Effect.Effect<void, HarnessStateError>;
-    /** The owner answered the ticket's batch; its questions leave the open list. */
-    readonly answerParked: (ticket: string) => Effect.Effect<void, HarnessStateError>;
+    /** The owner answered these of the ticket's questions: they leave the open list, no other does. */
+    readonly answerParked: (
+      ticket: string,
+      answers: ReadonlyArray<ParkedAnswer>,
+    ) => Effect.Effect<void, HarnessStateError>;
     readonly board: () => Effect.Effect<ReadonlyArray<TicketBoard>, HarnessStateError>;
     /** Every unit as stored, folder and thread included. */
     readonly records: () => Effect.Effect<ReadonlyArray<UnitRecord>, HarnessStateError>;
   }
 >()("t3/harness/units/UnitBoard") {}
 
+type ParkedAnswer = Pick<HarnessParkedAnswer, "unit" | "question">;
+
 const busy = (unit: Unit) => unit.state !== "ended";
+/** Units recorded before they had times are past as soon as another one stands behind them. */
+const isPast = (unit: Unit, mine: ReadonlyArray<Unit>) =>
+  !busy(unit) &&
+  (unit.endedAt === undefined
+    ? mine.at(-1) !== unit
+    : mine.some(({ startedAt = 0 }) => startedAt > unit.endedAt!));
 /** Whether the unit holds `folder`: a worktree unit works elsewhere and holds none. */
 const holds = (unit: Unit, folder: string) => unit.folder === folder && unit.worktree !== true;
 
@@ -145,7 +174,6 @@ function parkedBatch(units: ReadonlyArray<Unit>, ticket: string): WaitingItem | 
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const engine = yield* HarnessEngine;
-  const push = yield* Effect.serviceOption(HarnessPush);
   const store = yield* jsonState("harness-units.json", StateSchema, { units: [] } as State);
   const folderOf = (folder: string) => path.resolve(folder);
   const replace = (state: State, id: string, change: (unit: Unit) => Unit): State => ({
@@ -177,30 +205,17 @@ const make = Effect.gen(function* () {
   const finish = Effect.fn("UnitBoard.finish")(function* (
     pick: (units: ReadonlyArray<Unit>) => Unit | undefined,
     change: (unit: Unit) => Unit,
-    alert: boolean,
-    threadId: string | null | undefined,
   ) {
-    const { next, batch, finished } = yield* store.update<Ended, never, never>((state) => {
+    const endedAt = yield* Clock.currentTimeMillis;
+    const { next, batch } = yield* store.update<Ended, never, never>((state) => {
       const unit = pick(state.units);
       if (unit === undefined || unit.state === "ended") {
-        return Effect.succeed([{ next: undefined, batch: null, finished: null }, state] as const);
+        return Effect.succeed([{ next: undefined, batch: null }, state] as const);
       }
-      const done = replace(state, unit.id, change);
+      const done = replace(state, unit.id, (entry) => ({ ...change(entry), endedAt }));
       const settled = settle(done, unit.ticket, unit.folder);
-      return Effect.succeed([
-        { next: settled.next, batch: settled.batch, finished: alert ? unit : null },
-        settled.state,
-      ] as const);
+      return Effect.succeed([{ next: settled.next, batch: settled.batch }, settled.state] as const);
     });
-    if (finished !== null && Option.isSome(push)) {
-      yield* push.value.alert(
-        pushAlert("unitFinished", {
-          title: finished.title,
-          ticket: finished.ticket,
-          threadId: threadId ?? finished.threadId ?? finished.coordinatorThreadId,
-        }),
-      );
-    }
     if (batch !== null) {
       yield* engine.notifyOwner(batch).pipe(
         Effect.catch((error) =>
@@ -237,11 +252,10 @@ const make = Effect.gen(function* () {
   const ended: UnitBoard["Service"]["ended"] = (input) =>
     finish(
       (units) =>
-        units.find((unit) => unit.id === input.id && unit.state !== "ended") ??
-        // A follow-up turn's task (send_message) ends under its own title or brief.
-        (input.threadId == null
-          ? undefined
-          : units.find((unit) => unit.threadId === input.threadId && unit.state === "working")),
+        // A follow-up turn's task (send_message) ends under its own title or brief, and in a chat
+        // that is known: whatever it is called, it is no other unit's.
+        units.find((unit) => input.threadId != null && unit.threadId === input.threadId) ??
+        units.find((unit) => unit.id === input.id && unit.state !== "ended"),
       (entry) => {
         const parked = parkedQuestions(input.report).filter(
           (question) => !(entry.answered ?? []).includes(question),
@@ -257,12 +271,11 @@ const make = Effect.gen(function* () {
           threadId: input.threadId ?? entry.threadId ?? null,
         };
       },
-      true,
-      input.threadId,
     );
 
   return UnitBoard.of({
     request: Effect.fn("UnitBoard.request")(function* (input) {
+      const startedAt = yield* Clock.currentTimeMillis;
       return yield* store.update((state) => {
         const known = state.units.find((unit) => unit.id === input.id);
         // A retried request must not start a unit twice: only the launch the board itself
@@ -296,6 +309,7 @@ const make = Effect.gen(function* () {
           merged: false,
           parked: carried?.parked ?? [],
           parkedSent: carried?.parkedSent ?? false,
+          startedAt,
         };
         return Effect.succeed([
           status,
@@ -326,8 +340,6 @@ const make = Effect.gen(function* () {
       yield* finish(
         (units) => units.find((unit) => unit.threadId === threadId && unit.state === "working"),
         (unit) => ({ ...unit, state: "ended", end: unit.end ?? "completed" }),
-        false,
-        threadId,
       );
     }),
 
@@ -340,25 +352,27 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    answerParked: Effect.fn("UnitBoard.answerParked")(function* (ticket) {
+    answerParked: Effect.fn("UnitBoard.answerParked")(function* (ticket, answers) {
       const code = ticket.trim().toUpperCase();
-      yield* store.update((state) =>
-        Effect.succeed([
-          undefined,
-          {
-            units: state.units.map((unit) =>
-              unit.ticket === code
-                ? {
-                    ...unit,
-                    answered: [...new Set([...(unit.answered ?? []), ...unit.parked])],
-                    parked: [],
-                    parkedSent: false,
-                  }
-                : unit,
-            ),
-          },
-        ] as const),
-      );
+      const left = yield* store.update((state) => {
+        const units = state.units.map((unit) => {
+          if (unit.ticket !== code) return unit;
+          const answered = unit.parked.filter((parked) =>
+            answers.some(({ unit: id, question }) => id === unit.id && question === parked),
+          );
+          if (answered.length === 0) return unit;
+          const parked = unit.parked.filter((question) => !answered.includes(question));
+          return {
+            ...unit,
+            answered: [...new Set([...(unit.answered ?? []), ...answered])],
+            parked,
+            parkedSent: unit.parkedSent && parked.length > 0,
+          };
+        });
+        const open = units.some((unit) => unit.ticket === code && unit.parked.length > 0);
+        return Effect.succeed([open, { units }] as const);
+      });
+      if (left) return;
       yield* engine
         .withdrawOwnerNotice(`${PARKED_TOPIC}${code}`)
         .pipe(
@@ -386,6 +400,10 @@ const make = Effect.gen(function* () {
             branch: unit.branch,
             ...(unit.repository === undefined ? {} : { repository: unit.repository }),
             parked: unit.parked,
+            threadId: unit.threadId ?? null,
+            end: unit.end,
+            report: firstLine(ownReport(unit.report)),
+            past: isPast(unit, mine),
             ...column({
               working: unit.state === "working",
               queued: unit.state === "queued",

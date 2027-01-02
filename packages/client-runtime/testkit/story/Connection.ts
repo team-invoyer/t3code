@@ -1,4 +1,5 @@
-import { ORCHESTRATION_PROTOCOL_VERSION, type ServerConfigStreamEvent } from "@t3tools/contracts";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import type { ServerConfigStreamEvent } from "@t3tools/contracts/server";
 import { expect } from "@effect/vitest";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -187,6 +188,12 @@ export const Connection = {
   setPinned(box: HostRef, pinned: boolean): StoryStep {
     return doStep(`${pinned ? "pin" : "unpin"} ${box.environmentId}`, (state) =>
       state.registry().setPinned(box.environmentId, pinned),
+    );
+  },
+
+  confirm(box: HostRef): StoryStep {
+    return doStep(`confirm ${box.environmentId}`, (state) =>
+      state.registry().confirm(box.environmentId),
     );
   },
 
@@ -552,6 +559,7 @@ export const Connection = {
       readonly present?: boolean;
       readonly enabled?: boolean;
       readonly pinned?: boolean;
+      readonly confirmed?: boolean;
       readonly label?: string;
       readonly targetTag?: ConnectionTarget["_tag"];
       readonly profileHttpBaseUrl?: string;
@@ -572,6 +580,8 @@ export const Connection = {
         if (entry === undefined) return;
         if (expected.enabled !== undefined) expect(entry.enabled).toBe(expected.enabled);
         if (expected.pinned !== undefined) expect(entry.pinned).toBe(expected.pinned);
+        if (expected.confirmed !== undefined)
+          expect(entry.confirmed === true).toBe(expected.confirmed);
         if (expected.label !== undefined) expect(entry.target.label).toBe(expected.label);
         if (expected.targetTag !== undefined) expect(entry.target._tag).toBe(expected.targetTag);
         if (expected.profileHttpBaseUrl !== undefined) {

@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -14,9 +14,10 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { VcsProcessExitError, VcsProcessSpawnError } from "@t3tools/contracts";
+import { VcsProcessExitError, VcsProcessSpawnError } from "@t3tools/contracts/vcs";
+import * as HarnessSessionRule from "../harness/tickets/sessionRule.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -162,17 +163,49 @@ describe("VcsProcess.run", () => {
     expect(
       VcsProcess.serverGitConfigEnv({ GIT_CONFIG_COUNT: "1", Git_Config_Count: "1" }, "win32"),
     ).toEqual({
-      GIT_CONFIG_COUNT: "4",
-      Git_Config_Count: "4",
+      GIT_CONFIG_COUNT: "5",
+      Git_Config_Count: "5",
       GIT_CONFIG_KEY_1: "safe.bareRepository",
       GIT_CONFIG_VALUE_1: "explicit",
       GIT_CONFIG_KEY_2: "maintenance.auto",
       GIT_CONFIG_VALUE_2: "false",
       GIT_CONFIG_KEY_3: "gc.auto",
       GIT_CONFIG_VALUE_3: "0",
+      GIT_CONFIG_KEY_4: "fetch.hideRefs",
+      GIT_CONFIG_VALUE_4: "worktrees",
     });
     expect(VcsProcess.serverGitConfigEnv({ GIT_CONFIG_COUNT: "x" }, "linux")).toEqual({});
   });
+
+  it.effect("runs glab without usage telemetry", () =>
+    Effect.gen(function* () {
+      const environments: Array<ProcessRunner.ProcessRunInput["env"]> = [];
+      const service = yield* VcsProcess.make.pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          ProcessRunner.ProcessRunner.of({
+            run: (input) =>
+              Effect.sync(() => {
+                environments.push(input.env);
+                return {
+                  stdout: "",
+                  stderr: "",
+                  code: ChildProcessSpawner.ExitCode(0),
+                  timedOut: false,
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                  stdoutInvalidUtf8: false,
+                  stderrInvalidUtf8: false,
+                };
+              }),
+          }),
+        ),
+      );
+
+      yield* service.run({ ...baseInput, command: "glab", args: ["mr", "list"] });
+      expect(environments).toEqual([expect.objectContaining({ GLAB_SEND_TELEMETRY: "false" })]);
+    }),
+  );
 
   // Without LANG, macOS Git follows the system language, as in an app launched from Finder.
   it.effect("reads Git failures in English when Git would follow the system language", () =>
@@ -444,6 +477,67 @@ describe("VcsProcess.run", () => {
         "git waited behind forge CLI runs that held every VCS process slot",
       ).toBe(true);
     }),
+  );
+
+  it.effect("under Resolver, git that another program starts runs no hook either", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-forge-checkout-" });
+      const mark = path.join(cwd, ".git", "ran");
+      const sh = (line: string) =>
+        run({ operation: "test", command: "/bin/sh", cwd, args: ["-c", line, "checkout"] });
+      yield* sh(
+        `git init -q && git -c user.name=T -c user.email=t@e commit -q --allow-empty -m One &&
+         git config hook.named.event post-checkout && git config hook.named.command "echo named >> '${mark}'; true" &&
+         mkdir -p .git/hooks && printf '#!/bin/sh\\necho file >> "%s"\\n' '${mark}' > .git/hooks/post-checkout &&
+         chmod +x .git/hooks/post-checkout`,
+      );
+      yield* sh("git checkout -q -b other");
+      assert.isFalse(yield* fs.exists(mark));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        VcsProcess.layer.pipe(
+          Layer.provide(HarnessSessionRule.layer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("under Resolver, a program that git's settings name sees no secret of the server", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-filter-env-" });
+      const seen = path.join(cwd, ".git", "seen");
+      const vcs = yield* VcsProcess.VcsProcess;
+      const git = (...args: ReadonlyArray<string>) =>
+        vcs.run({ operation: "test", command: "git", args, cwd });
+      yield* git("init", "-q");
+      yield* git("config", "filter.x.clean", `env > '${seen}'; cat`);
+      yield* fs.writeFileString(path.join(cwd, ".gitattributes"), "* filter=x\n");
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.stubEnv("HARNESS_PROOF_TOKEN", "proof");
+          vi.stubEnv("T3_TEST_KEPT", "kept");
+        }),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      yield* git("add", ".");
+      const env = yield* fs.readFileString(seen);
+      assert.notInclude(env, "HARNESS_PROOF_TOKEN=");
+      assert.include(env, "T3_TEST_KEPT=kept");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        VcsProcess.layer.pipe(
+          Layer.provide(HarnessSessionRule.layer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect("keeps git from opening a folder laid out as a bare repository", () =>

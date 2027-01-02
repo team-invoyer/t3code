@@ -1,17 +1,34 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import type { HarnessPushHolder } from "../features/agent-awareness/harnessPushRegistration.logic";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 
 const AGENT_AWARENESS_DEVICE_ID_KEY = "t3code.agent-awareness.device-id";
 const ANALYTICS_DEVICE_ID_KEY = "t3code.analytics.device-id";
 const AGENT_AWARENESS_REGISTRATION_KEY = "t3code.agent-awareness.registration";
 const RECENT_THREAD_SHORTCUTS_KEY = "t3code.recent-thread-shortcuts";
+const HARNESS_PUSH_HOLDERS_KEY = "t3code.harness-push.holders";
+const decodeHarnessPushHolders = Schema.decodeUnknownOption(
+  Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      leaveKey: Schema.optionalKey(Schema.String),
+      token: Schema.String,
+      older: Schema.optionalKey(Schema.Array(Schema.String)),
+      olderKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+      addresses: Schema.Array(Schema.String),
+      at: Schema.Number,
+    }),
+  ),
+);
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export class MobileStorageDecodeError extends Schema.TaggedError<MobileStorageDecodeError>()(
@@ -99,6 +116,16 @@ export class MobileStorage extends Context.Service<
       void,
       MobileSecureStorage.MobileSecureStorageError | MobileStorageEncodeError
     >;
+    readonly loadHarnessPushHolders: Effect.Effect<
+      ReadonlyArray<HarnessPushHolder>,
+      MobileSecureStorage.MobileSecureStorageError
+    >;
+    readonly saveHarnessPushHolders: (
+      holders: ReadonlyArray<HarnessPushHolder>,
+    ) => Effect.Effect<
+      void,
+      MobileSecureStorage.MobileSecureStorageError | MobileStorageEncodeError
+    >;
   }
 >()("@t3tools/mobile/persistence/mobile-storage/MobileStorage") {}
 
@@ -175,7 +202,7 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
     readonly threads?: ReadonlyArray<RecentThreadShortcut>;
   }>(RECENT_THREAD_SHORTCUTS_KEY).pipe(
     Effect.map((parsed) =>
-      pipe(
+      Function.pipe(
         parsed?.threads ?? [],
         Arr.filter(
           (thread) =>
@@ -204,6 +231,12 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
     loadRecentThreadShortcuts,
     saveRecentThreadShortcuts: Effect.fn("MobileStorage.saveRecentThreadShortcuts")((threads) =>
       writeJson(RECENT_THREAD_SHORTCUTS_KEY, { threads }),
+    ),
+    loadHarnessPushHolders: readJson(HARNESS_PUSH_HOLDERS_KEY).pipe(
+      Effect.map((parsed) => Option.getOrElse(decodeHarnessPushHolders(parsed), () => [])),
+    ),
+    saveHarnessPushHolders: Effect.fn("MobileStorage.saveHarnessPushHolders")((holders) =>
+      writeJson(HARNESS_PUSH_HOLDERS_KEY, holders),
     ),
   });
 });

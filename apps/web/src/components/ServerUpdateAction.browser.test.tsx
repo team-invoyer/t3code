@@ -1,8 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AuthSessionState, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSessionState } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -164,6 +166,38 @@ describe("ServerUpdateAction", () => {
       expect(testState.updateServer).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
+});
+
+describe("ServerUpdateAction without self-update", () => {
+  it.each(["button", "icon"] as const)(
+    "asks for Resolver instead of copying a command that installs T3's program (%s)",
+    async (appearance) => {
+      using _state = setup();
+      await using screen = await renderAction({
+        selfUpdate: null,
+        installation: { kind: "npx" },
+        appearance,
+      });
+
+      expect(screen.container.textContent).toBe("Install Resolver on that computer.");
+      expect(button(screen)).toBeUndefined();
+    },
+  );
+
+  it("copies the launcher's own update command", async () => {
+    using _state = setup();
+    await using screen = await renderAction({
+      selfUpdate: null,
+      installation: { kind: "t3-launcher", launcher: "/opt/bin/t3", baseDir: "/data" },
+    });
+
+    await click(screen, "Copy update command");
+
+    expect(testState.clipboard).toHaveBeenCalledWith(
+      "'/opt/bin/t3' update --base-dir '/data' 0.0.31",
+    );
+    expect(testState.updateServer).not.toHaveBeenCalled();
+  });
 });
 
 describe("ServerUpdatesAction", () => {

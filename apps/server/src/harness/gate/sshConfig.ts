@@ -69,7 +69,7 @@ function collect(file: string, dir: string, depth: number, found: Walk): void {
       .replace(/^[\s=]+/, "")
       .split(/\s+/)
       .filter(Boolean)) {
-      const pattern = part.replace(/^"+|"+$/g, "");
+      const pattern = part.replace(/^"+|(?<!")"+$/g, "");
       if (/[$%[{]/.test(pattern)) {
         found.problem ??= `an Include (${pattern}) that the app cannot resolve`;
         continue;
@@ -81,6 +81,17 @@ function collect(file: string, dir: string, depth: number, found: Walk): void {
       }
     }
   }
+}
+
+/** Whether the owner's own configuration names this host, as a `Host` of its own or as an address. */
+export function names(user: string, host: string): boolean {
+  const found: Walk = { files: [], problem: undefined };
+  collect(NodePath.join(user, "config"), user, 0, found);
+  const lines = found.files.flatMap(([, body]) => (body?.toString("utf8") ?? "").split("\n"));
+  return lines.some((line) => {
+    const [, value = ""] = /^\s*(?:host|hostname)(?:\s+|\s*=\s*)(.+)$/i.exec(line) ?? [];
+    return value.toLowerCase().replaceAll('"', " ").split(/\s+/).includes(host.toLowerCase());
+  });
 }
 
 /** Why "allow this host for the session" is not offered for `host`, or undefined when its name can be trusted. */

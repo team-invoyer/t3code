@@ -71,11 +71,11 @@ export function useChromeMirror(tabId: number | null): ChromeMirrorView {
   return seen !== null && seen.tabId === tabId ? seen.view : CONNECTING;
 }
 
-function Notice({ title, detail }: { readonly title: ReactNode; readonly detail: ReactNode }) {
+function Notice({ title, detail }: { readonly title: ReactNode; readonly detail?: ReactNode }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center">
       <p className="text-xs font-medium text-label-secondary">{title}</p>
-      <p className="text-2xs text-label-tertiary">{detail}</p>
+      {detail === undefined ? null : <p className="text-2xs text-label-tertiary">{detail}</p>}
     </div>
   );
 }
@@ -104,20 +104,14 @@ export function LiveChromeMirror({ view }: { readonly view: ChromeMirrorView }) 
         />
       ) : null}
       {status === "connecting" ? (
-        <Notice
-          title={<T>Connecting to your Chrome…</T>}
-          detail={<T>The tab Claude drives shows here once your Chrome sends it.</T>}
-        />
+        <Notice title={<T>Connecting to your Chrome…</T>} />
       ) : status === "paused" ? (
         <Notice
           title={<T>Paused</T>}
-          detail={<T>The tab is in the background or its window is minimized in your Chrome.</T>}
+          detail={<T>The tab is in the background or its window is minimized.</T>}
         />
       ) : status === "closed" ? (
-        <Notice
-          title={<T>The tab was closed</T>}
-          detail={<T>Claude opens a new tab in your Chrome for the next step.</T>}
-        />
+        <Notice title={<T>The tab was closed</T>} />
       ) : status === "unavailable" ? (
         <Notice
           title={<T>No live view</T>}

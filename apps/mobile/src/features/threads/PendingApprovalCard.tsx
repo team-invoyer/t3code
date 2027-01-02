@@ -1,17 +1,15 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { Button } from "../../components/ui/Button";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import {
   type ApprovalTextPart,
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-  PROJECT_APPROVAL_LABEL,
+  approvalOptionLabel,
+  defaultApprovalOptions,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -23,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
+import { useMoreBelow } from "./useMoreBelow";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
@@ -40,14 +39,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const m = useMessages();
   const canRememberApproval = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const locale = useFormattingLocale();
-  const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
-    { decision: "accept", label: gt`Allow once` },
-    { decision: "acceptForSession", label: gt`Allow session` },
-    {
-      decision: "decline",
-      label: gt({ context: "verb, rejects the approval request" })`Decline`,
-    },
-  ];
+  const options =
+    props.approval.options ??
+    // The main one on top.
+    defaultApprovalOptions(m)
+      .filter(({ decision }) => decision !== "cancel")
+      .reverse();
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
@@ -56,87 +53,93 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const { pushHooks } = props.approval;
   const detail =
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
+  const { appName, requestKind } = props.approval;
+  // A command that is shown says itself what it is.
+  const title = pushHooks
+    ? m(PUSH_HOOKS_APPROVAL_QUESTION)
+    : (appName ?? (requestKind === "command" && detail ? null : requestKind));
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        <T>Approval needed</T>
-      </Text>
-      <Text className="font-t3-bold text-lg text-foreground">
-        {pushHooks
-          ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
-      </Text>
-      {pushHooks ? (
-        <View className="gap-1.5">
-          {pushHooksApprovalRows(pushHooks, m).map((row, index) => (
-            // oxlint-disable-next-line react/no-array-index-key -- rows never reorder and two hooks may read alike
-            <View key={index} className="gap-0.5">
-              <Text className="font-sans text-xs text-foreground-muted">{row.label}</Text>
-              <Text selectable className="font-sans text-sm leading-normal text-foreground">
-                {row.name ? `${row.name}  ` : null}
-                <Text className="font-mono text-sm text-foreground">{row.code}</Text>
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : detail ? (
-        <>
-          <ApprovalTextScroll parts={detail.parts} />
-          {detail.hiddenLength > 0 ? (
-            <>
-              <Text className="font-sans text-xs leading-normal text-warning-foreground">
-                {gt`${plural(
-                  { count: detail.hiddenLength },
-                  {
-                    one: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString(locale) }} character in the middle is not shown.`,
-                    other: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString(locale) }} characters in the middle are not shown.`,
-                  },
-                )} The text ends with:`}
-              </Text>
-              <ApprovalTextScroll parts={detail.tail} fromEnd />
-            </>
-          ) : null}
-        </>
-      ) : null}
-      {props.approval.reason ? (
-        <Text className="font-sans text-xs leading-normal text-warning-foreground">
-          {props.approval.reason}
-        </Text>
-      ) : null}
-      {props.approval.fullAccessOverride ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: explanationOpen }}
-          onPress={() => setExplanationOpen((open) => !open)}
-        >
-          <Text className="font-t3-bold text-xs text-foreground-secondary underline">
-            {m(FULL_ACCESS_OVERRIDE_QUESTION)}
+      {/* The buttons come after all of it: nobody should approve what is out of sight. */}
+      <View className="gap-2.5">
+        {title === null ? null : (
+          <Text className="font-t3-bold text-lg text-foreground">{title}</Text>
+        )}
+        {pushHooks ? (
+          <View className="gap-1.5">
+            {pushHooksApprovalRows(pushHooks, m).map((row, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- rows never reorder and two hooks may read alike
+              <View key={index} className="gap-0.5">
+                <Text className="font-sans text-xs text-foreground-muted">{row.label}</Text>
+                <Text selectable className="font-sans text-sm leading-normal text-foreground">
+                  {row.name ? `${row.name}  ` : null}
+                  <Text className="font-mono text-sm text-foreground">{row.code}</Text>
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : detail ? (
+          <>
+            <ApprovalTextScroll parts={detail.parts} />
+            {detail.hiddenLength > 0 ? (
+              <>
+                <Text className="font-sans text-xs leading-normal text-warning-foreground">
+                  {gt`${plural(
+                    { count: detail.hiddenLength },
+                    {
+                      one: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString(locale) }} character in the middle is not shown.`,
+                      other: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString(locale) }} characters in the middle are not shown.`,
+                    },
+                  )} The text ends with:`}
+                </Text>
+                <ApprovalTextScroll parts={detail.tail} fromEnd />
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {props.approval.reason ? (
+          <Text className="font-sans text-xs leading-normal text-warning-foreground">
+            {ownerText(props.approval.reason)}
           </Text>
-          {explanationOpen ? (
-            <Text className="mt-1 font-sans text-xs leading-normal text-foreground-muted">
-              {fullAccessOverrideExplanation(props.approval.fullAccessOverride, m)}
+        ) : null}
+        {props.approval.fullAccessOverride ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: explanationOpen }}
+            onPress={() => setExplanationOpen((open) => !open)}
+          >
+            <Text className="font-t3-bold text-xs text-foreground-secondary underline">
+              {m(FULL_ACCESS_OVERRIDE_QUESTION)}
             </Text>
-          ) : null}
-        </Pressable>
-      ) : null}
-      {!canRespond ? (
-        <Text className="font-sans text-sm leading-5 text-foreground-muted">
-          <T>
-            The provider process for this request is no longer available. Interrupt or restart the
-            run to continue.
-          </T>
-        </Text>
-      ) : null}
-      {warning ? (
-        <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
-      ) : null}
+            {explanationOpen ? (
+              <Text className="mt-1 font-sans text-xs leading-normal text-foreground-muted">
+                {fullAccessOverrideExplanation(props.approval.fullAccessOverride, m)}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : null}
+        {!canRespond ? (
+          <Text className="font-sans text-sm leading-5 text-foreground-muted">
+            <T>
+              The provider process for this request is no longer available. Interrupt or restart the
+              run to continue.
+            </T>
+          </Text>
+        ) : null}
+        {warning ? (
+          <Text className="font-sans text-xs leading-normal text-warning-foreground">
+            {warning}
+          </Text>
+        ) : null}
+      </View>
       <View className="gap-2">
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)
           .map((option) => (
             <Button
               key={option.decision}
-              label={option.scope === "project" ? m(PROJECT_APPROVAL_LABEL) : option.label}
+              answers={props.approval.requestId}
+              label={approvalOptionLabel(option, m)}
               tone={
                 option.decision === "accept"
                   ? "primary"
@@ -167,25 +170,45 @@ function ApprovalTextScroll(props: {
   readonly parts: ReadonlyArray<ApprovalTextPart>;
   readonly fromEnd?: boolean;
 }) {
+  const gt = useGT();
   const box = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { more, place } = useMoreBelow((y) => box.current?.scrollTo({ y }));
   return (
-    <ScrollView
-      ref={box}
-      className="max-h-40 grow-0"
-      nestedScrollEnabled
-      alwaysBounceVertical={false}
-      onContentSizeChange={
-        props.fromEnd ? () => box.current?.scrollToEnd({ animated: false }) : undefined
-      }
-    >
-      <ApprovalTextParts parts={props.parts} />
-    </ScrollView>
+    <View className="gap-1.5">
+      {more === null ? null : (
+        <Pressable accessibilityRole="button" hitSlop={10} className="self-end" onPress={more}>
+          <Text className="text-sm font-t3-medium text-primary-text">{gt`More below`}</Text>
+        </Pressable>
+      )}
+      <ScrollView
+        ref={box}
+        className="max-h-40 grow-0"
+        nestedScrollEnabled
+        alwaysBounceVertical={false}
+        scrollEventThrottle={16}
+        onLayout={(event) => place({ height: event.nativeEvent.layout.height })}
+        onScroll={(event) => place({ offset: event.nativeEvent.contentOffset.y })}
+        onContentSizeChange={(_width, content) => {
+          place({ content });
+          if (props.fromEnd) box.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        <ApprovalTextParts parts={props.parts} />
+      </ScrollView>
+    </View>
   );
 }
 
-function ApprovalTextParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
+export function ApprovalTextParts(props: {
+  readonly parts: ReadonlyArray<ApprovalTextPart>;
+  readonly className?: string;
+  readonly selectable?: boolean;
+}) {
   return (
-    <Text className="font-sans text-sm leading-normal text-foreground-secondary">
+    <Text
+      selectable={props.selectable}
+      className={props.className ?? "font-sans text-sm leading-normal text-foreground-secondary"}
+    >
       {props.parts.map((part, index) =>
         part.named ? (
           // Tinted only: a second font inside wrapped lines makes Android lay the text out shorter

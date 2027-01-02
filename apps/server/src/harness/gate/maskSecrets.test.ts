@@ -198,7 +198,7 @@ describe("maskSecrets", () => {
   it("leaves a command without a secret as it is", () => {
     for (const command of [
       "ssh forge@web1 'tail -n 20 app.log'",
-      "git push origin feature/INVR-595-gaps",
+      "git push origin feature/JKLM-595-gaps",
       "rsync -a --delete build/ web1:/srv/app",
       "sudo -u www-data php artisan migrate --force",
       "git commit -m 'fix(auth): the form keeps its value'",

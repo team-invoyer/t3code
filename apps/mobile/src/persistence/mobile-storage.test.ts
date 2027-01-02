@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
@@ -67,3 +68,26 @@ describe("mobile device identity", () => {
     }),
   );
 });
+
+it.effect("keeps which computers hold this phone's token, and reads nothing it can't use", () =>
+  Effect.gen(function* () {
+    const storage = yield* makeStorage;
+    expect(yield* storage.loadHarnessPushHolders).toEqual([]);
+    const holders = [
+      { environmentId: EnvironmentId.make("mac-a"), token: "t", addresses: ["http://a"], at: 1 },
+      {
+        environmentId: EnvironmentId.make("mac-b"),
+        leaveKey: "k",
+        token: "t",
+        older: ["s"],
+        olderKeys: ["j"],
+        addresses: ["http://b"],
+        at: 1,
+      },
+    ];
+    yield* storage.saveHarnessPushHolders(holders);
+    expect(yield* storage.loadHarnessPushHolders).toEqual(holders);
+    values.set("t3code.harness-push.holders", `[{"environmentId":"mac-a"}]`);
+    expect(yield* storage.loadHarnessPushHolders).toEqual([]);
+  }),
+);

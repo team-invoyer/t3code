@@ -35,5 +35,6 @@ export function scheduledRow(
     seen,
     nextRunAt: task.nextRunAt,
     lastRunError: task.lastRunError,
+    ...(task.blockedByPolicy === undefined ? {} : { cannotRun: task.blockedByPolicy }),
   };
 }

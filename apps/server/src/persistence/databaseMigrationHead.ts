@@ -29,10 +29,16 @@ export function missingDatabaseError(databasePath: string) {
   });
 }
 
-/** Read the history startup will see, from both record tables. An unreadable history is unknown. */
+/**
+ * Read the history startup will see, from both record tables; `own` marks the rows of ours. An
+ * unreadable history is unknown.
+ */
 export function recordedMigrations(
   databasePath: string,
-): ReadonlyArray<{ readonly id: number; readonly name: string }> | Migrator.MigrationError | null {
+):
+  | ReadonlyArray<{ readonly id: number; readonly name: string; readonly own: boolean }>
+  | Migrator.MigrationError
+  | null {
   let db: NodeSqlite.DatabaseSync;
   try {
     db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
@@ -50,9 +56,15 @@ export function recordedMigrations(
     return ["effect_sql_migrations", OWN_MIGRATION_TABLE]
       .filter((table) => hasTable.get(table) !== undefined)
       .flatMap((table) =>
-        db.prepare(`SELECT migration_id, name FROM ${table} ORDER BY migration_id`).all(),
-      )
-      .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
+        db
+          .prepare(`SELECT migration_id, name FROM ${table} ORDER BY migration_id`)
+          .all()
+          .map((row) => ({
+            id: Number(row.migration_id),
+            name: String(row.name),
+            own: table === OWN_MIGRATION_TABLE,
+          })),
+      );
   } catch {
     return null;
   } finally {
@@ -74,4 +86,23 @@ export function databaseMigrationHead(databasePath: string): number | undefined 
         BUILD_MIGRATION_HEAD,
         ...recorded.map(({ id }) => id).filter((id) => id < FIRST_OWN_MIGRATION_ID),
       );
+}
+
+/** Bytes in pages SQLite uses, without the freelist. Undefined when the database cannot be read. */
+export function databaseLiveBytes(databasePath: string): number | undefined {
+  try {
+    const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const row = db
+        .prepare(
+          "SELECT (page_count - freelist_count) * page_size AS bytes FROM pragma_page_count, pragma_freelist_count, pragma_page_size",
+        )
+        .get();
+      return row === undefined ? undefined : Number(row.bytes);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return undefined;
+  }
 }

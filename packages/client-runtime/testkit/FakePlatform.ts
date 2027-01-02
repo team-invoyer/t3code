@@ -1,12 +1,11 @@
-import {
-  type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type ServerConfig,
-  type ThreadId,
-  type VcsListRefsResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VcsListRefsResult } from "@t3tools/contracts/git";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -138,6 +137,8 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
   const disabledEnvs = new Set<EnvironmentId>();
   const removedEnvs = new Set<EnvironmentId>();
   const pinnedEnvs = new Set<EnvironmentId>();
+  /** Null until a first change, as in a catalog from before anybody was asked. */
+  const confirmed: { envs: Set<EnvironmentId> | null } = { envs: null };
   const lastConnectedRoutes = new Map<EnvironmentId, string>();
   const lastConnectedRouteWaiters = new Set<() => void>();
   const notifyLastConnectedRouteWaiters = () => {
@@ -214,6 +215,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
           listDisabled: Effect.sync(() => Array.from(disabledEnvs)),
           listRemoved: Effect.sync(() => Array.from(removedEnvs)),
           listPinned: Effect.sync(() => Array.from(pinnedEnvs)),
+          listConfirmed: Effect.sync(() => [...(confirmed.envs ?? targetsByEnv.keys())]),
           listLastConnectedRoutes: Effect.sync(
             () => new Map<EnvironmentId, string>(lastConnectedRoutes),
           ),
@@ -229,6 +231,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
                 yield* storage.beforeRegister(registration, routes);
               }
               const environmentId = registration.target.environmentId;
+              confirmed.envs ??= new Set(targetsByEnv.keys());
               const prevRoutes = targetsByEnv.get(environmentId) ?? [];
               const keptIds = new Set(
                 routes.flatMap((route) =>
@@ -306,6 +309,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
               }
             }
             targetsByEnv.delete(environmentId);
+            confirmed.envs?.delete(environmentId);
             disabledEnvs.delete(environmentId);
             dpopTokens.delete(environmentId);
             lastConnectedRoutes.delete(environmentId);
@@ -326,6 +330,12 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
             Effect.sync(() => {
               if (pinned) pinnedEnvs.add(environmentId);
               else pinnedEnvs.delete(environmentId);
+            }),
+          setConfirmed: (environmentId, isConfirmed) =>
+            Effect.sync(() => {
+              confirmed.envs = new Set(confirmed.envs ?? targetsByEnv.keys());
+              if (isConfirmed) confirmed.envs.add(environmentId);
+              else confirmed.envs.delete(environmentId);
             }),
           setLastConnectedRoute: (environmentId, routeId) =>
             Effect.sync(() => {
@@ -427,6 +437,23 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
             Effect.sync(() => {
               counters.threadSaves += 1;
               threadCache.set(threadKey(environmentId, snapshot.projection.thread.id), snapshot);
+            }),
+          saveThreadIfNewer: (environmentId, snapshot, wanted) =>
+            Effect.sync(() => {
+              const key = threadKey(environmentId, snapshot.projection.thread.id);
+              const stored = threadCache.get(key);
+              const sameLog =
+                stored?.eventLogId === undefined ||
+                snapshot.eventLogId === undefined ||
+                stored.eventLogId === snapshot.eventLogId;
+              if (
+                !wanted() ||
+                (sameLog && (stored?.snapshotSequence ?? -1) >= snapshot.snapshotSequence)
+              )
+                return false;
+              counters.threadSaves += 1;
+              threadCache.set(key, snapshot);
+              return true;
             }),
           removeThread: (environmentId, threadId) =>
             Effect.sync(() => {

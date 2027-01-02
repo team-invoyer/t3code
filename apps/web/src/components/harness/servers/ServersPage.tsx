@@ -62,14 +62,9 @@ function Trusted({ snapshot }: { snapshot: HarnessGateSnapshot }) {
   if (snapshot.trusted.length === 0) return null;
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-harness-nav font-semibold text-label-primary">
-          <T>Trusted for reading</T>
-        </h2>
-        <p className="text-label-secondary">
-          <T>Commands that only read run here without asking, in every session.</T>
-        </p>
-      </div>
+      <h2 className="text-harness-nav font-semibold text-label-primary">
+        <T>Trusted for reading</T>
+      </h2>
       <HarnessBorderedList>
         {snapshot.trusted.map((entry) => (
           <HarnessListRow key={`${entry.tool}|${entry.host}`}>
@@ -106,30 +101,18 @@ function HostGroup(props: {
   readonly snapshot: HarnessGateSnapshot;
   readonly nowSeconds: number;
 }) {
-  const gt = useGT();
   const locale = useLocale();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const client = useHarnessGateClient();
   const statusText = useStatusText();
-  const trusted = props.snapshot.trusted.some((entry) => entry.host === props.host);
   const allows = props.snapshot.allows.filter((allow) => allow.host === props.host);
-  const title = (threadId: string) => client.sessionTitle(threadId) ?? threadId;
+  const gt = useGT();
+  // Its server names it, also once it is archived; an older one does not.
+  const title = (row: { readonly threadId: string; readonly title?: string }) =>
+    row.title ?? client.sessionTitle(row.threadId) ?? gt`Deleted chat`;
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className="font-mono text-harness-nav font-semibold text-label-primary">
-          {props.host}
-        </h2>
-        <p className="text-label-secondary">
-          {props.rows.length === 1
-            ? trusted
-              ? gt`1 command`
-              : gt`1 command · ask every time`
-            : trusted
-              ? gt`${{ count: props.rows.length }} commands`
-              : gt`${{ count: props.rows.length }} commands · ask every time`}
-        </p>
-      </div>
+      <h2 className="font-mono text-harness-nav font-semibold text-label-primary">{props.host}</h2>
       {allows.map((allow) => (
         <div
           key={`${allow.threadId}|${allow.tool}`}
@@ -139,7 +122,7 @@ function HostGroup(props: {
             <T>Allowed for</T>
           </span>
           <span className="font-mono text-label-secondary">{allow.tool}</span>
-          <span className="grow truncate text-label-primary">{title(allow.threadId)}</span>
+          <span className="grow truncate text-label-primary">{title(allow)}</span>
           <Button
             size="xs-pill"
             variant="destructive-outline"
@@ -158,9 +141,7 @@ function HostGroup(props: {
             <span className="min-w-0 grow truncate font-mono text-label-secondary">
               {row.command}
             </span>
-            <span className="w-60 shrink-0 truncate text-label-secondary">
-              {title(row.threadId)}
-            </span>
+            <span className="w-60 shrink-0 truncate text-label-secondary">{title(row)}</span>
             <span
               className={cn(
                 "w-32 shrink-0 text-right",
@@ -186,21 +167,8 @@ export function ServersPage() {
   const snapshot = client.snapshot.kind === "ready" ? client.snapshot.value : null;
   const groups = snapshot ? groupByHost(snapshot.log) : [];
   return (
-    <HarnessPage
-      title={gt`Servers`}
-      subtitle={
-        snapshot
-          ? gt`${{ hosts: groups.length }} hosts · ${{ trusted: snapshot.trusted.length }} trusted`
-          : undefined
-      }
-    >
+    <HarnessPage title={gt`Servers`}>
       <div className="flex flex-col gap-3.5">
-        <T>
-          <p className="text-label-secondary">
-            Every shell command that reached a server, and what you answered. Hosts are the ones the
-            commands named.
-          </p>
-        </T>
         {client.snapshot.kind === "unwired" ? (
           <HarnessNotice>
             <T>This server does not serve the gate log yet.</T>
@@ -225,7 +193,7 @@ export function ServersPage() {
             ))}
             {groups.length === 0 ? (
               <HarnessNotice>
-                <T>No command has reached a server yet.</T>
+                <T>No commands yet</T>
               </HarnessNotice>
             ) : null}
           </>

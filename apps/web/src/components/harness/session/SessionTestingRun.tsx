@@ -29,11 +29,7 @@ export function SessionTestingRuns({
   if (runs.length === 0) {
     return (
       <p className="m-auto text-xs text-label-secondary">
-        {list.truncated ? (
-          <T>No complete testing run among this session's latest questions.</T>
-        ) : (
-          <T>No testing run for this session yet.</T>
-        )}
+        <T>No testing run yet</T>
       </p>
     );
   }
@@ -227,7 +223,8 @@ function RunConfirmations({ run: { signOff, production } }: { readonly run: Test
     <>
       {signOff === null ? null : (
         <p className="text-xs text-label-secondary" data-harness-testing-signoff={signOff.state}>
-          <span className="font-mono">smoke-pass {signOff.tree}</span> ·{" "}
+          {signOff.state === "confirmed" ? <T>Signed off</T> : <T>Sign-off</T>}{" "}
+          <span className="font-mono">{signOff.tree}</span> ·{" "}
           {signOff.state === "confirmed" ? (
             <T>You confirmed the PASS.</T>
           ) : signOff.state === "declined" ? (

@@ -1,4 +1,5 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isLiveStepChat } from "@t3tools/contracts/harnessSessions";
 import type { ThreadIssueKey, ThreadIssueLink } from "@t3tools/contracts/issue";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -28,6 +29,7 @@ export const HarnessSessionRuleReason = Schema.Literals([
   "ticket_code_invalid",
   "provider_not_allowed",
   "owner_only",
+  "step_answered",
 ]);
 export type HarnessSessionRuleReason = typeof HarnessSessionRuleReason.Type;
 
@@ -36,6 +38,7 @@ const MESSAGES: Record<HarnessSessionRuleReason, string> = {
   ticket_code_invalid: "That is not an Invoyer task code, such as INVR-595.",
   provider_not_allowed: "Resolver sessions run on Claude only.",
   owner_only: "Only the owner can do that in Resolver.",
+  step_answered: "This step was answered already.",
 };
 
 /** Why the server refused a Harness session. `reason` is the code clients show copy for. */
@@ -49,6 +52,14 @@ export class HarnessSessionRuleError extends Schema.TaggedError<HarnessSessionRu
 }
 
 const isHarnessSessionRuleError = Schema.is(HarnessSessionRuleError);
+
+/** Refused for what the chat does at this moment: the same click can be right later. */
+export const isStepAnswered = (cause: unknown): boolean =>
+  isHarnessSessionRuleError(cause) && cause.reason === "step_answered";
+
+/** T3's scheduled tasks give no code, so the rule would refuse such a chat at every run. */
+export const SCHEDULED_NEEDS_CHAT =
+  "A scheduled task can't start a chat of its own: every chat needs an Invoyer task code. Let it run in an existing chat.";
 
 /** What a client shows for a failed launch: a Harness refusal anywhere in the cause chain. */
 export const launchErrorMessage = (cause: unknown): string => {
@@ -71,16 +82,31 @@ export const instanceDriver = (
 /** An Invoyer link carries a session's task code, which only the owner changes. */
 export const isInvoyerLink = (link: ThreadIssueKey): boolean => link.tracker === INVOYER_KIND;
 
-/** The thread's Invoyer task code, or null when it has none. */
-export const ticketCodeOf = (thread: {
+interface CodedThread {
   readonly issues?: ReadonlyArray<ThreadIssueKey> | undefined;
-}): string | null => {
+}
+
+/** The Invoyer task code a thread runs under, for the rule itself and its account. */
+export const sessionCodeOf = (thread: CodedThread): string | null => {
   for (const link of thread.issues ?? []) {
     const code = isInvoyerLink(link) ? taskCode(link.key) : null;
     if (code !== null) return code;
   }
   return null;
 };
+
+/** All codes that the owner linked to a thread. A link that an agent's own call made is not one. */
+export const ownersTicketCodes = (thread: {
+  readonly issues?: ReadonlyArray<ThreadIssueKey & Pick<ThreadIssueLink, "source">> | undefined;
+}): ReadonlyArray<string> =>
+  (thread.issues ?? []).flatMap((link) =>
+    isInvoyerLink(link) && link.source !== "agent" ? (taskCode(link.key) ?? []) : [],
+  );
+
+/** The ticket whose own chat this is. A live step only runs under its ticket's code. */
+export const ticketCodeOf = (
+  thread: CodedThread & Parameters<typeof isLiveStepChat>[0],
+): string | null => (isLiveStepChat(thread) ? null : sessionCodeOf(thread));
 
 /**
  * The code a new session runs under: the one asked for, else the one its sender runs under.
@@ -129,9 +155,9 @@ export const inheritTicketLink = <
   thread: T,
   source: { readonly issues?: ReadonlyArray<ThreadIssueLink> | undefined },
 ): T => {
-  if (ticketCodeOf(thread) !== null) return thread;
+  if (sessionCodeOf(thread) !== null) return thread;
   const link = (source.issues ?? []).find(
-    (candidate) => ticketCodeOf({ issues: [candidate] }) !== null,
+    (candidate) => sessionCodeOf({ issues: [candidate] }) !== null,
   );
   return link === undefined ? thread : { ...thread, issues: [...(thread.issues ?? []), link] };
 };
@@ -145,8 +171,8 @@ export const unlinkDropsTicketCode = (
   key: ThreadIssueKey,
   sameKey: (a: ThreadIssueKey, b: ThreadIssueKey) => boolean,
 ): boolean => {
-  if (thread.lineage.parentThreadId !== null || ticketCodeOf(thread) === null) return false;
+  if (thread.lineage.parentThreadId !== null || sessionCodeOf(thread) === null) return false;
   return (
-    ticketCodeOf({ issues: (thread.issues ?? []).filter((link) => !sameKey(link, key)) }) === null
+    sessionCodeOf({ issues: (thread.issues ?? []).filter((link) => !sameKey(link, key)) }) === null
   );
 };

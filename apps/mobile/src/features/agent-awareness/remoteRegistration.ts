@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AppState, Platform } from "react-native";
 import { getMessages, msg } from "gt-react-native";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   type RelayDeviceRegistrationRequest,
   type RelayAgentActivitySnapshotResponse,
@@ -35,11 +35,7 @@ import {
   loadPreferences,
 } from "../../persistence/imperative";
 import type { AgentActivityProps } from "../../widgets/AgentActivity";
-import {
-  agentActivityText,
-  type AgentActivityWidgetSource,
-} from "../../widgets/agentActivityWidgetTimeline";
-import { publishAgentActivityWidget } from "../../widgets/publishAgentActivityWidget";
+import { agentActivityText } from "../../widgets/agentActivityText";
 import {
   dismissEndedAgentLiveActivities,
   getAgentLiveActivities,
@@ -99,7 +95,7 @@ const liveActivityStaleDate = () => new Date(Date.now() + LIVE_ACTIVITY_STALE_AF
 const registeredActivityPushTokens = new Map<string, number>();
 // Refreshes can overlap (sign-in, foreground, retry); only the newest read may
 // repaint, so a slow older response never overwrites newer rows.
-let widgetSnapshotReads = 0;
+let snapshotReads = 0;
 let androidDeviceReplayedAt: number | null = null;
 let lastNativePushToken: string | null = null;
 let registeredWithPushToken = false;
@@ -210,9 +206,6 @@ export function setAgentAwarenessRelayTokenProvider(
     if (relayTokenProviderIdentity && identity !== relayTokenProviderIdentity) {
       clearAndroidAgentNotifications();
     }
-    if (provider) {
-      publishWidget({ kind: "loading" });
-    }
     androidDeviceReplayedAt = null;
     deviceRegistrationGeneration++;
     activeDeviceRegistration = null;
@@ -233,7 +226,6 @@ export function setAgentAwarenessRelayTokenProvider(
     }
     // Signed-out activities would be orphaned because the relay can no longer update or end them.
     endLocalLiveActivities("live activity cleanup after cloud sign-out failed");
-    publishWidget({ kind: "signed-out" });
     setRegistrationStatus("unknown");
     void clearAgentAwarenessRegistrationRecord().catch((error: unknown) => {
       logRegistrationError("clear registration record on sign-out failed", error);
@@ -828,15 +820,6 @@ function ensureAppStateListener(): void {
   });
 }
 
-function publishWidget(source: AgentActivityWidgetSource): void {
-  if (!canRegisterRemoteLiveActivities()) {
-    return;
-  }
-  publishAgentActivityWidget(source).catch((error: unknown) => {
-    logRegistrationError("agent activity widget publish failed", error);
-  });
-}
-
 // Binaries built before the native dismissEnded method throw here.
 function dismissEndedLocalLiveActivities(): void {
   try {
@@ -923,7 +906,7 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   registrationStatusListeners.clear();
   registeredActivityPushTokens.clear();
   activityPushTokenLocks.clear();
-  widgetSnapshotReads = 0;
+  snapshotReads = 0;
 }
 
 export const unregisterAgentAwarenessDeviceForCurrentUser: (
@@ -1071,29 +1054,22 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     return;
   }
 
-  // The home-screen widget has no push path of its own, so every foreground
-  // refresh repaints it from one snapshot read. Yields undefined once the
-  // account changed or a newer read started, so a stale result is never
-  // shown or primed.
+  // Yields undefined once the account changed or a newer read started, so a stale result is
+  // never primed.
   const generation = deviceRegistrationGeneration;
   const isCurrentAccount = () =>
     relayTokenProvider !== null && deviceRegistrationGeneration === generation;
   let read = 0;
-  const isNewestRead = () => isCurrentAccount() && read === widgetSnapshotReads;
-  const refreshWidget = Effect.gen(function* () {
+  const isNewestRead = () => isCurrentAccount() && read === snapshotReads;
+  const readNewest = Effect.gen(function* () {
     // An obsolete refresh must not supersede the current account's read.
     if (!isCurrentAccount()) {
       return undefined;
     }
-    read = ++widgetSnapshotReads;
+    read = ++snapshotReads;
     const snapshot = yield* readAgentActivitySnapshot();
     if (!isNewestRead()) {
       return undefined;
-    }
-    if (snapshot) {
-      publishWidget({ kind: "snapshot", aggregate: snapshot.aggregate });
-    } else {
-      publishWidget({ kind: "unavailable" });
     }
     return { snapshot };
   });
@@ -1132,11 +1108,11 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
   // remote-starts one (background push-to-start wakes proved too unreliable
   // to hand the token over).
   if (!hadActivities) {
-    const widgetRead = yield* refreshWidget;
-    if (!widgetRead) {
+    const newest = yield* readNewest;
+    if (!newest) {
       return;
     }
-    const { snapshot } = widgetRead;
+    const { snapshot } = newest;
     const preferencesStore = yield* MobilePreferencesStore;
     const preferences = yield* preferencesStore.load.pipe(
       Effect.mapError(
@@ -1215,11 +1191,5 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
 
   if (registrationResults.some(Boolean)) {
     scheduleActiveLiveActivityRegistrationRetry();
-  }
-
-  // An existing card keeps its push token registered without waiting on the
-  // relay; the widget still repaints afterwards.
-  if (hadActivities) {
-    yield* refreshWidget;
   }
 });

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import type { Identity } from "./router.ts";
@@ -60,7 +60,7 @@ export const slugOfLogin = (accountId: string): string => accountId.slice(LOGIN_
 export const linkedHomeDir = (home: string, slug: string): string =>
   `${home}/.claude-logins/${slug}/.claude`;
 
-const isTag = (tag: "NotFound" | "AlreadyExists") => (error: PlatformError) =>
+const isTag = (tag: "NotFound" | "AlreadyExists") => (error: PlatformError.PlatformError) =>
   error.reason._tag === tag;
 
 /**
@@ -71,7 +71,11 @@ const isTag = (tag: "NotFound" | "AlreadyExists") => (error: PlatformError) =>
 export const ensureLinkedHome = Effect.fnUntraced(function* (input: {
   readonly home: string;
   readonly slug: string;
-}): Effect.fn.Return<string, LinkedHomeBroken | PlatformError, FileSystem.FileSystem | Path.Path> {
+}): Effect.fn.Return<
+  string,
+  LinkedHomeBroken | PlatformError.PlatformError,
+  FileSystem.FileSystem | Path.Path
+> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const main = path.join(input.home, ".claude");

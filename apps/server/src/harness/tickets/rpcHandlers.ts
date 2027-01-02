@@ -8,13 +8,19 @@ import {
 } from "@t3tools/contracts/tickets";
 import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 
+import type { BaseChanges } from "./BaseChanges.ts";
 import { mergeTicketPullRequest, pullRequestHead } from "./mergePullRequest.ts";
 import { mintOwnerConfirmation } from "./ownerConfirmation.ts";
 import type { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import type { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import type { HarnessGate } from "../gate/HarnessGate.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
+import type { LiveSteps } from "../tests/LiveSteps.ts";
+import type { TestStore } from "../tests/TestStore.ts";
+import { withShownStage } from "./shownStage.ts";
 import { TicketService, commentHtml } from "./TicketService.ts";
 
 const unplannedRow = (ticket: TicketDetail): TicketSummary | null => ({
@@ -49,6 +55,10 @@ export const ticketRpcHandlers = (currentSession: {
         | PullRequestService
         | PullRequestSyncReactor
         | HarnessEngine
+        | BaseChanges
+      >();
+      const stageContext = yield* Effect.context<
+        TestStore | LiveSteps | ThreadManagementService | HarnessGate | SqlClient.SqlClient
       >();
       const owner = Effect.fn("TicketRpcs.owner")(function* (operation: string) {
         const confirmation = mintOwnerConfirmation(currentSession);
@@ -95,12 +105,18 @@ export const ticketRpcHandlers = (currentSession: {
       });
       return TicketRpcs.of({
         [TICKET_WS_METHODS.ticketsToday]: ({ date, withOpen }) =>
-          withOpen === true ? todayWithOpen(date) : tickets.today(date),
+          (withOpen === true ? todayWithOpen(date) : tickets.today(date)).pipe(
+            Effect.flatMap(withShownStage),
+            Effect.provide(stageContext),
+          ),
         // The kept row follows, so the list a client refreshes next shows the same stage.
         [TICKET_WS_METHODS.ticketsGet]: ({ code }) =>
-          tickets
-            .get(code)
-            .pipe(Effect.tap((ticket) => Cache.set(unplanned, ticket.code, unplannedRow(ticket)))),
+          tickets.get(code).pipe(
+            Effect.tap((ticket) => Cache.set(unplanned, ticket.code, unplannedRow(ticket))),
+            Effect.flatMap((ticket) => withShownStage([ticket])),
+            Effect.map(([ticket]) => ticket!),
+            Effect.provide(stageContext),
+          ),
         [TICKET_WS_METHODS.ticketsComments]: ({ code, page }) => tickets.comments(code, page),
         [TICKET_WS_METHODS.ticketsProjects]: () => tickets.projects(),
         [TICKET_WS_METHODS.ticketsPostComment]: ({ code, text }) =>
@@ -121,17 +137,19 @@ export const ticketRpcHandlers = (currentSession: {
           owner("addTimeEntry").pipe(
             Effect.flatMap((confirmation) => tickets.addTimeEntry(confirmation, input)),
           ),
-        [TICKET_WS_METHODS.ticketsSetStage]: ({ code, stage, blockedReason }) =>
+        [TICKET_WS_METHODS.ticketsSetStage]: ({ code, stage, blockedReason, from }) =>
           owner("setStage").pipe(
             Effect.flatMap((confirmation) =>
-              tickets.setStage(confirmation, code, stage, blockedReason),
+              tickets.setStage(confirmation, code, stage, blockedReason, from),
             ),
           ),
         [TICKET_WS_METHODS.ticketsPullRequestHead]: (input) =>
           pullRequestHead(input).pipe(Effect.provide(mergeContext)),
-        [TICKET_WS_METHODS.ticketsMergePullRequest]: (input) =>
+        [TICKET_WS_METHODS.ticketsMergePullRequest]: ({ host, repository, ...input }) =>
           owner("mergePullRequest").pipe(
-            Effect.flatMap((confirmation) => mergeTicketPullRequest(confirmation, input)),
+            Effect.flatMap((confirmation) =>
+              mergeTicketPullRequest(confirmation, { ...input, in: { host, repository } }),
+            ),
             Effect.provide(mergeContext),
           ),
       });

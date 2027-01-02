@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,6 +13,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { AccountRouter } from "../accounts/AccountRouter.ts";
 import type { UnitEnd } from "./board.ts";
+import type { HarnessStateError } from "./jsonState.ts";
 import { onUnitEnded } from "./Supervisor.ts";
 import { UnitBoard } from "./UnitBoard.ts";
 
@@ -35,6 +37,61 @@ export const unitIdFor = (input: {
     .digest("hex")
     .slice(0, 32)}`;
 };
+
+/** The engine cuts a longer title for its chat (`subagentThreadTitle`), and the number with it. */
+const CHAT_TITLE = 72;
+
+const numbered = (name: string, count: number) => {
+  const number = ` (${count})`;
+  const room = CHAT_TITLE - number.length;
+  return `${name.length <= room ? name : `${graphemePrefix(name, room - 3)}...`}${number}`;
+};
+
+/**
+ * The unit a delegation asks for, and its name: the second one of a name in its ticket has its
+ * number behind it. Asked for again while it waits or works, or before it ever came to a chat, it
+ * is the same one. `title` is what its task and its chat are given.
+ */
+export const unitAskedFor = Effect.fn("HarnessUnits.unitAskedFor")(function* (
+  board: Pick<UnitBoard["Service"], "records">,
+  input: {
+    readonly ticket: string;
+    readonly parentThreadId: string;
+    readonly title: string | undefined;
+    readonly task: string;
+    /** Its name while it has no title. */
+    readonly name: string;
+  },
+): Effect.fn.Return<
+  {
+    readonly id: string;
+    readonly name: string;
+    readonly title: string | undefined;
+    readonly askedAs?: string | undefined;
+  },
+  HarnessStateError
+> {
+  const { title, parentThreadId, task } = input;
+  const asked = title ?? input.name;
+  const id = unitIdFor({ parentThreadId, title: title ?? null, task });
+  const ticket = input.ticket.trim().toUpperCase();
+  const units = (yield* board.records()).filter((unit) => unit.ticket === ticket);
+  const same = units.findLast(
+    (unit) =>
+      (unit.id === id || unit.askedAs === id) && (unit.state !== "ended" || unit.threadId == null),
+  );
+  if (same !== undefined) {
+    const { askedAs, title: name } = same;
+    return { id: same.id, name, title: same.id === id ? title : name, askedAs };
+  }
+  const taken = new Set(units.map((unit) => unit.title));
+  if (!taken.has(asked)) return { id, name: asked, title };
+  const plain = asked.replace(/ \(\d+\)$/u, "");
+  let count = 2;
+  while (taken.has(numbered(plain, count))) count++;
+  const name = numbered(plain, count);
+  return { id: unitIdFor({ parentThreadId, title: name, task }), name, title: name, askedAs: id };
+});
 
 const ENDS: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 

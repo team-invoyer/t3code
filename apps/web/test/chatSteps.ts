@@ -1,12 +1,11 @@
+import { type ChatSteps, keyOf } from "@t3tools/client-runtime/harness/next-steps";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { HarnessChatStep, HarnessNextStep } from "@t3tools/contracts/harnessSessions";
-
-import { type ChatSteps, keyOf } from "../src/components/harness/steps/nextSteps";
 
 export const chatStep = (
   threadId: string,
   step: HarnessNextStep,
-  rest: Partial<Pick<HarnessChatStep, "since" | "asideUntil">> = {},
+  rest: Partial<Omit<HarnessChatStep, "threadId" | "step">> = {},
 ): HarnessChatStep => ({
   threadId,
   since: "2026-12-22T09:00:00.000Z",

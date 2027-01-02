@@ -24,6 +24,11 @@ export const HARNESS_ACCOUNT_WS_METHODS = {
   cancelLogin: "harnessAccounts.cancelLogin",
   watchLogin: "harnessAccounts.watchLogin",
   confirmLogin: "harnessAccounts.confirmLogin",
+  openAi: "harnessAccounts.openAi",
+  startOpenAiSignIn: "harnessAccounts.startOpenAiSignIn",
+  cancelOpenAiSignIn: "harnessAccounts.cancelOpenAiSignIn",
+  watchOpenAiSignIn: "harnessAccounts.watchOpenAiSignIn",
+  signOutOpenAi: "harnessAccounts.signOutOpenAi",
 } as const;
 
 export const HARNESS_ACCOUNT_RPC_SCOPES = {
@@ -40,6 +45,12 @@ export const HARNESS_ACCOUNT_RPC_SCOPES = {
   // Its state carries the sign-in link.
   [HARNESS_ACCOUNT_WS_METHODS.watchLogin]: AuthAccessWriteScope,
   [HARNESS_ACCOUNT_WS_METHODS.confirmLogin]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.openAi]: AuthOrchestrationReadScope,
+  [HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn]: AuthAccessWriteScope,
+  // Its state carries the sign-in link and the device code.
+  [HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn]: AuthAccessWriteScope,
+  [HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi]: AuthAccessWriteScope,
 } as const;
 
 /**
@@ -99,6 +110,29 @@ export const HarnessAccountList = Schema.Struct({
 });
 export type HarnessAccountList = typeof HarnessAccountList.Type;
 
+/** `utilization` is 0..1, `resetsAt` epoch seconds, null when OpenAI does not say. */
+export const HarnessOpenAiWindow = Schema.Struct({
+  kind: Schema.Literals(["session", "weekly", "monthly"]),
+  utilization: Schema.Number,
+  resetsAt: Schema.NullOr(Schema.Number),
+});
+export type HarnessOpenAiWindow = typeof HarnessOpenAiWindow.Type;
+
+/**
+ * Who the Codex program on this computer is signed in as. It only reviews pull requests for
+ * security, so it is no `HarnessAccountView`: what counts or picks accounts must never find it.
+ */
+export const HarnessOpenAiAccount = Schema.Struct({
+  /** `otherSignIn`: with an API key or a cloud provider, which would cost extra for each review. */
+  state: Schema.Literals(["signedIn", "signedOut", "otherSignIn", "notInstalled"]),
+  email: Schema.NullOr(Schema.String),
+  /** The plan as OpenAI names it, such as "ChatGPT Plus". */
+  plan: Schema.NullOr(Schema.String),
+  /** Null when Codex could not read them, and unless signed in. */
+  windows: Schema.NullOr(Schema.Array(HarnessOpenAiWindow)),
+});
+export type HarnessOpenAiAccount = typeof HarnessOpenAiAccount.Type;
+
 export const HarnessAccountErrorReason = Schema.Literals([
   "invalid",
   "refused",
@@ -154,6 +188,11 @@ export const HarnessLoginCancelInput = Schema.Struct({
 });
 export type HarnessLoginCancelInput = typeof HarnessLoginCancelInput.Type;
 
+export const HarnessOpenAiSignInInput = Schema.Struct({
+  callbackMode: HarnessLoginStartInput.fields.callbackMode,
+});
+export type HarnessOpenAiSignInInput = typeof HarnessOpenAiSignInInput.Type;
+
 export const HarnessLoginConfirmInput = Schema.Struct({
   accountId: Schema.String,
   /** Who the page showed: somebody else may have signed in since. */
@@ -163,7 +202,8 @@ export type HarnessLoginConfirmInput = typeof HarnessLoginConfirmInput.Type;
 
 export const HarnessAccountRpcs = RpcGroup.make(
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.list, {
-    payload: Schema.Struct({}),
+    /** `measure`: the owner opened the page, so limits older than some minutes are read first. */
+    payload: Schema.Struct({ measure: Schema.optionalKey(Schema.Boolean) }),
     success: HarnessAccountList,
     error: HarnessAccountError,
   }),
@@ -233,6 +273,34 @@ export const HarnessAccountRpcs = RpcGroup.make(
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.confirmLogin, {
     payload: HarnessLoginConfirmInput,
     success: HarnessAccountView,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.openAi, {
+    payload: Schema.Struct({}),
+    success: HarnessOpenAiAccount,
+    error: HarnessAccountError,
+  }),
+  /** Codex's own sign-in with ChatGPT; it has no way to give it an API key. */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.startOpenAiSignIn, {
+    payload: HarnessOpenAiSignInInput,
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.cancelOpenAiSignIn, {
+    payload: Schema.Struct({ flowId: SetupOperationId }),
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+  }),
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.watchOpenAiSignIn, {
+    payload: Schema.Struct({}),
+    success: ProviderAuthState,
+    error: HarnessAccountError,
+    stream: true,
+  }),
+  /** Signs Codex out on that computer, for every program that uses it. */
+  Rpc.make(HARNESS_ACCOUNT_WS_METHODS.signOutOpenAi, {
+    payload: Schema.Struct({}),
+    success: Schema.Void,
     error: HarnessAccountError,
   }),
 );

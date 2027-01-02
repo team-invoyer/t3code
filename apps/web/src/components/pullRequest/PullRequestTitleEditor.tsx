@@ -1,5 +1,7 @@
+import { ownerText } from "@t3tools/shared/ownerText";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetail, PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { useMessages, msg, T, useGT, select } from "gt-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -82,10 +84,10 @@ export function PullRequestTitleEditor({
               className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug"
               dir={textDirection(detail.title)}
             >
-              {detail.title}
+              {ownerText(detail.title)}
             </h1>
           }
-          label={detail.title}
+          label={ownerText(detail.title)}
         />
         {canEditPullRequestChangeRequest(detail) ? (
           <PullRequestEditButton

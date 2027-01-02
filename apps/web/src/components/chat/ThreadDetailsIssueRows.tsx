@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { threadIssueKeyOf, type ThreadIssueLink } from "@t3tools/contracts/issue";
 import { formatCount } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale, plural, part } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
@@ -250,7 +251,8 @@ export function ThreadDetailsIssueRows({
 // Panel parents re-render on every shell and config change; only the issue links matter here.
 export const ThreadDetailsThreadIssueRows = memo(
   function ThreadDetailsThreadIssueRows({ threadRef }: { threadRef: ScopedThreadRef }) {
-    const links = useThreadIssueLinks(threadRef);
+    // A ticket chat has its ticket's code and name in its header.
+    const links = useThreadIssueLinks(threadRef).filter(({ tracker }) => tracker !== "invoyer");
     return <ThreadDetailsIssueRows links={links} threadRef={threadRef} />;
   },
   (previous, next) =>

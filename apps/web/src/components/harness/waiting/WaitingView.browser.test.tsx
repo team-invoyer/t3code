@@ -1,4 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
+import type { ChatAtStep } from "@t3tools/client-runtime/harness/next-steps";
+import {
+  cardWaitingItems,
+  parkedNotes,
+  serverWaitingItems,
+  type WaitingEntry as WaitingItem,
+} from "@t3tools/client-runtime/harness/waiting-items";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
 import type {
@@ -6,8 +13,9 @@ import type {
   HarnessSettingsCard,
   HarnessWaitingServerItem,
 } from "@t3tools/contracts/harnessWaiting";
-import { Atom, AtomRegistry } from "effect/reactivity";
-import { useGT } from "gt-react";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { useMessages as useGT } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,24 +24,18 @@ import { environmentThreadShells } from "~/state/threads";
 import { makeThreadFixture } from "~/test-fixtures";
 
 import { chatStep } from "../../../../test/chatSteps";
+import { knownComputers, MAC_A, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
-import type { ChatAtStep } from "../steps/nextSteps";
-import type { WaitingItem } from "./waitingModel";
-import {
-  cardWaitingItems,
-  parkedNotes,
-  serverWaitingItems,
-  useWaitingItems,
-} from "./waitingSources";
+import { useWaitingItems } from "./waitingSources";
 import { WaitingView } from "./WaitingView";
 
 const NOW = Date.parse("2026-12-19T12:00:00.000Z");
-const DRAFT_TEXT = "Hi Loreta,\n<b>bold</b> <img src=x onerror=alert(1)> stays text.";
+const DRAFT_TEXT = "Hi Ann,\n<b>bold</b> <img src=x onerror=alert(1)> stays text.";
 
 const timeCard: HarnessOwnerCard = {
   id: "card-time",
-  threadId: "thread-brc",
-  ticketCode: "BRC-2497",
+  threadId: "thread-def",
+  ticketCode: "DEF-2497",
   createdAt: "2026-12-19T10:00:00.000Z",
   unconfirmedAt: null,
   proposal: {
@@ -47,16 +49,16 @@ const timeCard: HarnessOwnerCard = {
 };
 const draftCard: HarnessOwnerCard = {
   id: "card-draft",
-  threadId: "thread-brc",
-  ticketCode: "BRC-2497",
+  threadId: "thread-def",
+  ticketCode: "DEF-2497",
   createdAt: "2026-12-19T11:00:00.000Z",
   unconfirmedAt: null,
   proposal: { kind: "clientDraft", label: "Reply on the widget", text: DRAFT_TEXT },
   seen: "seen-draft",
 };
 const settingsCard: HarnessSettingsCard = {
-  folder: "~/Code/akm",
-  sources: [{ path: "~/Code/akm/.claude/settings.json", text: '{"hooks":{}}' }],
+  folder: "~/Code/abc",
+  sources: [{ path: "~/Code/abc/.claude/settings.json", text: '{"hooks":{}}' }],
   seen: "seen-1",
   threadIds: [],
 };
@@ -65,7 +67,7 @@ const item = (overrides: Partial<WaitingItem> & Pick<WaitingItem, "id" | "action
   ({
     group: "bookkeeping",
     icon: "question",
-    ticket: "KAS-042",
+    ticket: "ABC-042",
     title: "Title",
     detail: null,
     since: "2026-12-19T11:18:00.000Z",
@@ -79,7 +81,14 @@ const waiting = (id: string, ticket: string): ChatAtStep => ({
       environmentId: EnvironmentId.make("env-1"),
       title: id,
     }),
-    issues: [{ tracker: "invoyer", key: ticket, displayKey: ticket } as ThreadIssueLink],
+    issues: [
+      {
+        tracker: "invoyer",
+        key: ticket,
+        displayKey: ticket,
+        title: "Filter by colour",
+      } as ThreadIssueLink,
+    ],
   },
   chat: chatStep(id, {
     kind: "stage",
@@ -127,21 +136,21 @@ const ITEMS: ReadonlyArray<WaitingItem> = [
     id: "packet",
     icon: "shield",
     title: "Smoke passed",
-    action: { type: "route", label: "Open packet", to: "/smoke-runs" },
+    action: { type: "route", label: "Open packet", to: "/testing-runs" },
   }),
 ];
 
-function setup() {
+function setup(items = ITEMS) {
   const onCardAction = vi.fn(async () => {});
   const onApproveSettings = vi.fn(async () => {});
   const onDismissNotice = vi.fn(async () => {});
   const ui = (
     <WaitingView
       answer="told"
-      chats={[waiting("coord", "KAS-042")]}
+      chats={[waiting("coord", "ABC-042")]}
       aside={[]}
       settings={[]}
-      items={ITEMS}
+      items={items}
       now={NOW}
       onCardAction={onCardAction}
       onApproveSettings={onApproveSettings}
@@ -156,7 +165,6 @@ describe("Waiting on you", () => {
     const { ui } = setup();
     await using screen = await render(ui, { router: "/waiting" });
     await expect.element(screen.getByText("1 chat waits on you")).toBeVisible();
-    expect(screen.container.textContent).toContain("and 5 smaller things · oldest");
     const order = () =>
       [
         ...screen.container.querySelectorAll<HTMLElement>(
@@ -164,7 +172,7 @@ describe("Waiting on you", () => {
         ),
       ].map((row) => row.dataset.harnessChatStep ?? row.dataset.harnessWaitingItem);
     expect(order()).toEqual(["coord", "thread", "book", "draft", "packet", "settings"]);
-    await userEvent.click(screen.getByRole("button", { name: "Chats 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Chats" }));
     await vi.waitFor(() => expect(order()).toEqual(["coord"]));
     await userEvent.click(screen.getByRole("button", { name: "Setup 1" }));
     await vi.waitFor(() => expect(order()).toEqual(["settings"]));
@@ -191,7 +199,7 @@ describe("Waiting on you", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Review draft" }));
     const draftDialog = page.getByRole("dialog");
-    await expect.element(draftDialog.getByText("Reply to the client on BRC-2497")).toBeVisible();
+    await expect.element(draftDialog.getByText("DEF-2497")).toBeVisible();
     expect(onCardAction).toHaveBeenCalledTimes(1);
     await userEvent.click(draftDialog.getByRole("button", { name: "Approve and post" }));
     await vi.waitFor(() =>
@@ -211,10 +219,84 @@ describe("Waiting on you", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Open packet" }));
-    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/smoke-runs"));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/testing-runs"));
 
     await userEvent.click(screen.getByRole("button", { name: "Open in chat" }));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/env-1/thread-1"));
+  });
+
+  it("names what a screen would not draw wherever the owner lets a text out", async () => {
+    const odd = "Ask\u202Eann";
+    const proposal = {
+      kind: "task",
+      project: { id: 1, name: "Shop" },
+      parentCode: null,
+      title: odd,
+      description: odd,
+    };
+    const cards = [
+      { ...draftCard, proposal: { kind: "clientDraft", label: odd, text: odd } },
+      { ...draftCard, id: "card-task", proposal },
+    ] as ReadonlyArray<HarnessOwnerCard>;
+    const items = cards.map((card) =>
+      item({
+        id: card.id,
+        title: card.id,
+        action: { type: "card", label: `Open ${card.id}`, card },
+      }),
+    );
+    await using screen = await render(setup(items).ui);
+    for (const { id } of cards) {
+      await userEvent.click(screen.getByRole("button", { name: `Open ${id}` }));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("U+202E").first()).toBeVisible();
+      expect(dialog.getByText("U+202E").elements()).toHaveLength(2);
+      expect(dialog.element().textContent).not.toContain("\u202E");
+      await userEvent.click(dialog.getByRole("button", { name: "Dismiss" }));
+      await expect.element(dialog).not.toBeInTheDocument();
+    }
+  });
+
+  it("opens the folder of the sub-session that a ticket's chat asks for", async () => {
+    const chat = waiting("coord", "ABC-042");
+    const from = { threadId: "unit", title: "Shelves unit" };
+    const onApproveSettings = vi.fn(async () => {});
+    const environmentId = MAC_A;
+    const own = { ...settingsCard, environmentId, threadIds: ["coord"], seen: "seen-own" };
+    const unit = { ...settingsCard, environmentId, threadIds: ["unit"], seen: "seen-unit" };
+    // Another computer names the ids of its chats itself.
+    const other = { ...unit, environmentId: MAC_B, seen: "seen-other" };
+    const registry = knownComputers({ a: "connected", b: "connected" });
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <WaitingView
+          answer="told"
+          chats={[
+            {
+              shell: { ...chat.shell, environmentId },
+              chat: {
+                ...chat.chat,
+                step: { kind: "request", request: "settings", questions: 0, signoff: null, from },
+              },
+            },
+          ]}
+          aside={[]}
+          settings={[other, own, unit]}
+          items={[]}
+          now={NOW}
+          onCardAction={async () => {}}
+          onApproveSettings={onApproveSettings}
+          onDismissNotice={async () => {}}
+        />
+      </RegistryContext>,
+      { router: "/waiting" },
+    );
+    await expect.element(screen.getByText(/Asked by Shelves unit/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Review settings" }));
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Approve settings" }),
+    );
+    await vi.waitFor(() => expect(onApproveSettings).toHaveBeenCalledWith(unit, environmentId));
   });
 
   it("renders card text as plain text", async () => {
@@ -238,13 +320,13 @@ describe("Waiting on you", () => {
     });
     const merged = (branch: string): HarnessWaitingServerItem => ({
       kind: "mergedBranch",
-      ticket: "KAS-042",
+      ticket: "ABC-042",
       branch,
       threadId: "coord",
     });
     const server: ReadonlyArray<HarnessWaitingServerItem> = [
-      { kind: "parked", ticket: "KAS-042", questions: 2, units: ["U3"], threadId: "old-coord" },
-      { kind: "parked", ticket: "KAS-043", questions: 1, units: ["U1"], threadId: "gone" },
+      { kind: "parked", ticket: "ABC-042", questions: 2, units: ["U3"], threadId: "old-coord" },
+      { kind: "parked", ticket: "ABC-043", questions: 1, units: ["U1"], threadId: "gone" },
       notice("push:coord", "coord"),
       notice("push:busy", "busy"),
       // These go on by themselves.
@@ -256,22 +338,22 @@ describe("Waiting on you", () => {
     ];
     let items: ReadonlyArray<WaitingItem> = [];
     function Probe() {
-      const chat = waiting("coord", "KAS-042");
+      const chat = waiting("coord", "ABC-042");
       items = serverWaitingItems(server, [chat], [chat.shell], environmentId, useGT());
       return null;
     }
     await using _screen = await render(<Probe />);
     expect(items.map((entry) => [entry.id, entry.group])).toEqual([
-      ["parked:KAS-043", "bookkeeping"],
+      ["parked:ABC-043", "bookkeeping"],
       ["notice:push:busy", "bookkeeping"],
       ["notice:claude_unreachable", "setup"],
       ["notice:accounts_dry:busy", "setup"],
       ["setup:invoyer", "setup"],
-      ["branches:KAS-042", "setup"],
+      ["branches:ABC-042", "setup"],
     ]);
     expect(items.at(-1)).toMatchObject({
       title: "2 merged branches can be deleted",
-      detail: "deleting asks you first · unit/u3, unit/u5",
+      detail: "unit/u3, unit/u5",
     });
     // Each notice leaves on the owner's click.
     expect(
@@ -285,20 +367,20 @@ describe("Waiting on you", () => {
     const parked = (ticket: string, questions: number, threadId: string) =>
       ({ kind: "parked", ticket, questions, units: ["U3"], threadId }) as const;
     const blocked: ChatAtStep = {
-      ...waiting("blocked", "KAS-044"),
+      ...waiting("blocked", "ABC-044"),
       chat: chatStep("blocked", { kind: "unblock", reason: "2 parked questions" }),
     };
     const chats = [
       // Two chats on one ticket: the batch belongs to the one its sub-sessions report to.
-      waiting("side", "KAS-042"),
-      waiting("coord", "KAS-042"),
-      waiting("moved", "KAS-043"),
+      waiting("side", "ABC-042"),
+      waiting("coord", "ABC-042"),
+      waiting("moved", "ABC-043"),
       blocked,
     ];
     const server: ReadonlyArray<HarnessWaitingServerItem> = [
-      parked("KAS-042", 3, "coord"),
-      parked("KAS-043", 1, "gone"),
-      parked("KAS-044", 2, "blocked"),
+      parked("ABC-042", 3, "coord"),
+      parked("ABC-043", 1, "gone"),
+      parked("ABC-044", 2, "blocked"),
     ];
     function Probe() {
       const gt = useGT();
@@ -357,7 +439,7 @@ describe("Waiting on you", () => {
       items = useWaitingItems(
         {
           cards: [timeCard],
-          settings: [card("~/Code/akr", ["closed", "held"]), card("~/Code/old", ["closed"])],
+          settings: [card("~/Code/opq", ["closed", "held"]), card("~/Code/old", ["closed"])],
           items: [{ kind: "chromeDisconnected" }],
         } as never,
         [],
@@ -372,7 +454,7 @@ describe("Waiting on you", () => {
     );
     expect(items.map((entry) => [entry.id, entry.group, entry.detail])).toEqual([
       ["card:card-time", "bookkeeping", "1.5h"],
-      ["setup:chrome", "setup", expect.any(String)],
+      ["setup:chrome", "setup", null],
       ["settings:~/Code/old", "setup", "~/Code/old"],
     ]);
   });
@@ -441,7 +523,7 @@ describe("Waiting on you", () => {
     const notice: HarnessWaitingServerItem = {
       kind: "notice",
       id: "thread t1: smoke-pass",
-      title: "INVR-595 · smoke-pass",
+      title: "JKLM-595 · smoke-pass",
       body: "Step 3 needs you",
       threadId: "thread-1",
       since: "2026-12-19T11:00:00.000Z",
@@ -472,17 +554,17 @@ describe("Waiting on you", () => {
       ({
         kind: "notice",
         id,
-        title: `KAS-042: ${id}`,
+        title: `ABC-042: ${id}`,
         body,
         threadId,
         since: "2026-12-19T11:00:00.000Z",
       }) satisfies HarnessWaitingServerItem;
-    const long = `The folder of KAS-042 stays: ${"shop-admin has changes that are not committed; ".repeat(4)}`;
+    const long = `The folder of ABC-042 stays: ${"shop-admin has changes that are not committed; ".repeat(4)}`;
     const items: ReadonlyArray<HarnessWaitingServerItem> = [
       notice("long", long),
       notice("chat", long, "thread-1"),
       notice("short", "Why."),
-      { kind: "parked", ticket: "KAS-045", questions: 3, units: [long], threadId: "thread-2" },
+      { kind: "parked", ticket: "ABC-045", questions: 3, units: [long], threadId: "thread-2" },
     ];
     function Probe() {
       const gt = useGT();
@@ -525,10 +607,10 @@ describe("Waiting on you", () => {
         expect(height).toBeGreaterThan(36);
         expect(read).toBeGreaterThanOrEqual(240);
       }
-      expect(textOf("parked:KAS-045")).toMatchObject({ cut: true, height: 36 });
+      expect(textOf("parked:ABC-045")).toMatchObject({ cut: true, height: 36 });
     }
     await page.viewport(1440, 900);
-    const { height, top } = textOf("parked:KAS-045");
+    const { height, top } = textOf("parked:ABC-045");
     expect(textOf("notice:short")).toMatchObject({ cut: false, height, top });
   });
 
@@ -537,7 +619,7 @@ describe("Waiting on you", () => {
     const notice: HarnessWaitingServerItem = {
       kind: "notice",
       id: "thread t1: smoke-pass",
-      title: "INVR-595 · smoke-pass",
+      title: "JKLM-595 · smoke-pass",
       body: "Step 3 needs you",
       threadId: "thread-1",
       since: "2026-12-19T11:00:00.000Z",

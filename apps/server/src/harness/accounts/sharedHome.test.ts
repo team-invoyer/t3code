@@ -1,13 +1,21 @@
-import { assert, it } from "@effect/vitest";
+// oxlint-disable effecttsgo/node-builtin-import -- a settings file nobody may read
+import * as NodeFS from "node:fs";
+
+import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import {
   assertSharedHomeQuery,
   buildAccountEnvironment,
+  OwnerRulesMissing,
   SharedHomeViolation,
 } from "./sharedHome.ts";
+import { emptyHome, homeWithRules, writeOwnerRules } from "./testHome.testkit.ts";
 
 const SHARED_SOURCES = ["user", "project", "local"];
+const HOME = homeWithRules();
+const atHome = (home: string) => Effect.provideService(HostProcess.HomeDirectory, home);
 
 it.effect("strips server-only secrets and sets the token", () =>
   Effect.gen(function* () {
@@ -98,10 +106,10 @@ it.effect("guard accepts the shared home", () =>
   assertSharedHomeQuery(
     { settingSources: SHARED_SOURCES, env: { CLAUDE_CODE_OAUTH_TOKEN: "a" } },
     null,
-  ),
+  ).pipe(atHome(HOME)),
 );
 
-const LOGIN = "/Users/o/.claude-logins/brc/.claude";
+const LOGIN = "/Users/o/.claude-logins/def/.claude";
 
 it.effect("a login sets its folder, its mark and no token", () =>
   Effect.gen(function* () {
@@ -112,7 +120,7 @@ it.effect("a login sets its folder, its mark and no token", () =>
       CLAUDE_CONFIG_DIR: LOGIN,
       RESOLVER_EXTRA_LOGIN: "1",
     });
-    yield* assertSharedHomeQuery({ settingSources: SHARED_SOURCES, env }, LOGIN);
+    yield* assertSharedHomeQuery({ settingSources: SHARED_SOURCES, env }, LOGIN).pipe(atHome(HOME));
     // A token would take the session to another account than the folder's.
     const both = yield* Effect.flip(
       buildAccountEnvironment({ token: "tok-a", base, configDir: LOGIN }),
@@ -136,3 +144,130 @@ it.effect("guard refuses a config dir other than the verified one", () =>
     }
   }),
 );
+
+describe("the owner's Claude rules", () => {
+  const command = (text: string, args?: ReadonlyArray<string>) => ({
+    type: "command",
+    command: text,
+    ...(args === undefined ? {} : { args }),
+  });
+  const before = (...hooks: ReadonlyArray<object>) => ({
+    PreToolUse: [{ matcher: "Bash", hooks }],
+  });
+  const gate = command("$HOME/.claude/hooks/gate.sh");
+  const start = (home: string, linkedHome: string | null = null) =>
+    assertSharedHomeQuery(
+      {
+        settingSources: SHARED_SOURCES,
+        env:
+          linkedHome === null ? {} : { CLAUDE_CONFIG_DIR: linkedHome, RESOLVER_EXTRA_LOGIN: "1" },
+      },
+      linkedHome,
+    ).pipe(atHome(home));
+  const NONE =
+    "This computer has none of your Claude rules. Copy them first: scripts/resolver-computer.sh rules.";
+  const notComplete = (reason: string) =>
+    `This computer's Claude rules are not complete: ${reason}. Copy them again: scripts/resolver-computer.sh rules.`;
+  const refused = Effect.fn(function* (home: string, message: string) {
+    for (const linkedHome of [null, LOGIN]) {
+      const error = yield* Effect.flip(start(home, linkedHome));
+      assert.instanceOf(error, OwnerRulesMissing);
+      assert.strictEqual(error.message, message);
+    }
+  });
+
+  it.effect("no settings file: no session", () => refused(emptyHome(), NONE));
+
+  it.effect("a settings file nobody can read: no session", () => {
+    const home = homeWithRules();
+    // A folder in its place fails the same way for every user, root included.
+    NodeFS.rmSync(`${home}/.claude/settings.json`);
+    NodeFS.mkdirSync(`${home}/.claude/settings.json`);
+    return refused(home, notComplete("settings.json can't be read"));
+  });
+
+  it.effect.each([
+    {
+      name: "broken JSON",
+      settings: '{"env": {"KEY": "made-up-secret"}, "hooks": {',
+      reason: "settings.json can't be read",
+    },
+    {
+      name: "no hooks at all",
+      settings: { env: { KEY: "made-up-secret" } },
+      reason: "settings.json names no hooks",
+    },
+    {
+      name: "no hook before a tool",
+      settings: { hooks: { Stop: [{ hooks: [gate] }] } },
+      reason: "no hook runs before a tool",
+    },
+    {
+      name: "an empty list",
+      settings: { hooks: { PreToolUse: [] } },
+      reason: "no hook runs before a tool",
+    },
+    {
+      name: "a hook of another folder",
+      settings: { hooks: before(command("/opt/hooks/gate.sh --key made-up-secret")) },
+      reason: "no hook runs before a tool",
+    },
+    {
+      name: "hooks switched off",
+      settings: { disableAllHooks: true, hooks: before(gate) },
+      reason: "the hooks are switched off",
+    },
+  ])("$name: no session", ({ settings, reason }) => {
+    const home = emptyHome();
+    writeOwnerRules(home, settings);
+    return refused(home, notComplete(reason));
+  });
+
+  it.effect.each([
+    { name: "$HOME", hook: () => command("$HOME/.claude/hooks/gone.sh --quiet") },
+    { name: "quoted $HOME", hook: () => command('bash "$HOME/.claude/hooks/gone.sh"') },
+    { name: "quotes around $HOME only", hook: () => command('"$HOME"/.claude/hooks/gone.sh') },
+    { name: "${HOME}", hook: () => command("${HOME}/.claude/hooks/gone.sh") },
+    { name: "~", hook: () => command("python3 ~/.claude/hooks/gone.sh; true") },
+    { name: "a full path", hook: (home: string) => command(`${home}/.claude/hooks/gone.sh`) },
+    {
+      name: "an argument",
+      hook: (home: string) => command("python3", [`${home}/.claude/hooks/gone.sh`]),
+    },
+    {
+      name: "the second script of one command",
+      hook: () => command("~/.claude/hooks/gate.sh && ~/.claude/hooks/gone.sh"),
+    },
+  ])("a script named by $name is missing: no session", ({ hook }) => {
+    const home = emptyHome();
+    // The missing one hangs on another event; the hook before a tool is in order.
+    writeOwnerRules(home, { hooks: { ...before(gate), Stop: [{ hooks: [hook(home)] }] } });
+    return Effect.gen(function* () {
+      yield* refused(home, notComplete("hooks/gone.sh is not there"));
+      writeOwnerRules(home, { hooks: { ...before(gate), Stop: [{ hooks: [hook(home)] }] } }, [
+        "gate.sh",
+        "gone.sh",
+      ]);
+      yield* start(home);
+    });
+  });
+
+  it.effect("all there: Main and every other login start", () => {
+    const home = emptyHome();
+    writeOwnerRules(
+      home,
+      {
+        env: { ANY: "value" },
+        hooks: {
+          ...before(command("echo hi"), command("python3 ~/.claude/hooks/lib/gate.py")),
+          Stop: [{ hooks: [command("$CLAUDE_PROJECT_DIR/.claude/hooks/project.sh")] }],
+          Notification: [{ hooks: [{ type: "prompt", prompt: "Say so." }] }],
+        },
+      },
+      [],
+    );
+    NodeFS.mkdirSync(`${home}/.claude/hooks/lib`);
+    NodeFS.writeFileSync(`${home}/.claude/hooks/lib/gate.py`, "");
+    return Effect.andThen(start(home), start(home, LOGIN));
+  });
+});

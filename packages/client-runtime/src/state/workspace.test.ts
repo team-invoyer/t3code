@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { leftOutEnvironmentIds, type WorkspaceEnvironment } from "./workspace.ts";
@@ -11,6 +11,7 @@ function machine(id: string, overrides: Partial<WorkspaceEnvironment>): Workspac
     isRelayManaged: false,
     isEnabled: true,
     isPinned: false,
+    isConfirmed: true,
     connectionState: "connecting",
     connectionError: null,
     connectionErrorTraceId: null,

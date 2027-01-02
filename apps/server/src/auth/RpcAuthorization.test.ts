@@ -5,39 +5,50 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProjectId,
-  IssueTrackerKind,
-  SecretProviderId,
-  ThreadId,
-  TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  CommandId,
+  AuthStandardClientScopes,
   mcpClientScopes,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  CommandId,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   RunId,
-  WS_METHODS,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { GitStackedAction } from "@t3tools/contracts/git";
+import { HARNESS_UNIT_WS_METHODS } from "@t3tools/contracts/harnessUnits";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { PullRequestAction } from "@t3tools/contracts/pullRequest";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import { TICKET_WS_METHODS } from "@t3tools/contracts/tickets";
 
 import { ticketRpcHandlers } from "../harness/tickets/rpcHandlers.ts";
+import { HarnessGate } from "../harness/gate/HarnessGate.ts";
+import { LiveSteps } from "../harness/tests/LiveSteps.ts";
+import { TestStore } from "../harness/tests/TestStore.ts";
+import { BaseChanges } from "../harness/tickets/BaseChanges.ts";
 import * as TicketService from "../harness/tickets/TicketService.ts";
 import { HarnessEngine } from "../harness/units/HarnessEngine.ts";
 import { PullRequestSyncReactor } from "../orchestration-v2/PullRequestSyncReactor.ts";
@@ -545,6 +556,20 @@ describe("settings mutation authorization", () => {
         ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
         expect(
           yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: {
+              setProjectMcpServer: {
+                projectId: ProjectId.make("project"),
+                name: "docs",
+                server: {
+                  enabled: true,
+                  transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+                },
+              },
+            },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
             patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
@@ -554,7 +579,11 @@ describe("settings mutation authorization", () => {
           }).pipe(Effect.flip),
         ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
         // Harness: the `op` binary and vault that hand agents' fills their passwords are the owner's.
-        for (const patch of [{ harnessOpPath: "/tmp/op" }, { harnessVaultId: "vault-2" }]) {
+        for (const patch of [
+          { harnessOpPath: "/tmp/op" },
+          { harnessVaultId: "vault-2" },
+          { harnessLiveComputer: null },
+        ]) {
           expect(
             yield* client[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
           ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
@@ -754,6 +783,49 @@ it.effect("answering a secret request with a reference needs provider management
   }),
 );
 
+it.effect("storing a pasted secret from a reference needs provider management", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.secretsStorePasted> =>
+          tag !== WS_METHODS.secretsStorePasted,
+      ),
+    );
+    const handled: string[] = [];
+    const handler = group.toLayerHandler(WS_METHODS.secretsStorePasted, (input) =>
+      Effect.sync(() => {
+        handled.push("reference" in input ? "reference" : "value");
+        return { file: "/secrets/files/0" };
+      }),
+    );
+    const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+    const threadId = ThreadId.make("thread");
+    const reference = {
+      threadId,
+      reference: {
+        provider: SecretProviderId.make("personal"),
+        reference: "op://Private/OpenAI/credential",
+      },
+    };
+
+    const operate = yield* clientWith(AuthOrchestrationOperateScope);
+    expect(
+      yield* operate[WS_METHODS.secretsStorePasted](reference).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+    yield* operate[WS_METHODS.secretsStorePasted]({ threadId, value: "typed-value" });
+    expect(handled).toEqual(["value"]);
+
+    const manage = yield* clientWith(AuthOrchestrationOperateScope, AuthProvidersManageScope);
+    yield* manage[WS_METHODS.secretsStorePasted](reference);
+    expect(handled).toEqual(["value", "reference"]);
+  }),
+);
+
 it.effect("requires task permission before attaching a prepared worktree to a thread", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(
@@ -811,7 +883,10 @@ describe("thread context authorization", () => {
         );
         const client = yield* RpcTest.makeClient(group).pipe(
           Effect.provide(
-            Layer.merge(handler, RpcAuthorization.layer([AuthSourceControlWriteScope])),
+            Layer.merge(
+              handler,
+              RpcAuthorization.layer([AuthSourceControlWriteScope, AuthAccessWriteScope]),
+            ),
           ),
         );
         const input = { actionId: "without-thread", cwd: "/repo", action };
@@ -832,7 +907,11 @@ describe("thread context authorization", () => {
           Effect.provide(
             Layer.merge(
               handler,
-              RpcAuthorization.layer([AuthSourceControlWriteScope, AuthOrchestrationReadScope]),
+              RpcAuthorization.layer([
+                AuthSourceControlWriteScope,
+                AuthAccessWriteScope,
+                AuthOrchestrationReadScope,
+              ]),
             ),
           ),
         );
@@ -1009,10 +1088,15 @@ it.effect(
             Layer.succeed(PullRequestService.PullRequestService, {} as never),
             Layer.succeed(HarnessEngine, {} as never),
             Layer.succeed(PullRequestSyncReactor, {} as never),
+            Layer.succeed(BaseChanges, {} as never),
+            Layer.succeed(TestStore, {} as never),
+            Layer.succeed(LiveSteps, {} as never),
+            Layer.succeed(HarnessGate, {} as never),
+            Layer.succeed(SqlClient.SqlClient, {} as never),
           ),
         ),
       );
-      const comment = { code: "INVR-595", text: "Ready for review." };
+      const comment = { code: "JKLM-595", text: "Ready for review." };
 
       const reader = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
@@ -1025,9 +1109,12 @@ it.effect(
       });
       expect(
         yield* reader[TICKET_WS_METHODS.ticketsMergePullRequest]({
-          code: "INVR-595",
+          code: "JKLM-595",
           threadId: "thread-1",
           number: 1,
+          host: "github.com",
+          repository: "team/app",
+          baseBranch: "main",
           headSha: "abc123",
         }).pipe(Effect.flip),
       ).toMatchObject({
@@ -1046,5 +1133,111 @@ it.effect(
       );
       yield* owner[TICKET_WS_METHODS.ticketsPostComment](comment);
       expect(posted).toEqual([{ body: TicketService.commentHtml("Ready for review.") }]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "merges, pushes to the checked-out branch and answers for the owner only for the owner",
+  () =>
+    Effect.gen(function* () {
+      const tested = [
+        WS_METHODS.pullRequestsRunAction,
+        WS_METHODS.gitRunStackedAction,
+        HARNESS_UNIT_WS_METHODS.answerParked,
+      ] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+            !(tested as ReadonlyArray<string>).includes(tag),
+        ),
+      );
+      const done: Array<string> = [];
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.pullRequestsRunAction, ({ action }) =>
+          Effect.sync(() => void done.push(action)),
+        ),
+        group.toLayerHandler(WS_METHODS.gitRunStackedAction, ({ action, featureBranch }) =>
+          Stream.sync(() => done.push(`${action}${featureBranch ? " new branch" : ""}`)).pipe(
+            Stream.drain,
+          ),
+        ),
+        group.toLayerHandler(HARNESS_UNIT_WS_METHODS.answerParked, () =>
+          Effect.sync(() => {
+            done.push("answer");
+            return { coordinatorThreadId: "thread-coord" };
+          }),
+        ),
+      );
+      const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        );
+      type Client = Effect.Success<ReturnType<typeof clientWith>>;
+      const merge = (action: PullRequestAction) => (client: Client) =>
+        client[WS_METHODS.pullRequestsRunAction]({
+          projectId: ProjectId.make("web"),
+          host: "github.com",
+          repository: "acme/web",
+          number: 7,
+          action,
+        }).pipe(Effect.asVoid);
+      const git = (action: GitStackedAction, featureBranch?: boolean) => (client: Client) =>
+        client[WS_METHODS.gitRunStackedAction]({
+          actionId: "push-1",
+          cwd: "/repo",
+          action,
+          ...(featureBranch === undefined ? {} : { featureBranch }),
+        }).pipe(Stream.runDrain);
+      type Call = (client: Client) => Effect.Effect<void, { readonly _tag: string }>;
+      const owners: ReadonlyArray<Call> = [
+        merge("merge"),
+        merge("enable-auto-merge"),
+        git("push"),
+        git("commit_push"),
+        // the hooks of a repository run with a commit, on a new branch too
+        git("commit"),
+        git("commit", true),
+        git("commit_push", true),
+        git("commit_push_pr"),
+        (client: Client) =>
+          client[HARNESS_UNIT_WS_METHODS.answerParked]({
+            ticket: "ABC-160",
+            answers: [{ unit: "u1", question: "CSV or XLSX?", answer: "CSV" }],
+          }).pipe(Effect.asVoid),
+      ];
+      const everyones: ReadonlyArray<Call> = [
+        merge("ready"),
+        merge("disable-auto-merge"),
+        git("push", true),
+        git("create_pr"),
+      ];
+
+      // What a linked computer's full-access token holds.
+      const linked = yield* clientWith([...mcpClientScopes("full-access")] as never);
+      for (const call of owners) {
+        expect(yield* call(linked).pipe(Effect.flip)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: AuthAccessWriteScope,
+        });
+      }
+      expect(done).toEqual([]);
+      for (const call of everyones) yield* call(linked);
+      expect(done).toEqual(["ready", "disable-auto-merge", "push new branch", "create_pr"]);
+
+      // The owner's Mac and phone, paired as every device is by default.
+      done.length = 0;
+      const owner = yield* clientWith(AuthStandardClientScopes);
+      for (const call of owners) yield* call(owner);
+      expect(done).toEqual([
+        "merge",
+        "enable-auto-merge",
+        "push",
+        "commit_push",
+        "commit",
+        "commit new branch",
+        "commit_push new branch",
+        "commit_push_pr",
+        "answer",
+      ]);
     }).pipe(Effect.scoped),
 );

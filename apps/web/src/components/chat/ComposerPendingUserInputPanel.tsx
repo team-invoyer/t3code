@@ -1,5 +1,7 @@
-import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
-import { markdownProseDirection, textDirection } from "~/textDirection";
+import { ownerText, splitLiveCommands } from "@t3tools/shared/ownerText";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { markdownFieldsDirection, markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
 import {
   memo,
@@ -20,12 +22,15 @@ import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
+import { pressCounts, steady } from "~/lib/steadyPresses";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { ChatTicketName } from "../harness/TicketName";
+import { LiveCommands } from "../harness/tests/LiveCommands";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -59,7 +64,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
 
   return (
     <ComposerPendingUserInputCard
-      key={activePrompt.requestId}
+      key={`${threadRef.environmentId} ${activePrompt.requestId}`}
       prompt={activePrompt}
       cwd={cwd}
       threadRef={threadRef}
@@ -119,7 +124,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     (option) =>
       !customAnswerActive && progress.selectedOptionValues.includes(option.value ?? option.label),
   );
-  const isCollapsed = collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id;
+  const { commands, besides } = splitLiveCommands(activeQuestion?.question ?? "");
+  // An answer can be typed over a folded question, but not one that lets commands run unseen.
+  const isCollapsed =
+    commands.length === 0 &&
+    collapsedQuestionId !== null &&
+    collapsedQuestionId === activeQuestion?.id;
 
   if (
     optimisticSingleSelect &&
@@ -143,6 +153,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
     return clearAutoAdvance;
   }, [activeQuestion?.id, disabled]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing replaces the picked option, so it stops that option's auto-advance timer
+  useEffect(() => {
+    if (progress.customAnswer.length === 0 || autoAdvanceTimerRef.current === null) return;
+    window.clearTimeout(autoAdvanceTimerRef.current);
+    autoAdvanceTimerRef.current = null;
+  }, [progress.customAnswer]);
 
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
@@ -221,7 +238,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       const option = activeQuestion.options[optionIndex];
       if (!option) return;
       event.preventDefault();
-      if (event.repeat) return;
+      const button = optionsRef.current?.querySelectorAll("[data-steady]")[optionIndex];
+      if (button === undefined || !pressCounts(button, event)) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
     ownerDocument.addEventListener("keydown", handler);
@@ -232,14 +250,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     return null;
   }
 
-  const promptDirection = markdownProseDirection(
-    prompt.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
+  const promptDirection = markdownFieldsDirection(
+    prompt.questions.flatMap((question) => [
+      question.header,
+      question.question,
+      ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    ]),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
 
@@ -270,7 +286,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             )}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header}
+            {ownerText(activeQuestion.header)}
           </span>
           {isCollapsed ? (
             <>
@@ -279,7 +295,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
                 dir={markdownProseDirection(activeQuestion.question)}
               >
-                {activeQuestion.question}
+                {ownerText(activeQuestion.question)}
               </span>
             </>
           ) : null}
@@ -290,7 +306,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
-          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
+          {commands.length > 0 ? null : <ComposerBanner.ToggleIcon expanded={!isCollapsed} />}
           {prompt.dismissible ? (
             <ComposerBanner.Dismiss
               render={<span role="button" tabIndex={0} />}
@@ -317,15 +333,28 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
         <ComposerBanner.Scroll key={activeQuestion.id}>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+            <ChatTicketName threadRef={threadRef} />
             <div id={questionTextId}>
               <ChatMarkdown
-                text={activeQuestion.question}
+                text={besides}
                 cwd={cwd}
                 threadRef={threadRef}
                 lineBreaks
                 className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
               />
             </div>
+            {commands.length === 0 ? null : (
+              <div className="pt-1.5">
+                <LiveCommands
+                  key={commands.join("\n")}
+                  environmentId={threadRef.environmentId}
+                  requestId={prompt.requestId}
+                  commands={commands}
+                  // The options below stay in sight.
+                  className="max-h-[min(8rem,14dvh)]"
+                />
+              </div>
+            )}
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div
               ref={optionsRef}
@@ -359,14 +388,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
-                        {option.label}
+                        {ownerText(option.label)}
                       </span>
                       {option.description && option.description !== option.label ? (
                         <span
                           className="text-secondary-label text-2xs"
                           dir={textDirection(option.description)}
                         >
-                          {option.description}
+                          {ownerText(option.description)}
                         </span>
                       ) : null}
                     </div>
@@ -382,6 +411,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   <div key={`${activeQuestion.id}:${optionValue}`}>
                     <button
                       type="button"
+                      {...steady(
+                        `${threadRef.environmentId} ${prompt.requestId} ${activeQuestion.id}`,
+                      )}
                       aria-pressed={isSelected}
                       disabled={disabled || isResponding}
                       onClick={() => {

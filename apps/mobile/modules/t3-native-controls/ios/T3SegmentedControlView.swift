@@ -11,6 +11,7 @@ final class T3SegmentedControlView: ExpoView {
       for (index, label) in labels.enumerated() {
         control.insertSegment(withTitle: label, at: index, animated: false)
       }
+      fitLabels()
       updateSelection()
     }
   }
@@ -37,7 +38,14 @@ final class T3SegmentedControlView: ExpoView {
     guard control.frame != bounds else { return }
     UIView.performWithoutAnimation {
       control.frame = bounds
+      fitLabels()
     }
+  }
+
+  /// Equal widths, unless they would cut a long label short on a narrow screen.
+  private func fitLabels() {
+    control.apportionsSegmentWidthsByContent = false
+    control.apportionsSegmentWidthsByContent = control.intrinsicContentSize.width > bounds.width
   }
 
   private func updateSelection() {

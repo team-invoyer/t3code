@@ -1,14 +1,14 @@
+import { normalisePrefix, ticketPattern } from "@t3tools/client-runtime/harness/accounts";
 import type {
   HarnessAccountIdentity,
   HarnessAccountView,
 } from "@t3tools/contracts/harnessAccounts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -19,7 +19,7 @@ import { Input } from "~/components/ui/input";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 
-import { normalisePrefix, percent, ticketPattern } from "./accountsView";
+import { useOtherComputer } from "../computers";
 import { useHarnessAccountsClient } from "./harnessAccountsClient";
 import { LoginSteps } from "./LoginSteps";
 
@@ -99,9 +99,9 @@ export function identityFrom(email: string, organizationId: string): HarnessAcco
 export function AddAccountDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly switchAt: number;
 }) {
   const gt = useGT();
+  const computer = useOtherComputer()?.name;
   const client = useHarnessAccountsClient();
   const { add, logins } = client;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -190,13 +190,6 @@ export function AddAccountDialog(props: {
           <DialogTitle>
             <T>Add a Claude account</T>
           </DialogTitle>
-          <DialogDescription>
-            {withChrome ? (
-              <T>Its sign-in stays on this Mac. Nothing runs on it before you confirm it.</T>
-            ) : (
-              <T>Token stays in your macOS Keychain, never shown or copied.</T>
-            )}
-          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-3 text-xs">
@@ -207,14 +200,20 @@ export function AddAccountDialog(props: {
                 onValueChange={(value) => setKind(value === "token" ? "token" : "chrome")}
               >
                 <RadioRow value="chrome">
-                  <T>With Chrome (signs in on this Mac)</T>
+                  {computer === undefined ? (
+                    <T>With Chrome (signs in on this Mac)</T>
+                  ) : (
+                    <T>
+                      With Chrome (signs in on <Var>{computer}</Var>)
+                    </T>
+                  )}
                 </RadioRow>
                 <RadioRow value="token">
                   <T>Token, no Chrome</T>
                 </RadioRow>
               </RadioGroup>
             ) : null}
-            <Step title={gt`1 · Name`} note={gt`Short, shown on every session it runs.`}>
+            <Step title={gt`1 · Name`}>
               <Input
                 size="compact"
                 aria-label={gt`Name`}
@@ -225,10 +224,7 @@ export function AddAccountDialog(props: {
               />
             </Step>
             {withChrome ? null : (
-              <Step
-                title={gt`2 · Sign-in token`}
-                note={gt`Shares your one ~/.claude: settings, hooks, memory.`}
-              >
+              <Step title={gt`2 · Sign-in token`}>
                 <div className="flex flex-col rounded-lg border border-border bg-muted">
                   <div className="flex items-center gap-2.5 border-b border-border px-2.5 py-2">
                     <div className="flex grow flex-col gap-0.5">
@@ -294,37 +290,18 @@ export function AddAccountDialog(props: {
                         onChange={(event) => setPrefix(event.target.value)}
                       />
                       {withChrome ? null : (
-                        <>
-                          <IdentityFields
-                            email={email}
-                            organizationId={organizationId}
-                            onEmail={setEmail}
-                            onOrganizationId={setOrganizationId}
-                          />
-                          <T>
-                            <p className="text-label-secondary">
-                              When Chrome is signed in as this account, its sessions count as this
-                              account too.
-                            </p>
-                          </T>
-                        </>
+                        <IdentityFields
+                          email={email}
+                          organizationId={organizationId}
+                          onEmail={setEmail}
+                          onOrganizationId={setOrganizationId}
+                        />
                       )}
                     </div>
                   ) : null}
                 </div>
               </RadioGroup>
             </Step>
-            {withChrome ? null : (
-              <div className="flex items-baseline gap-2">
-                <p className="font-semibold text-label-primary">
-                  <T>4 · Moves work at</T>
-                </p>
-                <p className="grow text-label-secondary">
-                  <T>of 5 h window</T>
-                </p>
-                <span className="font-mono text-label-primary">{percent(props.switchAt)}%</span>
-              </div>
-            )}
             {error ? (
               <p role="alert" className="text-destructive">
                 {error}
@@ -332,14 +309,7 @@ export function AddAccountDialog(props: {
             ) : null}
           </div>
         </DialogPanel>
-        <DialogFooter className="items-center">
-          <p className="min-w-0 grow basis-0 text-xs text-label-secondary">
-            {withChrome ? (
-              <T>Next: sign it in</T>
-            ) : (
-              <T>Waits for a valid token · saved to Keychain</T>
-            )}
-          </p>
+        <DialogFooter>
           <Button size="xs-pill" variant="outline" onClick={() => close(false)}>
             <T>Cancel</T>
           </Button>

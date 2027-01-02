@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { HarnessUsagePage } from "../components/harness/usage/HarnessUsagePage";
-
+/** The address Usage had before. */
 export const Route = createFileRoute("/_chat/harness/usage")({
-  component: HarnessUsagePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/usage", replace: true });
+  },
 });

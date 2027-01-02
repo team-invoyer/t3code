@@ -2,12 +2,12 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -36,6 +36,29 @@ describe("V2 client presentation", () => {
     }
     // Each second up to 59s, then each minute up to 2h 0m.
     expect(changes).toBe(59 + 120);
+  });
+
+  it("keeps a ticket's title as its client wrote it, and calls an agent's test a test", () => {
+    const issue = { title: "Smoke test chamber" } as NonNullable<
+      typeof v2ThreadShell.issues
+    >[number];
+    const chat = { ...v2ThreadShell, title: "ABC-1 Smoke test chamber", issues: [issue] };
+    expect(presentThreadShell(environmentId, chat)).toMatchObject({
+      title: "ABC-1 Smoke test chamber",
+      issues: [{ title: "Smoke test chamber" }],
+    });
+    const own = presentThreadShell(environmentId, { ...chat, title: "Smoke test of the cart" });
+    expect(own.title).toBe("Test of the cart");
+    // A link that knows nothing but the code says nothing about the title.
+    const bare = { ...issue, title: "ABC-1", displayKey: "ABC-1" };
+    expect(
+      presentThreadShell(environmentId, { ...chat, title: "ABC-1 Smoke test", issues: [bare] })
+        .title,
+    ).toBe("ABC-1 Test");
+    const lineage = { ...v2ThreadShell.lineage, relationshipToParent: "subagent" as const };
+    expect(
+      presentThreadShell(environmentId, { ...chat, title: "Smoke fixes", lineage }).title,
+    ).toBe("Test fixes");
   });
 
   it("moves a running thread with any question out of Working", () => {

@@ -1,8 +1,9 @@
+import { wrapUpReplyMessageId } from "@t3tools/client-runtime/harness/step-reply";
 import { CCD_TOOL_NAMES, CCD_WRAP_UP_MESSAGE_ID_PREFIX } from "@t3tools/contracts/harnessCcd";
 import { ccdTurnEventOf } from "@t3tools/shared/ccdTurnEvent";
 import { describe, expect, it } from "vite-plus/test";
 
-import { pinnedPlan, wrapUpReplyMessageId } from "./ccdTurn";
+import { pinnedPlan } from "./ccdTurn";
 
 const tool = (ordinal: number, toolName: string, output: unknown) => ({
   item: { id: `item-${ordinal}`, type: "dynamic_tool", ordinal, toolName, output },
@@ -56,27 +57,45 @@ describe("pinnedPlan", () => {
     expect(pinnedPlan([user(1)])).toBeNull();
   });
 
-  it("finishes the plan with the wrap-up that closes its exchange", () => {
-    const planned = (ordinal: number) => tool(ordinal, CCD_TOOL_NAMES.updatePlan, plan("pending"));
+  it("a wrap-up checks off the last step, and none the agent did not begin", () => {
+    const planned = (
+      ordinal: number,
+      ...statuses: Array<"pending" | "in_progress" | "completed">
+    ) =>
+      tool(
+        ordinal,
+        CCD_TOOL_NAMES.updatePlan,
+        result({
+          type: "turn.plan",
+          items: statuses.map((status) => ({ content: "Write tests", status })),
+        }),
+      );
+    const last = planned(1, "completed", "in_progress");
     const wrapped = (ordinal: number, blocked?: boolean) =>
       tool(ordinal, CCD_TOOL_NAMES.wrapUp, wrapUp("recap", blocked));
-    const status = (...rows: Parameters<typeof pinnedPlan>[0][number][]) =>
-      pinnedPlan(rows)?.items[0]?.status ?? null;
+    const done = (goesOn: boolean, ...rows: Parameters<typeof pinnedPlan>[0][number][]) =>
+      pinnedPlan(rows, goesOn)?.items.filter(({ status }) => status === "completed").length ?? null;
 
-    expect(status(planned(1), wrapped(2))).toBe("completed");
-    expect(status(planned(1), wrapped(2), user(3))).toBeNull();
+    expect(done(false, last, wrapped(2))).toBe(2);
+    expect(done(false, last, wrapped(2), user(3))).toBeNull();
     // What a later exchange ends with does not reopen it.
-    expect(status(planned(1), wrapped(2), user(3), wrapped(4, true))).toBeNull();
+    expect(done(false, last, wrapped(2), user(3), wrapped(4, true))).toBeNull();
+    // Its own work, or a sub-session's, goes on.
+    expect(done(true, last, wrapped(2))).toBe(1);
+
+    const states = ["completed", "completed", "in_progress"] as const;
+    const early = planned(1, ...states, ...Array<"pending">(5).fill("pending"));
+    expect(done(false, early, wrapped(2))).toBe(2);
+    expect(done(false, early, wrapped(2), user(3))).toBe(2);
 
     // Work that waits on the owner is not finished; the exchange's last wrap-up decides.
-    expect(status(planned(1), wrapped(2, true))).toBe("pending");
-    expect(status(planned(1), wrapped(2, true), user(3))).toBe("pending");
-    expect(status(planned(1), wrapped(2), wrapped(3, true))).toBe("pending");
-    expect(status(planned(1), wrapped(2, true), wrapped(3))).toBe("completed");
+    expect(done(false, last, wrapped(2, true), user(3))).toBe(1);
+    expect(done(false, last, wrapped(2), wrapped(3, true))).toBe(1);
+    expect(done(false, last, wrapped(2, true), wrapped(3))).toBe(2);
 
     // A plan sent after the wrap-up is a new one, and another exchange's wrap-up is not this plan's.
-    expect(status(planned(1), wrapped(2), planned(3))).toBe("pending");
-    expect(status(planned(1), user(2), wrapped(3))).toBe("pending");
+    expect(done(false, last, wrapped(2), planned(3, "in_progress"))).toBe(0);
+    expect(done(false, last, user(2), wrapped(3))).toBe(1);
   });
 });
 
