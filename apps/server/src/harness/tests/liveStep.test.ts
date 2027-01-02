@@ -543,7 +543,8 @@ describe("a live step", () => {
       yield* Queue.clear(live.heldChanged);
       yield* live.write({ title: "Another task", goesLive: "At once.", repo: "team/other" });
       live.live.checks = [];
-      yield* timePasses(Queue.take(live.heldChanged), live.shown);
+      // Its app signs all the while, or that computer counts as off before the try is through.
+      yield* timePasses(Queue.take(live.heldChanged), live.on());
       yield* ask(2, WITH_COMMANDS, [A.goLive], answeredWith(A.goLive));
       yield* live.on();
       const { repo } = yield* live.client[M.get]({ ticket: TICKET, run: RUN }).pipe(
@@ -553,6 +554,31 @@ describe("a live step", () => {
       const job = yield* live.claim();
       assert.deepInclude(job, about);
       assert.notStrictEqual(job.repo, "team/other");
+    }).pipe(Effect.scoped, Effect.provide(environment)),
+  );
+
+  it.effect("is asked for again when its computer went off while the answer waited", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(AT);
+      const live = yield* setup({ live: LIVE, record: { liveJob: JOB } });
+      yield* live.on();
+      live.live.checks = RUNNING;
+      yield* say(live, 1, TEST_OK, ALL, A.notLiveYet);
+      const asked = yield* ask(2, WITH_COMMANDS, [A.goLive]);
+      assert.isTrue((yield* live.answer(asked, A.goLive)).held);
+      yield* Queue.clear(live.heldChanged);
+      yield* timePasses(Queue.take(live.heldChanged), live.shown);
+      assert.strictEqual(
+        (yield* live.shown).question?.refused,
+        "Mac B is off, and only it can put this live.",
+      );
+      yield* live.on();
+      assert.strictEqual(yield* reasonOf(live.claim()), "nothing-waits");
+
+      live.live.checks = [];
+      yield* live.answer(asked, A.goLive);
+      yield* ask(2, WITH_COMMANDS, [A.goLive], answeredWith(A.goLive));
+      assert.deepStrictEqual((yield* live.claim()).steps, JOB.steps);
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
