@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
@@ -163,6 +165,49 @@ describe("the repositories that count in a project", () => {
           assert.lengthOf(yield* names, 1);
         }),
       ),
+    ),
+  );
+
+  it.live("two that are added at once and refused are both unknown after it", () =>
+    withShop(({ fileSystem, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        const gone = yield* local("shop/gone");
+        const names = repositories.list(projectId).pipe(Effect.orDie);
+        yield* server([shop], (known) =>
+          Effect.gen(function* () {
+            const first = { name: "first", folder: yield* local("shop/first"), remote: null };
+            const second = { name: "second", folder: yield* local("shop/second"), remote: null };
+            const firstEnds = yield* Deferred.make<void>();
+            const firstAnswers = yield* Deferred.make<boolean>();
+            const secondAnswers = yield* Deferred.make<boolean>();
+            const one = yield* known
+              .add(
+                shop,
+                first,
+                Deferred.succeed(firstEnds, undefined).pipe(
+                  Effect.andThen(Deferred.await(firstAnswers)),
+                ),
+              )
+              .pipe(refusal, Effect.forkChild({ startImmediately: true }));
+            yield* Deferred.await(firstEnds);
+            const other = yield* known
+              .add(shop, second, Deferred.await(secondAnswers))
+              .pipe(refusal, Effect.forkChild({ startImmediately: true }));
+            // The owner looks meanwhile, and something else is gone by then.
+            yield* fileSystem.remove(gone, { recursive: true });
+            yield* known.list(shop);
+            yield* Deferred.succeed(firstAnswers, false);
+            const AT_WORK = "A chat of this project is at work. Add it when it is done.";
+            assert.strictEqual(yield* Fiber.join(one), AT_WORK);
+            yield* Deferred.succeed(secondAnswers, false);
+            assert.strictEqual(yield* Fiber.join(other), AT_WORK);
+            assert.deepStrictEqual(yield* names, []);
+          }),
+        );
+        yield* server([shop], () =>
+          Effect.map(names, (found) => assert.deepStrictEqual(found, [])),
+        );
+      }),
     ),
   );
 

@@ -8,9 +8,10 @@ import {
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
+  SshConnectionProfile,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, RelayConnectionTarget, SshConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -44,6 +45,20 @@ function direct(id: string, httpBaseUrl: string): ConnectionRoute {
         label: "Desk",
         httpBaseUrl,
         wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+      }),
+    ),
+  };
+}
+
+function ssh(hostname: string, port: number): ConnectionRoute {
+  const connectionId = `ssh-${hostname}-${port}`;
+  const base = { environmentId: ENVIRONMENT_ID, label: "Desk", connectionId };
+  return {
+    target: new SshConnectionTarget(base),
+    profile: Option.some(
+      new SshConnectionProfile({
+        ...base,
+        target: { alias: hostname, hostname, username: null, port },
       }),
     ),
   };
@@ -144,6 +159,8 @@ describe("leadsElsewhere", () => {
       [[LAN], [LAN, RELAY]],
       [[LAN], [LAN, learned("found", "http://192.168.1.20:3773/")]],
       [[loopback(3773)], [loopback(3773)]],
+      [[ssh("localhost", 2222)], [ssh("localhost", 2222)]],
+      [[ssh("desk.example.com", 22)], [ssh("desk.example.com", 2222)]],
     ])
       expect(leadsElsewhere(before!, after!)).toBe(false);
     for (const [before, after] of [
@@ -152,6 +169,8 @@ describe("leadsElsewhere", () => {
       [[RELAY], [RELAY, LAN]],
       // behind a port of this device can be any computer
       [[loopback(3773)], [loopback(3774)]],
+      [[ssh("localhost", 2222)], [ssh("localhost", 2223)]],
+      [[ssh("127.0.0.1", 2222)], [ssh("127.0.0.1", 2223)]],
       [[PUBLIC], [direct("public", "http://desk.example.com/")]],
       [
         [learned("found", "http://192.168.1.10:3773/"), RELAY],

@@ -179,6 +179,8 @@ hold_keys() {
     names=$(printf '%s' "$names" | tr '\n' ' ')
     # shellcheck disable=SC2086 # a name in an env has no space
     env_file without "$here/.claude/$file" $names >"$staged/$file"
+    # The other side's own keys go back into the copy there, and it keeps this mode.
+    chmod 600 "$staged/$file"
     held_files+=("$file")
     held_names+=("$names")
   done

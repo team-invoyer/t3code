@@ -458,6 +458,43 @@ it("offers a copyable sign-in link when the browser blocks the pop-up", async ()
   expect(pageText()).not.toContain("claude.ai opened");
 });
 
+it("names a sign-in page that is not the vendor's and offers no way to it", async () => {
+  const url = "https://sign-in.example.net/start";
+  const browser = claudeBrowser(true).interaction as { type: "browser" };
+  const device = codexDeviceCode.interaction as { type: "deviceCode" };
+  setup([
+    agent("claudeAgent", "Claude Code", signedOut),
+    agent("codex", "Codex", signedOut),
+    agent("antigravity", "Antigravity"),
+  ]);
+  signInsStartWith({
+    claudeAgent: { interaction: { ...browser, url } as never },
+    codex: { interaction: { ...device, url } as never },
+  });
+  await using _screen = await mountWelcome();
+  const expectRefused = async () => {
+    await vi.waitFor(() => expect(pageText()).toContain(url));
+    const labels = [...document.querySelectorAll("button, a")].map((one) => one.textContent);
+    expect(labels.filter((label) => /example\.net|Copy link|Open again/.test(label))).toEqual([]);
+    expect(pageText()).not.toContain("This opens");
+  };
+
+  await click("Set up all");
+  await expectRefused();
+  await act(async () => {
+    setAuth("claudeAgent", signIn("claudeAgent", { phase: "succeeded" }));
+    setProviders([
+      agent("claudeAgent", "Claude Code"),
+      agent("codex", "Codex", signedOut),
+      agent("antigravity", "Antigravity"),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
+  await click("Copy code");
+  await expectRefused();
+  expect(state.openExternal).not.toHaveBeenCalled();
+});
+
 it("opens the next agent once one is ready: a device code for Codex", async () => {
   setup([
     agent("claudeAgent", "Claude Code", signedOut),

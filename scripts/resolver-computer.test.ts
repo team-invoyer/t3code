@@ -275,6 +275,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")("resolver-comp
       expect(next.code, next.output).toBe(0);
       expect(there().env).toEqual({ ...KEPT, CLAUDE_MODEL: "haiku", SHOP_API_KEY: "own" });
       expect(next.output).not.toMatch(/own"|made-up/);
+      expect(NodeFS.statSync(NodePath.join(to, ".claude/settings.json")).mode & 0o777).toBe(0o600);
       expect(Object.keys(tree(NodePath.join(to, "Backups/claude-rules")))).toHaveLength(1);
     });
 
