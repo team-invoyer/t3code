@@ -150,7 +150,7 @@ import {
 import { HarnessEngine } from "../../harness/units/HarnessEngine.ts";
 import { HarnessSupervisor } from "../../harness/units/Supervisor.ts";
 import { layer as HarnessSessionRuleLayer } from "../../harness/tickets/sessionRule.ts";
-import { REMOVED_APPROVAL } from "../../harness/gate/injection.ts";
+import { REMOVED_APPROVAL } from "@t3tools/shared/approvalLines";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 /** Without the owner's Claude rules in its home no Resolver session starts. */

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { htmlTextBlocks } from "./htmlTextBlocks.ts";
+import { stripApprovalLines } from "./approvalLines.ts";
 import { ownerMarkdown } from "./ownerMarkdown.ts";
 import {
   bareToken,
@@ -32,6 +33,7 @@ const FUNCTIONS: Readonly<Record<string, (text: string) => unknown>> = {
   ownerTextEdits,
   ownerTextParts: (text) => ownerTextParts(text.match(/[\s\S]{1,8}/gu) ?? []),
   splitLiveCommands,
+  stripApprovalLines,
   withoutTokens,
 };
 
@@ -70,6 +72,9 @@ const REPEATED = [
   "`a` smoke test ",
   "`a` smoke-pass abcd1234 ",
   "Commands on the live system:\n  a\n\nsmoke-pass abcd1234\n",
+  "approve ",
+  "approve\nsmoke-pass 1\n",
+  "go-live a/",
   '<a href="https://example.test">a</a>',
 ];
 

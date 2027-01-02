@@ -7,6 +7,7 @@
     "./ccdTurnEvent": "./src/ccdTurnEvent.ts",
     "./sessionLook": "./src/sessionLook.ts",
     "./ownerText": "./src/ownerText.ts",
+    "./approvalLines": "./src/approvalLines.ts",
     "./ownerMarkdown": "./src/ownerMarkdown.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": "./src/formatBytes.ts",

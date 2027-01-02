@@ -8,7 +8,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { withoutTokens } from "./ownerText.ts";
+import { stripApprovalLines } from "./approvalLines.ts";
 
 const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
@@ -88,18 +88,25 @@ export function parseAssistantCitationHref(href: string): AssistantCitation | nu
     const end = url.searchParams.get("end") ?? "";
     if (!/^\d{1,16}$/.test(start) || !/^\d{1,16}$/.test(end)) return null;
     // An agent can write such a link too, and the owner sends it on with words of its choice.
-    const shown = (key: string) => withoutTokens(url.searchParams.get(key)!);
+    const shown = (key: string) => stripApprovalLines(url.searchParams.get(key)!).text;
+    // What stands around the quote only finds it again, and is too short for a note.
+    const around = (key: string) => {
+      const { text, removed } = stripApprovalLines(url.searchParams.get(key)!);
+      return removed ? "" : text;
+    };
+    const ids = parts.map(decodeURIComponent);
+    if (ids.some((id) => /\s/u.test(id) || stripApprovalLines(id).removed)) return null;
     return Option.getOrNull(
       decodeCitation({
         version: 1,
-        environmentId: decodeURIComponent(parts[0]!),
-        threadId: decodeURIComponent(parts[1]!),
-        messageId: decodeURIComponent(parts[2]!),
+        environmentId: ids[0],
+        threadId: ids[1],
+        messageId: ids[2],
         text: shown("text"),
         start: Number(start),
         end: Number(end),
-        prefix: shown("prefix"),
-        suffix: shown("suffix"),
+        prefix: around("prefix"),
+        suffix: around("suffix"),
         ...(comment === null ? {} : { comment: shown("comment") }),
       }),
     );
