@@ -32,7 +32,11 @@ import { loadHarnessPushHolders, saveHarnessPushHolders } from "../../persistenc
 import { appAtomRegistry } from "../../state/atom-registry";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { leaveHarnessHost } from "./harnessPushLeave";
-import { computersThatAlert, makeHarnessPushRegistration } from "./harnessPushRegistration.logic";
+import {
+  computersThatAlert,
+  connectedThatAlert,
+  makeHarnessPushRegistration,
+} from "./harnessPushRegistration.logic";
 import { requestAgentNotificationPermission } from "./notificationPermissions";
 
 // Harness hosts send phone alerts themselves (APNs/FCM). Each connected host gets this device's
@@ -52,6 +56,10 @@ const savedEnvironmentIdsAtom = Atom.make((get) => {
   const { entries, isReady } = get(environmentCatalog.catalogValueAtom);
   return isReady ? computersThatAlert(entries) : null;
 }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness-push-saved"));
+
+const connectedToTellAtom = Atom.make((get) =>
+  connectedThatAlert(get(connectedEnvironmentIdsAtom), get(savedEnvironmentIdsAtom)),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile:harness-push-connected"));
 
 /** Where a connected computer is reached now, and its other saved addresses that are its own for sure. */
 const readAddresses = createEnvironmentCommand(connectionAtomRuntime, {
@@ -86,9 +94,9 @@ export const harnessPushReachableAtom = Atom.make(true).pipe(
 );
 
 const registration = makeHarnessPushRegistration({
-  connected: () => appAtomRegistry.get(connectedEnvironmentIdsAtom),
+  connected: () => appAtomRegistry.get(connectedToTellAtom),
   onConnected: (listener) =>
-    appAtomRegistry.subscribe(connectedEnvironmentIdsAtom, listener, { immediate: true }),
+    appAtomRegistry.subscribe(connectedToTellAtom, listener, { immediate: true }),
   saved: () => appAtomRegistry.get(savedEnvironmentIdsAtom),
   onSaved: (listener) =>
     appAtomRegistry.subscribe(savedEnvironmentIdsAtom, listener, { immediate: true }),

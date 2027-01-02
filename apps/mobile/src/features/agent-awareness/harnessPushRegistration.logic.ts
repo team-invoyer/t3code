@@ -38,11 +38,28 @@ export interface HarnessPushLeaving {
 const keysOf = ({ leaveKey, olderKeys = [] }: HarnessPushHolder): ReadonlyArray<string> =>
   leaveKey === undefined ? olderKeys : [leaveKey, ...olderKeys];
 
-/** The computers that alert this phone. One that the owner switched off is told to end that. */
+/**
+ * The computers that alert this phone: those the owner said are theirs. One that they switched off,
+ * or that is at another address now, is told to end that.
+ */
 export const computersThatAlert = (
-  entries: ReadonlyMap<EnvironmentId, { readonly enabled: boolean }>,
+  entries: ReadonlyMap<
+    EnvironmentId,
+    { readonly enabled: boolean; readonly confirmed?: true | undefined }
+  >,
 ): ReadonlySet<EnvironmentId> =>
-  new Set([...entries].flatMap(([environmentId, { enabled }]) => (enabled ? [environmentId] : [])));
+  new Set(
+    [...entries].flatMap(([environmentId, { enabled, confirmed }]) =>
+      enabled && confirmed === true ? [environmentId] : [],
+    ),
+  );
+
+/** Only these get the phone's token. Until the list is read it is nobody. */
+export const connectedThatAlert = (
+  connected: Iterable<EnvironmentId>,
+  alerting: ReadonlySet<EnvironmentId> | null,
+): ReadonlySet<EnvironmentId> =>
+  new Set([...connected].filter((environmentId) => alerting?.has(environmentId) === true));
 
 /** The phone and its connected hosts, as the registration needs them. */
 export interface HarnessPushPhone {

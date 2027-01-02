@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   computersThatAlert,
+  connectedThatAlert,
   type HarnessPushHolder,
   makeHarnessPushRegistration,
 } from "./harnessPushRegistration.logic";
@@ -512,8 +513,8 @@ describe("harness push registration", () => {
     const switched = (enabled: boolean) =>
       computersThatAlert(
         new Map([
-          [macA, { enabled }],
-          [macB, { enabled: true }],
+          [macA, { enabled, confirmed: true }],
+          [macB, { enabled: true, confirmed: true }],
         ]),
       );
     await phone.start();
@@ -528,6 +529,18 @@ describe("harness push registration", () => {
     await phone.connect(macA, macB);
     expect(phone.heard()).toEqual([`register ${macA} token-1`]);
     expect(await phone.aMinuteLater()).toBe(false);
+  });
+
+  it("gives no token to a computer before the owner said that it is theirs", () => {
+    const alerting = computersThatAlert(
+      new Map([
+        [macA, { enabled: true, confirmed: true as const }],
+        [macB, { enabled: true }],
+      ]),
+    );
+    expect([...alerting]).toEqual([macA]);
+    expect([...connectedThatAlert([macA, macB], alerting)]).toEqual([macA]);
+    expect([...connectedThatAlert([macA], null)]).toEqual([]);
   });
 
   it("stops asking after 30 days: the computer has dropped the phone by then", async () => {
