@@ -7,6 +7,11 @@ const SECRETS = [
   "INVOYER_API_TOKEN",
 ];
 
+/** Laid over an env it takes the same away, where a child gets the server's own besides. */
+export const NO_SERVER_KEYS: NodeJS.ProcessEnv = Object.fromEntries(
+  SECRETS.map((key) => [key, undefined]),
+);
+
 /** The env without the server's own secrets, for every claude the server spawns for itself. */
 export const withoutServerOnlyEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
   const scrubbed = { ...env };

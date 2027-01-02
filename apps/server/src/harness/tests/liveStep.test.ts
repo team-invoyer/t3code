@@ -948,6 +948,12 @@ describe("a live step", () => {
       assert.include(another, "Pull request 42 changed");
       const changed = yield* refusal(({ write }) => write({ commit: "c".repeat(40) }));
       assert.strictEqual(changed[0], "refused");
+      // The pull request and the record can agree on another commit since.
+      const [, swapped] = yield* refusal(({ live, write }) => {
+        live.headSha = "c".repeat(40);
+        return write({ commit: "c".repeat(40) });
+      });
+      assert.include(swapped, "It has another commit now than the one you answered about.");
       const open = { ...CLEAR, state: "open" };
       assert.strictEqual((yield* refusal(({ write }) => write({ security: open })))[0], "refused");
       assert.strictEqual((yield* refusal(({ write }) => write({ risky: true })))[0], "refused");

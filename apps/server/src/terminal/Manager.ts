@@ -92,6 +92,7 @@ import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstan
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
+import { NO_SERVER_KEYS } from "../harness/gate/serverOnlyEnv.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -2041,6 +2042,8 @@ function shouldExcludeTerminalEnvKey(key: string): boolean {
   if (normalizedKey.startsWith("VITE_")) {
     return true;
   }
+  // A project's own scripts run in terminals, and an agent can write them.
+  if (normalizedKey in NO_SERVER_KEYS && normalizedKey !== "INVOYER_API_TOKEN") return true;
   return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
 }
 

@@ -150,6 +150,10 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
   const record = (yield* (yield* TestStore).read(at))?.record ?? null;
   const testedAnew = "It was tested anew after the owner's answer: ask again about the new test.";
   if (record === null || !asksAbout(about.token, record)) return yield* over(testedAnew);
+  // The question names the content by the first letters of its hash only.
+  if (record.commit !== step.commit) {
+    return yield* over("It has another commit now than the one you answered about. Ask again.");
+  }
   if ((yield* acceptedWith(at.ticket, record).pipe(Effect.mapError(unexpected))) === null) {
     return yield* over("The owner's last answer is not that it works.");
   }

@@ -3,7 +3,7 @@ import { mSource, useGT, useMessages, select } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import { AuthAccessWriteScope, AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { GitRunStackedActionResult, VcsStatusResult } from "@t3tools/contracts/git";
 import type { ProjectScript } from "@t3tools/contracts/project";
@@ -81,6 +81,8 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     resolvedEnvironmentId,
     AuthSourceControlWriteScope,
   );
+  const isOwner = useEnvironmentScope(resolvedEnvironmentId, AuthAccessWriteScope);
+  const canCommit = canWriteSourceControl && isOwner;
   const threadId = props.threadId;
   const threadRef =
     props.hasThread !== false && resolvedEnvironmentId !== null && String(threadId).length > 0
@@ -115,7 +117,8 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
       };
     }
     const action = resolveQuickAction(gitStatus, busy, messages);
-    return !canWriteSourceControl && (action.kind === "run_pull" || action.kind === "run_action")
+    return (action.kind === "run_pull" && !canWriteSourceControl) ||
+      (action.kind === "run_action" && !canCommit)
       ? {
           ...action,
           disabled: true,
@@ -210,7 +213,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
   };
 
   const runActionWithPrompt = async (input: GitActionRequestInput) => {
-    if (!canWriteSourceControl) return;
+    if (!canCommit) return;
     const confirmableAction =
       input.action === "push" ||
       input.action === "create_pr" ||

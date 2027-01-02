@@ -8,8 +8,8 @@ export const ITSELF = ".";
 export type FolderGivenBy = "owner" | "ownersClone" | "other";
 
 export interface KnownRepositories {
-  /** Of the repositories in the project at `root`, by their names in it, those that count. */
-  readonly in: (root: string) => ReadonlySet<string>;
+  /** Of the repositories found in the project at `root`, by their names in it, those that count. */
+  readonly in: (root: string, found: ReadonlyArray<string>) => ReadonlySet<string>;
   /**
    * Makes the project's list, when it has none yet: of what its folder holds when the owner gives
    * it that folder, and an empty one when anyone else does. The repository that the server cloned
@@ -27,7 +27,7 @@ let current: KnownRepositories | null = null;
 
 /** Those of the found that count. A look never makes a list: an agent's call can cause one. */
 export const knownAmong = (root: string, found: ReadonlyArray<string>): ReadonlySet<string> =>
-  current?.in(root) ?? new Set(found);
+  current?.in(root, found) ?? new Set(found);
 
 /** Who gives a project its folder. Whoever does not say is someone else than the owner. */
 export const GivenBy = Context.Reference<FolderGivenBy>("t3/workspace/knownRepositories/GivenBy", {

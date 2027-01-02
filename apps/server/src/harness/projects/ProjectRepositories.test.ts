@@ -196,6 +196,26 @@ describe("the repositories that count in a project", () => {
           yield* fileSystem.writeFileString(hook, "#!/bin/sh\n");
           yield* refused("hooks/post-checkout");
           yield* fileSystem.remove(hook);
+          // A program of a chat can write there until the chats have ended.
+          const ending = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+            Effect.as(Effect.orDie(change), true);
+          const CHANGED = "made changed since it was shown to you. Look again.";
+          const late = run(folder, "config", "core.fsmonitor", "./watch");
+          assert.include(
+            yield* refusal(known.add(shop, shown, ending(late))),
+            "could run programs: core.fsmonitor.",
+          );
+          assert.lengthOf(yield* repositories.list(projectId), 0);
+          yield* run(folder, "config", "--unset", "core.fsmonitor");
+          const moved = run(folder, "remote", "add", "origin", ADDRESS);
+          assert.strictEqual(yield* refusal(known.add(shop, shown, ending(moved))), CHANGED);
+          yield* run(folder, "remote", "remove", "origin");
+          const swapped = fileSystem
+            .rename(folder, `${folder}-before`)
+            .pipe(Effect.andThen(local("shop/made")));
+          assert.strictEqual(yield* refusal(known.add(shop, shown, ending(swapped))), CHANGED);
+          assert.lengthOf(yield* repositories.list(projectId), 0);
+          yield* fileSystem.remove(`${folder}-before`, { recursive: true });
           yield* run(folder, "config", "submodule.lib.url", "https://github.com/team/lib.git");
           yield* known.add(shop, shown, free);
           assert.lengthOf(yield* repositories.list(projectId), 1);
@@ -322,14 +342,19 @@ describe("the repositories that count in a project", () => {
           Effect.gen(function* () {
             yield* local("shop/api");
             assert.deepStrictEqual(yield* names, ["app", "web"]);
-            // Whoever else looks takes nothing off.
-            yield* removed(path.join(shop, "web"));
-            assert.deepStrictEqual(yield* names, ["app"]);
+            // Another one under its name is new at once, whoever looked in between.
+            yield* fileSystem.rename(path.join(shop, "web"), `${shop}-web`);
             yield* local("shop/web");
+            assert.deepStrictEqual(yield* names, ["app"]);
+            assert.include(yield* refusal(repositories.resolve(projectId, "web")), "web is new");
+            // The very same one is still the owner's.
+            yield* removed(path.join(shop, "web"));
+            yield* fileSystem.rename(`${shop}-web`, path.join(shop, "web"));
             assert.deepStrictEqual(yield* names, ["app", "web"]);
             yield* removed(path.join(shop, "web"));
-            yield* known.list(shop);
             yield* local("shop/web");
+            const listed = yield* known.list(shop);
+            assert.isFalse(listed.find(({ name }) => name === "web")!.known);
             assert.deepStrictEqual(yield* names, ["app"]);
           }),
         );
@@ -340,6 +365,35 @@ describe("the repositories that count in a project", () => {
         yield* fileSystem.rename(away, shop);
         yield* server([shop], () =>
           Effect.map(names, (now) => assert.deepStrictEqual(now, ["app"])),
+        );
+      }),
+    ),
+  );
+
+  it.live("a list from before says which ones it means from the next start on", () =>
+    withShop(({ fileSystem, path, shop, local, repositories }) =>
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig;
+        const names = Effect.map(repositories.list(projectId), (found) =>
+          found.map(({ name }) => name),
+        );
+        yield* local("shop/web");
+        const root = yield* fileSystem.realPath(shop);
+        yield* fileSystem.makeDirectory(stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(stateDir, "harness-known-repositories.json"),
+          `[{"root":${JSON.stringify(root)},"names":["web"]}]`,
+        );
+        yield* server([shop], () =>
+          Effect.gen(function* () {
+            assert.deepStrictEqual(yield* names, ["web"]);
+            yield* fileSystem.remove(path.join(shop, "web"), { recursive: true });
+            yield* local("shop/web");
+            assert.deepStrictEqual(yield* names, []);
+          }),
+        );
+        yield* server([shop], () =>
+          Effect.map(names, (found) => assert.deepStrictEqual(found, [])),
         );
       }),
     ),

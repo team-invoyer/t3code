@@ -8,6 +8,7 @@ import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthAccessWriteScope,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1045,6 +1046,9 @@ function CheckoutGitActionsControl({
     activeEnvironmentId,
     AuthSourceControlWriteScope,
   );
+  // A commit runs the repository's hooks, so it takes the owner's own right.
+  const isOwner = useEnvironmentScope(activeEnvironmentId, AuthAccessWriteScope);
+  const canCommit = canWriteSourceControl && isOwner;
   const canOperateThread = useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
   const configAtom = serverEnvironment.configValueAtom(activeEnvironmentId);
   const availableEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
@@ -1201,7 +1205,8 @@ function CheckoutGitActionsControl({
 
   const gitActionMenuItems = buildMenuItems(gitStatusForActions, isGitActionRunning, messages);
   const quickAction = resolveQuickAction(gitStatusForActions, isGitActionRunning, messages);
-  const quickActionDisabledReason = !canWriteSourceControl
+  const canRunQuickAction = quickAction.kind === "run_action" ? canCommit : canWriteSourceControl;
+  const quickActionDisabledReason = !canRunQuickAction
     ? gt`This connection cannot change source control.`
     : quickAction.disabled
       ? (quickAction.hint ?? gt`This action is currently unavailable.`)
@@ -1260,6 +1265,8 @@ function CheckoutGitActionsControl({
     if (
       activeEnvironmentId === null ||
       !readEnvironmentScope(activeEnvironmentId, AuthSourceControlWriteScope) ||
+      (action !== "create_pr" &&
+        !readEnvironmentScope(activeEnvironmentId, AuthAccessWriteScope)) ||
       (featureBranch && branchFollower !== undefined && !branchFollower.canFollow())
     )
       return false;
@@ -1621,7 +1628,7 @@ function CheckoutGitActionsControl({
         return (
           <MenuItem
             key={`${item.id}-${item.label}`}
-            disabled={!canWriteSourceControl || item.disabled}
+            disabled={!(item.id === "commit" ? canCommit : canWriteSourceControl) || item.disabled}
             onClick={() => {
               openDialogForMenuItem(item);
             }}
@@ -1732,7 +1739,7 @@ function CheckoutGitActionsControl({
                   size="xs"
                   part="primary"
                   panel
-                  disabled={!canWriteSourceControl || isGitActionRunning || quickAction.disabled}
+                  disabled={!canRunQuickAction || isGitActionRunning || quickAction.disabled}
                   onClick={runQuickAction}
                 />
               }
@@ -2113,14 +2120,14 @@ function CheckoutGitActionsControl({
             <Button
               variant="outline"
               size="sm"
-              disabled={!canCreateFeatureBranch || noneSelected}
+              disabled={!canCommit || !canCreateFeatureBranch || noneSelected}
               onClick={() => void runDialogAction(true)}
             >
               <T>Commit on new branch</T>
             </Button>
             <Button
               size="sm"
-              disabled={!canWriteSourceControl || noneSelected}
+              disabled={!canCommit || noneSelected}
               onClick={() => void runDialogAction(false)}
             >
               <T context="verb">Commit</T>

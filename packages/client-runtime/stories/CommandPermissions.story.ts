@@ -136,18 +136,24 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         ...stackedActions.flatMap((action) => {
           const input = { actionId: "action", cwd: "/repo", action };
           const withThread = { ...input, threadId };
-          const readsThread = action === "create_pr" || action === "commit_push_pr";
-          // Such a push can go to the default branch, which only the owner's devices may do.
-          if (action === "push" || action === "commit_push")
+          const readsThread = action === "create_pr";
+          // Such a push can go to the default branch, and a commit runs the repository's hooks:
+          // only the owner's devices may do either.
+          if (action !== "create_pr") {
+            const onNewBranch = { input: { ...withThread, featureBranch: true } };
             return [
               Commands.expectDenied(target, WS_METHODS.gitRunStackedAction, {
                 input: withThread,
                 requiredPermission: AuthAccessWriteScope,
               }),
-              Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, {
-                input: { ...withThread, featureBranch: true },
-              }),
+              action === "push"
+                ? Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, onNewBranch)
+                : Commands.expectDenied(target, WS_METHODS.gitRunStackedAction, {
+                    ...onNewBranch,
+                    requiredPermission: AuthAccessWriteScope,
+                  }),
             ];
+          }
           return [
             Commands.expectAllowed(target, WS_METHODS.gitRunStackedAction, { input }),
             readsThread

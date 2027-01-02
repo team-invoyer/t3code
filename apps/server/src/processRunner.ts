@@ -14,6 +14,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
+import { NO_SERVER_KEYS } from "./harness/gate/serverOnlyEnv.ts";
 import {
   collectUint8StreamText,
   decodeUtf8,
@@ -296,9 +297,13 @@ const commandName = (command: string) => command.replace(/^.*[\\/]/, "");
 
 const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
-  input: ProcessRunInput,
+  asked: ProcessRunInput,
 ): Effect.fn.Return<ProcessRunOutput, ProcessRunError, Scope.Scope> {
-  yield* Effect.annotateCurrentSpan("process.command", commandName(input.command));
+  yield* Effect.annotateCurrentSpan("process.command", commandName(asked.command));
+  // A repository's settings can name programs that these start, and an agent can write them.
+  const input = /^(?:git|gh|glab)(?:\.exe)?$/.test(commandName(asked.command))
+    ? { ...asked, env: { ...asked.env, ...NO_SERVER_KEYS } }
+    : asked;
   // Register first so reverse-order cleanup holds the permit until the child exits,
   // even if the caller has already timed out and detached cleanup.
   if (input.pollSemaphore) yield* input.pollSemaphore.takeScoped(1);

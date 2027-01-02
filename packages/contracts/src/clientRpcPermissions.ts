@@ -199,23 +199,24 @@ export function clientRpcRequiredScopes(
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
   // No Claude hook guards a linked computer or another client, so these ask for the owner's own
-  // right: a merge, and a push that can go to the default branch. One for a pull request cannot.
+  // right: a merge, a push that can go to the default branch, which one for a pull request cannot,
+  // and a commit, which runs the repository's hooks.
   if (method === WS_METHODS.pullRequestsRunAction && input !== undefined) {
     if (isMergeAction(decodePullRequestAction(input).action))
       return [AuthSourceControlWriteScope, AuthAccessWriteScope];
   }
   if (method === WS_METHODS.gitRunStackedAction && input !== undefined) {
     const payload = decodeStackedAction(input);
-    if (
-      payload.featureBranch !== true &&
-      (payload.action === "push" || payload.action === "commit_push")
-    )
-      return [AuthSourceControlWriteScope, AuthAccessWriteScope];
-    if (
+    const isOwners =
+      payload.action === "push" ? payload.featureBranch !== true : payload.action !== "create_pr";
+    const readsThread =
       payload.threadId !== undefined &&
-      (payload.action === "create_pr" || payload.action === "commit_push_pr")
-    )
-      return [AuthSourceControlWriteScope, AuthOrchestrationReadScope];
+      (payload.action === "create_pr" || payload.action === "commit_push_pr");
+    return [
+      AuthSourceControlWriteScope,
+      ...(isOwners ? [AuthAccessWriteScope] : []),
+      ...(readsThread ? [AuthOrchestrationReadScope] : []),
+    ];
   }
   // Handing out access takes holding it: the caller gets back a credential it can spend itself.
   if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {

@@ -883,7 +883,10 @@ describe("thread context authorization", () => {
         );
         const client = yield* RpcTest.makeClient(group).pipe(
           Effect.provide(
-            Layer.merge(handler, RpcAuthorization.layer([AuthSourceControlWriteScope])),
+            Layer.merge(
+              handler,
+              RpcAuthorization.layer([AuthSourceControlWriteScope, AuthAccessWriteScope]),
+            ),
           ),
         );
         const input = { actionId: "without-thread", cwd: "/repo", action };
@@ -904,7 +907,11 @@ describe("thread context authorization", () => {
           Effect.provide(
             Layer.merge(
               handler,
-              RpcAuthorization.layer([AuthSourceControlWriteScope, AuthOrchestrationReadScope]),
+              RpcAuthorization.layer([
+                AuthSourceControlWriteScope,
+                AuthAccessWriteScope,
+                AuthOrchestrationReadScope,
+              ]),
             ),
           ),
         );
@@ -1187,6 +1194,11 @@ it.effect(
         merge("enable-auto-merge"),
         git("push"),
         git("commit_push"),
+        // the hooks of a repository run with a commit, on a new branch too
+        git("commit"),
+        git("commit", true),
+        git("commit_push", true),
+        git("commit_push_pr"),
         (client: Client) =>
           client[HARNESS_UNIT_WS_METHODS.answerParked]({
             ticket: "ABC-160",
@@ -1196,9 +1208,8 @@ it.effect(
       const everyones: ReadonlyArray<Call> = [
         merge("ready"),
         merge("disable-auto-merge"),
-        git("commit"),
-        git("commit_push", true),
-        git("commit_push_pr"),
+        git("push", true),
+        git("create_pr"),
       ];
 
       // What a linked computer's full-access token holds.
@@ -1211,18 +1222,22 @@ it.effect(
       }
       expect(done).toEqual([]);
       for (const call of everyones) yield* call(linked);
-      expect(done).toEqual([
-        "ready",
-        "disable-auto-merge",
-        "commit",
-        "commit_push new branch",
-        "commit_push_pr",
-      ]);
+      expect(done).toEqual(["ready", "disable-auto-merge", "push new branch", "create_pr"]);
 
       // The owner's Mac and phone, paired as every device is by default.
       done.length = 0;
       const owner = yield* clientWith(AuthStandardClientScopes);
       for (const call of owners) yield* call(owner);
-      expect(done).toEqual(["merge", "enable-auto-merge", "push", "commit_push", "answer"]);
+      expect(done).toEqual([
+        "merge",
+        "enable-auto-merge",
+        "push",
+        "commit_push",
+        "commit",
+        "commit new branch",
+        "commit_push new branch",
+        "commit_push_pr",
+        "answer",
+      ]);
     }).pipe(Effect.scoped),
 );

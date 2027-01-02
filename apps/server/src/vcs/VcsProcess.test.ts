@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -495,6 +495,40 @@ describe("VcsProcess.run", () => {
       );
       yield* sh("git checkout -q -b other");
       assert.isFalse(yield* fs.exists(mark));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        VcsProcess.layer.pipe(
+          Layer.provide(HarnessSessionRule.layer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("under Resolver, a program that git's settings name sees no secret of the server", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-filter-env-" });
+      const seen = path.join(cwd, ".git", "seen");
+      const vcs = yield* VcsProcess.VcsProcess;
+      const git = (...args: ReadonlyArray<string>) =>
+        vcs.run({ operation: "test", command: "git", args, cwd });
+      yield* git("init", "-q");
+      yield* git("config", "filter.x.clean", `env > '${seen}'; cat`);
+      yield* fs.writeFileString(path.join(cwd, ".gitattributes"), "* filter=x\n");
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.stubEnv("HARNESS_PROOF_TOKEN", "proof");
+          vi.stubEnv("T3_TEST_KEPT", "kept");
+        }),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      yield* git("add", ".");
+      const env = yield* fs.readFileString(seen);
+      assert.notInclude(env, "HARNESS_PROOF_TOKEN=");
+      assert.include(env, "T3_TEST_KEPT=kept");
     }).pipe(
       Effect.scoped,
       Effect.provide(

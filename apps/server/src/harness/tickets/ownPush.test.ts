@@ -187,12 +187,18 @@ it.live("only a project that the owner makes in the running app counts with what
       name.endsWith("harness-known-repositories.json"),
     );
     const lists: unknown = JSON.parse(NodeFS.readFileSync(NodePath.join(data, file!), "utf8"));
-    assert.sameDeepMembers(lists as Array<unknown>, [
-      { root: at("shop"), names: ["api"] },
-      { root: at("theirs"), names: [] },
-      { root: at("data/scratch"), names: [] },
-      { root: at("clone"), names: ["."] },
-    ]);
+    assert.sameDeepMembers(
+      (lists as Array<{ root: string; names: Array<string> }>).map(({ root: folder, names }) => ({
+        root: folder,
+        names,
+      })),
+      [
+        { root: at("shop"), names: ["api"] },
+        { root: at("theirs"), names: [] },
+        { root: at("data/scratch"), names: [] },
+        { root: at("clone"), names: ["."] },
+      ],
+    );
   }).pipe(Effect.scoped),
 );
 

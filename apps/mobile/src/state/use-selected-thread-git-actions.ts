@@ -11,6 +11,7 @@ import {
   type VcsRef,
 } from "@t3tools/client-runtime/state/vcs";
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
@@ -90,6 +91,9 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
+  // A commit runs the repository's hooks, so it takes the owner's own right.
+  const isOwner = useEnvironmentScope(selectedThread?.environmentId ?? null, AuthAccessWriteScope);
+  const canCommit = canWriteSourceControl && isOwner;
   const canChangeThreadBranch = canWriteSourceControl && canOperateThread;
   // Only the thread's own folder has a branch the thread records, which takes operating the thread.
   const followsThreadBranch = repository === undefined;
@@ -458,6 +462,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
 
   return {
     canWriteSourceControl,
+    canCommit,
     canChangeThreadBranch,
     canCreateFeatureBranch,
     refreshSelectedThreadGitStatus,
