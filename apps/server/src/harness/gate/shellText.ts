@@ -31,7 +31,7 @@ const TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folder
 const DEVICES = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty"];
 export const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
 const OPENS = ["{", "if", "do"];
-const CLOSES = ["}", "fi", "done"];
+export const CLOSES = ["}", "fi", "done"];
 /** A block that reads its input as a whole. */
 const READS_WHOLE = ["{", "if", "while", "until", "for"];
 const KEYWORDS = [
@@ -83,6 +83,8 @@ export interface Simple {
   after: string;
   /** The subshells it runs in, outermost first; each has a working folder of its own. */
   subshells: ReadonlyArray<number>;
+  /** Behind a `( … )` or a block: the commands in it, which print what this hands on. */
+  group?: ReadonlyArray<Simple>;
   /** The subshell in its arguments: `bash <(…)`. */
   opens?: number;
 }
@@ -324,6 +326,12 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   /** What each open subshell or block reads, and the blocks around it: `curl … | { cd x; sh; }`. */
   const inputs: Array<{ readonly from: Simple | undefined; readonly blocks?: number }> = [];
   let blocks = 0;
+  /** Where each open group starts; `undefined` for one that a program is given. */
+  const starts: Array<number | undefined> = [];
+  const close = () => {
+    const start = starts.pop();
+    return start === undefined ? undefined : commands.slice(start);
+  };
   let conditional = false;
   /** How deep the function being read sits. */
   let functionAt: number | undefined;
@@ -354,8 +362,10 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     if (current.from !== undefined && READS_WHOLE.includes(current.words[0] ?? ""))
       inputs.push({ from: current.from, blocks });
     for (const word of current.words) {
-      if (OPENS.includes(word)) blocks += 1;
-      else if (!KEYWORDS.includes(word)) break;
+      if (OPENS.includes(word)) {
+        blocks += 1;
+        starts.push(commands.length);
+      } else if (!KEYWORDS.includes(word)) break;
     }
     current.sure =
       subshells.length === 0 && blocks === 0 && !conditional && !["|", "&"].includes(operator);
@@ -364,6 +374,8 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     current.subshells = subshells;
     if (CLOSES.includes(current.words[0] ?? "")) {
       blocks -= 1;
+      const group = close();
+      if (group !== undefined) current.group = group;
       if (functionAt !== undefined && blocks <= functionAt) functionAt = undefined;
       if (blocks <= (inputs.at(-1)?.blocks ?? -1)) inputs.pop();
     }
@@ -401,9 +413,17 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
         inputs.push({ from: current.words.length === 0 ? current.from : undefined });
       }
       if (token.text === ")" && inputs.at(-1)?.blocks === undefined) inputs.pop();
+      const isGiven = split(current.words).command.length > 0;
       finish(token.text);
-      if (token.text === "(") subshells = subshells.concat(++opened);
-      if (token.text === ")") subshells = subshells.slice(0, -1);
+      if (token.text === "(") {
+        subshells = subshells.concat(++opened);
+        starts.push(isGiven ? undefined : commands.length);
+      }
+      if (token.text === ")") {
+        subshells = subshells.slice(0, -1);
+        const group = close();
+        if (group !== undefined) current.group = group;
+      }
     }
   }
   finish("");

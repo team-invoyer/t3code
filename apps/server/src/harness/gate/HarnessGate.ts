@@ -799,6 +799,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     const hosts = hostsOf(hits.map(named));
     const strange = new Set(yield* strangersIn(hits));
     const rule = outside === undefined ? "servers" : "outside";
+    const asked = outside?.says ?? null;
     // an allowance names servers, so it cannot cover a change on this Mac
     const lasts = outside === undefined && sessionAllowed(hits);
     const question: GateQuestion = {
@@ -849,7 +850,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         command,
         hosts,
         status: "denied",
-        reason: message === "" ? null : message,
+        reason: message === "" ? asked : message,
         rule,
       });
       return {
@@ -878,11 +879,11 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         command,
         hosts,
         status: "allowed_for_session",
-        reason: null,
+        reason: asked,
         rule,
       });
     } else {
-      yield* record({ threadId, command, hosts, status: "allowed_once", reason: null, rule });
+      yield* record({ threadId, command, hosts, status: "allowed_once", reason: asked, rule });
     }
     return { behavior: "allow" } satisfies GateVerdict;
   });
