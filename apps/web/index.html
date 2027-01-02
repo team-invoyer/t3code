@@ -12,7 +12,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
+        // The default --background of src/index.css, so the page fades into the same color.
+        const LIGHT_BACKGROUND = "#eef0f4";
         const DARK_BACKGROUND = "#000000";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
@@ -21,7 +22,7 @@
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#ffffff",
+            background: "#eef0f4",
             foreground: "#262626",
             accent: "#4f46e5",
           },
@@ -402,7 +403,7 @@
       }
 
       body {
-        background: #ffffff;
+        background: #eef0f4;
         color: #262626;
         font-family:
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -552,7 +553,7 @@
 
       #boot-error {
         --boot-error-fg: #262626;
-        --boot-error-bg: #ffffff;
+        --boot-error-bg: #eef0f4;
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
         flex-direction: column;
