@@ -19,7 +19,7 @@ import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { isWebUrl } from "@t3tools/shared/url";
+import { isSignInPageOf, isWebUrl } from "@t3tools/shared/url";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -44,6 +44,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { NamedText } from "../harness/NamedText";
 import {
   ProviderAuthCredentialsForm,
   ProviderAuthPlaintextChoice,
@@ -939,6 +940,25 @@ function StepBody({
         <T>Copy link</T>
       </Button>
     ) : null;
+
+  if (
+    (step.kind === "openPage" || step.kind === "enterCode") &&
+    !isSignInPageOf(provider.driver, step.url)
+  ) {
+    return (
+      <>
+        <StepTitle done={false}>{gt`Sign in to ${{ agent: name }}`}</StepTitle>
+        {current ? (
+          <>
+            <p className="mt-0.5 wrap-anywhere">
+              <NamedText text={step.url} />
+            </p>
+            <StepActions>{otherWays}</StepActions>
+          </>
+        ) : null}
+      </>
+    );
+  }
 
   switch (step.kind) {
     case "install":

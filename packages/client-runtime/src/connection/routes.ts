@@ -257,7 +257,8 @@ export function findRouteToSameAddress(
 function routeComputer(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   if (profile?._tag === "SshConnectionProfile") {
-    return `ssh:${JSON.stringify([profile.target.alias, profile.target.hostname])}`;
+    const { alias, hostname, port } = profile.target;
+    return `ssh:${JSON.stringify([alias, hostname, isLocalLoopbackHost(hostname) ? port : null])}`;
   }
   if (profile?._tag !== "BearerConnectionProfile") return null;
   const url = parseUrl(profile.httpBaseUrl);

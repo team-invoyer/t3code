@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { type FolderGivenBy, ITSELF, layerKnown } from "../../workspace/knownRepositories.ts";
@@ -112,6 +113,8 @@ const make = Effect.gen(function* () {
   /** Null when it can't be read: then none counts, and no new list is made. */
   const book =
     kept === null ? null : new Map(kept.map((list): [string, Known] => [list.root, knownIn(list)]));
+  /** One is added at a time: until it is kept, the book holds a name that may come off again. */
+  const adding = yield* Semaphore.make(1);
   /** Keeps what `edit` makes of the project's list; undefined is none yet. */
   const change = (root: string, edit: (known: Known | undefined) => Known) =>
     store
@@ -251,48 +254,53 @@ const make = Effect.gen(function* () {
     begin,
     list: Effect.fn("KnownRepositories.list")(function* (folder) {
       const all = yield* found(folder);
-      if (all !== null) yield* dropGone(all.realRoot);
+      // While one is added this can wait for the next look.
+      if (all !== null) yield* adding.withPermitsIfAvailable(1)(dropGone(all.realRoot));
       return yield* listed(folder);
     }),
-    add: Effect.fn("KnownRepositories.add")(function* (folder, shown, endIdleChats) {
-      const changed = new RepositoryRefused({
-        detail: `${shown.name} changed since it was shown to you. Look again.`,
-      });
-      const look = Effect.gen(function* () {
-        const now = (yield* listed(folder)).find(({ name }) => name === shown.name);
-        return now === undefined || now.folder !== shown.folder || now.remote !== shown.remote
-          ? yield* changed
-          : now;
-      });
-      // From here on the server's own git works in it.
-      const isPlain = Effect.suspend(() => {
-        const { runs } = plainRepository(shown.folder);
-        return runs === null ? Effect.void : refuseRuns(shown.name, runs);
-      });
-      if ((yield* look).known) return;
-      yield* isPlain;
-      const all = yield* found(folder);
-      if (all === null || book === null) {
-        return yield* new RepositoryRefused({ detail: NOT_KEPT });
-      }
-      const mark = markIn(all.realRoot, shown.name);
-      if (typeof mark !== "string") return yield* changed;
-      const before = book.get(all.realRoot) ?? NONE;
-      book.set(all.realRoot, new Map([...before, [shown.name, mark]]));
-      yield* endIdleChats.pipe(
-        Effect.filterOrFail(
-          (areIdle) => areIdle,
-          () => new RepositoryRefused({ detail: AT_WORK }),
-        ),
-        // Until now a program of theirs could write in it, or put another in its place.
-        Effect.andThen(look),
-        Effect.flatMap(({ known }) => (known ? isPlain : changed)),
-        Effect.andThen(
-          change(all.realRoot, (known = NONE) => new Map([...known, [shown.name, mark]])),
-        ),
-        Effect.onError(() => Effect.sync(() => void book.set(all.realRoot, before))),
-      );
-    }, Effect.uninterruptible),
+    add: Effect.fn("KnownRepositories.add")(
+      function* (folder, shown, endIdleChats) {
+        const changed = new RepositoryRefused({
+          detail: `${shown.name} changed since it was shown to you. Look again.`,
+        });
+        const look = Effect.gen(function* () {
+          const now = (yield* listed(folder)).find(({ name }) => name === shown.name);
+          return now === undefined || now.folder !== shown.folder || now.remote !== shown.remote
+            ? yield* changed
+            : now;
+        });
+        // From here on the server's own git works in it.
+        const isPlain = Effect.suspend(() => {
+          const { runs } = plainRepository(shown.folder);
+          return runs === null ? Effect.void : refuseRuns(shown.name, runs);
+        });
+        if ((yield* look).known) return;
+        yield* isPlain;
+        const all = yield* found(folder);
+        if (all === null || book === null) {
+          return yield* new RepositoryRefused({ detail: NOT_KEPT });
+        }
+        const mark = markIn(all.realRoot, shown.name);
+        if (typeof mark !== "string") return yield* changed;
+        const before = book.get(all.realRoot) ?? NONE;
+        book.set(all.realRoot, new Map([...before, [shown.name, mark]]));
+        yield* endIdleChats.pipe(
+          Effect.filterOrFail(
+            (areIdle) => areIdle,
+            () => new RepositoryRefused({ detail: AT_WORK }),
+          ),
+          // Until now a program of theirs could write in it, or put another in its place.
+          Effect.andThen(look),
+          Effect.flatMap(({ known }) => (known ? isPlain : changed)),
+          Effect.andThen(
+            change(all.realRoot, (known = NONE) => new Map([...known, [shown.name, mark]])),
+          ),
+          Effect.onError(() => Effect.sync(() => void book.set(all.realRoot, before))),
+        );
+      },
+      adding.withPermits(1),
+      Effect.uninterruptible,
+    ),
   });
 });
 
