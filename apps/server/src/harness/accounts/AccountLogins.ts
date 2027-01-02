@@ -22,6 +22,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeClaudeAuth } from "../../provider/ClaudeAuth.ts";
+import { probeClaudeCapabilities } from "../../provider/ClaudeProvider.ts";
 import { mergeClaudeProcessEnvironment } from "../../provider/Drivers/ClaudeHome.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { HarnessEngine } from "../units/HarnessEngine.ts";
@@ -146,11 +147,14 @@ const make = Effect.gen(function* () {
       : yield* refuse("That is not an extra login, or it is gone.");
   });
 
-  /** `claude` and the environment it runs in for this login: its folder, and no token. */
+  /** `claude` and the environment it runs in for Main or a login: its folder, and no token. */
   const claudeFor = Effect.fnUntraced(function* (login: Account) {
-    const configDir = folderOf(login.id);
+    const configDir = isLogin(login) ? folderOf(login.id) : null;
     // Without the folder the CLI would make one that shares none of the owner's rules.
-    if (!(yield* fileSystem.exists(configDir).pipe(Effect.orElseSucceed(() => false)))) {
+    if (
+      configDir !== null &&
+      !(yield* fileSystem.exists(configDir).pipe(Effect.orElseSucceed(() => false)))
+    ) {
       return yield* refuse(
         `The folder of the ${login.label} login is gone. Remove it and add it again.`,
       );
@@ -210,6 +214,28 @@ const make = Effect.gen(function* () {
     );
     return Option.getOrNull(decodeStatus(stdout));
   });
+
+  /** The account's limits as Claude Code tells them; null when it does not, or for somebody else. */
+  const limitsOf = Effect.fnUntraced(
+    function* (account: Account) {
+      const { binaryPath, environment } = yield* claudeFor(account);
+      // The binary alone: the other settings can name another folder or token.
+      const own = yield* decodeClaudeSettings({ binaryPath });
+      const { email, usage } = yield* probeClaudeCapabilities(
+        own,
+        environment,
+        home,
+        "usageOnly",
+        true,
+      );
+      const confirmed = account.identity?.email?.trim().toLowerCase();
+      if (isLogin(account) && email?.trim().toLowerCase() !== confirmed) return null;
+      return (usage?.rate_limits_available && usage.rate_limits) || null;
+    },
+    Effect.provide(services),
+    Effect.orElseSucceed(() => null),
+  );
+  yield* router.readLimitsWith(limitsOf);
 
   const stopChats = Effect.fnUntraced(function* (accountId: string) {
     for (const threadId of yield* router.chatsOf(accountId)) {
@@ -495,6 +521,18 @@ const make = Effect.gen(function* () {
     },
     Effect.scoped,
     oneAtATime,
+  );
+
+  // Main's come with the provider check every start makes.
+  yield* router.list().pipe(
+    Effect.flatMap((accounts) =>
+      Effect.forEach(accounts.filter(isLogin), (login) => router.askLimits(login.id), {
+        concurrency: "unbounded",
+        discard: true,
+      }),
+    ),
+    (reading) => quietly("reading the limits at the start", reading),
+    Effect.forkIn(scope),
   );
 
   return AccountLogins.of({

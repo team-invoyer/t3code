@@ -46,6 +46,20 @@ const confirm = (accountId: string, email = "def@example.com") =>
 const addBrc = Effect.flatMap(AccountLogins, (logins) =>
   logins.add({ label: "DEF", reservedFor: "def" }),
 );
+const limitsChecks = Effect.gen(function* () {
+  const text = yield* (yield* FileSystem.FileSystem)
+    .readFileString(`${yield* testHome}/limits`)
+    .pipe(Effect.orElseSucceed(() => ""));
+  return text.split("\n").filter((line) => line !== "");
+});
+const writeUsage = Effect.fnUntraced(function* (dir: string, utilization: number) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.makeDirectory(dir, { recursive: true });
+  yield* fs.writeFileString(
+    `${dir}/usage.json`,
+    `{"session":{},"subscription_type":"max","rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":${utilization},"resets_at":"2096-10-02T07:06:40.000Z"}}}`,
+  );
+});
 /** A DEF login the owner signed in and confirmed. */
 const confirmedBrc = Effect.gen(function* () {
   yield* addBrc;
@@ -76,6 +90,59 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("AccountLogins"
         .placeThread({ threadId: "t1", needs: chrome("DEF-1") })
         .pipe(Effect.flip);
       assert.include(error.message, "The DEF login is signed out.");
+    }).pipe(Effect.provide(accountLoginsLayerTest(recordingEngine()))),
+  );
+
+  it.live("each account's limits are read in its own folder, without a token", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      yield* confirmedBrc;
+      yield* writeUsage(yield* folder, 63);
+      yield* writeUsage(`${yield* testHome}/main`, 21);
+      yield* router.askLimits();
+      assert.strictEqual((yield* accountOf(DEF))?.meter.fiveHour?.utilization, 0.63);
+      assert.strictEqual((yield* accountOf(MAIN_ACCOUNT_ID))?.meter.fiveHour?.utilization, 0.21);
+      assert.deepStrictEqual((yield* limitsChecks).toSorted(), [
+        "dir= token=",
+        `dir=${yield* folder} token=`,
+      ]);
+    }).pipe(Effect.provide(accountLoginsLayerTest(recordingEngine()))),
+  );
+
+  it.live("limits of somebody else in a login's folder are not that login's", () =>
+    Effect.gen(function* () {
+      yield* confirmedBrc;
+      yield* writeUsage(yield* folder, 63);
+      yield* (yield* FileSystem.FileSystem).writeFileString(
+        `${yield* folder}/.claude.json`,
+        '{"oauthAccount":{"emailAddress":"other@example.com","organizationUuid":"org-2"}}',
+      );
+      const before = yield* accountOf(DEF);
+      yield* (yield* AccountRouter).askLimits(DEF);
+      assert.lengthOf(yield* limitsChecks, 1);
+      assert.deepStrictEqual(yield* accountOf(DEF), before);
+    }).pipe(Effect.provide(accountLoginsLayerTest(recordingEngine()))),
+  );
+
+  it.live("the logins' limits are read when the server starts", () =>
+    Effect.gen(function* () {
+      yield* confirmedBrc;
+      yield* writeUsage(yield* folder, 63);
+      const router = yield* AccountRouter;
+      const read = yield* Deferred.make<string | undefined>();
+      const started = Layer.fresh(accountLoginsLayer).pipe(
+        Layer.provide(
+          Layer.succeed(AccountRouter, {
+            ...router,
+            askLimits: (id) =>
+              router.askLimits(id).pipe(Effect.ensuring(Deferred.succeed(read, id))),
+          }),
+        ),
+      );
+      assert.strictEqual(yield* Effect.provide(Deferred.await(read), started), DEF);
+      assert.strictEqual((yield* accountOf(DEF))?.meter.fiveHour?.utilization, 0.63);
+      // Main is read by the provider check that runs at the start anyway.
+      assert.deepStrictEqual(yield* limitsChecks, [`dir=${yield* folder} token=`]);
     }).pipe(Effect.provide(accountLoginsLayerTest(recordingEngine()))),
   );
 

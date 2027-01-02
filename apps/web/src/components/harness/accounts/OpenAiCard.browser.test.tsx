@@ -107,6 +107,7 @@ function Page(props: {
         rolloverAt: 0.8,
       },
     },
+    measure: async () => undefined,
     add: null,
     remove: null,
     setIdentity: null,

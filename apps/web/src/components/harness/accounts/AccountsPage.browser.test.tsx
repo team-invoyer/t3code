@@ -16,7 +16,6 @@ import { knownComputers, MAC_B } from "../../../../test/computers";
 import { render } from "../../../../test/render";
 import { expectTimeFormatFollowed } from "../../../../test/timeFormat";
 import { pickedComputerAtom } from "../computers";
-import { HarnessUsagePage } from "../usage/HarnessUsagePage";
 import { AccountsPage } from "./AccountsPage";
 import {
   HarnessAccountsClientContext,
@@ -48,6 +47,7 @@ function FakeServer(props: {
   const [accounts, setAccounts] = useState<ReadonlyArray<HarnessAccountView>>([MAIN]);
   const client: HarnessAccountsClient = {
     accounts: { kind: "ready", value: { accounts, switchAt: 0.98, rolloverAt: 0.8 } },
+    measure: async () => undefined,
     add: async (input) => {
       props.onAdd(input);
       const view: HarnessAccountView = {
@@ -220,6 +220,7 @@ function Served(props: {
   const accounts = useSyncExternalStore(server.subscribe, server.shown);
   const client: HarnessAccountsClient = {
     accounts: { kind: "ready", value: { accounts, switchAt: 0.98, rolloverAt: 0.8 } },
+    measure: async () => undefined,
     add: owner ? async () => MAIN : null,
     remove: owner ? server.remove : null,
     setIdentity: owner ? async () => undefined : null,
@@ -242,6 +243,35 @@ const inDialog = (name: string) => page.getByRole("dialog").getByRole("button", 
 const RESERVED = ALWAYS_RESERVED_TICKET_PREFIXES[0]!;
 
 describe("Accounts & usage", () => {
+  it("has the limits read once it shows a computer's accounts, and is silent when that fails", async () => {
+    const measure = vi.fn<HarnessAccountsClient["measure"]>(() => Promise.reject(new Error("no")));
+    const shows = (accounts: HarnessAccountsClient["accounts"]) => (
+      <HarnessAccountsClientContext.Provider
+        value={{
+          accounts,
+          measure,
+          add: null,
+          remove: null,
+          setIdentity: null,
+          markSignedIn: null,
+          logins: null,
+          openAi: null,
+        }}
+      >
+        <AccountsPage />
+      </HarnessAccountsClientContext.Provider>
+    );
+    const ready = () =>
+      shows({ kind: "ready", value: { accounts: [MAIN], switchAt: 0.98, rolloverAt: 0.8 } });
+    await using screen = await render(shows({ kind: "loading" }));
+    expect(measure).not.toHaveBeenCalled();
+    await screen.rerender(ready());
+    await screen.rerender(ready());
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(screen.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
+  });
+
   it("sends the setup token once and never shows it after save", async () => {
     const onAdd = vi.fn<(input: HarnessAccountAddInput) => void>();
     await using _screen = await render(
@@ -291,6 +321,7 @@ describe("Accounts & usage", () => {
       };
       const client: HarnessAccountsClient = {
         accounts: { kind: "ready", value: { accounts: [soon], switchAt: 0.98, rolloverAt: 0.8 } },
+        measure: async () => undefined,
         add: async () => soon,
         remove: async () => undefined,
         setIdentity: async () => undefined,
@@ -328,6 +359,7 @@ describe("Accounts & usage", () => {
         kind: "ready",
         value: { accounts: [signedOut, spare], switchAt: 0.98, rolloverAt: 0.8 },
       },
+      measure: async () => undefined,
       add: async () => spare,
       remove: async () => undefined,
       setIdentity: async () => undefined,
@@ -858,15 +890,6 @@ describe("Accounts & usage", () => {
       expect(accounts.container.querySelectorAll("[data-harness-account]")).toHaveLength(6);
       // One line in place of the empty bars of the one that nobody used yet.
       expect(accounts.getByText("Not measured yet").elements()).toHaveLength(1);
-      expect(overflowing()).toEqual([]);
-      await accounts.unmount();
-      await using usage = await render(
-        <Served server={server}>
-          <HarnessUsagePage />
-        </Served>,
-      );
-      expect(usage.container.querySelectorAll('[role="meter"]')).toHaveLength(9);
-      expect(usage.getByText("Not measured yet").elements()).toHaveLength(1);
       expect(overflowing()).toEqual([]);
     }
   });

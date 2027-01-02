@@ -1295,6 +1295,25 @@ describe("HarnessSupervisor with a wait that does not end", () => {
     },
   );
 
+  it.effect("after a good turn its account's limits are read, after a failed one not", () =>
+    Effect.gen(function* () {
+      const { router, supervisor } = yield* setUp;
+      const asked: Array<string> = [];
+      yield* router.readLimitsWith((account) =>
+        Effect.sync(() => {
+          asked.push(account.id);
+          return null;
+        }),
+      );
+      yield* supervisor.onTurnSettled(turn({ isError: true }));
+      yield* supervisor.idle;
+      assert.deepStrictEqual(asked, []);
+      yield* supervisor.onTurnSettled(turn());
+      yield* supervisor.idle;
+      assert.deepStrictEqual(asked, [MAIN_ACCOUNT_ID]);
+    }).pipe(Effect.provide(testLayer(recordingEngine()))),
+  );
+
   it.effect("a session on its way is not started a second time", () => {
     const recorded = recordingEngine();
     return Effect.gen(function* () {

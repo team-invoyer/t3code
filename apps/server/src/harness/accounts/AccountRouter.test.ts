@@ -812,6 +812,76 @@ describe("AccountRouter", () => {
     }).pipe(Effect.provide(testLayer(fakeKeychain()))),
   );
 
+  it.effect("limits are asked at a quiet pace, and never where a sign-in is needed", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const { login } = yield* withLogin("work");
+      const token = yield* router.addTokenAccount({ label: "T", reservedFor: null, token: "t" });
+      const asked: Array<string> = [];
+      const five_hour = { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" };
+      let answer: { five_hour: typeof five_hour } | null = { five_hour };
+      yield* router.readLimitsWith((account) =>
+        Effect.sync(() => {
+          asked.push(account.id);
+          return answer;
+        }),
+      );
+      const shares = Effect.map(router.list(), (all) =>
+        all.map((account) => [account.id, account.meter.fiveHour?.utilization]),
+      );
+      yield* router.askLimits();
+      assert.deepStrictEqual(asked.splice(0), [MAIN_ACCOUNT_ID, login.id]);
+      assert.deepStrictEqual(Object.fromEntries(yield* shares), {
+        [MAIN_ACCOUNT_ID]: 0.42,
+        [login.id]: 0.42,
+        [token.id]: undefined,
+      });
+      yield* TestClock.adjust("4 minutes");
+      yield* router.askLimits();
+      yield* router.askLimits(login.id);
+      assert.deepStrictEqual(asked, []);
+
+      // A failed question changes nothing, and waits its turn like any other.
+      yield* TestClock.adjust("1 minute");
+      answer = null;
+      const before = yield* router.list();
+      yield* router.askLimits(login.id);
+      yield* router.askLimits(login.id);
+      assert.deepStrictEqual(asked.splice(0), [login.id]);
+      assert.deepStrictEqual(yield* router.list(), before);
+
+      // Numbers that arrived another way count as asked.
+      yield* router.recordUsageSnapshot(MAIN_ACCOUNT_ID, { five_hour });
+      yield* router.askLimits();
+      assert.deepStrictEqual(asked, []);
+
+      yield* TestClock.adjust("1 hour");
+      yield* router.markNeedsSignIn(login.id);
+      yield* router.markNeedsSignIn(MAIN_ACCOUNT_ID);
+      yield* router.askLimits();
+      yield* router.askLimits(token.id);
+      assert.deepStrictEqual(asked, []);
+    }).pipe(Effect.provide(testLayer(fakeKeychain()))),
+  );
+
+  it.effect("limits read while a login is being signed in are dropped", () =>
+    Effect.gen(function* () {
+      const router = yield* AccountRouter;
+      const { login } = yield* withLogin("work");
+      let changing = false;
+      yield* router.refuseWhile((id) => Effect.succeed(changing && id === login.id));
+      yield* router.readLimitsWith(() =>
+        Effect.sync(() => {
+          changing = true;
+          return { five_hour: { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" } };
+        }),
+      );
+      yield* router.askLimits(login.id);
+      const after = (yield* router.list()).find((account) => account.id === login.id);
+      assert.isNull(after?.meter.fiveHour);
+    }).pipe(Effect.provide(testLayer(fakeKeychain()))),
+  );
+
   it.effect("a started Chrome chat waits for its own account, also after a restart", () =>
     Effect.gen(function* () {
       const router = yield* AccountRouter;

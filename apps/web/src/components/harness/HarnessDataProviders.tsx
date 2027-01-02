@@ -664,6 +664,8 @@ function HarnessLiveProviders(props: {
 
   const accountsClient: HarnessAccountsClient = {
     accounts: dataState(accounts),
+    measure: () =>
+      write(command.accountsList, { environmentId, input: { measure: true } }, accounts.refresh),
     add: canWriteAccounts
       ? (input) => write(command.accountsAdd, { environmentId, input }, accounts.refresh)
       : null,

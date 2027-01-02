@@ -19,6 +19,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 
+import { AccountRouter, MAIN_ACCOUNT_ID } from "../../harness/accounts/AccountRouter.ts";
 import { HarnessSessionRule } from "../../harness/tickets/sessionRule.ts";
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -247,10 +248,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
     // account-specific probes never share auth metadata across instances.
     // A transient miss may reuse the last account once, but its usage windows keep their age.
+    // Resolver's Main account is the host's own sign-in, which a custom home or token is not.
+    const isMain =
+      effectiveConfig.homePath.trim() === "" &&
+      !processEnv.CLAUDE_CONFIG_DIR?.trim() &&
+      !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+    const accounts = isMain ? yield* Effect.serviceOption(AccountRouter) : Option.none();
+    const tellMainLimits = ({ usage }: ClaudeCapabilitiesProbe) =>
+      Option.isSome(accounts) && usage?.rate_limits_available && usage.rate_limits
+        ? accounts.value.recordUsageSnapshot(MAIN_ACCOUNT_ID, usage.rate_limits).pipe(Effect.ignore)
+        : Effect.void;
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+          Effect.tap(tellMainLimits),
           Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
             _tag: "fresh" as const,
             capabilities:
@@ -358,7 +370,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         processEnv,
         stateDir,
         "usageOnly",
-      ).pipe(Effect.result);
+      ).pipe(Effect.tap(tellMainLimits), Effect.result);
       if (probed._tag === "Failure") {
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }

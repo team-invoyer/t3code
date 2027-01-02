@@ -685,7 +685,10 @@ const make = Effect.gen(function* () {
     startCounts(state);
     if (state.accountId !== null) {
       if (input.authFailed) yield* router.markNeedsSignIn(state.accountId);
-      else if (!input.isError) yield* router.markSignedIn(state.accountId);
+      else if (!input.isError) {
+        yield* router.markSignedIn(state.accountId);
+        yield* background("reading an account's limits", router.askLimits(state.accountId));
+      }
     }
     // The router knows what the shell does not: an inherited ticket, an unattended run.
     const needs = yield* router.resolveNeeds(input.threadId, input.needs);

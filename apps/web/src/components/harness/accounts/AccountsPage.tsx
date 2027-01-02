@@ -20,7 +20,7 @@ import {
   type HarnessAccountView,
 } from "@t3tools/contracts/harnessAccounts";
 import { T, useGT, useLocale, useMessages } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -395,7 +395,7 @@ function RemovalNote(props: {
   return `${removed} ${then}`;
 }
 
-export function AccountsBody(props: {
+function AccountsBody(props: {
   readonly state: HarnessDataState<HarnessAccountList>;
   readonly children: (list: HarnessAccountList) => ReactNode;
 }) {
@@ -431,6 +431,13 @@ export function AccountsPage() {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [signInError, setSignInError] = useState<string | null>(null);
   const list = client.accounts.kind === "ready" ? client.accounts.value : null;
+  // A failed reading leaves the last numbers, and the page has nothing to say about it.
+  const measure = useEffectEvent(() => void client.measure().catch(() => undefined));
+  const shown = list !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- has the server read the limits once the page shows a computer's accounts
+  useEffect(() => {
+    if (shown) measure();
+  }, [shown]);
 
   const { add, remove: removeAccount, setIdentity, markSignedIn, logins } = client;
   const remove = async (account: HarnessAccountView) => {

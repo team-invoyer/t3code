@@ -37,6 +37,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { AccountRouter, MAIN_ACCOUNT_ID } from "../harness/accounts/AccountRouter.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -572,6 +573,59 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(effortLabels.some((label) => label.includes("capped"))).toBe(false);
       expect(snapshot.auth).toMatchObject({ status: "authenticated", email: "test@example.com" });
       expect(snapshot.usageLimits?.windows[0]?.usedPercent).toBe(100);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("tells Resolver the limits of its Main account, and of no other Claude sign-in", () =>
+    Effect.gen(function* () {
+      if (yield* HostProcess.isWindows) return;
+
+      const fixtures = yield* makeTildeProviderFixtures();
+      const told: Array<readonly [string, unknown]> = [];
+      const entry = (config: Partial<ClaudeSettings>, token?: string) => ({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        environment: [
+          { name: "CLAUDE_CONFIG_DIR", value: "", sensitive: false },
+          { name: "CLAUDE_CODE_OAUTH_TOKEN", value: token ?? "", sensitive: false },
+        ],
+        config: makeClaudeConfig({
+          enabled: true,
+          binaryPath: fixtures.claudeBinaryPath,
+          ...config,
+        }),
+      });
+      const main = ProviderInstanceId.make("claudeAgent");
+      const home = ProviderInstanceId.make("claude_own_home");
+      const token = ProviderInstanceId.make("claude_token");
+      const registryOf = (configMap: ProviderInstanceConfigMap) =>
+        makeProviderInstanceRegistry<ClaudeDriverEnv>({ drivers: [ClaudeDriver], configMap }).pipe(
+          Effect.provideService(AccountRouter, {
+            recordUsageSnapshot: (accountId: string, limits: unknown) =>
+              Effect.sync(() => void told.push([accountId, limits])),
+          } as never),
+        );
+      const others = yield* registryOf({
+        [home]: entry({ homePath: fixtures.claudeHomePath }),
+        [token]: entry({}, "made-up"),
+      });
+      for (const id of [home, token]) {
+        const { snapshot } = (yield* others.registry.getInstance(id))!;
+        expect((yield* snapshot.refresh).usageLimits?.windows).toHaveLength(1);
+      }
+      expect(told).toEqual([]);
+
+      const { registry } = yield* registryOf({ [main]: entry({}) });
+      const { snapshot } = (yield* registry.getInstance(main))!;
+      yield* snapshot.refresh;
+      const checked = told.length;
+      expect(checked).toBeGreaterThan(0);
+      yield* snapshot.refreshUsage!();
+      expect(told).toHaveLength(checked + 1);
+      for (const [accountId, limits] of told) {
+        expect(accountId).toBe(MAIN_ACCOUNT_ID);
+        expect(limits).toMatchObject({ five_hour: { utilization: 100 } });
+      }
     }).pipe(Effect.provide(layerTest)),
   );
 

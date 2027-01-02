@@ -88,8 +88,11 @@ export const harnessAccountRpcHandlers = (currentSession: {
         effect: Effect.Effect<A, { readonly _tag: string; readonly message: string }>,
       ) => Effect.andThen(ownerOnly(operation), Effect.mapError(effect, toRpcError(operation)));
       return HarnessAccountRpcs.of({
-        [HARNESS_ACCOUNT_WS_METHODS.list]: () =>
-          Effect.all([router.list(), router.signedInAs(), router.chromeSeen(), nowSeconds]).pipe(
+        [HARNESS_ACCOUNT_WS_METHODS.list]: ({ measure }) =>
+          Effect.andThen(
+            measure === true ? router.askLimits() : Effect.void,
+            Effect.all([router.list(), router.signedInAs(), router.chromeSeen(), nowSeconds]),
+          ).pipe(
             Effect.map(([accounts, signedInAs, chrome, now]) => ({
               accounts: accounts.map((account) =>
                 view(account, now, {

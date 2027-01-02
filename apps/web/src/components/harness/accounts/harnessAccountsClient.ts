@@ -63,6 +63,8 @@ export interface HarnessOpenAiClient {
  */
 export interface HarnessAccountsClient {
   readonly accounts: HarnessDataState<HarnessAccountList>;
+  /** Has the server read the limits again; it keeps the pace, so asking often costs nothing. */
+  readonly measure: () => Promise<unknown>;
   readonly add: ((input: HarnessAccountAddInput) => Promise<HarnessAccountView>) | null;
   readonly remove: ((accountId: string) => Promise<void>) | null;
   readonly setIdentity:
@@ -79,6 +81,7 @@ const notWired = () => Promise.reject(new Error("Accounts are not served by this
 
 const UNWIRED_ACCOUNTS_CLIENT: HarnessAccountsClient = {
   accounts: { kind: "unwired" },
+  measure: notWired,
   add: notWired,
   remove: notWired,
   setIdentity: notWired,

@@ -13,7 +13,7 @@ export type HarnessRoutePath =
   | "/accounts"
   | "/rules"
   | "/servers"
-  | "/harness/usage"
+  | "/usage"
   | "/harness/settings"
   | "/projects"
   | "/night-queue"
@@ -174,7 +174,7 @@ export const HARNESS_TOOLS_NAV: ReadonlyArray<HarnessNavItem> = [
     target: route("/scheduled"),
     icon: "scheduled",
   },
-  { id: "usage", label: msg("Usage"), target: route("/harness/usage"), icon: "usage" },
+  { id: "usage", label: msg("Usage"), target: route("/usage"), icon: "usage" },
   { id: "search", label: msg("Search"), target: route("/search"), icon: "search" },
   { id: "servers", label: msg("Servers"), target: route("/servers"), icon: "servers" },
   {

@@ -202,7 +202,8 @@ export type HarnessLoginConfirmInput = typeof HarnessLoginConfirmInput.Type;
 
 export const HarnessAccountRpcs = RpcGroup.make(
   Rpc.make(HARNESS_ACCOUNT_WS_METHODS.list, {
-    payload: Schema.Struct({}),
+    /** `measure`: the owner opened the page, so limits older than some minutes are read first. */
+    payload: Schema.Struct({ measure: Schema.optionalKey(Schema.Boolean) }),
     success: HarnessAccountList,
     error: HarnessAccountError,
   }),

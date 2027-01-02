@@ -218,6 +218,25 @@ describe("harnessAccounts RPC", () => {
       Layer.provideMerge(accounts),
     );
 
+  it.effect("the opened page reads the limits first; the list it keeps fetching does not", () =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(HarnessAccountRpcs);
+      const router = yield* AccountRouter;
+      let asked = 0;
+      yield* router.readLimitsWith(() =>
+        Effect.sync(() => {
+          asked++;
+          return { five_hour: { utilization: 42, resets_at: "2096-10-02T07:06:40.000Z" } };
+        }),
+      );
+      yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({});
+      assert.strictEqual(asked, 0);
+      const opened = yield* client[HARNESS_ACCOUNT_WS_METHODS.list]({ measure: true });
+      assert.strictEqual(opened.accounts[0]?.meter.fiveHour?.utilization, 0.42);
+      assert.strictEqual(asked, 1);
+    }).pipe(Effect.scoped, Effect.provide(clientLayer(false))),
+  );
+
   it.effect("the card and the sessions list show how an account counts now", () =>
     Effect.gen(function* () {
       const client = yield* RpcTest.makeClient(HarnessAccountRpcs);

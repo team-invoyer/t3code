@@ -328,6 +328,39 @@ describe("meter updates", () => {
     assert.deepStrictEqual(next.fiveHour, { utilization: 0.99, resetsAt: LATER });
     assert.strictEqual(next.status, "low");
   });
+
+  // Claude can refuse for a limit that its two windows do not show.
+  it("a usage snapshot with room leaves a fresh dry mark and its end alone", () => {
+    const roomy = {
+      five_hour: { utilization: 40, resets_at: "1970-01-01T01:23:20.000Z" },
+      seven_day: { utilization: 30, resets_at: "1970-01-01T01:23:20.000Z" },
+    };
+    const cut: Meter = { ...EMPTY_METER, status: "dry", updatedAt: NOW };
+    const end = NOW + DRY_MARK_SECONDS;
+    assert.deepStrictEqual(applyUsageSnapshot(cut, roomy, end - 1), cut);
+    // Later the measured room counts again, as the mark would have ended by itself.
+    assert.strictEqual(applyUsageSnapshot(cut, roomy, end).status, "usable");
+    const refused: Meter = { ...cut, fiveHour: { utilization: 0.9, resetsAt: LATER } };
+    assert.deepStrictEqual(applyUsageSnapshot(refused, {}, end), refused);
+    assert.strictEqual(applyUsageSnapshot(refused, roomy, end).status, "usable");
+    const full = { five_hour: { utilization: 100, resets_at: "1970-01-01T01:23:20.000Z" } };
+    assert.strictEqual(applyUsageSnapshot(cut, full, NOW + 1).status, "dry");
+  });
+
+  it("a usage snapshot does not prolong a failed sign-in", () => {
+    const out: Meter = { ...EMPTY_METER, status: "needsSignIn", updatedAt: NOW };
+    const next = applyUsageSnapshot(out, {}, NOW + 200);
+    assert.deepInclude(next, { status: "needsSignIn", updatedAt: NOW });
+  });
+
+  it("a window nobody used yet reads as empty, not as the last one", () => {
+    const old: Meter = { ...EMPTY_METER, fiveHour: { utilization: 0.7, resetsAt: LATER } };
+    const unused = { five_hour: { utilization: 0, resets_at: null } };
+    assert.deepStrictEqual(applyUsageSnapshot(old, unused, NOW).fiveHour, {
+      utilization: 0,
+      resetsAt: NOW,
+    });
+  });
 });
 
 describe("account choice", () => {

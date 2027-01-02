@@ -31,7 +31,7 @@ import {
   EMPTY_METER,
   standing,
   type Meter,
-  type UsageSnapshotWindow,
+  type UsageSnapshot,
 } from "./meter.ts";
 import {
   choose,
@@ -140,6 +140,9 @@ const initialState: State = {
 };
 /** The same answer again is written at most this often: a testing run asks Chrome all the time. */
 const CHROME_SEEN_EVERY = 60;
+
+/** Each question starts Claude Code, so an account's limits are read at most this often. */
+const LIMITS_EVERY = 5 * 60;
 
 /** The clock the meters and their windows use. */
 export const nowSeconds = Clock.currentTimeMillis.pipe(Effect.map((ms) => Math.floor(ms / 1000)));
@@ -321,11 +324,17 @@ export class AccountRouter extends Context.Service<
     ) => Effect.Effect<void, AccountStoreError>;
     readonly recordUsageSnapshot: (
       accountId: string,
-      limits: {
-        readonly five_hour?: UsageSnapshotWindow | null;
-        readonly seven_day?: UsageSnapshotWindow | null;
-      },
+      limits: UsageSnapshot,
     ) => Effect.Effect<void, AccountStoreError>;
+    /** Who asks Claude Code for an account's limits; null when it gave none. */
+    readonly readLimitsWith: (
+      read: (account: Account) => Effect.Effect<UsageSnapshot | null>,
+    ) => Effect.Effect<void>;
+    /**
+     * Reads the limits of Main and the logins, or of one of them, unless that was done in the last
+     * minutes or the account needs a sign-in. Without an answer nothing changes.
+     */
+    readonly askLimits: (accountId?: string) => Effect.Effect<void, AccountStoreError>;
     /** What a chat on this account last heard from its Chrome. */
     readonly recordChrome: (
       accountId: string,
@@ -495,6 +504,21 @@ const make = Effect.gen(function* () {
     if (isConfirmed(account.identity, live)) return true;
     yield* markNeedsSignIn(accountId);
     return false;
+  });
+
+  const limitsReadAt = new Map<string, number>();
+  let readLimits = (_account: Account): Effect.Effect<UsageSnapshot | null> => Effect.succeed(null);
+  const recordUsageSnapshot = Effect.fn("AccountRouter.recordUsageSnapshot")(function* (
+    accountId: string,
+    limits: UsageSnapshot,
+  ) {
+    limitsReadAt.set(accountId, yield* nowSeconds);
+    yield* update((state, now) =>
+      Effect.succeed([
+        undefined,
+        keepingMark(state, accountId, (meter) => applyUsageSnapshot(meter, limits, now)),
+      ] as const),
+    );
   });
 
   let isChanging = (_accountId: string): Effect.Effect<boolean> => Effect.succeed(false);
@@ -937,16 +961,37 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    recordUsageSnapshot: Effect.fn("AccountRouter.recordUsageSnapshot")(
-      function* (accountId, limits) {
-        yield* update((state, now) =>
-          Effect.succeed([
-            undefined,
-            keepingMark(state, accountId, (meter) => applyUsageSnapshot(meter, limits, now)),
-          ] as const),
-        );
-      },
+    recordUsageSnapshot,
+
+    readLimitsWith: Effect.fn("AccountRouter.readLimitsWith")((read) =>
+      Effect.sync(() => {
+        readLimits = read;
+      }),
     ),
+
+    askLimits: Effect.fn("AccountRouter.askLimits")(function* (accountId) {
+      const now = yield* nowSeconds;
+      const due = (yield* read).accounts.filter(
+        (account) =>
+          (accountId === undefined || account.id === accountId) &&
+          account.kind === "signedIn" &&
+          account.meter.status !== "needsSignIn" &&
+          isUsableLogin(account) &&
+          now >= (limitsReadAt.get(account.id) ?? -Infinity) + LIMITS_EVERY,
+      );
+      yield* Effect.forEach(
+        due,
+        Effect.fnUntraced(function* (account) {
+          if (yield* isChanging(account.id)) return;
+          limitsReadAt.set(account.id, now);
+          const limits = yield* readLimits(account);
+          // Signed in or removed meanwhile: nobody knows whose limits these are.
+          if (limits === null || (yield* isChanging(account.id))) return;
+          yield* recordUsageSnapshot(account.id, limits);
+        }),
+        { concurrency: "unbounded", discard: true },
+      );
+    }),
 
     recordChrome: Effect.fn("AccountRouter.recordChrome")(function* (accountId, seen) {
       yield* update((state, now) => {
