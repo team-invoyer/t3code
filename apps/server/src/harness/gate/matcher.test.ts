@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { repositoryName } from "./gitPush.ts";
+import { onlyLooks } from "./looking.ts";
+import { changesOutside, isRefused } from "./outside.ts";
+import { secretCommandRefusal } from "./ownerSecrets.ts";
+import type { WorkRoots } from "./shellText.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
 
 type Pair = readonly [string, string | null];
@@ -1511,6 +1516,41 @@ describe("a change beside a look", () => {
       ),
       asks,
     );
+  });
+
+  // Nothing is timed: what slows down with the square of the length runs into the test's time limit.
+  it("gets through long input", () => {
+    const where: WorkRoots = { cwd: "/work", roots: ["/work"], tempDir: "/tmp", home: "/home/me" };
+    const long = (text: string) => text.repeat(50_000 / text.length);
+    const heard = (program: string, text: string) => `${program} <<'E'\n${text}\nE`;
+    for (const command of [
+      heard("python3 -", `c.execute("${long("\\")}`),
+      heard("python3 -", `execute('${long("execute('\\")}`),
+      heard("php", `Artisan; DB::table(${long("DB::table((")}`),
+      heard("mysql shop", long("'\\")),
+      heard("mysql shop", long("\n")),
+      heard("mysql shop", `delete from a where${long(" ")}b`),
+      heard("mongosh shop", `db.a.deleteMany(${long(" ")}x`),
+      `ssh web1 ${quoted(long("{"))}`,
+      `ssh web1 ${quoted(`awk '{${long("a")}}' b`)}`,
+      `mysql -h web1 -e ${quoted(`select ${long("a")}`)}`,
+      `git push https://a.example/${long("/")}?`,
+      `curl ${long("%output{")} https://a.example`,
+      `git ${long("git ")}`,
+      `sed ${quoted(long("\n"))} a`,
+      `grep x -${long("a")}`,
+      `rm ${long("[")}`,
+      long("cd a;"),
+      long("<<A\n"),
+      `${long("{ ")}a${long(";}")}`,
+    ]) {
+      gateHits(command);
+      changesOutside(command, where);
+      isRefused(command, where);
+      secretCommandRefusal(command, where.home);
+      onlyLooks(command);
+      repositoryName(command);
+    }
   });
 
   it("asks when a quote, a pattern or a variable hides the change", () => {

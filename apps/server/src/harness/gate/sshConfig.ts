@@ -69,7 +69,7 @@ function collect(file: string, dir: string, depth: number, found: Walk): void {
       .replace(/^[\s=]+/, "")
       .split(/\s+/)
       .filter(Boolean)) {
-      const pattern = part.replace(/^"+|"+$/g, "");
+      const pattern = part.replace(/^"+|(?<!")"+$/g, "");
       if (/[$%[{]/.test(pattern)) {
         found.problem ??= `an Include (${pattern}) that the app cannot resolve`;
         continue;

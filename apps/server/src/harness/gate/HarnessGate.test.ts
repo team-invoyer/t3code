@@ -2667,6 +2667,8 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             "curl -o site/files/a.txt https://example.test",
             "python3 -c \"open('./site/files/a.txt', 'w')\"",
             "python3 -c \"import os; os.remove('./site/files/a.txt')\"",
+            // behind a `/` it is the folder that goes, not the link
+            "rm -rf site/files/",
           ].map((command) => ["Bash", { command }] as const),
         ];
         for (const [toolName, toolInput] of calls) {
@@ -2755,6 +2757,10 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         "git -C ~/Code/other clean -fdx",
         "cd ~/Code/other && git clean -fd",
         "rm -rf ~/Backups/shop/T-9-20261220",
+        "ln -s ~/Documents l; rm -rf l/",
+        "ln -s ~/Documents l && cd l && rm a",
+        "ln -s ~/.zshrc l; echo x >> l",
+        "mkdir -p ~/Backups/shop/ABC-160-1; ln -s ~ ~/Backups/shop/ABC-160-1/h; rm -rf ~/Backups/shop/ABC-160-1/h/Documents/x",
         "rm -rf ~/.claude/projects/-Users-owner-Code-shop/memory",
         "rm ~/.claude/projects/-Users-owner-Code-other/memory/a.md",
         "rm ~/.claude/test-rules/shop.md",
@@ -2766,6 +2772,10 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       ],
       "deletes data that is not a test's": [
         "mysql shop -e 'DROP DATABASE shop'",
+        "prisma migrate reset",
+        "drush @prod sql:drop",
+        "dbmate --url x drop",
+        "php artisan --env production migrate:fresh",
         "mysql -uroot -e 'drop table orders' shop",
         "mysql -u root -h 127.0.0.1 shop <<'E'\nTRUNCATE orders;\nE",
         "echo 'delete from orders' | mysql shop",
@@ -2898,6 +2908,15 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         "PAGER='sh -c x' psql -h db.example -c 'select 1'",
         'read X; psql -h db.example "$X" -c "select 1"',
         "ssh web1 'cat $(ls -a | grep nv)'",
+        "ssh web1 'cat /srv/app/.git/config'",
+        "ssh web1 'cat .config/gh/hosts.yml'",
+        "ssh web1 'cat /root/.kube/config'",
+        "ssh web1 'cat ~/.s3cfg'",
+        "ssh web1 'cd /srv/app/config; cat services.php'",
+        "ssh web1 'cd /srv/app && cd .git && cat config'",
+        "scp web1:/srv/app/.git/config .",
+        "mysql -h db.example -e \"show create user 'root'@'%'\"",
+        "ssh web1 'mysql -e \"SHOW  GRANTS\"'",
         'ssh "$HOST" uptime',
         "scp a.zip web1:/srv/",
         "scp web1:/srv/app/.env .",
@@ -2956,6 +2975,14 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         "export GH_REPO=other/repo; gh pr comment 3 -b hi",
         "cd ~/Code/other && gh pr comment 3 -b hi",
         "gh alias set c 'pr comment -R other/repo'",
+        "gh pr new -R other/repo --title x --body y",
+        "gh pr --body=text comment 5 -R other/repo",
+        "gh pr --body view comment 5 -R other/repo",
+        "gh issue new -t a -b b",
+        "gh issue --body text comment 5",
+        "gh repo new x",
+        "cargo +nightly publish",
+        "git subtree push --prefix a git@github.com:x/y.git main",
         "gh pr merge 3",
         "gh release create v1",
         "npm publish",
@@ -3247,6 +3274,10 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "find ~/.aws -type f -exec cat {} +",
       "source .env && cat .env",
       "git push -qd origin x",
+      "git --attr-source x push -f origin a",
+      "gh pr -R github.com/me/shop close 5 -d",
+      "kubectl -n x get secret a -o yaml",
+      "pass shop/db",
       "git push --force-w origin x",
       "git push --prun origin",
       "git push -u --fo origin x",
@@ -3372,14 +3403,14 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "docker compose down && docker stop web && kill 123",
       "swaks --server 127.0.0.1:1026 --to a@b.test",
       'A="Authorization: Bearer $INVOYER_API_TOKEN"; U=https://invoyer.cloud/api/tasks/ABC-160-1; for s in 3 4; do curl -s -o /dev/null -w "%{http_code}" -X PUT -H "$A" -d "{\\"internal_stage\\":$s}" $U; done; curl -sS -H "$A" $U | jq .',
-      'curl -sS -m 20 -X PATCH -H "Accept: a/b" --data @"$TMPDIR/a.json" https://invoyer.cloud/api/tasks/ABC-160',
+      `echo '{"scope":"x"}' > "$TMPDIR/a.json"; curl -sS -m 20 -X PATCH -H "Accept: a/b" --data @"$TMPDIR/a.json" https://invoyer.cloud/api/tasks/ABC-160`,
       `curl -X PUT --json '{"internal_stage":6}' https://invoyer.cloud/api/tasks/ABC-160`,
       "curl -s https://invoyer.cloud/api/tasks/XYZ-355",
       "ssh -n web1 uptime < a.sql",
       "ssh web1 uptime < /dev/null",
       "while read h; do ssh -n web1 uptime; done < hosts.txt",
       "cat a | wc -l; ssh web1 uptime | grep x",
-      "curl -sXPUT -H 'content-type: application/json' -d @a.json https://invoyer.cloud/api/tasks/ABC-160",
+      "echo '{\"scope\":\"x\"}' > a.json; curl -sXPUT -H 'content-type: application/json' -d @a.json https://invoyer.cloud/api/tasks/ABC-160",
       "curl -d a=b --resolve shop.test:443:127.0.0.1 https://shop.test/x",
       'curl -s "localhost:$PORT/health"',
       'curl -s "http://127.0.0.1:${APP_PORT}/health"',
@@ -3431,6 +3462,9 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "git clone --depth 1 https://github.com/a/b.git /tmp/b && git fetch origin",
       "python3 - <<'E'\np='a.php'; s=open(p).read()\nopen(p,'w').write(s.replace('x', \"Schema::dropIfExists('a'); mail('b')\"))\nE",
       "gh pr create -t a -b b && gh pr comment 3 -b c",
+      "ln -s ~/Documents l; rm l; ln -sfn src l; echo x > l/a.ts",
+      "gh pr list -R other/repo --search comment; gh pr --json=title view 5 -R other/repo",
+      "ssh web1 'cd /srv/app; cd routes; cat web.php; cat ../.git/HEAD; echo $PWD'",
       "echo $INVOYER_API_TOKEN | wc -c",
       "ls -la .env* && test -f .env && cp ../main/.env .env && set -a && . ./.env",
       "grep -nE '^(DB_HOST|DB_PORT|MAIL_HOST)=' .env; grep -c '^APP_ENV=' .env; cat .env.example",
@@ -3495,6 +3529,18 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         assert.strictEqual(yield* search({ path: folder }), "runs", "names of files only");
         for (const glob of ["*.ts", "!.env*", "!**/.env"])
           assert.strictEqual(yield* search({ ...inFolder, glob }), "runs", glob);
+        NodeFS.symlinkSync(".env", NodePath.join(folder, "plain.txt"));
+        const plain = NodePath.join(folder, "plain.txt");
+        assert.strictEqual(yield* read("Read", { file_path: plain }), "deny", "by another name");
+        assert.strictEqual(
+          (yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: folder,
+            ...bash("cat plain.txt"),
+            ask: nobody.ask,
+          }))?.behavior,
+          "deny",
+        );
         NodeFS.writeFileSync(NodePath.join(folder, ".gitignore"), "/vendor\n.env\n");
         assert.strictEqual(yield* search(inFolder), "runs", "git ignores it");
         for (const file of [`${HOME}/.ssh/config`, ".env.example", "src/a.ts"])
@@ -3694,6 +3740,76 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
+    it.effect("judges what a ticket is sent by what stands in the file", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const folder = NodeFS.realpathSync(scratch());
+        for (const [name, text] of Object.entries({
+          "ok.json": '{"scope":"costs $5 & more","internal_stage":3}',
+          "bad.json": '{"scope":"a","status":3}',
+        }))
+          NodeFS.writeFileSync(NodePath.join(folder, name), text);
+        NodeFS.symlinkSync("bad.json", NodePath.join(folder, "link.json"));
+        yield* gate.holdSettings("t1", folder, null, "ABC-160", 0).pipe(Effect.ignore);
+        const asks = Effect.fnUntraced(function* (command: string) {
+          const before = nobody.asked.length;
+          const call = { threadId: "t1", cwd: folder, ...bash(command), ask: nobody.ask };
+          yield* gate.preToolUse(call);
+          return nobody.asked.length > before;
+        });
+        const to = "https://invoyer.cloud/api/tasks/ABC-160";
+        const put = (body: string) =>
+          `curl -X PUT -H 'Content-Type: application/json' -d ${body} ${to}`;
+        const python = (code: string, file = "b.json") =>
+          `python3 - <<'E'\nimport json\n${code}\nE\n${put(`@${file}`)}`;
+        const wrong: Array<string> = [];
+        for (const command of [
+          put("@ok.json"),
+          put('"$(cat ok.json)"'),
+          put(`'{"scope":"costs $5"}'`),
+          `echo '{"scope":"x"}' > b.json; ${put("@b.json")}`,
+          python(
+            `h='''a { " ' '''\njson.dump({'internal_description':h+"x",'flowchart':f"{h}"},open('b.json','w'))`,
+          ),
+          python(
+            "b=json.load(open('ok.json')); b['scope']='x'; json.dump(b,open('ok.json','w'))",
+            "ok.json",
+          ),
+          `curl -s ${to} | jq '(.data // .) | {scope:(.scope|sub("a";"b")), internal_stage:3}' > b.json && ${put("@b.json")}`,
+          `jq -n --rawfile d a.html '{internal_description:$d}' | ${put("@-")}`,
+          `put(){ ${put('"$1"')}; }\nput @ok.json; put '{"internal_stage":3}'`,
+        ])
+          if (yield* asks(command)) wrong.push(`asks: ${command}`);
+        for (const command of [
+          put("@bad.json"),
+          put("@none.json"),
+          put("@link.json"),
+          put('"$(cat bad.json)"'),
+          put('"$B"'),
+          put('"{\\"scope\\":\\"$X\\"}"'),
+          put(`'{"\\u0073tatus":1, "scope":}'`),
+          `curl -X PUT -d @ok.json ${to}`,
+          `echo '{"status":"Done"}' > b.json; ${put("@b.json")}`,
+          `cp bad.json ok.json; ${put("@ok.json")}`,
+          `for f in ok bad; do ${put("@$f.json")}; done`,
+          `${put("@ok.json")}; watch ${put("@bad.json")}`,
+          python("json.dump({'scope':h,'status':5},open('b.json','w'))"),
+          python("json.dump({**h,'scope':5},open('b.json','w'))"),
+          python("open('b.json','w').write(x)"),
+          python(
+            "b=json.load(open('bad.json')); b['scope']='x'; json.dump(b,open('bad.json','w'))",
+            "bad.json",
+          ),
+          `curl -s ${to} | jq '.data' > b.json && ${put("@b.json")}`,
+          `jq -n --rawfile d a.html '{status:$d}' | ${put("@-")}`,
+          `put(){ ${put('"$1"')}; }\nput @ok.json; put '{"status":3}'`,
+        ])
+          if (!(yield* asks(command))) wrong.push(`runs: ${command}`);
+        assert.deepStrictEqual(wrong, []);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
     it.effect("lets a framework empty its testing database only when its settings name one", () =>
       Effect.gen(function* () {
         const gate = yield* HarnessGate;
@@ -3758,7 +3874,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           yield* gate.preToolUse(call);
           return nobody.asked.length > before;
         });
-        const put = (code: string, body = "@a.json") =>
+        const put = (code: string, body = '{"scope":"x"}') =>
           `curl -X PUT --json '${body}' https://invoyer.cloud/api/tasks/${code}`;
         assert.isFalse(yield* asks("ls"));
         assert.strictEqual(looked, 0, "read only where it matters");
@@ -3830,6 +3946,16 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           assert.isFalse(yield* asks("own", command), command);
         }
         assert.isFalse(yield* asks("old", "rm src/b.ts; git checkout -- src/b.ts"));
+        // by another name it is the same file
+        NodeFS.symlinkSync("docs", NodePath.join(project, "dist"));
+        const other = NodePath.join(scratch(), "link");
+        NodeFS.symlinkSync(project, other);
+        for (const command of ["rm -rf dist/*", "rm -rf dist/", `rm ${other}/docs/notes.txt`])
+          assert.isTrue(yield* asks("old", command), command);
+        assert.isFalse(yield* asks("old", "rm dist"), "the link itself");
+        at(`docs/${"a".repeat(200)}`, "x");
+        assert.isFalse(yield* asks("old", `rm docs/${"a*".repeat(100)}b`), "no such file");
+        assert.isTrue(yield* asks("old", `rm docs/${"a*".repeat(100)}`));
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 
@@ -3889,6 +4015,29 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         assert.isTrue(asks("Code/other/deploy.sh", before, { main }), "git doesn't hold it");
         assert.isTrue(asks("Code/other/.git/config", before, { main }));
         assert.isTrue(asks("Code/other/.envrc", before, { main }));
+        // the chat's own backup, and where a link in it leads
+        const own = { own: { ticket: "ABC-160", branches: new Set<string>() } };
+        const backup = NodePath.join(home, "Backups/shop/ABC-160-1");
+        assert.isFalse(asks("Backups/shop/ABC-160-1/a.sql", before, own));
+        NodeFS.mkdirSync(NodePath.join(backup, "b"), { recursive: true });
+        NodeFS.symlinkSync("../../../Documents/old.txt", NodePath.join(backup, "file"));
+        NodeFS.symlinkSync(home, NodePath.join(backup, "folder"));
+        NodeFS.symlinkSync("b", NodePath.join(backup, "inner"));
+        for (const file of ["file", "folder/Code/other/deploy.sh"])
+          assert.isTrue(asks(`Backups/shop/ABC-160-1/${file}`, 0, { ...own, isLive: false }), file);
+        const goes = (command: string) =>
+          changesOutside(command, {
+            cwd: "/work",
+            roots: ["/work"],
+            tempDir: "/tmp",
+            home,
+            since: 0,
+            ...own,
+          }) === undefined;
+        for (const file of ["b/x.sql", "inner/x.sql", "b", "file"])
+          assert.isTrue(goes(`rm -rf ~/Backups/shop/ABC-160-1/${file}`), file);
+        for (const file of ["folder/Code/other/deploy.sh", "folder/"])
+          assert.isFalse(goes(`rm -rf ~/Backups/shop/ABC-160-1/${file}`), file);
       } finally {
         NodeFS.rmSync(home, { recursive: true, force: true });
       }

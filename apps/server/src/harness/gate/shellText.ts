@@ -56,8 +56,12 @@ export const MARK = /\u0000(\d+)\u0000/g;
 const LITERAL_DOLLAR = "\u0002";
 export const SPLIT_DOLLAR = "\u0003";
 export const MAX_DEPTH = 32;
+/** Deeper subshells count as the one they are in. */
+const MAX_SUBSHELLS = 200;
 /** How many texts of one command are read: `x='eval "$x"; eval "$x"'` doubles at every level. */
 export const MAX_READS = 10_000;
+/** How much text that is in all: here-documents that hold each other are read at every level. */
+export const MAX_TEXT = 3_000_000;
 /** A longer value is not followed: `A="$A$A"` doubles each time. */
 export const MAX_VALUE = 4096;
 
@@ -132,6 +136,14 @@ const unescaped = (text: string) =>
             : char,
     )
     .replace(/[\u0000-\u0003]/g, "");
+
+/** The names of the functions a text defines. */
+export const functionsIn = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...text.matchAll(/(?<![\w-])([\w-]+)\s*\(\s*\)|\bfunction\s+([\w-]+)/g)].map(
+      ([, bare, named]) => bare ?? named!,
+    ),
+  );
 
 /** The scripts in a text: one, and each line alone too when a quote or a here-document stays open. */
 export function read(text: string): ReadonlyArray<Script> {
@@ -323,6 +335,7 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   const waiting: Array<Simple> = [];
   let opened = 0;
   let subshells: ReadonlyArray<number> = [];
+  let deeper = 0;
   /** What each open subshell or block reads, and the blocks around it: `curl … | { cd x; sh; }`. */
   const inputs: Array<{ readonly from: Simple | undefined; readonly blocks?: number }> = [];
   let blocks = 0;
@@ -330,7 +343,8 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   const starts: Array<number | undefined> = [];
   const close = () => {
     const start = starts.pop();
-    return start === undefined ? undefined : commands.slice(start);
+    // each level holds all that is in it
+    return start === undefined || starts.length > MAX_DEPTH ? undefined : commands.slice(start);
   };
   let conditional = false;
   /** How deep the function being read sits. */
@@ -416,11 +430,14 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
       const isGiven = split(current.words).command.length > 0;
       finish(token.text);
       if (token.text === "(") {
-        subshells = subshells.concat(++opened);
+        opened += 1;
+        if (subshells.length < MAX_SUBSHELLS) subshells = subshells.concat(opened);
+        else deeper += 1;
         starts.push(isGiven ? undefined : commands.length);
       }
       if (token.text === ")") {
-        subshells = subshells.slice(0, -1);
+        if (deeper > 0) deeper -= 1;
+        else subshells = subshells.slice(0, -1);
         const group = close();
         if (group !== undefined) current.group = group;
       }
@@ -474,7 +491,7 @@ export function braces(word: string): ReadonlyArray<string> {
   let words = [word];
   for (let round = 0; round < 5 && word.length < 4096; round++) {
     const next = words.flatMap((one) => {
-      const parts = /^(.*?)(?<![$\u0003])\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
+      const parts = /^(.*?)(?<![$\u0003])\{(?=[^{}]*,)([^{}]*)\}(.*)$/s.exec(one);
       return parts === null
         ? [one]
         : parts[2]!.split(",").map((part) => `${parts[1]}${part}${parts[3]}`);
@@ -483,6 +500,47 @@ export function braces(word: string): ReadonlyArray<string> {
     words = next;
   }
   return words;
+}
+
+/**
+ * The words that are no option, without those behind one: `gh pr --body x comment` may be `comment`,
+ * and only the program knows which of its options take a word.
+ */
+export const withoutValues = (args: ReadonlyArray<string>) =>
+  args.filter((arg, at) => !arg.startsWith("-") && !/^-[^=]*$/.test(at === 0 ? "" : args[at - 1]!));
+
+/** The parts of a glob: `**` with its slash, stars, `?`, a `[class]`, or a character of its own. */
+export function globParts(glob: string): ReadonlyArray<string> {
+  // behind the last `]` no class is looked for
+  const end = glob.lastIndexOf("]") + 1;
+  return [
+    ...(glob.slice(0, end).match(/\*{2,}\/|\*+|\?|\[[!^]?\]?[^\]]*\]|[\s\S]/gu) ?? []),
+    ...(glob.slice(end).match(/\*{2,}\/|\*+|\?|[\s\S]/gu) ?? []),
+  ];
+}
+
+/** Whether a name fits a pattern with `*`, `?` and `[ab]`. It is walked: any text can be a pattern. */
+export function fits(pattern: string, name: string): boolean {
+  const parts = globParts(pattern);
+  const isOne = (part: string, c: string) => {
+    if (part === "?") return true;
+    if (part.length === 1) return part === c;
+    try {
+      return new RegExp(`^${part.replace(/^\[!/, "[^").replace(/^(\[\^?)\]/, "$1\\]")}$`).test(c);
+    } catch {
+      return false;
+    }
+  };
+  let at = 0;
+  let star = -1;
+  let tried = 0;
+  for (let i = 0; i < name.length;) {
+    if (parts[at]?.startsWith("*") === true) [star, tried] = [at++, i];
+    else if (at < parts.length && isOne(parts[at]!, name[i]!)) [at, i] = [at + 1, i + 1];
+    else if (star < 0) return false;
+    else [at, i] = [star + 1, ++tried];
+  }
+  return parts.slice(at).every((part) => part.startsWith("*"));
 }
 
 /** What a simple command sets, and the program it runs with its arguments. */

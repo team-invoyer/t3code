@@ -6,7 +6,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
-import { isCut, optionsOf, plain, type WorkRoots } from "./shellText.ts";
+import { isCut, optionsOf, plain, withoutValues, type WorkRoots } from "./shellText.ts";
 
 const TEST_WORD =
   /(?:^|[^a-z])(?:tests?|testing|testdb|tmp|temp|e2e|ci|scratch|sandbox|fixtures?|throwaway)\d*(?:[^a-z]|$)/i;
@@ -18,18 +18,38 @@ const VALUES: Readonly<Record<string, RegExp>> = {
   other: /^(?:-[hpnadu]|--(?:host|port|username|password|eval|file|user))$/,
 };
 
-const QUOTED = /'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"/;
-const COMMENT = /--(?=\s|$)[^\n]*|\/\*(?!!)[\s\S]*?\*\//;
-/** One that stays open is kept as it is, and nothing behind it is searched again. */
-const OPEN = /\/\*[\s\S]*$/;
-const NOT_READ = new RegExp(`(${QUOTED.source})|${COMMENT.source}|(${OPEN.source})`, "g");
+const REST_OF_TEXT = { "'": /(?:[^'\\]|\\[\s\S])*'/y, '"': /(?:[^"\\]|\\[\s\S])*"/y };
+/** SQL without its comments. What stays open is kept as it is, and nothing is searched for its end twice. */
+function withoutComments(sql: string): string {
+  const open = new Set<string>();
+  let text = "";
+  let from = 0;
+  const marks = /['"]|--(?=\s|$)|\/\*(?!!)/g;
+  for (let mark = marks.exec(sql); mark !== null; mark = marks.exec(sql)) {
+    const [what] = mark;
+    if (what === "'" || what === '"') {
+      if (open.has(what)) continue;
+      const rest = REST_OF_TEXT[what];
+      rest.lastIndex = marks.lastIndex;
+      if (rest.test(sql)) marks.lastIndex = rest.lastIndex;
+      else open.add(what);
+      continue;
+    }
+    const end = sql.indexOf(what === "--" ? "\n" : "*/", marks.lastIndex);
+    if (end < 0 && what !== "--") break;
+    text += `${sql.slice(from, mark.index)} `;
+    from = end < 0 ? sql.length : what === "--" ? end : end + 2;
+    marks.lastIndex = from;
+  }
+  return text + sql.slice(from);
+}
 /** Each statement by itself: what one of them names says nothing of the next. */
 function statementsOf(sql: string): ReadonlyArray<string> {
-  const text = sql.replace(NOT_READ, (_, kept?: string, open?: string) => kept ?? open ?? " ");
+  const text = withoutComments(sql);
   const ends = [...text.matchAll(/\bdelimiter\s+(\S+)/gi)].map(([, end]) => end!);
   return ends.reduce<ReadonlyArray<string>>(
     (parts, end) => parts.flatMap((part) => part.split(end)),
-    text.split(/;|\\g\b|\n(?=\s*(?:use\b|\\|\.))/i),
+    text.split(/;|\\g\b|\n(?=[^\S\n]*(?:use\b|\\|\.))/i),
   );
 }
 
@@ -41,9 +61,9 @@ const TABLES = new RegExp(
 );
 const DELETES = new RegExp(String.raw`^delete\b([\s\S]*?)\bfrom\b${NAMES}([\s\S]*)$`, "i");
 const DROPS_PART =
-  /\balter\s+table\b[\s\S]*\bdrop\s+(?!(?:constraint|index|key|primary|foreign|check|default|not|expression|identity)\b)/i;
+  /\bdrop\s+(?!(?:constraint|index|key|primary|foreign|check|default|not|expression|identity)\b)/i;
 /** A condition, other than one that is always true. */
-const OF_SOME = /\bwhere\b(?!\s*(?:\(?\s*(?:true|1)\s*(?:=\s*1)?\s*\)?)\s*["')]*\s*$)/i;
+const OF_SOME = /\bwhere\b(?! ?\(? ?(?:true|1) ?(?:= ?1)? ?\)? ?["')]* ?$)/i;
 
 /** What one statement deletes: the databases it names, or `null` for data in the one it is connected to. */
 function lostBy(statement: string, isSchema = false): ReadonlyArray<string | null> {
@@ -59,12 +79,14 @@ function lostBy(statement: string, isSchema = false): ReadonlyArray<string | nul
       const [, database] = /^\s*["'`]?([\w$-]+)["'`]?\s*\./.exec(name) ?? [];
       return isSchema ? null : (database ?? null);
     });
+  const altered = statement.search(/\balter\s+table\b/i);
+  const dropsPart = altered >= 0 && DROPS_PART.test(statement.slice(altered));
   for (const [, alters, names] of statement.matchAll(TABLES))
-    if (alters === undefined || DROPS_PART.test(statement)) found.push(...ofTables(names!));
+    if (alters === undefined || dropsPart) found.push(...ofTables(names!));
   if (/\bdrop\s+(?:owned|tablespace|materialized)\b/i.test(statement)) found.push(null);
   for (const part of statement.split(/(?=\bdelete\b)/i)) {
     const [, of, names, rest] = DELETES.exec(part) ?? [];
-    if (rest === undefined || OF_SOME.test(rest)) continue;
+    if (rest === undefined || OF_SOME.test(rest.replace(/\s+/g, " "))) continue;
     // `delete a from test.b join a`: what is deleted stands before the `from`
     const first = of!.replace(/\b(?:low_priority|quick|ignore)\b/gi, "").trim();
     found.push(...ofTables(names!), ...(first === "" ? [] : ofTables(first)));
@@ -73,7 +95,7 @@ function lostBy(statement: string, isSchema = false): ReadonlyArray<string | nul
 }
 
 const MONGO =
-  /\bdrop(?:Database|Collection|Indexes)?\s*\(|\b(?:deleteMany|remove)\s*\(\s*(?:\{\s*\})?\s*\)/;
+  /\bdrop(?:Database|Collection|Indexes)?\s*\(|\b(?:deleteMany|remove)\s*\(\s*(?:\{\s*\}\s*)?\)/;
 /** Ways in which a framework empties the database its settings name. */
 const EMPTIES: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
   [
@@ -87,18 +109,18 @@ const EMPTIES: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
   ],
   [
     /^(?:prisma|npx|pnpm|yarn|bunx)$/,
-    /\bprisma (?:migrate reset|db push\b.*--(?:force-reset|accept-data-loss))/,
+    /(?:^|\bprisma )(?:migrate reset|db push\b.*--(?:force-reset|accept-data-loss))/,
   ],
   [
-    /^(?:sequelize|typeorm|npx|pnpm|yarn)$/,
-    /\b(?:sequelize(?:-cli)? db:drop|typeorm schema:drop)\b/,
+    /^(?:sequelize|sequelize-cli|typeorm|npx|pnpm|yarn)$/,
+    /(?:^|\bsequelize(?:-cli)? |\btypeorm )(?:db|schema):drop\b/,
   ],
   [
     /^(?:python[\d.]*|manage\.py|django-admin)$/,
     /^(?:\S*manage\.py )?(?:flush|reset_db|sqlflush)\b/,
   ],
   [/^wp$/, /^db (?:reset|drop|clean)\b/],
-  [/^drush$/, /^sql[:-]drop\b/],
+  [/^drush$/, /^(?:@\S+ )?sql[:-]drop\b/],
   [/^(?:sqlx|diesel|dbmate)$/, /^(?:database |db )?(?:drop|reset)\b/],
 ];
 
@@ -119,12 +141,14 @@ const DATABASE_SHELLS: ReadonlyArray<readonly [program: RegExp, told: RegExp]> =
   [/^(?:python[\d.]*|manage\.py|django-admin)$/, /^(?:\S*manage\.py )?dbshell\b/],
   [/^rails$/, /^(?:db|dbconsole)(?: |$)/],
   [/^wp$/, /^db (?:query|cli)\b/],
-  [/^drush$/, /^(?:sql[:-](?:cli|query|connect)|sqlc|sqlq)\b/],
-  [/^(?:prisma|npx|pnpm|yarn|bunx)$/, /\bprisma db execute\b/],
+  [/^drush$/, /^(?:@\S+ )?(?:sql[:-](?:cli|query|connect)|sqlc|sqlq)\b/],
+  [/^(?:prisma|npx|pnpm|yarn|bunx)$/, /(?:^|\bprisma )db execute\b/],
 ];
 const isShell = (tool: string, args: ReadonlyArray<string>) => {
-  const told = args.filter((arg) => !arg.startsWith("-")).join(" ");
-  return DATABASE_SHELLS.some(([program, has]) => program.test(tool) && has.test(told));
+  const does = [args.filter((arg) => !arg.startsWith("-")), withoutValues(args)];
+  return DATABASE_SHELLS.some(
+    ([program, has]) => program.test(tool) && does.some((told) => has.test(told.join(" "))),
+  );
 };
 /** Whether a runner starts nothing but a client of a database: `lerd db:shell`, `docker exec db mysql`. */
 export const isDatabaseShell = (tool: string, args: ReadonlyArray<string>) =>
@@ -224,7 +248,7 @@ export function deletesData(
   const told = args.slice(Math.max(from, 0), ended > from ? ended : undefined);
   // the command is the first word that is no option, wherever the options stand
   const words = told.filter((arg) => !arg.startsWith("-")).map(inFull);
-  const does = [told.join(" "), words.join(" ")];
+  const does = [told.join(" "), words.join(" "), withoutValues(told).map(inFull).join(" ")];
   if (
     EMPTIES.some(
       ([program, empties]) => program.test(tool) && does.some((text) => empties.test(text)),
@@ -302,7 +326,7 @@ export function deletesData(
   const one = (name: string | undefined) =>
     isSqlite && name !== undefined && (name === ":memory:" || isOwnFile(name)) ? "test" : name;
   if (tool === "pg_restore")
-    return args.some((arg) => /^-\w*c\w*$/.test(arg) || isCut(arg, "--clean"))
+    return args.some((arg) => /^-(?=\w*c)\w*$/.test(arg) || isCut(arg, "--clean"))
       ? judge([one(database)])
       : undefined;
   if (/^(?:mysqlimport|mariadb-import)$/.test(tool))
@@ -331,7 +355,7 @@ export function deletesData(
       ...texts
         .join("\n")
         .matchAll(
-          /\b(?:getSiblingDB|getDB|connect)\s*\(\s*(?:["']([^"']+)["'])?|^\s*use\s+(\S+)/gm,
+          /\b(?:getSiblingDB|getDB|connect)\s*\(\s*(?:["']([^"']+)["'])?|^[ \t]*use\s+(\S+)/gm,
         ),
     ].map(([, called, used]) => called?.split("/").at(-1) ?? used);
     return judge([one(database), ...others]);
@@ -373,12 +397,12 @@ export function deletesData(
         by: shown(statement),
       });
     const ran =
-      /(?:^|\n)[\s"']*(?:-\w*e|--(?:execute|init-command)=)?(?:source|\.read)\s+(\S+)|\\(?:ir?|\.)\s+(\S+)/i.exec(
+      /(?:^|\n)(?:[^\S\n]|["'])*(?:-\w*e|--(?:execute|init-command)=)?(?:source|\.read)\s+(\S+)|\\(?:ir?|\.)\s+(\S+)/i.exec(
         statement,
       );
     if (ran !== null) followFile(ran[1] ?? ran[2]!, depth);
     // it runs what a query answers, or brings back a whole database
-    if (/\\gexec\b|(?:^|\n)[\s"']*\.restore\s/.test(statement)) unseen();
+    if (/\\gexec\b|(?:^|\n)(?:[^\S\n]|["'])*\.restore\s/.test(statement)) unseen();
   };
   if (tool === "db:import" && args.includes("--fresh")) lost.push({ name: first });
   for (const text of texts) follow(text);
@@ -395,22 +419,30 @@ export function deletesData(
 
 /** A call that runs the SQL it is given, in Python, Node and PHP. */
 const RUNS_SQL =
-  /\b(?:execute\w*|query\w*|exec|statement|unprepared|raw|\$executeRaw\w*)\s*\(\s*[rbfu]{0,2}(['"`]{1,3})((?:\\[\s\S]|(?!\1)[\s\S])*)\1/g;
+  /\b(?:execute\w*|query\w*|exec|statement|unprepared|raw|\$executeRaw\w*)\s*\(\s*[rbfu]{0,2}(['"`]{1,3})((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
 const PHP_DELETES =
-  /(?:::|->)(?:truncate|forceDelete)\(|\bDB::table\([^)]*\)->delete\(|::query\(\)->(?:forceD|d)elete\(|\bSchema::(?:drop|dropIfExists|dropAllTables)\(|\bArtisan::call\(\s*['"](?:migrate:(?:fresh|refresh|reset|rollback)|db:wipe)/i;
-const CODE_DELETES = /\b(?:dropDatabase|flushall|flushdb)\s*\(|\.deleteMany\(\s*(?:\{\s*\})?\s*\)/i;
+  /(?:::|->)(?:truncate|forceDelete)\(|\bDB::table\((?:[^()]|\([^()]*\))*\)->delete\(|::query\(\)->(?:forceD|d)elete\(|\bSchema::(?:drop|dropIfExists|dropAllTables)\(|\bArtisan::call\(\s*['"](?:migrate:(?:fresh|refresh|reset|rollback)|db:wipe)/i;
+const CODE_DELETES = /\b(?:dropDatabase|flushall|flushdb)\s*\(|\.deleteMany\(\s*(?:\{\s*\}\s*)?\)/i;
 /** A call that connects somewhere, or says to what: its arguments name the database. */
 const CONNECTS =
   /\b(?:new\s+\\?(?:PDO|Client|Pool|Database\w*|SQLite3|mysqli|MongoClient|Redis)|connect|createConnection|createPool|create_engine|mysqli_connect|MongoClient|putenv|config)\s*\(((?:[^()]|\([^()]*\))*)\)/g;
 const NAMES_DATABASE =
   /(?:\bdbname=|DB_DATABASE=|\b(?:database|dbname|db)['"]?\s*(?:=>|=|:)\s*['"]|\w:\/\/[^\s'"/]+\/)([\w.-]+)|['"](?:sqlite:\/*)?([\w./~-]*\.(?:sqlite3?|db)|:memory:)['"]/g;
 const COMMENTS = /\/\*[\s\S]*?\*\/|(?<![:\w'"])(?:\/\/|#)[^\n]*/g;
+const LINE_COMMENTS = /(?<![:\w'"])(?:\/\/|#)[^\n]*/g;
+/** Behind the last end of a comment none is looked for. */
+const withoutNotes = (code: string) => {
+  const end = code.lastIndexOf("*/") + 2;
+  return end < 2
+    ? code.replace(LINE_COMMENTS, " ")
+    : code.slice(0, end).replace(COMMENTS, " ") + code.slice(end).replace(LINE_COMMENTS, " ");
+};
 
 /** A framework deletes where its settings say, wherever else the code connects. */
 const SETS = /^(?:config|putenv)\b/;
 /** Whether every connection the code makes names a test database. A name that stands elsewhere says nothing. */
 function connectsToTest(code: string, where: WorkRoots, isFramework: boolean): boolean {
-  const calls = [...code.replace(COMMENTS, " ").matchAll(CONNECTS)];
+  const calls = [...withoutNotes(code).matchAll(CONNECTS)];
   return (
     calls.some(([call]) => !isFramework || SETS.test(call)) &&
     calls.every(([, args]) => {

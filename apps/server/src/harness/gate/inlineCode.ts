@@ -198,7 +198,7 @@ export function codeReaches(raw: string): ReadonlyArray<CodeReach> {
     if (NAMED_BODY.test(part)) return true;
     const name = /^\s*\$?([A-Za-z_]\w*)\s*$/.exec(part)?.[1];
     if (name !== undefined) return !followed && sends(given(name), true);
-    if (!/^\s*(?:method\s*=|\w*\s*[{[(])/.test(part)) return false;
+    if (!/^\s*(?:method\s*=|(?:\w+\s*)?[{[(])/.test(part)) return false;
     const options = part.replace(NO_BODY, "");
     return (
       held(options).some((each) => METHOD.test(each)) ||

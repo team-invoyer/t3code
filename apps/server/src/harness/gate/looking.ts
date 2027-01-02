@@ -6,10 +6,10 @@ import { isCut, marks, optionsOf, plain, read, split, type Simple } from "./shel
 
 /** What can hold a password or a key, by its name. */
 const SECRET =
-  /(?:^|[/\s:='"])\.env(?![\w-])|(?:^|[/\s:])\.(?:ssh|aws|gnupg|netrc|pgpass|npmrc|git-credentials|htpasswd|docker)(?![\w-])|\.(?:pem|key|p12|pfx|p8|kdbx|cnf)(?![\w-])|\bid_(?:rsa|dsa|ecdsa|ed25519)|shadow\b|credential|secret|passw|private.?key|api.?key|token|auth\.json|wp-config|parameters\.(?:php|ya?ml)|settings\.inc\.php|config\/(?:database|services|mail|app)\.php|\benv\.php|\/proc\/|\/environ\b|_history\b/i;
+  /(?:^|[/\s:='"])\.env(?![\w-])|(?:^|[/\s:])\.(?:ssh|aws|azure|okta|gnupg|netrc|pgpass|npmrc|yarnrc|pypirc|git-credentials|htpasswd|docker|dockercfg|kube|s3cfg|boto|terraformrc|terraform\.d)(?![\w-])|\.git\/(?:(?:(?!\.git\/)\S)*\/)?config\b|\.gitconfig|(?:^|[/\s:])\.config\/(?:gcloud|gh|hub|glab-cli|op|git|rclone|composer|doctl|configstore)(?![\w-])|\bhosts\.yml|rclone\.conf|kubeconfig|\.(?:pem|key|p12|pfx|p8|kdbx|cnf)(?![\w-])|\bid_(?:rsa|dsa|ecdsa|ed25519)|shadow\b|credential|secret|passw|private.?key|api.?key|token|auth\.json|wp-config|parameters\.(?:php|ya?ml)|settings\.inc\.php|config\/(?:database|services|mail|app)\.php|\benv\.php|\/proc\/|\/environ\b|_history\b/i;
 /** Where a database keeps who may sign in to it, and with what. */
 const SIGN_INS =
-  /\bmysql\.(?:user|global_priv|servers|slave_master_info)\b|\bpg_(?:shadow|authid|user_mappings?|subscription)\b|\bauthentication_string\b/i;
+  /\bmysql\.(?:user|global_priv|servers|slave_master_info)\b|\bpg_(?:shadow|authid|user_mappings?|subscription)\b|\bauthentication_string\b|\bshow\s+(?:create\s+user|grants)\b|\\deu/i;
 /** A pattern that also matches names which start with a dot. */
 const HIDDEN_NAMES = /(?:^|\/)\.[^/\s]*[*?[{]/;
 export const namesSecret = (text: string) =>
@@ -83,7 +83,7 @@ const AWK_CALLS =
 const printsColumns = (code: string) =>
   !/[|>@\\`]|system|getline|ENVIRON|PROCINFO|SYMTAB|FUNCTAB|ARG[CVI]/.test(code) &&
   !/(?:^|[({,~!;&=]\s*)\/[^/\n]*["']/.test(code) &&
-  [...code.matchAll(/([A-Za-z_]\w*)\s*\(/g)].every(([, name]) => AWK_CALLS.test(name!));
+  [...code.matchAll(/(?<!\w)\d*([A-Za-z_]\w*)\s*\(/g)].every(([, name]) => AWK_CALLS.test(name!));
 
 /** A page that anybody can open. An address of the server's own network may be one that acts. */
 const PUBLIC_PAGE =
@@ -294,13 +294,13 @@ const SQL_READS = new Set(
 
 /** Words at the start of a line that the client takes for a command of its own. */
 const CLIENT_COMMANDS =
-  /^\s*(?:system|source|tee|pager|nopager|edit|delimiter|charset|connect|use|print|go|ego|notee)\b/im;
+  /^[ \t\v\f]*(?:system|source|tee|pager|nopager|edit|delimiter|charset|connect|use|print|go|ego|notee)\b/im;
 
 /** SQL that only asks: each statement starts as a question, and no word in it changes anything. */
 export function readsSql(sql: string): boolean {
   if (SIGN_INS.test(sql.replace(/["'`]/g, ""))) return false;
   // psql's own: `\d`, `\dt public.*`
-  if (/^\s*\\(?:d[a-zA-Z]*\+?|l\+?)(?:[ \t]+[\w.*"]+)?\s*;?\s*$/.test(sql)) return true;
+  if (/^\\(?:d[a-zA-Z]*\+?|l\+?)(?:[ \t]+[\w.*"]+)?\s*;?$/.test(sql.trim())) return true;
   // what stands in quotes is a value or a name: `where event = 'update'`
   const words = sql
     .replace(/'[^']*'|"[^"]*"/g, (held) => (held.startsWith("'") ? "''" : '""'))
@@ -325,7 +325,7 @@ export function readsSql(sql: string): boolean {
         (/^(?:select|explain|desc(?:ribe)?|table|values|with)\b/i.test(statement) &&
           !SQL_WRITES.test(statement) &&
           // a function of the database's own can do anything
-          [...statement.matchAll(/([\w"'.\])]+)\s*\(/g)].every(([, name]) =>
+          [...statement.matchAll(/(?<![\w"'.\])])([\w"'.\])]+)\s*\(/g)].every(([, name]) =>
             SQL_READS.has(name!.toLowerCase()),
           )),
     )
@@ -448,6 +448,12 @@ function ways(word: string, given: Given): ReadonlyArray<string> {
   return found;
 }
 
+const namesSeveral = (text: string) =>
+  text.split(/\s+/).some((word) => {
+    const at = word.search(/(?<![%$\u0003])\{/);
+    return at >= 0 && /,|\.\./.test(word.slice(at));
+  });
+
 function looksSimple(
   simple: Simple,
   subs: ReadonlyArray<string>,
@@ -481,6 +487,8 @@ function looksSimple(
       ),
       given,
     );
+  // `cd config; cat services.php` reads config/services.php
+  const folders = given.get("PWD") ?? [];
   for (const word of [...simple.words, ...targets])
     for (const way of shown(word))
       if (
@@ -491,8 +499,10 @@ function looksSimple(
           ([, name]) => !KNOWN_NAME.test(name!) && !given.has(name!),
         ) ||
         namesSecret(plain(way)) ||
+        (/^[^/~$-]/.test(way) &&
+          folders.some((folder) => namesSecret(`${folder}/${plain(way)}`))) ||
         // `{.en,x}v` is several names
-        /(?<![%$\u0003])\{\S*(?:,|\.\.)/.test(way)
+        namesSeveral(way)
       )
         return false;
   for (const { name, adds, value } of assigned) {
@@ -507,6 +517,16 @@ function looksSimple(
     const [name = "", word, ...list] = args;
     keep(name, list.flatMap(shown));
     return word === "in" && OWN_NAME.test(name);
+  }
+  if (program === "cd") {
+    const into = args
+      .filter((arg) => !arg.startsWith("-"))
+      .flatMap(shown)
+      .map(plain);
+    keep(
+      "PWD",
+      into.flatMap((to) => [to, ...(/^[/~]/.test(to) ? [] : folders.map((at) => `${at}/${to}`))]),
+    );
   }
   if (program === "read") for (const name of args) if (name !== "-r") keep(name, [OPEN]);
   const tool = plain(program).replace(SYSTEM_FOLDER, "");

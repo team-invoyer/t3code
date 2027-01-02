@@ -17,7 +17,7 @@ const NAME_WORD =
   /(?:(?<!ssh)pass(?:word|wd|phrase)?|pwd|secrets?|token|cookie|credentials?|(?:_|api|access|private)-?key|_auth|config:set)$|^secrets?\//iu;
 const SQL_VALUE = /\b(?:by|password)\s+(?=\\*["'])/giu;
 /** `insert into users (email, password) values (…)` */
-const SQL_ROW = new RegExp(`${NAME}[^;\\n]{0,400}?\\bvalues\\s*(?=\\()`, "giu");
+const SQL_ROW = new RegExp(`${NAME}(?:(?!${NAME})[^;\\n]){0,400}?\\bvalues\\s*(?=\\()`, "giu");
 const XML_VALUE = new RegExp(
   `<[\\w:.-]{0,64}${NAME}[\\w.-]{0,64}(?:\\s[^<>]{0,200})?>([^<]+)`,
   "giu",

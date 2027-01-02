@@ -5,11 +5,49 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { indexAt } from "./gitPush.ts";
-import { within, type WorkRoots } from "./shellText.ts";
+import { fits, MAX_VALUE, within, type WorkRoots } from "./shellText.ts";
+
+/** More links than any system follows. */
+const MAX_LINKS = 40;
+
+/** Where the system writes for `path`: every link on the way is followed, also one to what is not there yet. */
+export function landing(path: string): string {
+  if (path.length > MAX_VALUE) return path;
+  let at = "/";
+  let follows = 0;
+  const parts = path.split("/").toReversed();
+  for (let part = parts.pop(); part !== undefined; part = parts.pop()) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      at = NodePath.dirname(at);
+      continue;
+    }
+    const next = NodePath.join(at, part);
+    let link: string | undefined;
+    try {
+      link = NodeFS.readlinkSync(next);
+    } catch (error) {
+      // below what is not there is no link either
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && !parts.includes(".."))
+        return NodePath.join(next, ...parts.toReversed());
+    }
+    if (link === undefined || ++follows > MAX_LINKS) {
+      at = next;
+      continue;
+    }
+    if (link.startsWith("/")) at = "/";
+    parts.push(...link.split("/").toReversed());
+  }
+  return at;
+}
+
+/** Where the system finds what a delete of `path` takes. The last link goes itself, unless a `/` behind it follows it. */
+export const taken = (path: string, follows = false) =>
+  follows ? landing(path) : NodePath.join(landing(NodePath.dirname(path)), NodePath.basename(path));
 
 /** Folders and files that the project's own tools make again. */
 const MADE_AGAIN =
-  /(?:^|\/)(?:node_modules|vendor|dist|build|target|coverage|tmp|\.next|\.nuxt|\.turbo|\.vite|\.cache|\.expo|\.gradle|\.parcel-cache|\.pytest_cache|\.phpunit\.cache|__pycache__|DerivedData|Pods|playwright-report|test-results)(?:\/|$)|\.(?:log|pyc|tsbuildinfo)$|(?:^|\/)(?:\.DS_Store|\.phpunit\.result\.cache|\.eslintcache)$|\/\.git\/[\w/.-]*\.lock$/;
+  /(?:^|\/)(?:node_modules|vendor|dist|build|target|coverage|tmp|\.next|\.nuxt|\.turbo|\.vite|\.cache|\.expo|\.gradle|\.parcel-cache|\.pytest_cache|\.phpunit\.cache|__pycache__|DerivedData|Pods|playwright-report|test-results)(?:\/|$)|\.(?:log|pyc|tsbuildinfo)$|(?:^|\/)(?:\.DS_Store|\.phpunit\.result\.cache|\.eslintcache)$|\/\.git\/(?:(?!\/\.git\/)[\w/.-])*\.lock$/;
 /** How many files of one command are looked at; with more it is not known. */
 const MAX_FILES = 20_000;
 const MAX_INDEX = 64_000_000;
@@ -81,7 +119,8 @@ export function isNewSince(path: string, where: WorkRoots): boolean {
 }
 
 /** Whether nothing from before the chat is lost for good when what is at `path` goes. */
-export function canGo(path: string, where: WorkRoots): boolean {
+export function canGo(path: string, where: WorkRoots, follows = false): boolean {
+  const roots = [...where.roots, ...where.roots.map(landing)];
   let left = MAX_FILES;
   const known = new Map<string, ReturnType<typeof indexes>>();
   const indexOf = (folder: string) => {
@@ -93,7 +132,7 @@ export function canGo(path: string, where: WorkRoots): boolean {
     // a link is not what it leads to
     if (stat === undefined || stat.isSymbolicLink()) return true;
     // below the project: a folder above it can have any name
-    const inProject = where.roots.find((root) => within(at, root));
+    const inProject = roots.find((root) => within(at, root));
     const name = inProject === undefined ? "" : `/${NodePath.relative(inProject, at)}`;
     if (MADE_AGAIN.test(name) || bornSince(stat, where)) return true;
     if (--left < 0) return false;
@@ -112,7 +151,7 @@ export function canGo(path: string, where: WorkRoots): boolean {
     );
   };
   try {
-    return matching(path).every(goes);
+    return matching(taken(path, follows)).every(goes);
   } catch {
     return false;
   }
@@ -126,14 +165,8 @@ function matching(path: string): ReadonlyArray<string> {
   const folder = parts.slice(0, at).join("/") || "/";
   if (look(folder) === undefined) return [];
   if (at < parts.length - 1 || /[[…]/.test(parts[at]!)) return [folder];
-  const pattern = new RegExp(
-    `^${parts[at]!.replace(/[.+^${}()|\\]/g, "\\$&")
-      .replaceAll("*", ".*")
-      .replaceAll("?", ".")}$`,
-    "s",
-  );
   return NodeFS.readdirSync(folder)
-    .filter((name) => pattern.test(name))
+    .filter((name) => fits(parts[at]!, name))
     .map((name) => NodePath.join(folder, name));
 }
 
@@ -153,8 +186,11 @@ export function holdsOthersChanges(folder: string, where: WorkRoots): boolean {
   return false;
 }
 
-/** `~/Backups/<project>/<folder>` that was made since the chat started and carries its ticket's code. */
-export function isOwnBackup(path: string, where: WorkRoots): boolean {
+/**
+ * In `~/Backups/<project>/<folder>`, made since the chat started and with its ticket's code in its
+ * name; `to` is where links lead the path.
+ */
+export function isOwnBackup(path: string, where: WorkRoots, to = landing(path)): boolean {
   const backups = NodePath.join(where.home, "Backups");
   const [project, folder] = NodePath.relative(backups, path).split("/");
   const ticket = where.own?.ticket;
@@ -162,6 +198,8 @@ export function isOwnBackup(path: string, where: WorkRoots): boolean {
     return false;
   const code = new RegExp(`(?<![A-Za-z0-9])${ticket.replace(/[^\w-]/g, "")}(?![0-9])`, "i");
   if (!code.test(folder)) return false;
-  const stat = look(NodePath.join(backups, project, folder));
+  const own = NodePath.join(backups, project, folder);
+  if (!within(to, landing(own))) return false;
+  const stat = look(own);
   return stat === undefined || (!stat.isSymbolicLink() && bornSince(stat, where));
 }

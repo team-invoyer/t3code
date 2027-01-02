@@ -354,11 +354,12 @@ export function repositoryAt(folder: string, home: string): Repository | undefin
 }
 
 const NAMED =
-  /^(?:(?:https?|ssh|git):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*([\w.~+@%/-]+?)(?:\.git)?\/*(?:[?#].*)?$/s;
+  /^(?:(?:https?|ssh|git):\/\/(?:[^\s/@?#\\]*@)?(\w[\w.-]*)(?::\d+)?\/|(?:[\w.-]+@)?(\w[\w.-]*):)\/*(?=[^/])([^?#]*)/;
 /** An address as the owner reads it: `github.com/team/shop`, without its sign-in, port and ending. */
 export function repositoryName(address: string): string | undefined {
-  const [, byUrl, byShell, path] = NAMED.exec(address) ?? [];
-  return path === undefined ? undefined : `${(byUrl ?? byShell)!.toLowerCase()}/${path}`;
+  const [, byUrl, byShell, given = ""] = NAMED.exec(address) ?? [];
+  const path = given.replace(/(?<!\/)\/+$/, "").replace(/(?<=.)\.git$/, "");
+  return !/^[\w.~+@%/-]+$/.test(path) ? undefined : `${(byUrl ?? byShell)!.toLowerCase()}/${path}`;
 }
 
 /** Whether the text or what the shell makes of it says so: quotes may split a word in the text. */
@@ -400,7 +401,7 @@ const isLed = ({ words }: Simple) => {
 
 /** What a command can say that leads a remote's name or an address elsewhere than it reads. */
 const LEADS_AWAY =
-  /\b(?:remote|url|branch|http|include(?:if)?)\.|\bcore\.(?:sshcommand|gitproxy)|pushdefault|templatedir|--(?:template|exec-path|work-tree)|\bgit\b[^;&|\n]*\s(?:remote|config)\s/i;
+  /\b(?:remote|url|branch|http|include(?:if)?)\.|\bcore\.(?:sshcommand|gitproxy)|pushdefault|templatedir|--(?:template|exec-path|work-tree)|\bgit\b(?:(?!\bgit\b)[^;&|\n])*\s(?:remote|config)\s/i;
 /** Another program sets one of git's own variables for it: `env HOME=x git push`. */
 const hands = (word: string) => word.includes("=") && MOVING_NAMES.test(word.split("=")[0]!);
 const REACHES = /^(?:push|fetch|pull|clone|ls-remote)$/;

@@ -1,9 +1,9 @@
-import { braces } from "./shellText.ts";
+import { braces, globParts } from "./shellText.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a tool call's input; no IO.
 import * as NodePath from "node:path";
 
 import { SHARED_FOLDERS } from "../accounts/linkedHome.ts";
-import { landing } from "./outside.ts";
+import { landing } from "./keeps.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and
@@ -119,9 +119,6 @@ const shellWords = (command: string) => {
   return words;
 };
 
-// The parts of a glob: `**/`, stars, `?`, a `[class]`, or a character of its own.
-const GLOB_PART = /\*{2,}\/|\*+|\?|\[[!^]?\]?[^\]]*\]|[\s\S]/gu;
-
 /**
  * Whether a glob can name `path`, which is in lower case. It is walked, not made into a regular
  * expression: any text is a glob, and one with many stars must not take minutes. A `[class]` counts
@@ -129,7 +126,7 @@ const GLOB_PART = /\*{2,}\/|\*+|\?|\[[!^]?\]?[^\]]*\]|[\s\S]/gu;
  */
 const globNames = (glob: string, path: string): boolean => {
   let reached = new Set([0]);
-  for (const [part] of glob.replace(/\[([:.=])\w*\1\]/gu, "a").matchAll(GLOB_PART)) {
+  for (const part of globParts(glob.replace(/\[([:.=])\w*\1\]/gu, "a"))) {
     const next = new Set<number>();
     for (const at of reached) {
       if (part.startsWith("*")) {
