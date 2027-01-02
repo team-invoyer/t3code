@@ -156,15 +156,20 @@ export const confirmedInCatalog = (
     ...new Set(document.targets.map((target) => target.environmentId)),
   ];
 
-export function confirmConnectionInCatalog(
+export function setConnectionConfirmedInCatalog(
   document: ConnectionCatalogDocument,
   environmentId: EnvironmentId,
+  confirmed: boolean,
 ): ConnectionCatalogDocument {
-  const confirmed = confirmedInCatalog(document);
+  const before = confirmedInCatalog(document);
   const isRegistered = document.targets.some((target) => target.environmentId === environmentId);
-  return !isRegistered || confirmed.includes(environmentId)
-    ? document
-    : { ...document, confirmedEnvironmentIds: [...confirmed, environmentId] };
+  if (!isRegistered || before.includes(environmentId) === confirmed) return document;
+  return {
+    ...document,
+    confirmedEnvironmentIds: confirmed
+      ? [...before, environmentId]
+      : before.filter((id) => id !== environmentId),
+  };
 }
 
 export function registerConnectionInCatalog(

@@ -29,7 +29,7 @@ import {
   registerConnectionInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
-  confirmConnectionInCatalog,
+  setConnectionConfirmedInCatalog,
   confirmedInCatalog,
   setConnectionPinnedInCatalog,
   setLastConnectedRouteInCatalog,
@@ -333,9 +333,18 @@ describe("ConnectionCatalogDocument", () => {
       old,
       other,
     ]);
-    const confirmed = confirmConnectionInCatalog(withNew, added!);
+    const confirmed = setConnectionConfirmedInCatalog(withNew, added!, true);
     expect(confirmedInCatalog(confirmed)).toEqual([old, other, added]);
-    expect(confirmConnectionInCatalog(confirmed, EnvironmentId.make("unknown"))).toBe(confirmed);
+    expect(setConnectionConfirmedInCatalog(confirmed, EnvironmentId.make("unknown"), true)).toBe(
+      confirmed,
+    );
+
+    // Also as the first change after the update.
+    for (const document of [confirmed, upgraded]) {
+      const taken = setConnectionConfirmedInCatalog(document, old!, false);
+      expect(confirmedInCatalog(taken)).not.toContain(old);
+      expect(confirmedInCatalog(taken)).toContain(other);
+    }
 
     // Paired again after it was removed, it is a new one. Also as the first change after the update.
     for (const document of [confirmed, upgraded]) {

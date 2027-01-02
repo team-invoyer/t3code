@@ -20,6 +20,7 @@ import {
   entryWithRoutes,
   mergeLearnedRoutes,
   isDirectUploadConnection,
+  leadsElsewhere,
   routeKeepsItsHost,
   routesAfterRemoving,
   sendsTokenInClear,
@@ -127,6 +128,37 @@ describe("connection routes", () => {
   it("puts a newly paired route ahead of saved routes of the same kind", () => {
     const pasted = direct("lan-2", "http://192.168.1.11:3773/");
     expect(upsertRoute([LAN, TAILNET], pasted)).toEqual([pasted, LAN, TAILNET]);
+  });
+});
+
+describe("leadsElsewhere", () => {
+  it("is true only where an address can lead to another computer than those before", () => {
+    const loopback = (port: number) => direct(`l${port}`, `http://127.0.0.1:${port}/`);
+    for (const [before, after] of [
+      [
+        [LAN, TAILNET],
+        [TAILNET, LAN],
+      ],
+      [[LAN, TAILNET], [LAN]],
+      [[LAN], [direct("other-port", "http://192.168.1.10:4000/")]],
+      [[LAN], [LAN, RELAY]],
+      [[LAN], [LAN, learned("found", "http://192.168.1.20:3773/")]],
+      [[loopback(3773)], [loopback(3773)]],
+    ])
+      expect(leadsElsewhere(before!, after!)).toBe(false);
+    for (const [before, after] of [
+      [[LAN], [LAN, PUBLIC]],
+      [[LAN], [direct("lan", "http://192.168.1.20:3773/")]],
+      [[RELAY], [RELAY, LAN]],
+      // behind a port of this device can be any computer
+      [[loopback(3773)], [loopback(3774)]],
+      [[PUBLIC], [direct("public", "http://desk.example.com/")]],
+      [
+        [learned("found", "http://192.168.1.10:3773/"), RELAY],
+        [LAN, RELAY],
+      ],
+    ])
+      expect(leadsElsewhere(before!, after!)).toBe(true);
   });
 });
 

@@ -331,9 +331,11 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
               if (pinned) pinnedEnvs.add(environmentId);
               else pinnedEnvs.delete(environmentId);
             }),
-          confirm: (environmentId) =>
+          setConfirmed: (environmentId, isConfirmed) =>
             Effect.sync(() => {
-              confirmed.envs = new Set(confirmed.envs ?? targetsByEnv.keys()).add(environmentId);
+              confirmed.envs = new Set(confirmed.envs ?? targetsByEnv.keys());
+              if (isConfirmed) confirmed.envs.add(environmentId);
+              else confirmed.envs.delete(environmentId);
             }),
           setLastConnectedRoute: (environmentId, routeId) =>
             Effect.sync(() => {

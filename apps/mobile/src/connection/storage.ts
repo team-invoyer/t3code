@@ -5,7 +5,7 @@ import {
   forgetRemovedConnectionsInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
-  confirmConnectionInCatalog,
+  setConnectionConfirmedInCatalog,
   confirmedInCatalog,
   setConnectionPinnedInCatalog,
   setLastConnectedRouteInCatalog,
@@ -124,10 +124,12 @@ export const layer = Layer.effectContext(
               Effect.mapError((error) => targetPersistenceError("set-connection-pinned", error)),
             ),
       ),
-      confirm: Effect.fn("Persistence.ConnectionRegistrationStore.confirm")(
-        function (environmentId) {
+      setConfirmed: Effect.fn("Persistence.ConnectionRegistrationStore.setConfirmed")(
+        function (environmentId, confirmed) {
           return catalog
-            .update((document) => confirmConnectionInCatalog(document, environmentId))
+            .update((document) =>
+              setConnectionConfirmedInCatalog(document, environmentId, confirmed),
+            )
             .pipe(Effect.mapError((error) => targetPersistenceError("register-connection", error)));
         },
       ),

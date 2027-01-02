@@ -54,12 +54,13 @@ import {
   findRouteToSameAddress,
   hasSavedBearerRoute,
   isRelayLearnedRoute,
+  leadsElsewhere,
   mergeLearnedRoutes,
   routesAfterRemoving,
   routesAfterSignOut,
   routesWithLabel,
-  upsertRoute,
   type ReportedEndpoint,
+  upsertRoute,
 } from "./routes.ts";
 
 const isSshConnectionProfile = Schema.is(SshConnectionProfile);
@@ -648,12 +649,19 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  /** Before the new address is saved: a crash in between must not leave it confirmed. */
+  const forgetConfirmed = (previous: ConnectionCatalogEntry, next: ConnectionCatalogEntry) =>
+    previous.confirmed === true && next.confirmed !== true
+      ? registrations.setConfirmed(previous.target.environmentId, false)
+      : Effect.void;
+
   const persistedRoutes = (entry: ConnectionCatalogEntry) =>
     connectionRoutes(entry).map((route) => route.target as PersistedConnectionTarget);
 
   /**
    * Pull request routing trust and an unsupported verdict both belong to the saved addresses: a changed set may
-   * reach a different server, so both are dropped and the next connection decides.
+   * reach a different server, so both are dropped and the next connection decides. The user's word that the
+   * computer is theirs goes too when an address can lead to another one.
    */
   const withRoutes = (previous: ConnectionCatalogEntry, routes: ReadonlyArray<ConnectionRoute>) => {
     const next = entryWithRoutes(previous, routes);
@@ -661,7 +669,11 @@ export const make = Effect.gen(function* () {
       return { entry: next, addressesChanged: false };
     }
     const { unsupportedReason: _reason, serverUpdateRequired: _update, ...rest } = next;
-    return { entry: rest, addressesChanged: true };
+    if (!leadsElsewhere(connectionRoutes(previous), routes)) {
+      return { entry: rest, addressesChanged: true };
+    }
+    const { confirmed: _confirmed, ...unconfirmed } = rest;
+    return { entry: unconfirmed, addressesChanged: true };
   };
 
   const assertKnownAddress = Effect.fn("EnvironmentRegistry.assertKnownAddress")(function* (
@@ -742,6 +754,7 @@ export const make = Effect.gen(function* () {
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }
+          yield* forgetConfirmed(previous, next.entry);
           entry = entryWithLabel(next.entry, reported);
         }
         yield* registrations.register(
@@ -771,6 +784,7 @@ export const make = Effect.gen(function* () {
     if (next.addressesChanged) {
       yield* forgetRoutingTrust(environmentId, "set-connection-routes");
     }
+    yield* forgetConfirmed(previous, next.entry);
     yield* registrations.setRoutes(environmentId, persistedRoutes(next.entry));
     yield* installEntryLocked(next.entry);
   });
@@ -1374,7 +1388,7 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const entry = yield* getEntry(environmentId);
         if (entry.confirmed === true) return;
-        yield* registrations.confirm(environmentId);
+        yield* registrations.setConfirmed(environmentId, true);
         yield* replaceEntryLocked({ ...entry, confirmed: true });
       }).pipe(Effect.uninterruptible),
     );

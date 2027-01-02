@@ -249,6 +249,42 @@ export function findRouteToSameAddress(
   return key === null ? undefined : routes.find((existing) => routeAddressKey(existing) === key);
 }
 
+/**
+ * The computer behind a saved address, as far as the address tells: another port there is the same
+ * one. Behind a port of this device can be any computer, and a page without TLS proves less than one
+ * with it. Null for a route through T3 Connect, which knows its computers by the account.
+ */
+function routeComputer(route: ConnectionRoute): string | null {
+  const profile = Option.getOrNull(route.profile);
+  if (profile?._tag === "SshConnectionProfile") {
+    return `ssh:${JSON.stringify([profile.target.alias, profile.target.hostname])}`;
+  }
+  if (profile?._tag !== "BearerConnectionProfile") return null;
+  const url = parseUrl(profile.httpBaseUrl);
+  if (url === null || isLocalLoopbackHost(url.hostname))
+    return profile.httpBaseUrl.replace(/\/+$/, "");
+  return `${url.protocol}//${url.hostname}`;
+}
+
+/**
+ * Whether one of the routes can lead to a computer that none of those before led to. A server says
+ * its own id, so that is no proof. An address that was only learned was paired with by nobody.
+ */
+export function leadsElsewhere(
+  before: ReadonlyArray<ConnectionRoute>,
+  after: ReadonlyArray<ConnectionRoute>,
+): boolean {
+  const paired = (routes: ReadonlyArray<ConnectionRoute>) =>
+    routes.filter((route) => {
+      const profile = Option.getOrNull(route.profile);
+      return !(profile?._tag === "BearerConnectionProfile" && profile.learned === true);
+    });
+  const known = new Set(paired(before).map(routeComputer));
+  return paired(after)
+    .map(routeComputer)
+    .some((computer) => computer !== null && !known.has(computer));
+}
+
 function routeAddressKey(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   switch (profile?._tag) {

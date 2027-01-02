@@ -100,8 +100,9 @@ export class ConnectionRegistrationStore extends Context.Service<
       environmentId: EnvironmentId,
       pinned: boolean,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
-    readonly confirm: (
+    readonly setConfirmed: (
       environmentId: EnvironmentId,
+      confirmed: boolean,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly setLastConnectedRoute: (
       environmentId: EnvironmentId,
