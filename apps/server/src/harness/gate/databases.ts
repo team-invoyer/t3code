@@ -1,7 +1,7 @@
 // What a command deletes in a database on this Mac. A test database is one that says so by its name
 // or its file, or one that carries the chat's ticket in its name. That the chat ran `createdb` is no
 // sign: it fails when the owner has one of that name. For any other one the owner is asked first.
-import { plain, type WorkRoots } from "./shellText.ts";
+import { isCut, plain, type WorkRoots } from "./shellText.ts";
 
 const TEST_WORD =
   /(?:^|[^a-z])(?:tests?|testing|testdb|tmp|temp|e2e|ci|scratch|sandbox|fixtures?|throwaway)\d*(?:[^a-z]|$)/i;
@@ -77,6 +77,28 @@ export interface DatabaseLoss {
   readonly name: string | undefined;
 }
 
+/** They take a command's name cut short: `migrate:fr`, `d:d:d`. */
+const NAMED = [
+  "migrate:fresh",
+  "migrate:refresh",
+  "migrate:reset",
+  "migrate:rollback",
+  "db:wipe",
+  "doctrine:database:drop",
+  "doctrine:schema:drop",
+];
+const inFull = (word: string) => {
+  const parts = word.split(":");
+  const isOf = (name: string) => {
+    const full = name.split(":");
+    return (
+      full.length === parts.length &&
+      parts.every((part, at) => part !== "" && full[at]!.startsWith(part))
+    );
+  };
+  return (parts.length > 1 ? NAMED.find(isOf) : undefined) ?? word;
+};
+
 /** Whether a database says by its name that it is for tests, or for the chat's ticket. */
 const isTest = (name: string, where: WorkRoots) => {
   const code = where.own?.ticket?.replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -111,14 +133,39 @@ export function deletesData(
     return names.some((name) => name === undefined || name === left) ? { name: left } : undefined;
   };
   const from = args.findIndex((arg) => /(?:^|\/)(?:artisan|console|manage\.py)$/.test(arg));
-  const told = args.slice(Math.max(from, 0)).join(" ");
-  if (EMPTIES.some(([program, does]) => program.test(tool) && does.test(told))) {
-    if (/--env[= ]testing\b|--pretend\b|--help\b/.test(told)) return undefined;
-    return judge([/--database[= ](\S+)/.exec(told)?.[1] ?? named]);
+  const ended = args.indexOf("--");
+  const told = args.slice(Math.max(from, 0), ended > from ? ended : undefined);
+  // the command is the first word that is no option, wherever the options stand
+  const words = told.filter((arg) => !arg.startsWith("-")).map(inFull);
+  const does = [told.join(" "), words.join(" ")];
+  if (
+    EMPTIES.some(
+      ([program, empties]) => program.test(tool) && does.some((text) => empties.test(text)),
+    )
+  ) {
+    /** What an option is given, where it stands as a word of its own. */
+    const valuesOf = (option: string) =>
+      told.flatMap((arg, at) =>
+        arg === option
+          ? [told[at + 1] ?? ""]
+          : arg.startsWith(`${option}=`)
+            ? [arg.slice(option.length + 1)]
+            : [],
+      );
+    const places = valuesOf("--env");
+    if (told.includes("--pretend") || told.includes("--help")) return undefined;
+    if (places.length > 0 && places.every((place) => place === "testing")) return undefined;
+    return judge([valuesOf("--database").at(-1) ?? named]);
   }
   const values = VALUES[tool === "mariadb" ? "mysql" : tool] ?? VALUES.other!;
   const given = args.filter((arg, at) => !arg.startsWith("-") && !values.test(args[at - 1] ?? ""));
-  if (tool === "dropdb") return judge([given.at(-1)]);
+  if (tool === "dropdb") {
+    const isValue = /^(?:-\w*[hpU]|--(?:host|port|username|maintenance-db))$/;
+    const dropped = args.filter(
+      (arg, at) => !arg.startsWith("-") && !isValue.test(args[at - 1] ?? ""),
+    );
+    return judge(dropped.length === 0 ? [undefined] : dropped);
+  }
   if (/^(?:mysql|mariadb)admin$|^mariadb-admin$/.test(tool)) {
     const at = given.indexOf("drop");
     return at < 0 ? undefined : judge([given[at + 1]]);
@@ -128,7 +175,8 @@ export function deletesData(
     return /\bflush(?:all|db)\b/i.test(text) ? judge([undefined]) : undefined;
   }
   const option = (pattern: RegExp) => {
-    const at = args.findIndex((arg) => pattern.test(arg));
+    // the last one counts
+    const at = args.findLastIndex((arg) => pattern.test(arg));
     if (at < 0) return undefined;
     return pattern.exec(args[at]!)![1] || args[at + 1];
   };
@@ -136,22 +184,28 @@ export function deletesData(
   const connected =
     option(
       tool === "psql" || tool === "pg_restore"
-        ? /^(?:-d|--dbname=?)(.*)$/s
+        ? /^(?:-[^-cdfFhLopPRTUv]*d|--d[bname]*=?)(.*)$/s
         : /^(?:-D|--database=?)(.*)$/s,
     ) ?? given.find((arg) => !arg.includes("://"));
+  /** `dbname=shop host=x` */
+  const settings = /=/.test(connected ?? "") ? connected : undefined;
   const database =
     (url === undefined
-      ? connected
+      ? settings === undefined
+        ? connected
+        : /(?:^|\s)dbname\s*=\s*'?([^\s']+)/.exec(settings)?.[1]
       : /^[^?]*\/([^/?]+)(?:\?|$)/.exec(url.replace("://", ""))?.[1]) ?? named;
   const isSqlite = tool === "sqlite3";
   const one = (name: string | undefined) =>
     isSqlite && name !== undefined && (name === ":memory:" || isOwnFile(name)) ? "test" : name;
   if (tool === "pg_restore")
-    return args.some((arg) => /^(?:-\w*c\w*|--clean)$/.test(arg))
+    return args.some((arg) => /^-\w*c\w*$/.test(arg) || isCut(arg, "--clean"))
       ? judge([one(database)])
       : undefined;
   if (/^(?:mysqlimport|mariadb-import)$/.test(tool))
-    return args.includes("--delete") || args.includes("-d") ? judge([one(database)]) : undefined;
+    return args.some((arg) => /^-[a-zA-Z]*d/.test(arg) || isCut(arg, "--delete"))
+      ? judge([one(database)])
+      : undefined;
   if (!CLIENTS.test(tool)) return undefined;
   const texts = [...args, ...inputs].map(plain);
   if (/^mongo(?:sh)?$/.test(tool))

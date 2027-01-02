@@ -4,7 +4,14 @@ import * as NodePath from "node:path";
 
 import { branchChange, takesFromHost } from "./branches.ts";
 import { codeDeletesData, deletesData } from "./databases.ts";
-import { HANDS_OUT, isSignInStore, namesFiles, printsSecret, readsSecretFile } from "./handsOut.ts";
+import {
+  COPIES,
+  HANDS_OUT,
+  isSignInStore,
+  namesFiles,
+  printsSecret,
+  readsSecretFile,
+} from "./handsOut.ts";
 import { CODE, strings, TAKEN } from "./inlineCode.ts";
 import { canGo, holdsOthersChanges, isNewSince, isOwnBackup } from "./keeps.ts";
 import { readsSql } from "./looking.ts";
@@ -15,12 +22,14 @@ import {
   given,
   inside,
   interpreted,
+  isCut,
   isDevice,
   lookup,
   marks,
   MAX_DEPTH,
   MAX_READS,
   MAX_VALUE,
+  optionsOf,
   place,
   plain,
   printed,
@@ -108,20 +117,20 @@ const ACTS: ReadonlyArray<readonly [program: RegExp, told: RegExp, says: string]
   [/^gh$/, /^(secret|variable) (set|remove)\b/, "It changes secrets or variables on GitHub."],
   [
     /^gh$/,
-    /^api\b.*(\s|--method=|-X)(POST|PUT|PATCH|DELETE)\b/is,
+    /^api\b.*(\s|--method=|-i?X=?)(POST|PUT|PATCH|DELETE)\b/is,
     "It changes something on GitHub.",
   ],
   // fields make it a POST, unless it says GET; a GraphQL query is one that only reads
   [
     /^gh$/,
-    /^api (?!graphql\b)(?!.*\bGET\b).*\s(-[fF]|--(raw-)?field\b|--input\b)/s,
+    /^api (?!graphql\b)(?!.*\bGET\b).*\s(-i?[fF]|--(raw-)?field\b|--input\b)/s,
     "It changes something on GitHub.",
   ],
   [/^gh$/, /^api graphql\b.*\bmutation\b/s, "It changes something on GitHub."],
   // `--dry-run` only tries, unless it is told `false`
   [
     /^(npm|pnpm|yarn|bun|cargo|uv|poetry|deno)$/,
-    /^(npm )?(un)?publish\b(?!(?!.*\bfalse\b).*\s--dry-run(\s|$))/s,
+    /^(npm )?(un)?pub(l(i(sh?)?)?)?\b(?!(?!.*\bfalse\b).*\s--dry-run(\s|$))/s,
     "It publishes or withdraws a package.",
   ],
   [/^(gem|cargo)$/, /^(push|yank)\b/, "It publishes or withdraws a package."],
@@ -219,9 +228,9 @@ function writesElsewhere(
   where: WorkRoots,
 ): boolean {
   const named = args.flatMap((arg, at) => {
-    const option = /^(?:-R=?|--repo=)(.+)$/s.exec(arg)?.[1];
+    const option = /^(?:-[dfwec]*R=?|--repo=)(.+)$/s.exec(arg)?.[1];
     if (option !== undefined) return [option];
-    if (/^(?:-R|--repo)$/.test(arg)) return [args[at + 1] ?? ""];
+    if (/^(?:-[dfwec]*R|--repo)$/.test(arg)) return [args[at + 1] ?? ""];
     // a text that only mentions an address is no place to write to
     const isText = /^(?:-[bBtFTH]|--(?:body|title|body-file|template|base|head))$/.test(
       args[at - 1] ?? "",
@@ -304,7 +313,7 @@ function writesAddress(args: ReadonlyArray<string>): boolean {
 
 /** What `gh` is told when it deletes a branch on the host. */
 const TAKES_BRANCH =
-  /^api\b(?=.*\bDELETE\b).*\bgit\/refs?\b|^pr close\b.*\s(?:-d|--delete-branch)\b/s;
+  /^api\b(?=.*(?:\b|X)DELETE\b).*\bgit\/refs?\b|^pr close\b.*\s(?:-d|--delete-branch)\b/s;
 const FORCED =
   "Force pushes and deleting a branch on the host are the owner's own to do. Push new commits instead.";
 const losing = (name: string | undefined): OutsideChange => ({
@@ -325,11 +334,25 @@ const MODES = ["chmod", "chown", "chgrp"];
 const COPIERS = ["cp", "ln", "install", "rsync", "ditto", "scp"];
 const CHANGES_PATHS = [...DELETERS, ...CHANGERS, ...MODES, ...COPIERS, "mv"];
 /** The options that name a file or folder a program writes to. */
-const WRITES_TO: Readonly<Record<string, ReadonlyArray<string>>> = {
-  curl: ["-o", "--output", "--output-dir"],
-  wget: ["-O", "--output-document", "-P", "--directory-prefix"],
-  unzip: ["-d"],
-  sort: ["-o", "--output"],
+const WRITES_TO: Readonly<
+  Record<string, { readonly names: ReadonlyArray<string>; readonly letters: string }>
+> = {
+  curl: {
+    names:
+      "-o -D -c --output --output-dir --dump-header --cookie-jar --trace --trace-ascii --stderr --etag-save --hsts --alt-svc --libcurl".split(
+        " ",
+      ),
+    letters: "AbcCdDeEFhHKmoPQrtTuUwxXyYz",
+  },
+  wget: {
+    names:
+      "-O -P -o -a --output-document --directory-prefix --output-file --append-output --save-cookies".split(
+        " ",
+      ),
+    letters: "aABDeiIloOPQRtTUwX",
+  },
+  unzip: { names: ["-d"], letters: "dP" },
+  sort: { names: ["-o", "--output"], letters: "kotST" },
 };
 const EDITORS = ["sed", "perl"];
 const WRAPPERS = [
@@ -352,6 +375,33 @@ const WRAPPERS = [
   "coproc",
   "xargs",
 ];
+/** The letters of a wrapper's options that take a value. */
+const WRAPPER_VALUES: Readonly<Record<string, string>> = {
+  xargs: "aEILnPsdJRS",
+  sudo: "ugpCDRThrtU",
+  doas: "uC",
+  env: "uCP",
+  nice: "n",
+  timeout: "ks",
+  gtimeout: "ks",
+  caffeinate: "tw",
+  stdbuf: "ioe",
+  exec: "a",
+  time: "fo",
+};
+/** Whether a wrapper's option has its value in the next word: `-u`, `-nu`, `--user`. */
+function hasValueBehind(wrapper: string, arg: string): boolean {
+  const letters = Array.from(WRAPPER_VALUES[wrapper] ?? "");
+  const at = /^-[^-]/.test(arg)
+    ? Array.from(arg).findIndex((letter, index) => index > 0 && letters.includes(letter))
+    : -1;
+  return (
+    (at > 0 && at === arg.length - 1) ||
+    /^--(?:user|group|host|prompt|chdir|arg-file|delimiter|max-args|max-lines|max-procs|signal|kill-after|unset|adjustment)$/.test(
+      arg,
+    )
+  );
+}
 const GIT_CHANGES =
   "add am apply checkout cherry-pick clean commit gc merge mv pull rebase reset restore revert rm switch".split(
     " ",
@@ -916,7 +966,7 @@ function judge(
         .replace(/^-\w*S\s*/, "")
         .split(/\s+/);
     for (;;) {
-      if (/^-[ugI]$/.test(words[0] ?? "")) words = words.slice(2);
+      if (hasValueBehind(wrapper, words[0] ?? "")) words = words.slice(2);
       else if (/^(-.*|\w+=.*|[0-9.]+[smhd]?|(SIG)?(KILL|TERM|INT|HUP|QUIT))$/s.test(words[0] ?? ""))
         words = words.slice(1);
       else break;
@@ -988,7 +1038,13 @@ function judge(
     return loss && losing(loss.name);
   };
   // this Mac's file system ignores case, so RM runs rm
-  const tool = NodePath.basename(program).toLowerCase();
+  const tool = NodePath.basename(program)
+    .toLowerCase()
+    // GNU's own beside this Mac's: `gsed`, `gtar`
+    .replace(
+      /^(?:g(?=(?:rm|rmdir|mv|cp|ln|sed|tar|dd|tee|touch|truncate|install|sort|find|shred|unlink|mkdir|cat|head|tail|chmod|chown)$)|bsd(?=tar$))/,
+      "",
+    );
   const act =
     state.only === undefined || state.only === "stops"
       ? acts(tool, args.map(plain), state.only)
@@ -1025,15 +1081,39 @@ function judge(
     return { path: undefined, deletes: false, never: FORCED };
   if (state.only === "refused") {
     const told = args.map((arg) => plain(filledIn(arg, state)));
+    const words = namesFiles(tool, args).flatMap(braces);
+    const into = COPIES.test(tool)
+      ? optionsOf(args, "t", (long) => isCut(long, "--target-directory")).find(
+          ({ option }) => option === "-t" || isCut(option, "--target-directory"),
+        )?.value
+      : undefined;
+    const isCopy = COPIES.test(tool) && (into !== undefined || words.length > 1);
+    const to = into ?? words.at(-1) ?? ".";
+    const copy = isCopy
+      ? {
+          to: at(to),
+          isFolder:
+            into !== undefined ||
+            /(?:^|\/)\.{0,2}$/.test(plain(to)) ||
+            NodeFS.statSync(at(to) ?? "", { throwIfNoEntry: false })?.isDirectory() === true,
+        }
+      : undefined;
     const read = [
-      ...namesFiles(tool, args),
-      // `--file=x`
-      ...args.flatMap((arg) => /^--?[\w-]+=(.+)$/s.exec(arg)?.[1] ?? []),
-      ...redirects.flatMap(({ op, target }) => (op === "<" ? [target] : [])),
-    ].flatMap(braces);
+      ...(isCopy && into === undefined ? words.slice(0, -1) : words),
+      // `--file=x`, `if=x`
+      ...args
+        .flatMap((arg) => /^(?:--?(?!-?(?:ex|in)clude)[\w-]+|if)=(.+)$/s.exec(arg)?.[1] ?? [])
+        .flatMap(braces),
+    ];
+    const input = redirects.flatMap(({ op, target }) => (/^<>?$/.test(op) ? [at(target)] : []));
+    const { home } = state.where;
     const why = printsSecret(tool, told)
       ? HANDS_OUT
-      : readsSecretFile(tool, told, read.map(at), state.where.home);
+      : (readsSecretFile(tool, told, [...read.map(at), ...input], home, copy) ??
+        // what it does with what it reads is not known
+        (/^(?:[ef]?grep|wc|ssh)$/.test(tool)
+          ? undefined
+          : readsSecretFile("cat", [], input, home)));
     if (why !== undefined) return { path: undefined, deletes: false, never: why };
   }
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
@@ -1167,6 +1247,16 @@ function judge(
     const into =
       (tool === "rsync" ? undefined : valueOf("-t", "--target-directory")) ??
       (paths.length > 1 ? paths.at(-1) : undefined);
+    const aside =
+      tool === "rsync"
+        ? args.flatMap((arg, index) => {
+            const own =
+              /^--(?:backup-dir|log-file|partial-dir|temp-dir|write-batch)(?:=(.*))?$/s.exec(arg);
+            return own === null ? [] : [own[1] ?? args[index + 1] ?? "."];
+          })
+        : [];
+    const besides = first(aside, written("replaces"));
+    if (besides !== undefined) return besides;
     if (into === undefined || (/^(?:rsync|scp)$/.test(tool) && /^[^/]+:/.test(plain(into))))
       return undefined;
     if (tool === "rsync" && args.some((arg) => /^--(?:del|remove-source-files)/.test(arg)))
@@ -1175,23 +1265,31 @@ function judge(
         : emptied(into);
     return copied(paths, into);
   }
-  const names = Object.hasOwn(WRITES_TO, tool) ? WRITES_TO[tool]! : [];
-  if (names.length > 0) {
-    // `-sSLo file`: the last letter of a cluster takes the value
-    const cluster = args.findIndex((arg) =>
-      names.some((name) => /^-\w$/.test(name) && /^-\w+$/.test(arg) && arg.endsWith(name[1]!)),
-    );
+  const writes = Object.hasOwn(WRITES_TO, tool) ? WRITES_TO[tool]! : undefined;
+  if (writes !== undefined) {
+    const isName = (option: string) =>
+      writes.names.includes(option) || (tool !== "curl" && isCut(option, ...writes.names));
+    const given = optionsOf(args, writes.letters, isName).filter(({ option }) => isName(option));
     // `curl -O` and a plain `wget` write where the shell stands
     const here =
       tool === "wget"
         ? files.length > 0
         : tool === "curl" && args.some((arg) => /^(-\w*O\w*|--remote-name(-all)?)$/.test(arg));
-    const into = valueOf(...names) ?? (cluster >= 0 ? args[cluster + 1] : here ? "." : undefined);
-    return into === undefined || into === "-"
-      ? undefined
-      : into === "."
-        ? changed(into)
-        : written("replaces")(into);
+    // the others name a log or a list, and the page still lands where the shell stands
+    const isPlaced = given.some(({ option }) =>
+      tool === "wget"
+        ? /^(?:-[OP]$|--(?:output-d|d))/.test(option)
+        : tool !== "curl" || option === "--output-dir",
+    );
+    // `-w '%output{file}…'`
+    const told =
+      tool === "curl" ? args.flatMap((arg) => [...arg.matchAll(/%output\{(?:>>)?([^}]*)\}/g)]) : [];
+    const named = [...given.map(({ value }) => value), ...told.map(([, file]) => file!)];
+    const into = [...named, ...(here && !isPlaced ? ["."] : [])];
+    return first(
+      into.filter((word) => word !== "-"),
+      (word) => (word === "." ? changed(word) : written("replaces")(word)),
+    );
   }
   if (tool === "dd")
     return first(
@@ -1201,24 +1299,39 @@ function judge(
   if (EDITORS.includes(tool)) {
     if (!args.some((arg) => IN_PLACE.test(arg))) return undefined;
     const scripts = args.flatMap((arg, index) => (/^-\w*[ef]$/.test(arg) ? [index + 1] : []));
-    if (scripts.length === 0) return first(files.slice(1), written("edits"));
+    // `-es/a/b/` holds its code itself
+    const holds = scripts.length > 0 || args.some((arg) => /^-[a-zA-Z0]*[ef]./.test(arg));
+    if (!holds) return first(files.slice(1), written("edits"));
     return first(
       args.filter((arg, index) => !arg.startsWith("-") && arg !== "" && !scripts.includes(index)),
       written("edits"),
     );
   }
   if (tool === "tar") {
-    const mode =
-      args.find(
-        (arg, index) => (index === 0 || arg.startsWith("-")) && /^-?[a-zA-Z]+$/.test(arg),
-      ) ?? "";
-    const extracts = mode.includes("x") || args.includes("--extract");
-    if (extracts) return changed(valueOf("-C", "--directory") ?? ".");
-    const archive =
-      /[cru]/.test(mode) && mode.endsWith("f")
-        ? args[args.indexOf(mode) + 1]
-        : valueOf("-f", "--file");
-    return /[cru]/.test(mode) && archive !== undefined && archive !== "-"
+    const letters = "bCfIKTXsHgNV";
+    const [mode = "", ...rest] = args;
+    // `xzfC a.tgz x`: the letters take the words behind them in turn
+    const old = mode.startsWith("-") ? "" : mode;
+    const taken = Array.from(old).filter((letter) => letters.includes(letter));
+    const given = [
+      ...Array.from(old).map((letter) => ({
+        option: `-${letter}`,
+        value: letters.includes(letter) ? (rest[taken.indexOf(letter)] ?? "") : "",
+      })),
+      ...optionsOf(old === "" ? args : rest.slice(taken.length), letters, (long) =>
+        isCut(long, "--directory", "--file", "--exclude", "--files-from"),
+      ),
+    ];
+    const has = (letter: RegExp, ...longs: ReadonlyArray<string>) =>
+      given.filter(({ option }) => letter.test(option) || isCut(option, ...longs));
+    if (has(/^-x$/, "--extract", "--get").length > 0) {
+      const into = has(/^-C$/, "--directory", "--cd").map(({ value }) => value);
+      return first(into.length > 0 ? into : ["."], changed);
+    }
+    const archive = has(/^-f$/, "--file").at(-1)?.value;
+    return has(/^-[cru]$/, "--create", "--append", "--update").length > 0 &&
+      archive !== undefined &&
+      archive !== "-"
       ? written("replaces")(archive)
       : undefined;
   }
@@ -1323,14 +1436,18 @@ function dropsOwners(
     return rest.some((arg) => /^(?:-[a-z]*n[a-z]*|--dry-run)$/.test(arg)) || canGo(folder, where)
       ? undefined
       : { path: undefined, deletes: false, says: "It deletes files that git doesn't hold." };
-  const isForced = rest.some((arg) => /^(?:-[a-zA-Z]*f|--force|--discard-changes)/.test(arg));
+  const isForced = rest.some(
+    (arg) => /^-[a-zA-Z]*f/.test(arg) || isCut(arg, "--force", "--discard-changes"),
+  );
   const named = rest.filter((arg) => !arg.startsWith("-"));
   const paths = rest.includes("--") ? rest.slice(rest.indexOf("--") + 1) : named;
   const throws =
-    (command === "reset" && rest.some((arg) => /^--(?:hard|merge|keep)$/.test(arg))) ||
+    (command === "reset" && rest.some((arg) => isCut(arg, "--hard", "--merge", "--keep"))) ||
     (/^(?:checkout|switch)$/.test(command) && isForced);
   const files =
-    (command === "restore" && !rest.some((arg) => /^(?:-S|--staged)$/.test(arg))) ||
+    (command === "restore" &&
+      (!rest.some((arg) => /^(?:-S|--staged)$/.test(arg)) ||
+        rest.some((arg) => /^-\w*W/.test(arg) || isCut(arg, "--worktree")))) ||
     (command === "checkout" && (rest.includes("--") || named.includes(".")))
       ? paths
       : [];

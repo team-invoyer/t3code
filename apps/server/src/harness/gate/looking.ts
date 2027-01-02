@@ -2,14 +2,18 @@
 // program, its options and the form of what it is told. Whatever is not on it is no proof of harm; it
 // is a reason to ask the owner. PHP that an app runs is not on it at all: what `with('x')` or `->x`
 // calls is known only to the app.
-import { marks, plain, read, split, type Simple } from "./shellText.ts";
+import { isCut, marks, optionsOf, plain, read, split, type Simple } from "./shellText.ts";
 
 /** What can hold a password or a key, by its name. */
 const SECRET =
-  /(?:^|[/\s:='"])\.env(?![\w-])|(?:^|[/\s:])\.(?:ssh|aws|gnupg|netrc|pgpass|my\.cnf|npmrc|git-credentials|htpasswd|docker)(?![\w-])|\.(?:pem|key|p12|pfx|p8|kdbx)(?![\w-])|\bid_(?:rsa|dsa|ecdsa|ed25519)|shadow\b|credential|secret|passw|private.?key|api.?key|token|auth\.json|wp-config|parameters\.(?:php|ya?ml)|settings\.inc\.php|config\/(?:database|services|mail|app)\.php|config\/env\.php|\/proc\/|\/environ\b|_history\b/i;
+  /(?:^|[/\s:='"])\.env(?![\w-])|(?:^|[/\s:])\.(?:ssh|aws|gnupg|netrc|pgpass|npmrc|git-credentials|htpasswd|docker)(?![\w-])|\.(?:pem|key|p12|pfx|p8|kdbx|cnf)(?![\w-])|\bid_(?:rsa|dsa|ecdsa|ed25519)|shadow\b|credential|secret|passw|private.?key|api.?key|token|auth\.json|wp-config|parameters\.(?:php|ya?ml)|settings\.inc\.php|config\/(?:database|services|mail|app)\.php|\benv\.php|\/proc\/|\/environ\b|_history\b/i;
+/** Where a database keeps who may sign in to it, and with what. */
+const SIGN_INS =
+  /\bmysql\.(?:user|global_priv|servers|slave_master_info)\b|\bpg_(?:shadow|authid|user_mappings?|subscription)\b|\bauthentication_string\b/i;
 /** A pattern that also matches names which start with a dot. */
 const HIDDEN_NAMES = /(?:^|\/)\.[^/\s]*[*?[{]/;
-export const namesSecret = (text: string) => SECRET.test(text) || HIDDEN_NAMES.test(text);
+export const namesSecret = (text: string) =>
+  SECRET.test(text) || SIGN_INS.test(text) || HIDDEN_NAMES.test(text);
 
 /** Any arguments: they print, and have no option that writes or runs. */
 const PRINTERS = new Set(
@@ -110,11 +114,15 @@ function looks(tool: string, args: ReadonlyArray<string>): boolean {
   const [first = "", ...rest] = args;
   if (/^(?:e|f|z)?grep$/.test(tool)) {
     // it reads every file below, the ones with passwords too
-    const deep = args.some((arg) => /^-[a-zA-Z]*[rR]|^--(?:dereference-)?recursive/.test(arg));
-    const named = args.filter((arg) => !arg.startsWith("-"));
-    return deep
-      ? named.length > 1 && named.slice(1).every(isCodeFolder)
-      : !named.slice(1).some(hidesName);
+    const deep = args.some((arg) => /^-[a-zA-Z]*[rRd]|^--(?:r(?!eg)|der|dir)/.test(arg));
+    const told = optionsOf(args, "efmABCdD", (long) => isCut(long, "--regexp", "--file"));
+    const named = told.flatMap(({ option, value }) => (option === "" ? [value] : []));
+    // the pattern is a word of its own only where no option holds one
+    const holds = told.some(
+      ({ option }) => /^-[ef]$/.test(option) || isCut(option, "--regexp", "--file"),
+    );
+    const files = holds ? named : named.slice(1);
+    return deep ? files.length > 0 && files.every(isCodeFolder) : !files.some(hidesName);
   }
   if (PRINTERS.has(tool)) return SHOWS_NAMES.test(tool) || tool === "tr" || !args.some(hidesName);
   if (/^php[\d.]*$/.test(tool)) {
@@ -290,6 +298,7 @@ const CLIENT_COMMANDS =
 
 /** SQL that only asks: each statement starts as a question, and no word in it changes anything. */
 export function readsSql(sql: string): boolean {
+  if (SIGN_INS.test(sql.replace(/["'`]/g, ""))) return false;
   // psql's own: `\d`, `\dt public.*`
   if (/^\s*\\(?:d[a-zA-Z]*\+?|l\+?)(?:[ \t]+[\w.*"]+)?\s*;?\s*$/.test(sql)) return true;
   // what stands in quotes is a value or a name: `where event = 'update'`
@@ -378,6 +387,12 @@ export function readsDatabase(
   if (client === undefined) return false;
   const code: Array<string> = [];
   const isValue = (value: string) => PLAIN_VALUE.test(value) || DATABASE_URL.test(value);
+  if (args.some((arg) => SIGN_INS.test(arg))) return false;
+  // `mysql` itself is the database with the sign-ins
+  const isServers = (arg: string, at: number) =>
+    /^(?:-D|--database=)?mysql$/.test(arg) &&
+    !/^(?:-[uhPS]|--(?:user|host))$/.test(args[at - 1] ?? "");
+  if (name.startsWith("mysql") && args.some(isServers)) return false;
   for (let at = 0; at < args.length; at++) {
     const arg = args[at]!;
     const written = client.code?.exec(arg)?.[1];

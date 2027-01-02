@@ -272,6 +272,9 @@ function tokenize(text: string, subs: Array<string>) {
       const descriptor = /^(\d+|-)(?![\w./$-])/.exec(chars.slice(i, i + 8).join(""));
       if (/^[<>]&$/.test(operator) && descriptor !== null) {
         i += descriptor[0].length;
+        // what an open file gives it is not written here
+        if (operator === "<&" && !/^[0-]/.test(descriptor[0]))
+          tokens.push({ kind: "op", text: "<" }, { kind: "word", text: SPLIT_DOLLAR });
         continue;
       }
       tokens.push({ kind: "op", text: operator });
@@ -284,6 +287,8 @@ function tokenize(text: string, subs: Array<string>) {
       i += 1;
       let operator = c;
       if (/[;|&]/.test(c) && chars[i] === c) operator += chars[i++];
+      // `|&` is a pipe too
+      else if (c === "|" && chars[i] === "&") i += 1;
       for (const doc of c === "\n" ? heredocs.splice(0) : []) {
         const start = i;
         const lines = body(doc);
@@ -335,6 +340,13 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   let current = fresh();
   let documented: Simple | undefined;
   const finish = (operator: string) => {
+    // a line may end behind a pipe
+    if (
+      operator === "\n" &&
+      current.from !== undefined &&
+      current.words.length + current.redirects.length === 0
+    )
+      return;
     if (current.words[0] === "function") {
       current.words = current.words.slice(2);
       functionAt ??= blocks;
@@ -369,7 +381,12 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
     else if (token.kind === "word") current.words.push(token.text);
     else if (/[<>]/.test(token.text)) {
       const target = tokens[at + 1];
-      if (target?.kind !== "word") continue;
+      if (target?.kind !== "word") {
+        // `< <(…)`
+        if (token.text === "<" && target?.text === "<")
+          current.redirects.push({ op: "<", target: SPLIT_DOLLAR });
+        continue;
+      }
       at += 1;
       if (token.text === "<<") waiting.push(current);
       current.redirects.push({ op: token.text, target: target.text });
@@ -392,6 +409,45 @@ function assemble(tokens: ReadonlyArray<Token>): Array<Simple> {
   finish("");
   return commands;
 }
+
+/**
+ * The options of a program and the words beside them, as it reads them itself: in a cluster the first
+ * of the letters in `valued` takes all that is left, or the next word. A word has no option's name,
+ * and a long option's value is known only where `isValued` says it has one.
+ */
+export function optionsOf(
+  args: ReadonlyArray<string>,
+  valued: string,
+  isValued: (long: string) => boolean = () => false,
+): ReadonlyArray<{ readonly option: string; readonly value: string }> {
+  const found: Array<{ readonly option: string; readonly value: string }> = [];
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (arg === "--") {
+      found.push(...args.slice(at + 1).map((value) => ({ option: "", value })));
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const [, option = "", value] = /^([^=]*)(?:=(.*))?$/s.exec(arg)!;
+      found.push({ option, value: value ?? (isValued(option) ? (args[++at] ?? "") : "") });
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      for (let letter = 1; letter < arg.length; letter++) {
+        const takes = valued.includes(arg[letter]!);
+        const rest = arg.slice(letter + 1);
+        const value = takes ? (rest === "" ? (args[++at] ?? "") : rest) : "";
+        found.push({ option: `-${arg[letter]}`, value });
+        if (takes) break;
+      }
+    } else found.push({ option: "", value: arg });
+  }
+  return found;
+}
+
+/** Whether a long option is one of these, also cut short: `--del` is `--delete`. */
+export const isCut = (arg: string, ...options: ReadonlyArray<string>) => {
+  const name = arg.split("=")[0]!;
+  return /^--./.test(name) && options.some((option) => option.startsWith(name));
+};
 
 /** What a simple command sets, and the program it runs with its arguments. */
 export function split(words: ReadonlyArray<string>) {

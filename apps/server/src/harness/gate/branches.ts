@@ -2,18 +2,20 @@
 // folder and with the copies of all other tickets, so a wrong name there loses somebody else's work.
 import { headAt, isAgents } from "./gitPush.ts";
 import type { OutsideChange } from "./outside.ts";
-import { within, type WorkRoots } from "./shellText.ts";
+import { isCut, within, type WorkRoots } from "./shellText.ts";
 
 /** Whether one of these options is given: `letters` in a cluster (`-qfd`), `words` also cut short. */
 const has = (rest: ReadonlyArray<string>, letters: RegExp, ...words: ReadonlyArray<string>) =>
   rest.some((arg) =>
-    arg.startsWith("--")
-      ? words.some((word) => arg.length > 4 && word.startsWith(arg.split("=")[0]!))
-      : /^-[a-z]/i.test(arg) && letters.test(arg),
+    arg.startsWith("--") ? isCut(arg, ...words) : /^-[a-z]/i.test(arg) && letters.test(arg),
   );
+/** Whether an option of a push has its value in the next word. */
+const takesNext = (arg: string) =>
+  /^-[a-z]*o$/.test(arg) ||
+  (!arg.includes("=") && isCut(arg, "--push-option", "--receive-pack", "--exec", "--repo"));
 /** What is given beside options; `valued` ones have their value behind them. */
-const names = (rest: ReadonlyArray<string>, valued?: RegExp) =>
-  rest.filter((arg, index) => !arg.startsWith("-") && valued?.test(rest[index - 1] ?? "") !== true);
+const names = (rest: ReadonlyArray<string>, valued: (arg: string) => boolean = () => false) =>
+  rest.filter((arg, index) => !arg.startsWith("-") && !valued(rest[index - 1] ?? ""));
 /** The name behind an option, or in one word with it. */
 const behind = (rest: ReadonlyArray<string>, option: RegExp) =>
   rest.flatMap((arg, index) => {
@@ -35,11 +37,11 @@ function changed(command: string, rest: ReadonlyArray<string>): ReadonlyArray<st
       return force ? [named[0]] : [];
     }
     case "update-ref":
-      return [has(rest, /^$/, "--stdin") ? undefined : names(rest, /^-m$/)[0]];
+      return [has(rest, /^$/, "--stdin") ? undefined : names(rest, (arg) => arg === "-m")[0]];
     case "checkout":
       return behind(rest, /^-[a-z]*?B(.*)$/);
     case "switch":
-      return behind(rest, /^(?:-[a-z]*?C|--force-create(?:=|$))(.*)$/);
+      return behind(rest, /^(?:-[a-z]*?C|--force-c[a-z]*(?:=|$))(.*)$/);
     case "fetch":
     case "pull":
       return names(rest)
@@ -53,10 +55,7 @@ function changed(command: string, rest: ReadonlyArray<string>): ReadonlyArray<st
 
 /** Where a push goes, as the other side will name it; `here` when that is a folder of this Mac. */
 const pushed = (rest: ReadonlyArray<string>) => {
-  const [remote = "", ...specs] = names(
-    rest,
-    /^(?:-o|--push-option|--receive-pack|--exec|--repo|tag)$/,
-  );
+  const [remote = "", ...specs] = names(rest, (arg) => arg === "tag" || takesNext(arg));
   return {
     here: /^(?:[./~]|file:)/.test(remote),
     targets: specs
@@ -67,10 +66,7 @@ const pushed = (rest: ReadonlyArray<string>) => {
 
 /** Whether a push forces or deletes, on a host: nobody is asked about that, the owner does it. */
 export function takesFromHost(rest: ReadonlyArray<string>): boolean {
-  const [remote = "", ...specs] = names(
-    rest,
-    /^(?:-o|--push-option|--receive-pack|--exec|--repo)$/,
-  );
+  const [remote = "", ...specs] = names(rest, takesNext);
   return (
     !/^(?:[./~]|file:)/.test(remote) &&
     (has(
