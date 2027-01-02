@@ -24,6 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { LIVE_STEP_UNWANTED } from "../gate/liveCommands.ts";
 import { link, MERGED } from "../tickets/mergePullRequest.testkit.ts";
+import type { LiveStep } from "./LiveSteps.ts";
 import {
   ALL,
   answeredWith,
@@ -587,18 +588,35 @@ describe("a live step", () => {
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 
-  it.effect("from before the book kept what it is about takes nothing from the record", () =>
+  it.effect("merges only what the book kept of the owner's answer, and asks again without it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(AT);
-      const live = yield* setup({
-        live: LIVE,
-        record: { liveJob: { ...JOB, steps: [], needs: ["signIn"] } },
-      });
-      yield* say(live, 1, TEST_OK, ALL, WHEN_ON);
-      yield* live.rewriteBook(({ job: _job, ...step }) => step);
-      const { carrier } = yield* live.start();
-      const job = yield* carrier[L.claim]({ ticket: TICKET, run: RUN, computer: LIVE });
-      assert.deepInclude(job, { title: TICKET, goesLive: null, checks: [], needs: [] });
+      type Edit = Parameters<Effect.Success<ReturnType<typeof setup>>["rewriteBook"]>[0];
+      const withJob = (edit: (job: NonNullable<LiveStep["job"]>) => object): Edit =>
+        ((step: LiveStep) => ({ ...step, job: edit(step.job!) })) as unknown as Edit;
+      for (const [edit, why] of [
+        [({ job: _job, ...step }) => step, "Ask again."],
+        [withJob(({ place: _place, ...job }) => job), "Ask again."],
+        [withJob(({ pullRequest: _pullRequest, ...job }) => job), "Ask again."],
+        // No pull request was linked then. One is now, and it is not what the owner saw.
+        [withJob((job) => ({ ...job, place: null })), "not in the one that was tested"],
+        [
+          withJob((job) => ({ ...job, place: { ...job.place!, repository: "team/other" } })),
+          "not in team/other",
+        ],
+      ] as ReadonlyArray<readonly [Edit, string]>) {
+        const live = yield* setup({ live: LIVE, record: { liveJob: { ...JOB, steps: [] } } });
+        yield* say(live, 1, TEST_OK, ALL, WHEN_ON);
+        yield* live.rewriteBook(edit);
+        const { carrier } = yield* live.start();
+        const refused = yield* Effect.flip(
+          carrier[L.claim]({ ticket: TICKET, run: RUN, computer: LIVE }),
+        );
+        assert.include(refused.message, why);
+        assert.deepStrictEqual(live.actions, [], why);
+        assert.include(live.recorded.sent.at(-1)!.text, why, "its chat hears it");
+        yield* emptyBook;
+      }
     }).pipe(Effect.scoped, Effect.provide(environment)),
   );
 

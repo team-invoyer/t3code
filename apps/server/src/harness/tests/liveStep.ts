@@ -22,12 +22,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { HarnessGate } from "../gate/HarnessGate.ts";
 import { LIVE_STEP_UNWANTED } from "../gate/liveCommands.ts";
 import { chatToTell } from "../tickets/chatToTell.ts";
-import {
-  baseMoved,
-  pullRequestNow,
-  pullRequestPlace,
-  TAKEN_BACK,
-} from "../tickets/mergePullRequest.ts";
+import { baseMoved, pullRequestNow, TAKEN_BACK } from "../tickets/mergePullRequest.ts";
 import { isOwnerConfirmation, type OwnerConfirmation } from "../tickets/ownerConfirmation.ts";
 import { HeldAnswers } from "./HeldAnswers.ts";
 import {
@@ -175,26 +170,24 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
     if (record.risky && about.token.kind === "test-ok") {
       return yield* over("It is risky now, so it takes the second question.");
     }
-    const { base, pullRequest = record.pullRequest } = step.job ?? record;
-    const place =
-      step.job?.place ??
-      (pullRequest === null
-        ? null
-        : yield* pullRequestPlace({
-            code: at.ticket,
-            threadId: about.asked.threadId,
-            number: pullRequest.number,
-          }).pipe(Effect.mapError(unexpected)));
+    // Only what was kept at the answer says what the owner allowed: the record and the chat's pull
+    // request can be others since.
+    const { job } = step;
+    if (job?.pullRequest === undefined || job.place === undefined) {
+      return yield* over(
+        "It was answered before the app kept which pull request the owner saw. Ask again.",
+      );
+    }
     const result = yield* mergeTested(
       confirmation,
       at,
       about,
-      { ...record, base, pullRequest },
+      { ...record, base: job.base, pullRequest: job.pullRequest },
       {
         computer: step.computer.name,
         part: "all",
       },
-      place,
+      job.place,
       Effect.gen(function* () {
         if (yield* isCalledOff) return TAKEN_BACK;
         return (yield* live.takesUs) ? null : NOT_ON_ITS_LIST;
@@ -212,7 +205,7 @@ const claim = Effect.fn("HarnessLive.claimStep")(function* (
               ? Effect.fail(unexpected(error))
               : over(
                   error.reason === "base-changed"
-                    ? baseMoved(base ?? "The base branch")
+                    ? baseMoved(job.base ?? "The base branch")
                     : error.message,
                 ),
       ),
