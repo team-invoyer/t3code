@@ -284,6 +284,9 @@ const layerEnginePort = Layer.effectContext(
       ticketFolder: Effect.fn("HarnessEngine.ticketFolder")(function* (threadId) {
         return yield* (yield* engine).ticketFolder(threadId);
       }),
+      linkedTickets: Effect.fn("HarnessEngine.linkedTickets")(function* (threadId) {
+        return yield* (yield* engine).linkedTickets(threadId);
+      }),
       mainRepositories: Effect.fn("HarnessEngine.mainRepositories")(function* (threadId) {
         return yield* (yield* engine).mainRepositories(threadId);
       }),

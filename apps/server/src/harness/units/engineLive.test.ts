@@ -142,6 +142,10 @@ const services = (
           threads: shells.filter(({ archivedAt }) => archivedAt === null),
           archivedThreads: shells.filter(({ archivedAt }) => archivedAt !== null),
         })),
+      listAppOwnedChildThreadIds: (threadId: string) =>
+        Effect.succeed(
+          shells.filter(({ lineage }) => lineage.parentThreadId === threadId).map(({ id }) => id),
+        ),
       getThreadShell: (threadId: string) =>
         Effect.sync(() => shells.find((entry) => entry.id === threadId) ?? null),
     } as never),
@@ -1056,6 +1060,39 @@ describe("a ticket of a project with several repositories", () => {
         yield* Effect.forEach(["root", "ticket", "unit", "gone"], engine.mainRepositories),
         [["/work/acme/shop/.git", "/work/acme/shop-admin/.git"], [], [], []],
       );
+    }).pipe(Effect.provide(recorded.layer));
+  });
+
+  it.effect("a chat's tickets are those the owner linked to it and its next of kin", () => {
+    const linked = (id: string, parent: string | undefined, links: Record<string, string>) => ({
+      ...shell(id, parent === undefined ? {} : { parent }),
+      title: "Chat about ACME-99",
+      branch: "feature/ACME-99",
+      issues: Object.entries(links).map(([code, createdBy]) =>
+        invoyerIssueLink({
+          code,
+          createdBy,
+          projectId: ProjectId.make("project-1"),
+          linkedAt: "2026-12-21T00:00:00.000Z",
+        }),
+      ),
+    });
+    const recorded = several([
+      linked("ticket", undefined, { "ACME-7": "user", "ACME-9": "user" }),
+      linked("unit", "ticket", { "ACME-8-1": "user", "ACME-50": "agent" }),
+      linked("below", "unit", { "ACME-60": "user" }),
+      linked("other", undefined, { "ACME-70": "user" }),
+    ]);
+    return Effect.gen(function* () {
+      const { linkedTickets } = yield* makeEngine;
+      assert.deepStrictEqual(yield* linkedTickets("ticket"), ["ACME-7", "ACME-9", "ACME-8-1"]);
+      assert.deepStrictEqual(yield* linkedTickets("unit"), [
+        "ACME-8-1",
+        "ACME-7",
+        "ACME-9",
+        "ACME-60",
+      ]);
+      assert.deepStrictEqual(yield* linkedTickets("gone"), []);
     }).pipe(Effect.provide(recorded.layer));
   });
 

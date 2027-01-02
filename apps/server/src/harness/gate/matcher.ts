@@ -328,20 +328,20 @@ const shortFlag = (word: string) => word.startsWith("-") && !word.startsWith("--
 const words = (text: string) => text.split(/\s+/u).filter((word) => word.length > 0);
 
 /**
- * `known`: which of the text's own commands are judged elsewhere, and are no hit. `ticket`: the code
- * of the one the chat works for.
+ * `known`: which of the text's own commands are judged elsewhere, and are no hit. `tickets`: the codes
+ * of those the chat works for.
  */
 export function gateHits(
   command: string,
   known: (simple: Simple) => boolean = () => false,
-  ticket: string | null = null,
+  tickets: ReadonlyArray<string> = [],
 ): Array<GateHit> {
   const reading: Reading = {
     values: new Map(),
     hits: [],
     reads: 0,
     known,
-    ticket,
+    tickets,
     asked: new Set(),
   };
   scan(command, 0, reading);
@@ -356,7 +356,7 @@ interface Reading {
   readonly hits: Array<GateHit>;
   reads: number;
   readonly known: (simple: Simple) => boolean;
-  readonly ticket: string | null;
+  readonly tickets: ReadonlyArray<string>;
   /** The names that `read` and its like give a value the text does not show. */
   readonly asked: Set<string>;
 }
@@ -730,7 +730,7 @@ function run(
   } else if ((tool === "docker" || tool === "podman") && place.strict) {
     dockerReach(args, hosts);
   } else if (["curl", "wget", "http", "https", "xh", "xhs"].includes(tool) && place.strict) {
-    const web = webReach(tool, args, place.ran, reading.ticket);
+    const web = webReach(tool, args, place.ran, reading.tickets);
     hosts.push(...web.hosts);
     reads = web.reads;
     // a proxy reads along, and curl's own settings can add what it does
@@ -1159,7 +1159,7 @@ function webReach(
   tool: string,
   args: ReadonlyArray<string>,
   ran: boolean,
-  ticket: string | null,
+  tickets: ReadonlyArray<string>,
 ): {
   readonly hosts: Array<string | null>;
   readonly reads: boolean;
@@ -1259,7 +1259,7 @@ function webReach(
   return {
     hosts,
     reads,
-    free: !ran && tool === "curl" && isTicket(args, addresses, writes, ticket),
+    free: !ran && tool === "curl" && isTicket(args, addresses, writes, tickets),
   };
 }
 
@@ -1279,7 +1279,7 @@ function isTicket(
   args: ReadonlyArray<string>,
   addresses: ReadonlyArray<string>,
   writes: boolean,
-  ticket: string | null,
+  tickets: ReadonlyArray<string>,
 ): boolean {
   const paths = addresses.map((address) =>
     address.startsWith(INVOYER) ? address.slice(INVOYER.length) : undefined,
@@ -1289,7 +1289,7 @@ function isTicket(
     paths.some((path) => path === undefined || /\.\.|[$\\@{[]/.test(path))
   )
     return false;
-  const isOwn = paths.every((path) => isOfTicket(path!, ticket));
+  const isOwn = paths.every((path) => tickets.some((ticket) => isOfTicket(path!, ticket)));
   let method: string | undefined;
   const types: Array<string> = [];
   const bodies: Array<string> = [];
@@ -1323,9 +1323,9 @@ function isTicket(
     : method === undefined || method === "GET";
 }
 
-/** Whether `tasks/<code>` is the chat's ticket, one it is a part of, or a part of it. */
-function isOfTicket(path: string, ticket: string | null): boolean {
-  if (ticket === null || !TICKET.test(path)) return false;
+/** Whether `tasks/<code>` is this ticket, one it is a part of, or a part of it. */
+function isOfTicket(path: string, ticket: string): boolean {
+  if (!TICKET.test(path)) return false;
   const code = path.slice("tasks/".length).toLowerCase();
   const own = ticket.toLowerCase();
   return code === own || own.startsWith(`${code}-`) || code.startsWith(`${own}-`);

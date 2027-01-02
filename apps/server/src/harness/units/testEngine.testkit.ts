@@ -234,6 +234,7 @@ export const recordingEngine = (
         cuts.touch();
       }),
     ticketFolder: () => Effect.succeed(null),
+    linkedTickets: () => Effect.succeed([]),
     mainRepositories: () => Effect.succeed([]),
     projectFolder: (id) =>
       Effect.sync(() => {

@@ -289,6 +289,7 @@ import {
   harnessThreadQueryOptions,
   threadNeeds,
   threadTicketCode,
+  linkedTicketsOf,
   ticketFolderOf,
 } from "../../harness/accounts/threadQueryOptions.ts";
 import * as HarnessHooks from "../../harness/units/Supervisor.ts";
@@ -16455,6 +16456,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       toolInput: hookInput.tool_input,
                       cwd,
                       shellCwd: hookInput.cwd,
+                      family: linkedTicketsOf(threadId),
                       ask: (question) =>
                         askGateOwner(question, toolUseId ?? hookInput.tool_use_id, signal).pipe(
                           Effect.catchCause(() =>

@@ -59,6 +59,7 @@ import {
   makeLiveCommands,
 } from "./liveCommands.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
+import { secretToRead } from "./handsOut.ts";
 import {
   OWNER_SECRET,
   secretCommandRefusal,
@@ -250,6 +251,8 @@ export class HarnessGate extends Context.Service<
       readonly cwd?: string | undefined;
       /** Where its shell stands now, when that is not `cwd`. */
       readonly shellCwd?: string | undefined;
+      /** The tickets its chat, its coordinator and its sub-sessions are linked to, by the owner. */
+      readonly family?: Effect.Effect<ReadonlyArray<string>>;
       readonly ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>;
     }) => Effect.Effect<GateVerdict | undefined>;
     /** The owner takes back what they allowed a chat "for the session". */
@@ -355,6 +358,14 @@ const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
 
+/** They show what is in a file. */
+const READ_TOOLS = ["Read", "Grep"];
+const readFile = (toolInput: unknown): string | undefined => {
+  if (toolInput === null || typeof toolInput !== "object") return undefined;
+  const { file_path, path } = toolInput as Record<string, unknown>;
+  const file = file_path ?? path;
+  return typeof file === "string" ? file : undefined;
+};
 const writtenFile = (toolInput: unknown): string | undefined => {
   if (toolInput === null || typeof toolInput !== "object") return undefined;
   const { file_path, notebook_path } = toolInput as Record<string, unknown>;
@@ -588,9 +599,9 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     command: string,
     folder: string | undefined,
     roots: WorkRoots | undefined,
+    own: ReadonlyArray<string>,
   ) => {
-    const ticket = tickets.get(threadId) ?? null;
-    const reached = gateHits(command, undefined, ticket);
+    const reached = gateHits(command, undefined, own);
     const repository = repositoryIn(reached, command, folder, roots);
     const free =
       folder !== undefined &&
@@ -598,7 +609,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       hookReads(command) &&
       originIsFree(threadId, toolName, folder, repository, command);
     const isLive = live.has(threadId);
-    const all = free ? gateHits(command, pushesOrigin, ticket) : reached;
+    const all = free ? gateHits(command, pushesOrigin, own) : reached;
     const hits = isLive ? (readsGitOnly(all) ? [] : all) : all.filter((hit) => !needsNobody(hit));
     const outside = roots === undefined ? undefined : changesOutside(command, roots);
     return {
@@ -618,6 +629,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     command: string,
     folder: string | undefined,
     roots: WorkRoots | undefined,
+    family: Effect.Effect<ReadonlyArray<string>>,
     ask: (question: GateQuestion) => Effect.Effect<OwnerAnswer>,
   ) {
     const secret = yield* orUnread(
@@ -679,9 +691,15 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       if (live.has(threadId)) return yield* stopLive(threadId, command);
       return yield* refuseTool(threadId, toolName, "outside", refused);
     }
+    const ticket = tickets.get(threadId) ?? null;
+    const own = [
+      ...(ticket === null ? [] : [ticket]),
+      // looked up only where it matters
+      ...(/\binvoyer\.cloud\b/.test(command) ? yield* family : []),
+    ];
     const judged = yield* orUnread(
       "command",
-      () => judge(threadId, toolName, command, folder, roots),
+      () => judge(threadId, toolName, command, folder, roots, own),
       undefined,
     );
     if (judged === undefined) return yield* askOwner(threadId, command, [], AS_IT_IS, UNREAD, ask);
@@ -847,6 +865,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     toolInput,
     cwd,
     shellCwd,
+    family = Effect.succeed([]),
     ask,
   }: Parameters<HarnessGate["Service"]["preToolUse"]>[0]) {
     {
@@ -874,10 +893,21 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       if (FILE_TOOLS.includes(toolName)) {
         const secret = yield* orUnread(
           "secrets",
-          () =>
-            secretFilePath(toolName, toolInput, input.home, shellCwd ?? cwd) === undefined
+          () => {
+            if (secretFilePath(toolName, toolInput, input.home, shellCwd ?? cwd) !== undefined) {
+              return OWNER_SECRET;
+            }
+            const read = READ_TOOLS.includes(toolName) ? readFile(toolInput) : undefined;
+            return read === undefined
               ? undefined
-              : OWNER_SECRET,
+              : secretToRead(
+                  path.resolve(
+                    shellCwd ?? cwd ?? input.home,
+                    read.replace(/^~(?=\/|$)/, input.home),
+                  ),
+                  input.home,
+                );
+          },
           UNREAD_SECRETS,
         );
         if (secret === undefined) {
@@ -930,6 +960,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
         command,
         folder,
         folder === undefined ? undefined : workRoots(threadId, folder, shellCwd),
+        family,
         ask,
       );
     }

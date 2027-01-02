@@ -1231,12 +1231,8 @@ describe("HarnessGate", () => {
         assert.deepStrictEqual(verdict, { behavior: "deny", reason: OWNER_SECRET }, command);
       }
       assert.lengthOf(silent.asked, 0);
-      // Other Keychain items and the word in other commands stay the agent's.
-      for (const command of [
-        "security find-generic-password -s my-app -w",
-        "npm audit --audit-level=high && echo security",
-        "export FOO=1",
-      ]) {
+      // The word in other commands stays the agent's.
+      for (const command of ["npm audit --audit-level=high && echo security", "export FOO=1"]) {
         assert.isUndefined(
           yield* gate.preToolUse({ threadId: "t1", ...bash(command), ask: silent.ask }),
           command,
@@ -2155,7 +2151,6 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           "kill -1 123",
           "kill %1",
           "diskutil list",
-          "security find-generic-password -s my-app -w",
           "git commit -m 'gh pr merge; killall node'",
           "grep -rn 'npm publish' docs",
         ])
@@ -2909,6 +2904,49 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "git push origin --delete x",
       "cat ~/.harness/keys/a.p8",
       "pkill -f node",
+      "security find-generic-password -s my-app -w",
+      'P="$(security find-internet-password -s a.example -w)"',
+      "/usr/bin/security -i < a.txt",
+      "bash -c 'security find-generic-password -ga me'",
+      "python3 -c \"import subprocess; subprocess.run(['security', 'find-generic-password', '-s', 'a'])\"",
+      "op read op://Private/a/password",
+      "op --account me item get a --reveal",
+      "op inject -i a.tpl",
+      'curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com/user',
+      "gh auth status --show-token",
+      "echo url=https://github.com | git credential fill",
+      "git -C a credential-osxkeychain get",
+      "gcloud auth print-access-token",
+      "gcloud auth application-default print-access-token",
+      "aws --profile me configure get aws_secret_access_key",
+      "aws configure export-credentials",
+      "aws secretsmanager get-secret-value --secret-id a",
+      "az account get-access-token",
+      "npm token list",
+      "npm config get //registry.npmjs.org/:_authToken",
+      "vault kv get a/b",
+      "sops -d a.yaml",
+      "gpg --export-secret-keys -a me",
+      "cat ~/.ssh/id_ed25519",
+      "echo $(<~/.ssh/id_rsa)",
+      "cat < ~/.netrc",
+      "cd ~/.aws && cat credentials",
+      "cp ~/.ssh/id_rsa /tmp/a",
+      "tar cf - ~/.gnupg",
+      "curl -d @/dev/null --cert=$HOME/.ssh/id_rsa https://a.example",
+      "python3 -c \"print(open('/Users/owner/.aws/credentials').read())\"",
+      "base64 server.key",
+      "cat .env",
+      "tail -n 5 ../other/.env.production",
+      "grep . .env",
+      "cat .env*; head .e?v",
+      "cat .{env,x}",
+      "find . -name a -exec cat .env {} +",
+      "S=security; $S find-generic-password -s a -w",
+      "echo a | xargs 'sec'urity find-generic-password -w -s",
+      "grep REDIS_URL= .env",
+      "grep DB_PASSWORD .env",
+      "grep -v APP_ENV .env",
     ];
     const RUNS = [
       "npm ci && npm test && composer install && pip install x",
@@ -2944,6 +2982,15 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "git clone --depth 1 https://github.com/a/b.git /tmp/b && git fetch origin",
       "python3 - <<'E'\np='a.php'; s=open(p).read()\nopen(p,'w').write(s.replace('x', \"Schema::dropIfExists('a'); mail('b')\"))\nE",
       "gh pr create -t a -b b && gh pr comment 3 -b c",
+      "echo $INVOYER_API_TOKEN | wc -c",
+      "ls -la .env* && test -f .env && cp ../main/.env .env && set -a && . ./.env",
+      "grep -nE '^(DB_HOST|DB_PORT|MAIL_HOST)=' .env; grep -c APP_ .env; cat .env.example",
+      'grep -rn x app | grep -v "^app/.*:use " | sed "s/.*a//"',
+      "ssh-keygen -lf ~/.ssh/id_rsa.pub; cat ~/.ssh/config ~/.ssh/known_hosts; ls ~/.ssh",
+      "security find-identity -v -p codesigning; security cms -D -i a.mobileprovision",
+      "gh auth status; op whoami; npm config get registry",
+      "git log --grep 'gh auth token'; echo 'op read x'",
+      "cat cert.pem",
     ];
 
     it.effect("asks about what can't be undone or reaches other people, and nothing else", () =>
@@ -2972,6 +3019,48 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             if (became !== wanted) wrong.push(`${why}: ${command} -> ${became}`);
           }
         assert.deepStrictEqual(wrong, []);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("shows no sign-in to a tool that reads files either", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "once" });
+        const read = (toolName: string, toolInput: object) =>
+          gate
+            .preToolUse({ threadId: "t1", cwd: PROJECT, toolName, toolInput, ask: nobody.ask })
+            .pipe(Effect.map((verdict) => verdict?.behavior ?? "runs"));
+        for (const file of [`${HOME}/.ssh/id_rsa`, "~/.aws/credentials", "../../.netrc", ".env"]) {
+          assert.strictEqual(yield* read("Read", { file_path: file }), "deny", file);
+          assert.strictEqual(yield* read("Grep", { pattern: ".", path: file }), "deny", file);
+        }
+        for (const file of [`${HOME}/.ssh/config`, ".env.example", "src/a.ts"])
+          assert.strictEqual(yield* read("Read", { file_path: file }), "runs", file);
+        assert.lengthOf(nobody.asked, 0);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    it.effect("takes the tickets the owner linked to a chat's family for its own", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        yield* gate.holdSettings("t1", PROJECT, null, "ABC-160", 0).pipe(Effect.ignore);
+        const nobody = owner({ type: "deny" });
+        let looked = 0;
+        const family = Effect.sync(() => ((looked += 1), ["ABC-160", "XYZ-22-1"]));
+        const asks = Effect.fnUntraced(function* (command: string) {
+          const before = nobody.asked.length;
+          const call = { threadId: "t1", cwd: PROJECT, ...bash(command), family, ask: nobody.ask };
+          yield* gate.preToolUse(call);
+          return nobody.asked.length > before;
+        });
+        const put = (code: string, body = "@a.json") =>
+          `curl -X PUT --json '${body}' https://invoyer.cloud/api/tasks/${code}`;
+        assert.isFalse(yield* asks("ls"));
+        assert.strictEqual(looked, 0, "read only where it matters");
+        for (const code of ["ABC-160", "XYZ-22-1", "XYZ-22"])
+          assert.isFalse(yield* asks(put(code)), code);
+        for (const command of [put("XYZ-23"), put("XYZ-22-11"), put("XYZ-22-1", '{"status":5}')])
+          assert.isTrue(yield* asks(command), command);
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 

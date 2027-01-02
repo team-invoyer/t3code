@@ -172,6 +172,11 @@ export class HarnessEngine extends Context.Service<
      * folder, and in every project without several repositories.
      */
     readonly ticketFolder: (threadId: string) => Run<TicketFolder | null>;
+    /**
+     * The Invoyer tickets that the owner linked to a chat, to the one it was started from and to its
+     * sub-sessions. A title, a brief or a branch says nothing: agents write those.
+     */
+    readonly linkedTickets: (threadId: string) => Run<ReadonlyArray<string>>;
     /** The `.git` of each repository in the project's folder, for a chat that works right there. */
     readonly mainRepositories: (threadId: string) => Run<ReadonlyArray<string>>;
     /** The local folder linked to an Invoyer project, if any. */

@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import { branchChange, takesFromHost } from "./branches.ts";
 import { codeDeletesData, deletesData } from "./databases.ts";
+import { HANDS_OUT, isSignInStore, namesFiles, printsSecret, readsSecretFile } from "./handsOut.ts";
 import { CODE, strings, TAKEN } from "./inlineCode.ts";
 import { canGo, holdsOthersChanges, isNewSince, isOwnBackup } from "./keeps.ts";
 import { readsSql } from "./looking.ts";
@@ -923,7 +924,13 @@ function judge(
     named();
   }
   const [program, ...args] = words;
-  if (program === undefined) return undefined;
+  if (program === undefined) {
+    // `$(<file)`
+    const reads = redirects.flatMap(({ op, target }) => (op === "<" ? [at(target)] : []));
+    const why =
+      state.only === "refused" ? readsSecretFile("cat", [], reads, state.where.home) : undefined;
+    return why === undefined ? undefined : { path: undefined, deletes: false, never: why };
+  }
   const isOwnFile = (file: string) => {
     const path = at(file);
     return (
@@ -1016,6 +1023,19 @@ function judge(
   if (database !== undefined) return database;
   if (state.only === "refused" && tool === "gh" && TAKES_BRANCH.test(args.map(plain).join(" ")))
     return { path: undefined, deletes: false, never: FORCED };
+  if (state.only === "refused") {
+    const told = args.map((arg) => plain(filledIn(arg, state)));
+    const read = [
+      ...namesFiles(tool, args),
+      // `--file=x`
+      ...args.flatMap((arg) => /^--?[\w-]+=(.+)$/s.exec(arg)?.[1] ?? []),
+      ...redirects.flatMap(({ op, target }) => (op === "<" ? [target] : [])),
+    ].flatMap(braces);
+    const why = printsSecret(tool, told)
+      ? HANDS_OUT
+      : readsSecretFile(tool, told, read.map(at), state.where.home);
+    if (why !== undefined) return { path: undefined, deletes: false, never: why };
+  }
   const files = args.filter((arg) => !arg.startsWith("-") && arg !== "");
   const paths = CHANGES_PATHS.includes(tool) ? files.flatMap(braces) : [];
   const valueOf = (...names: ReadonlyArray<string>) => {
@@ -1380,6 +1400,13 @@ function codeChanges(
     });
   };
   const { text, values } = strings(code);
+  if (
+    state.only === "refused" &&
+    values.some((each) =>
+      isSignInStore(each.replace(/^~(?=\/)/, state.where.home), state.where.home),
+    )
+  )
+    return { path: undefined, deletes: false, never: HANDS_OUT };
   const value = (index: string) => values[Number(index)]!;
   const shellWords = (words: string) =>
     words

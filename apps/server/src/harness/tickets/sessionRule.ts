@@ -95,6 +95,14 @@ export const sessionCodeOf = (thread: CodedThread): string | null => {
   return null;
 };
 
+/** All codes that the owner linked to a thread. A link that an agent's own call made is not one. */
+export const ownersTicketCodes = (thread: {
+  readonly issues?: ReadonlyArray<ThreadIssueKey & Pick<ThreadIssueLink, "source">> | undefined;
+}): ReadonlyArray<string> =>
+  (thread.issues ?? []).flatMap((link) =>
+    isInvoyerLink(link) && link.source !== "agent" ? (taskCode(link.key) ?? []) : [],
+  );
+
 /** The ticket whose own chat this is. A live step only runs under its ticket's code. */
 export const ticketCodeOf = (
   thread: CodedThread & Parameters<typeof isLiveStepChat>[0],

@@ -88,6 +88,23 @@ export const ticketFolderOf = Effect.fn("HarnessAccounts.ticketFolderOf")(functi
     );
 });
 
+/** Unreadable, they count as none: a change of another ticket is then asked about. */
+export const linkedTicketsOf = Effect.fn("HarnessAccounts.linkedTicketsOf")(function* (
+  threadId: string,
+) {
+  const engine = yield* Effect.serviceOption(HarnessEngine);
+  if (Option.isNone(engine)) return [];
+  return yield* engine.value
+    .linkedTickets(threadId)
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Resolver: a chat's tickets could not be read", { error }).pipe(
+          Effect.as([]),
+        ),
+      ),
+    );
+});
+
 /** The same for the main repositories a chat works among, in the project's own folder. */
 const mainRepositoriesOf = Effect.fn("HarnessAccounts.mainRepositoriesOf")(function* (
   threadId: string,

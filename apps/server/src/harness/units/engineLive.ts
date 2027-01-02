@@ -49,7 +49,7 @@ import { checkOwnerRules } from "../accounts/sharedHome.ts";
 import { ProjectFolders } from "../projects/ProjectFolders.ts";
 import { ProjectRepositories } from "../projects/ProjectRepositories.ts";
 import { copyGitData } from "../repositories/gitData.ts";
-import { ticketCodeOf } from "../tickets/sessionRule.ts";
+import { ownersTicketCodes, ticketCodeOf } from "../tickets/sessionRule.ts";
 import { OwnerNotices } from "../waiting/OwnerNotices.ts";
 import { HarnessEngine, HarnessEngineError, noteText } from "./HarnessEngine.ts";
 
@@ -597,6 +597,24 @@ export const make = Effect.gen(function* () {
       Effect.mapError(failWith("ticketFolder")),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
+    ),
+
+    linkedTickets: Effect.fn("HarnessEngine.linkedTickets")(
+      function* (threadId) {
+        const id = ThreadId.make(threadId);
+        const own = yield* threads.getThreadShell(id);
+        if (own === null) return [];
+        const { parentThreadId } = own.lineage;
+        const others = yield* Effect.forEach(
+          [
+            ...(parentThreadId === null ? [] : [parentThreadId]),
+            ...(yield* threads.listAppOwnedChildThreadIds(id)),
+          ],
+          (other) => threads.getThreadShell(other),
+        );
+        return [...new Set([own, ...others].flatMap((shell) => ownersTicketCodes(shell ?? {})))];
+      },
+      Effect.mapError(failWith("linkedTickets")),
     ),
 
     mainRepositories: Effect.fn("HarnessEngine.mainRepositories")(
