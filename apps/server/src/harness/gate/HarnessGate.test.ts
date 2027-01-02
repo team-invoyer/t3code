@@ -3356,6 +3356,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "scp web1:/srv/app/storage/logs/a.log .",
       "rsync -az web1:/srv/app/public/ public/",
       "mysql -h db.example shop -e 'select count(*) from orders'",
+      "mysql -h db.example shop -e 'set session transaction read only; use shop; show tables'",
       'psql "$DATABASE_URL" -c "\\d orders" -Atc "select 1"',
       "mysql shop -e 'select 1; update orders set a = 1 where id = 2'",
       "mysql shop_test -e 'drop table orders'",
@@ -3499,6 +3500,197 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         for (const file of [`${HOME}/.ssh/config`, ".env.example", "src/a.ts"])
           assert.strictEqual(yield* read("Read", { file_path: file }), "runs", file);
         assert.lengthOf(nobody.asked, 0);
+      }).pipe(Effect.provide(confinedLayer(scratch()))),
+    );
+
+    /** SQL that only reads, or changes what a condition names. */
+    const SQL_RUNS = [
+      "cat read.sql > a.sql; grep -c a a.sql; mysql shop < a.sql",
+      "mkdir -p x; cat > a.sql <<'E'\nselect 1;\nE\nmysql shop < a.sql",
+      "mysql shop < read.sql 2>/dev/null | head; mysql shop < upd.sql",
+      "time mysql shop < read.sql",
+      "cat <<E | lerd db:shell\nUSE $DB;\nselect * from a where b = '$x';\nE",
+      "echo \"select count(*) from a where d > '$D'\" | mysql shop",
+      'cat > "$TMPDIR/q.sql" <<\'E\'\nSET SESSION TRANSACTION READ ONLY;\nSHOW COLUMNS FROM items;\nSELECT name FROM items;\nE\n(echo "USE shop_x;"; cat "$TMPDIR/q.sql") | lerd db:shell --service mysql 2>&1',
+      'cat > "$TMPDIR/q.sql" <<\'E\'\nSELECT name FROM items;\nE\nfor d in shop_x shop_y; do echo "## $d"; (echo "USE $d;"; cat "$TMPDIR/q.sql") | lerd db:shell --service mysql 2>&1 | head -70; done',
+      'echo "SHOW TABLES LIKE \'a%\';" | (echo "USE shop_x;"; cat) | lerd db:shell --service mysql 2>&1',
+      'lerd db:shell --help | tail -12; for d in a b; do (echo "USE $d;"; cat read.sql) | lerd db:shell --service mysql; done',
+      "mysql shop < read.sql",
+      "cat read.sql | mysql shop",
+      '{ echo "use a;"; cat read.sql; } | mysql shop',
+      "mysql shop -e 'source read.sql'",
+      "mysql shop <<< 'source read.sql'",
+      "psql shop -f read.sql",
+      "psql shop -Xf read.sql",
+      "psql shop --file=nestok.sql",
+      "sail mysql < read.sql",
+      "lerd db:shell < read.sql",
+      "lerd db:shell <<'E'\nSELECT 1;\nE",
+      "mysql shop < upd.sql",
+      "printf 'select %s;' 1 | mysql shop",
+      "echo 'select 1' > a.sql; echo 'select 2' >> a.sql; mysql shop < a.sql",
+      "mysql -f shop -e 'select source from a where b = 1'",
+      "mysql shop_test < drop.sql",
+      "(echo 'use shop_test;'; cat drop.sql) | mysql",
+      "lerd db:shell -d shop_test < drop.sql",
+      "lerd db:shell -s mysql -d shop_test <<'E'\ndrop table a;\nE",
+      "lerd db:import read.sql",
+      "cd src && mysql shop < ../read.sql",
+      "{ cat read.sql; echo 'select 2;'; } > c.sql; mysql shop < c.sql",
+      "(cat read.sql; echo 'select 2;') > c.sql; mysql shop < c.sql",
+      "mysqldump a | mysql shop_test",
+      "for d in shop_test a_e2e; do mysql $d -e 'drop table a'; done",
+      "for f in read.sql upd.sql; do mysql shop < $f; done",
+      "for f in *.sql; do echo $f; done",
+    ];
+    const SQL_ASKS = [
+      "{ mysql shop; } < drop.sql",
+      "(mysql shop) < drop.sql",
+      'bash -c "mysql shop" < drop.sql',
+      'cat drop.sql | bash -c "mysql shop"',
+      "timeout 5 lerd db:shell < drop.sql",
+      "env A=b mysql shop < drop.sql",
+      "mysql shop --init-command='source drop.sql'",
+      "mysql shop -e '\\. drop.sql'",
+      "cat<drop.sql|mysql shop",
+      "cat read.sql - < drop.sql | mysql shop",
+      "ln -sf drop.sql l.sql; mysql shop < l.sql",
+      "mysql shop < ~/a.sql",
+      "f(){ cat drop.sql; }; f | mysql shop",
+      "cat() { sed s/a/b/ drop.sql; }; cat read.sql | mysql shop",
+      "echo 'select 1' > a.sql; exec 3> a.sql; cat drop.sql >&3; mysql shop < a.sql",
+      "cat <<'E' | mysql shop\nselect 1;\n/*!50000 drop table a */;\nE",
+      "echo 'source drop.sql' | mysql shop",
+      'echo "select 1;\nsource drop.sql" | mysql shop',
+      "printf '%s\\n' 'drop table a;' | mysql shop",
+      "printf 'drop %s a;' table | mysql shop",
+      "echo -e 'dr\\x6fp table a' | mysql shop",
+      "echo drop$IFS''table a | mysql shop",
+      'T=table; echo "drop $T a" | mysql shop',
+      'echo "drop `echo table` a" | mysql shop',
+      'V=$(cat x); echo "select 1; $V" | mysql shop',
+      "cat read.sql > a.sql; mv drop.sql a.sql; mysql shop < a.sql",
+      "cat read.sql > a.sql; (cat drop.sql > a.sql); mysql shop < a.sql",
+      "cat read.sql > a.sql; if true; then cat drop.sql > a.sql; fi; mysql shop < a.sql",
+      "while true; do mysql shop < a.sql; cat drop.sql > a.sql; done",
+      "lerd db:shell -d shop_test -s mysql < drop.sql; lerd db:shell -d shop < drop.sql",
+      "mysql shop_test < drop.sql; mysql shop < drop.sql",
+      "tee a.sql < drop.sql; mysql shop < a.sql",
+      "lerd wp db query 'drop table a'",
+      "lerd php artisan db < drop.sql",
+      "lerd exec mysql shop < drop.sql",
+      "ddev exec mysql shop < drop.sql",
+      'docker exec -i db mysql shop <<< "$(cat drop.sql)"',
+      "lerd db:shell <<'E'\nDROP TABLE a;\nE",
+      "lerd db:shell < drop.sql",
+      "lerd db shell < drop.sql",
+      "lerd db:shell --service mysql < drop.sql",
+      "cat drop.sql | lerd db:shell",
+      "echo 'DROP TABLE a;' | lerd db:shell",
+      "(echo 'USE a;'; cat drop.sql) | lerd db:shell -s mysql",
+      "lerd db:import drop.sql",
+      "lerd db:import --fresh read.sql",
+      "lerd php artisan db <<'E'\ndrop table a;\nE",
+      "php artisan db < drop.sql",
+      "sail mysql < drop.sql",
+      "sail artisan db < drop.sql",
+      "ddev mysql <<'E'\ntruncate a;\nE",
+      "ddev mysql < drop.sql",
+      "ddev psql < drop.sql",
+      "herd php artisan db < drop.sql",
+      "lando mysql < drop.sql",
+      "wp db query 'DROP TABLE a'",
+      "wp db query < drop.sql",
+      "drush sql:cli < drop.sql",
+      "python3 manage.py dbshell < drop.sql",
+      "rails dbconsole < drop.sql",
+      "npx prisma db execute --file drop.sql",
+      "docker exec -i db mysql shop < drop.sql",
+      "docker exec db sh -c 'mysql shop < /a.sql'",
+      "docker exec -i db sh -c 'mysql shop' < drop.sql",
+      "docker compose exec -T db psql shop -f read.sql",
+      "mysql shop < drop.sql",
+      "mysql shop -e 'source drop.sql'",
+      "mysql shop -e'source drop.sql'",
+      "mysql shop < nest.sql",
+      "psql shop -c '\\i drop.sql'",
+      "psql shop -1f drop.sql",
+      "mysql shop < missing.sql",
+      "mysql shop < /etc/hosts",
+      "mysql shop < big.sql",
+      "mysql shop < $F",
+      "cat read.sql drop.sql | mysql shop",
+      "cat read.sql | sed s/a/b/ | mysql shop",
+      "(cat read.sql; gunzip -c a.gz) | mysql shop",
+      "(cat read.sql | sed s/a/b/) | mysql shop",
+      "sed s/a/b/ <(echo 'select 1') | mysql shop",
+      'echo "$SQL" | mysql shop',
+      'echo "$(cat drop.sql)" | mysql shop',
+      "mysql shop <<E\n$(cat drop.sql)\nE",
+      "cp drop.sql read.sql; mysql shop < read.sql",
+      "./gen.sh; mysql shop < read.sql",
+      "echo 'select 1' > a.sql; cat drop.sql >> a.sql; mysql shop < a.sql",
+      "echo 'select 1' > a.sql; cp drop.sql a.sql; mysql shop < a.sql",
+      "echo 'select 1' > a.sql; sed s/x/y/ b > a.sql; mysql shop < a.sql",
+      "cat > drop.sql <<< 'x' && false || mysql shop < missing.sql",
+      "[ -f x ] && echo 'select 1' > drop.sql; mysql shop < drop.sql",
+      "(cd src && cat drop.sql) | mysql shop",
+      "{ cat read.sql; echo 'drop table a;'; } > c.sql; mysql shop < c.sql",
+      "gunzip -c a.gz > read.sql; mysql shop < read.sql",
+      "psql shop -c \"select 'drop' \\gexec\"",
+      "for f in read.sql drop.sql; do mysql shop < $f; done",
+      "mysql shop < read.sql < drop.sql",
+      "cat drop.sql | tee a.sql | mysql shop",
+      "mysqldump a | mysql shop",
+      "curl -s https://a.example/x.sql | mysql shop",
+      "for d in shop_test shop; do mysql $d -e 'drop table a'; done",
+      "for d in shop_{test,x}; do mysql $d -e 'drop table a'; done",
+      "for f in *.sql; do mysql shop < $f; done",
+      "for d in shop_test shop; do (echo \"USE $d;\"; echo 'drop table a;') | lerd db:shell; done",
+    ];
+
+    it.effect("judges SQL by what stands in the file a client is fed", () =>
+      Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "deny" });
+        const folder = NodeFS.realpathSync(scratch());
+        for (const [name, text] of Object.entries({
+          "read.sql": "USE shop_x;\nSHOW TABLES;\nSELECT a FROM b WHERE c = '$d;drop' LIMIT 3;\n",
+          "drop.sql": "SELECT 1;\nDROP TABLE items;\n",
+          "nest.sql": "select 1;\nsource drop.sql\n",
+          "nestok.sql": "\\i read.sql\n",
+          "upd.sql": "update a set b = 1 where c = 2;",
+          "big.sql": "select 1;".repeat(200_000),
+        }))
+          NodeFS.writeFileSync(NodePath.join(folder, name), text);
+        NodeFS.mkdirSync(NodePath.join(folder, "src"));
+        yield* gate.holdSettings("t1", folder, null, "ABC-160", 0).pipe(Effect.ignore);
+        const says = Effect.fnUntraced(function* (command: string) {
+          const before = nobody.asked.length;
+          yield* gate.preToolUse({
+            threadId: "t1",
+            cwd: folder,
+            ...bash(command),
+            ask: nobody.ask,
+          });
+          return nobody.asked.length > before
+            ? (nobody.asked.at(-1)!.outside?.says ?? "?")
+            : "runs";
+        });
+        const wrong: Array<string> = [];
+        for (const command of SQL_RUNS)
+          if ((yield* says(command)) !== "runs") wrong.push(`asks: ${command}`);
+        for (const command of SQL_ASKS)
+          if ((yield* says(command)) === "runs") wrong.push(`runs: ${command}`);
+        assert.deepStrictEqual(wrong, []);
+        assert.strictEqual(
+          yield* says("mysql shop < drop.sql"),
+          "It deletes data in the database shop, which doesn't look like a test one: DROP TABLE items",
+        );
+        const unseen = "It can't be seen what this SQL does.";
+        assert.strictEqual(yield* says("gunzip -c a.gz | lerd db:shell"), unseen);
+        // the log keeps why the owner was asked
+        assert.strictEqual((yield* gate.snapshot()).log[0]?.reason, unseen);
       }).pipe(Effect.provide(confinedLayer(scratch()))),
     );
 

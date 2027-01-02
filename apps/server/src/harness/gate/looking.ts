@@ -302,7 +302,13 @@ export function readsSql(sql: string): boolean {
   // psql's own: `\d`, `\dt public.*`
   if (/^\s*\\(?:d[a-zA-Z]*\+?|l\+?)(?:[ \t]+[\w.*"]+)?\s*;?\s*$/.test(sql)) return true;
   // what stands in quotes is a value or a name: `where event = 'update'`
-  const words = sql.replace(/'[^']*'|"[^"]*"/g, (held) => (held.startsWith("'") ? "''" : '""'));
+  const words = sql
+    .replace(/'[^']*'|"[^"]*"/g, (held) => (held.startsWith("'") ? "''" : '""'))
+    // it only keeps the rest from writing, or says which of the databases is meant
+    .replace(
+      /(^|;)\s*(?:set\s+(?:session\s+)?transaction\s+read\s+only|use\s+(?!(?:mysql|sys|performance_schema|information_schema)\b)\w+)\s*(?=;)/gi,
+      "$1",
+    );
   // an escape, a comment or a quote that stays open can hide where a text ends
   if (/[\\`$]|\.\s|\s\./.test(sql) || /--|\/\*|#|['"]/.test(words.replace(/''|""/g, " ")))
     return false;

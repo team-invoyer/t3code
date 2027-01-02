@@ -6,7 +6,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
-import { isCut, plain, type WorkRoots } from "./shellText.ts";
+import { isCut, optionsOf, plain, type WorkRoots } from "./shellText.ts";
 
 const TEST_WORD =
   /(?:^|[^a-z])(?:tests?|testing|testdb|tmp|temp|e2e|ci|scratch|sandbox|fixtures?|throwaway)\d*(?:[^a-z]|$)/i;
@@ -20,10 +20,12 @@ const VALUES: Readonly<Record<string, RegExp>> = {
 
 const QUOTED = /'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"/;
 const COMMENT = /--(?=\s|$)[^\n]*|\/\*(?!!)[\s\S]*?\*\//;
-const NOT_READ = new RegExp(`(${QUOTED.source})|${COMMENT.source}`, "g");
+/** One that stays open is kept as it is, and nothing behind it is searched again. */
+const OPEN = /\/\*[\s\S]*$/;
+const NOT_READ = new RegExp(`(${QUOTED.source})|${COMMENT.source}|(${OPEN.source})`, "g");
 /** Each statement by itself: what one of them names says nothing of the next. */
 function statementsOf(sql: string): ReadonlyArray<string> {
-  const text = sql.replace(NOT_READ, (_, kept?: string) => kept ?? " ");
+  const text = sql.replace(NOT_READ, (_, kept?: string, open?: string) => kept ?? open ?? " ");
   const ends = [...text.matchAll(/\bdelimiter\s+(\S+)/gi)].map(([, end]) => end!);
   return ends.reduce<ReadonlyArray<string>>(
     (parts, end) => parts.flatMap((part) => part.split(end)),
@@ -103,7 +105,38 @@ const EMPTIES: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
 export interface DatabaseLoss {
   /** The database, or `undefined` when the command does not say which. */
   readonly name: string | undefined;
+  /** The statement that deletes it, where there is one to show. */
+  readonly by?: string | undefined;
+  /** Nobody can tell beforehand what it runs. */
+  readonly isUnseen?: boolean;
 }
+
+/** Programs that hand SQL to the database of their settings, and what they are told for that. */
+const DATABASE_SHELLS: ReadonlyArray<readonly [program: RegExp, told: RegExp]> = [
+  [/^db:(?:shell|import)$/, /^/],
+  [/^(?:artisan|php[\d.]*)$/, /^(?:\S*artisan )?db(?: |$)/],
+  [/^(?:console|php[\d.]*|symfony)$/, /^(?:\S*console )?(?:dbal:run-sql|doctrine:query:sql)\b/],
+  [/^(?:python[\d.]*|manage\.py|django-admin)$/, /^(?:\S*manage\.py )?dbshell\b/],
+  [/^rails$/, /^(?:db|dbconsole)(?: |$)/],
+  [/^wp$/, /^db (?:query|cli)\b/],
+  [/^drush$/, /^(?:sql[:-](?:cli|query|connect)|sqlc|sqlq)\b/],
+  [/^(?:prisma|npx|pnpm|yarn|bunx)$/, /\bprisma db execute\b/],
+];
+const isShell = (tool: string, args: ReadonlyArray<string>) => {
+  const told = args.filter((arg) => !arg.startsWith("-")).join(" ");
+  return DATABASE_SHELLS.some(([program, has]) => program.test(tool) && has.test(told));
+};
+/** Whether a runner starts nothing but a client of a database: `lerd db:shell`, `docker exec db mysql`. */
+export const isDatabaseShell = (tool: string, args: ReadonlyArray<string>) =>
+  isShell(tool, args) ||
+  (tool === "lerd" && /^db(?::shell|$)/.test(args[0] ?? "")) ||
+  (/^(?:docker|podman|sail|ddev|lando|docker-compose|podman-compose|nerdctl)$/.test(tool) &&
+    args.some((arg) => CLIENTS.test(arg)));
+/** One line of a statement, for the card. */
+const shown = (statement: string) => {
+  const line = statement.replace(/\s+/g, " ").trim();
+  return line.length > 120 ? `${line.slice(0, 120)}…` : line;
+};
 
 const isThere = (folder: string, file: string) => NodeFS.existsSync(NodePath.join(folder, file));
 /** The database `.env.testing` names. Without that file Laravel and Symfony take the project's own settings. */
@@ -169,6 +202,8 @@ export function deletesData(
     readonly inputs: ReadonlyArray<string>;
     /** It reads more than is written out: a file, or another program's output. */
     readonly reads: boolean;
+    /** What stands in a file the client is told to run. */
+    readonly textOf: (file: string) => string | undefined;
     /** Where a file of this name lies, when that is one of the chat's own folders. */
     readonly isOwnFile: (file: string) => boolean;
     /** The folder it runs in, or that of the `artisan` it is. */
@@ -177,11 +212,13 @@ export function deletesData(
     readonly set: (name: string) => string | undefined;
   },
 ): DatabaseLoss | undefined {
-  const { where, inputs, reads, isOwnFile, set } = input;
+  const { where, inputs, reads, isOwnFile, set, textOf } = input;
   const judge = (names: ReadonlyArray<string | undefined>) => {
     const left = names.find((name) => name === undefined || !isTest(name, where));
     return names.some((name) => name === undefined || name === left) ? { name: left } : undefined;
   };
+  const judgeEach = (found: ReadonlyArray<DatabaseLoss>) =>
+    found.find(({ name }) => name === undefined || !isTest(name, where));
   const from = args.findIndex((arg) => /(?:^|\/)(?:artisan|console|manage\.py)$/.test(arg));
   const ended = args.indexOf("--");
   const told = args.slice(Math.max(from, 0), ended > from ? ended : undefined);
@@ -272,7 +309,20 @@ export function deletesData(
     return args.some((arg) => /^-[a-zA-Z]*d/.test(arg) || isCut(arg, "--delete"))
       ? judge([one(database)])
       : undefined;
-  if (!CLIENTS.test(tool)) return undefined;
+  const isShellOf = isShell(tool, args);
+  if (!CLIENTS.test(tool) && !isShellOf) return undefined;
+  if (isShellOf && told.includes("--help")) return undefined;
+  const isPostgres =
+    tool === "psql" || (isShellOf && args.some((arg) => /postgres|pgsql/.test(arg)));
+  /** Files it is told to run, whole: `psql -f a.sql`. */
+  const files =
+    tool === "db:import"
+      ? given.slice(0, 1)
+      : tool === "psql" || /^(?:prisma|npx|pnpm|yarn|bunx|drush)$/.test(tool)
+        ? optionsOf(args, "hpUdcfvoFPRTL", (long) => isCut(long, "--file")).flatMap(
+            ({ option, value }) => (option === "-f" || isCut(option, "--file") ? [value] : []),
+          )
+        : [];
   const texts = [...args, ...inputs].map(plain);
   if (/^mongo(?:sh)?$/.test(tool)) {
     if (!texts.some((text) => MONGO.test(text))) return undefined;
@@ -286,12 +336,25 @@ export function deletesData(
     ].map(([, called, used]) => called?.split("/").at(-1) ?? used);
     return judge([one(database), ...others]);
   }
-  const first = one(database);
+  const first = isShellOf
+    ? (option(/^(?:-d|--database=?)(.*)$/s) ??
+      (/^(?:artisan|php[\d.]*)$/.test(tool) ? set("DB_DATABASE") : undefined))
+    : one(database);
   let here = first;
   /** SQLite: other files by the names they are given. */
   const attached = new Map<string, string | undefined>([["temp", "test"]]);
-  const lost: Array<string | undefined> = [];
-  for (const statement of texts.flatMap(statementsOf)) {
+  const lost: Array<DatabaseLoss> = [];
+  const unseen = () => lost.push({ name: here, isUnseen: true });
+  const follow = (text: string, depth = 0): void => {
+    for (const statement of statementsOf(text)) judgeOne(statement, depth);
+  };
+  /** A file of SQL is what stands in it. */
+  const followFile = (file: string, depth: number) => {
+    const text = depth > 5 ? undefined : textOf(file.replace(/^["']|["']$/g, ""));
+    if (text === undefined) unseen();
+    else follow(text, depth + 1);
+  };
+  const judgeOne = (statement: string, depth: number) => {
     // `use x`, `\c x` and `.open x` lead what follows to another one
     const [, led] =
       /^[\s"']*(?:use|\\c(?:onnect)?|\.open)\s+["'`]?([^\s"'`]+)/i.exec(statement) ?? [];
@@ -299,25 +362,35 @@ export function deletesData(
     const [, file, as] =
       /\battach\s+(?:database\s+)?["']?([^\s"']+)["']?\s+as\s+["'`]?(\w+)/i.exec(statement) ?? [];
     if (isSqlite && as !== undefined) attached.set(as.toLowerCase(), one(file));
-    for (const name of lostBy(statement, tool === "psql"))
-      lost.push(
-        name === null || (isSqlite && /^main$/i.test(name))
-          ? here
-          : isSqlite
-            ? attached.get(name.toLowerCase())
-            : name,
+    for (const name of lostBy(statement, isPostgres))
+      lost.push({
+        name:
+          name === null || (isSqlite && /^main$/i.test(name))
+            ? here
+            : isSqlite
+              ? attached.get(name.toLowerCase())
+              : name,
+        by: shown(statement),
+      });
+    const ran =
+      /(?:^|\n)[\s"']*(?:-\w*e|--(?:execute|init-command)=)?(?:source|\.read)\s+(\S+)|\\(?:ir?|\.)\s+(\S+)/i.exec(
+        statement,
       );
-    // a file of SQL mostly drops what it brings again
-    if (/(?:^|\s)(?:source|\\i|\\\.|\.read|\.restore)\s/.test(statement)) lost.push(here);
-  }
+    if (ran !== null) followFile(ran[1] ?? ran[2]!, depth);
+    // it runs what a query answers, or brings back a whole database
+    if (/\\gexec\b|(?:^|\n)[\s"']*\.restore\s/.test(statement)) unseen();
+  };
+  if (tool === "db:import" && args.includes("--fresh")) lost.push({ name: first });
+  for (const text of texts) follow(text);
+  for (const file of files) if (file !== "-") followFile(file, 0);
   // SQL that only the run knows: `-e "$(cat a.sql)"`
   const isHidden = args.some(
     (arg, at) =>
       /^\$\{?\w*\}?$/.test(arg) && /^(?:-\w*[ec]|--(?:execute|command))$/.test(args[at - 1] ?? ""),
   );
-  if (reads || isHidden || args.some((arg) => /^(?:-\w*f|--file(?:=.*)?)$/.test(arg)))
-    lost.push(first ?? here, here);
-  return judge(lost);
+  if (reads || isHidden)
+    lost.push({ name: first ?? here, isUnseen: true }, { name: here, isUnseen: true });
+  return judgeEach(lost);
 }
 
 /** A call that runs the SQL it is given, in Python, Node and PHP. */

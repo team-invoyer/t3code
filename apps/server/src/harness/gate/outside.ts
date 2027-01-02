@@ -3,7 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { branchChange, takesFromHost } from "./branches.ts";
-import { codeDeletesData, deletesData } from "./databases.ts";
+import { codeDeletesData, type DatabaseLoss, deletesData, isDatabaseShell } from "./databases.ts";
+import { textFed, type Files, fileText, isFed, noFiles, notes, ran } from "./fed.ts";
 import {
   codeReadsSecret,
   COPIES,
@@ -320,14 +321,14 @@ const TAKES_BRANCH =
   /^api\b(?=.*(?:\b|X)DELETE\b).*\bgit\/refs?\b|^pr close\b.*\s(?:-d|--delete-branch)\b/s;
 const FORCED =
   "Force pushes and deleting a branch on the host are the owner's own to do. Push new commits instead.";
-const losing = (name: string | undefined): OutsideChange => ({
-  path: undefined,
-  deletes: false,
-  says:
-    name === undefined || /[$\u0000]/.test(name)
-      ? "It deletes data in a database, and the app can't tell that it is a test one."
-      : `It deletes data in the database ${name}, which doesn't look like a test one.`,
-});
+const losing = ({ name, by, isUnseen }: DatabaseLoss): OutsideChange => {
+  const says = isUnseen
+    ? "It can't be seen what this SQL does"
+    : name === undefined || /[$\u0000]/.test(name)
+      ? "It deletes data in a database, and the app can't tell that it is a test one"
+      : `It deletes data in the database ${name}, which doesn't look like a test one`;
+  return { path: undefined, deletes: false, says: `${says}${by === undefined ? "." : `: ${by}`}` };
+};
 
 const DELETERS = ["rm", "rmdir", "unlink", "shred", "trash"];
 /** Every file they are given changes. */
@@ -491,6 +492,12 @@ interface Walk extends State {
   readonly trapped: boolean;
   /** The text the command itself writes to a file, by its path. */
   readonly written: Map<string, string>;
+  /** All that the variable of a loop holds in turn: a database is judged for each of them. */
+  readonly loops: Map<string, ReadonlyArray<string | undefined>>;
+  /** What a shell or a block hands on to the commands in it: `bash -c 'mysql shop' < a.sql`. */
+  readonly input?: { readonly of: Simple; readonly subs: ReadonlyArray<string> } | undefined;
+  /** What stands in files by now, for the programs that read them. */
+  readonly files: Files;
   /** Looks for this alone, past all else that it changes. */
   readonly only?: Only;
 }
@@ -603,6 +610,8 @@ function walked(command: string, where: WorkRoots, only?: Only) {
     deletes,
     trapped: false,
     written: new Map(),
+    loops: new Map(),
+    files: noFiles(),
     ...(only === undefined ? {} : { only }),
   };
   const found = walk(command, state, 0) ?? first(deletes.later, (again) => again(state));
@@ -921,15 +930,23 @@ function judge(
       if (!keeps) state.vars.set(name, adds ? undefined : valued(value));
     }
   }
+  const { group } = simple;
+  if (state.only === undefined && group !== undefined && words.length === 0 && isFed(simple)) {
+    const handed = { ...child(state), input: { of: simple, subs } };
+    const found = first(group, (part) => judge(part, subs, handed, depth));
+    if (found !== undefined) return found;
+  }
   if (words[0] !== "[[") {
     const outputs = redirects.filter(({ op }) => op.includes(">"));
     const found = first(outputs, ({ op, target }) =>
       written(op.includes(">>") ? "adds" : "replaces")(target),
     );
     if (found !== undefined) return found;
-    for (const { target } of outputs) {
+    for (const { op, target } of outputs) {
       const path = at(target);
-      if (path !== undefined) state.written.set(path, printed(simple).join("\n"));
+      if (path === undefined || isDevice(path)) continue;
+      state.written.set(path, printed(simple).join("\n"));
+      if (state.only === undefined) notes(simple, subs, state, { path, adds: op.includes(">>") });
     }
   }
   /** `$RM -rf x` runs what the variable holds. */
@@ -975,15 +992,45 @@ function judge(
       path !== undefined && inside(state.where, path) && losesHere(state.where, path) === undefined
     );
   };
+  // a client that is told what to run reads nothing
+  const inherited =
+    isFed(simple) || args.some((arg) => /^(?:-\w*[ec]|--(?:execute|command)(?:=.*)?)$/s.test(arg))
+      ? undefined
+      : state.input;
   /** What a database program deletes, run here or in a container. */
   const losesData = (
     run: string,
     told: ReadonlyArray<string>,
     folder = at("."),
+    /** What gives it its input, and that it runs in a container, where no file here counts. */
+    {
+      of,
+      isInside,
+      isContained = false,
+    }: {
+      readonly of: Simple;
+      readonly isInside: boolean;
+      readonly isContained?: boolean;
+    } = { of: inherited?.of ?? simple, isInside: false },
   ): OutsideChange | undefined => {
     const isRunner =
       /^(?:composer|npm|pnpm|yarn|bun|lerd|herd|sail|valet|ddev|lando|uv|poetry)$/.test(run);
     if (isRunner || /^(?:docker|podman|docker-compose|podman-compose|nerdctl)$/.test(run)) {
+      // `lerd db:shell`, `lerd db shell`
+      const [, second] = told;
+      const db = told.findIndex((arg) => /^db:(?:shell|import)$/.test(arg));
+      if (run === "lerd" && db >= 0)
+        return losesData(told[db]!, told.slice(db + 1), folder, {
+          of,
+          isInside: false,
+          isContained: told[db] === "db:shell",
+        });
+      if (run === "lerd" && told[0] === "db" && /^(?:shell|import)$/.test(second ?? ""))
+        return losesData(`db:${second!}`, told.slice(2), folder, {
+          of,
+          isInside: false,
+          isContained: second === "shell",
+        });
       const start = isRunner ? 0 : told.findIndex((arg) => /^(?:exec|run)$/.test(arg));
       const shell = told.findIndex(
         (arg, i) => i >= start && SHELLS.includes(NodePath.basename(arg)),
@@ -991,12 +1038,20 @@ function judge(
       if (start < 0) return undefined;
       const code = shell < 0 ? [] : interpreted("sh", told.slice(shell + 1)).code;
       const inner = code.flatMap((text) => read(plain(text)).flatMap(({ commands }) => commands));
-      for (const { words: inside } of [...inner, { words: told.slice(isRunner ? 0 : start + 1) }]) {
-        const { command } = split(inside);
+      const itself = { ...of, words: told.slice(isRunner ? 0 : start + 1) };
+      for (const part of [...inner, itself]) {
+        const { command } = split(part.words);
         for (let from = 0; from < command.length; from++) {
           const found = losesData(
             NodePath.basename(plain(command[from]!)),
             command.slice(from + 1),
+            folder,
+            // a shell in there hands on what it is given itself
+            {
+              of: isFed(part) ? part : of,
+              isInside: isFed(part) && part !== itself,
+              isContained: true,
+            },
           );
           if (found !== undefined) return found;
         }
@@ -1014,21 +1069,32 @@ function judge(
       (state.vars.has(name)
         ? NodePath.basename(lookup(name, state) ?? "") || undefined
         : undefined);
+    const own = isInside ? { ...state, files: { texts: new Map(), changed: true } } : state;
+    const text = isFed(of) ? textFed(of, of === inherited?.of ? inherited.subs : subs, own) : "";
     const loss = deletesData(
       run,
       told.map((word) => plain(filledIn(word, state))),
       {
         where: state.where,
-        inputs: given(simple).map((text) => plain(filledIn(text, state))),
+        inputs: (text === undefined ? given(of).map((one) => filledIn(one, state)) : [text]).map(
+          plain,
+        ),
+        // also where a statement is one that only the run knows: `echo "$SQL" | mysql`
         reads:
-          redirects.some(({ op }) => op === "<") ||
-          (simple.from !== undefined && given(simple).length === 0),
+          text === undefined ||
+          /(?:^|;)\s*["']?(?:[\u0000`]|\$[{(\w])|\b(?:drop|truncate|delete|alter)\s*(?:[\u0000`]|\$[{(\w])/i.test(
+            text,
+          ),
+        textOf: (file) => {
+          const known = isContained ? undefined : fileText(at(file), state);
+          return known === undefined ? undefined : plain(known);
+        },
         isOwnFile,
         folder,
         set,
       },
     );
-    return loss && losing(loss.name);
+    return loss && losing(loss);
   };
   // this Mac's file system ignores case, so RM runs rm
   const tool = NodePath.basename(program)
@@ -1068,11 +1134,30 @@ function judge(
     if (file !== undefined && !(texts.length > 0 && texts.every(readsSql)))
       return either(file, () => undefined);
   }
+  const losesAny = () =>
+    losesData(tool, args, tool === "artisan" ? at(NodePath.dirname(program)) : at("."));
   const database =
     state.only === undefined
-      ? losesData(tool, args, tool === "artisan" ? at(NodePath.dirname(program)) : at("."))
+      ? (losesAny() ??
+        first([...state.loops], ([name, values]) => {
+          const held = state.vars.get(name);
+          // set anew in the loop, it holds that
+          if (
+            held !== undefined &&
+            !values.some((value) => value === held || braces(held).includes(value ?? ""))
+          )
+            return undefined;
+          const found = first(values, (value) => {
+            state.vars.set(name, value);
+            return losesAny();
+          });
+          state.vars.set(name, held);
+          return found;
+        }))
       : undefined;
   if (database !== undefined) return database;
+  if (state.only === undefined)
+    ran(tool, args, isDatabaseShell(tool, args.map(plain)), state.files);
   if (state.only === "refused" && tool === "gh" && TAKES_BRANCH.test(args.map(plain).join(" ")))
     return { path: undefined, deletes: false, never: FORCED };
   if (state.only === "refused") {
@@ -1154,6 +1239,7 @@ function judge(
       list.find((word) => ofBranch("update-ref", [word], state.cwd) !== undefined);
     const values = (left === undefined ? list : [left]).map(valued);
     state.vars.set(args[0] ?? "", values.includes(undefined) ? undefined : values[0]);
+    state.loops.set(args[0] ?? "", list.flatMap(braces).map(valued));
     return undefined;
   }
   if (tool === "read") {
@@ -1186,7 +1272,15 @@ function judge(
     // a shell of its own does not see this one's variables
     return (
       first(code.length === 0 && file === undefined ? given(simple) : code, (text) =>
-        walk(plain(filledIn(text, state)), { ...state, vars: new Map() }, depth + 1),
+        walk(
+          plain(filledIn(text, state)),
+          {
+            ...state,
+            vars: new Map(),
+            input: code.length > 0 && isFed(simple) ? { of: simple, subs } : state.input,
+          },
+          depth + 1,
+        ),
       ) ?? ownScript(file)
     );
   }
@@ -1206,7 +1300,7 @@ function judge(
       state.only === undefined &&
       texts.some((text) => codeDeletesData(plain(text), tool === "php", state.where))
     )
-      return losing(undefined);
+      return losing({ name: undefined });
     if (state.only === undefined && texts.some((text) => mailsOut(plain(text), tool === "php")))
       return { path: undefined, deletes: false, says: SENDS_MAIL };
     /** What it runs is judged for what it names; a target that only the code knows is not asked about. */
