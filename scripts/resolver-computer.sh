@@ -479,11 +479,12 @@ app() {
   echo "Copied. The app is the same on both."
 }
 
-# Why an origin can't be cloned there; nothing when it can. The address itself is never shown.
+# Why an origin can't be cloned there; nothing when it can. The address of one that can't is never shown.
 origin_trouble() {
-  local user
+  local user LC_ALL=C
   case "$1" in
     '') echo "it has no origin" ;;
+    *[!!-~]*) echo "its origin has a character that no address has" ;;
     *://*)
       user=${1#*://}
       user=${user%%/*}
@@ -526,7 +527,7 @@ repos() {
     echo "Nothing to clone."
     return
   fi
-  printf 'Missing on %s:\n%s\n' "$name" "$(printf '%s' "$missing" | cut -f 1 | sed 's/^/  /')"
+  printf 'Missing on %s:\n%s\n' "$name" "$(printf '%s' "$missing" | sed $'s/^/  /; s/\t/: /')"
   ask "Clone these $count there?"
 
   while IFS=$'\t' read -r project url <&3; do

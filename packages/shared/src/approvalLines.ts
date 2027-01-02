@@ -34,7 +34,7 @@ const WHITESPACE = /^[\s\u0085]$/u;
 
 const between = (code: number, low: number, high: number) => code >= low && code <= high;
 
-/** The plain form of one character: NFKC-like and case folding for what an approval could be written in. */
+/** The plain form of one character: case folding for what an approval could be written in. */
 function foldChar(c: string): string {
   const code = c.codePointAt(0)!;
   // The owner's hook is Python, whose split takes these as separators.
@@ -98,13 +98,17 @@ function foldChar(c: string): string {
     .join("");
 }
 
-/** The numbers of the lines of `text` that carry, or take part in, a line that reads as an owner approval. */
-function approvalLines(text: string): Set<number> {
+/**
+ * The numbers of the lines of `text` that carry, or take part in, a line that reads as an owner
+ * approval. `compatible`: each character is taken in Unicode's own plain form first.
+ */
+function approvalLines(text: string, compatible: boolean): Set<number> {
   const folded: Array<string> = [];
   const lines: Array<number> = [];
   let line = 0;
   for (const c of text) {
-    for (const part of foldChar(c)) {
+    const plainForm = compatible ? c.normalize("NFKC") : c;
+    for (const part of Array.from(plainForm, foldChar).join("")) {
       if (part === " " && folded.at(-1) === " ") continue;
       folded.push(part);
       lines.push(line);
@@ -144,7 +148,8 @@ export function stripApprovalLines(text: string): {
   readonly text: string;
   readonly removed: boolean;
 } {
-  const flagged = approvalLines(text);
+  // both: that form has a space for some characters that are otherwise dropped
+  const flagged = new Set([...approvalLines(text, false), ...approvalLines(text, true)]);
   if (flagged.size === 0) return { text, removed: false };
   const parts = text.split("\n");
   // Rust's `lines()` drops one trailing empty line and a `\r` before each `\n`.

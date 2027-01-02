@@ -171,6 +171,47 @@ it.effect("under Resolver, git runs a repository's hooks for a commit alone", ()
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer)))),
 );
 
+it.effect("under Resolver, a commit's hook sees no secret of the server, and all else", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-git-hook-env-" });
+    const seen = path.join(cwd, ".git", "seen");
+    const git = (...args: ReadonlyArray<string>) =>
+      driver.execute({ operation: "test", cwd, args: [...args] });
+    yield* git("init", "--quiet", "--initial-branch=main");
+    yield* git("config", "user.name", "T");
+    yield* git("config", "user.email", "t@example.com");
+    const hook = path.join(cwd, ".git", "hooks", "pre-commit");
+    yield* fileSystem.makeDirectory(path.dirname(hook), { recursive: true });
+    yield* fileSystem.writeFileString(hook, `#!/bin/sh\nenv > "${seen}"\n`);
+    yield* fileSystem.chmod(hook, 0o755);
+    yield* fileSystem.writeFileString(path.join(cwd, "a.txt"), "a\n");
+    yield* driver.prepareCommitContext(cwd);
+    yield* driver.commit(cwd, "One", "", { stage: {} });
+    const env = yield* fileSystem.readFileString(seen);
+    for (const key of [
+      "HARNESS_PROOF_TOKEN",
+      "HARNESS_CREDENTIALS_SECRET_FILE",
+      "ANTHROPIC_API_KEY",
+    ])
+      assert.notMatch(env, new RegExp(`^${key}=`, "m"), key);
+    assert.match(env, /^SSH_AUTH_SOCK=\/tmp\/agent$/m);
+    assert.include(env, (yield* HostProcess.Environment).PATH!);
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {
+      ...process.env,
+      SSH_AUTH_SOCK: "/tmp/agent",
+      HARNESS_PROOF_TOKEN: "a",
+      HARNESS_CREDENTIALS_SECRET_FILE: "b",
+      ANTHROPIC_API_KEY: "c",
+    }),
+    Effect.scoped,
+    Effect.provide(layerTest.pipe(Layer.provide(HarnessSessionRule.layer))),
+  ),
+);
+
 it.effect("under Resolver, a hook named in git's configuration runs for a commit alone", () =>
   Effect.gen(function* () {
     const driver = yield* GitVcsDriver.GitVcsDriver;

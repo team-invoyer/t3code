@@ -95,6 +95,7 @@ import {
 } from "../git/remoteRefs.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
+import { withoutServerOnlyEnv } from "../harness/gate/serverOnlyEnv.ts";
 import { PUSHED_BY_ITS_CHAT } from "../harness/tickets/mergesTicket.ts";
 import { HarnessSessionRule } from "../harness/tickets/sessionRule.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -1955,7 +1956,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ...input.env,
           ...trace2Monitor.env,
         };
-        const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
+        // A hook or a helper that git starts can be an agent's text.
+        const gitEnv = harness ? withoutServerOnlyEnv(baseEnv) : baseEnv;
+        const serverEnv = { ...gitEnv, ...serverGitConfigEnv(gitEnv, hostPlatform) };
         const limits = yield* hookLimits(input);
         // Git reads these from the environment since 2.31, well before it had configured hooks.
         const env = { ...serverEnv };

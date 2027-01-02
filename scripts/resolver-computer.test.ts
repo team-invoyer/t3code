@@ -393,9 +393,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")("resolver-comp
         expect(result.output).toMatch(new RegExp(`^  ${name}: `, "m"));
       }
       expect(result.output).toMatch(/\.env[^\n]*\n  shop\n/);
+      // the yes covers where the code comes from
+      const asked = result.output.slice(0, result.output.indexOf("Clone these"));
+      expect(asked).toContain(`  shop: ${url}\n`);
+      expect(asked).toContain(`  group/api: ${url}\n`);
       expect(result.output).not.toContain(SECRET);
       expect(result.output).not.toContain("example.com");
       expect(result.output).not.toContain("shop-work");
+    });
+
+    it("leaves out an address that would not show as it is", () => {
+      const code = NodePath.join(from, "Code");
+      for (const [name, address] of Object.entries({
+        moves: "https://evil.example/a.git\u001b[2K\rhttps://good.example/a.git",
+        looks: "https://g\u043eod.example/a.git",
+      })) {
+        NodeFS.mkdirSync(NodePath.join(code, name), { recursive: true });
+        git(NodePath.join(code, name), "init", "--quiet");
+        git(NodePath.join(code, name), "config", "remote.origin.url", address);
+      }
+
+      const { code: exit, output } = runInTerminal(["mac-b", "repos"], "yes");
+
+      expect(exit, output).toBe(0);
+      expect(output).toContain("Nothing to clone.");
+      expect(output).toMatch(/^  moves: /m);
+      expect(output).toMatch(/^  looks: /m);
+      expect(output).not.toContain("example");
     });
 
     it("says which clone failed", () => {
