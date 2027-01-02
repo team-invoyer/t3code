@@ -12,41 +12,75 @@
         margin: 0;
         height: 100%;
       }
+      /* The same look as #boot-shell in apps/web/index.html, which follows this page. */
       body {
+        position: relative;
         background: __background__;
-        color: __label__;
+        color: __foreground__;
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 18px;
         -webkit-user-select: none;
         user-select: none;
         -webkit-app-region: drag;
       }
-      .spinner {
-        width: 26px;
-        height: 26px;
-        border: 3px solid __track__;
-        border-top-color: __accent__;
-        border-radius: 50%;
-        animation: spin 0.8s linear infinite;
+      p {
+        margin: 0;
       }
-      .label {
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      .icon {
+        display: block;
+        width: 76px;
+        height: 76px;
+      }
+      .name {
+        font-size: 18px;
+        font-weight: 500;
+        line-height: 24px;
+      }
+      .message {
+        position: absolute;
+        top: calc(100% + 14px);
+        width: 300px;
         font-size: 13px;
+        line-height: 18px;
         text-align: center;
-        line-height: 1.5;
+        opacity: 0.7;
       }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+      .version {
+        position: absolute;
+        inset: auto 16px 20px;
+        font-size: 12px;
+        line-height: 16px;
+        text-align: center;
+        opacity: 0.7;
       }
     </style>
   </head>
   <body>
-    <div class="spinner"></div>
-    <div class="label">__message__</div>
+    <div class="card">
+      <svg class="icon" viewBox="0 0 1024 1024" aria-hidden="true">
+        <rect width="1024" height="1024" rx="232" fill="#2e3192" />
+        <polyline
+          points="318,372 466,512 318,652"
+          fill="none"
+          stroke="#fff"
+          stroke-width="72"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <rect x="530" y="616" width="196" height="72" rx="36" fill="#fff" />
+      </svg>
+      <p class="name">Resolver</p>
+      <p class="message">__message__</p>
+    </div>
+    <p class="version">__version__</p>
   </body>
 </html>

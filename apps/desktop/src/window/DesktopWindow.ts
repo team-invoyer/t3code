@@ -65,7 +65,7 @@ import {
   holdBackgroundThrottlingOff,
   restoreBackgroundThrottling,
 } from "./backgroundThrottling.ts";
-import { renderHtml } from "../DesktopHtml.ts";
+import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
@@ -380,15 +380,15 @@ function returnToDisplayAfterRestore(
 function buildConnectingSplashDataUrl(
   shouldUseDarkColors: boolean,
   progress: DatabaseMigrationProgress | null,
+  appVersion: string,
 ): string {
   const background = getInitialWindowBackgroundColor(shouldUseDarkColors);
-  const label = shouldUseDarkColors ? "#9ca3af" : "#6b7280";
-  const accent = shouldUseDarkColors ? "#f8fafc" : "#1f2937";
-  const track = shouldUseDarkColors ? "rgba(248,250,252,0.18)" : "rgba(31,41,55,0.18)";
+  const foreground = shouldUseDarkColors ? "#f5f5f5" : "#262626";
+  const version = escapeHtml(`Version ${appVersion.replace(/-r\d{12}$/, "")}`);
   const message = progress
     ? `Finishing update · step ${progress.current} of ${progress.total}<br><span${progress.long ? "" : ' style="visibility:hidden"'}>This step can take a while.</span>`
     : "Connecting to WSL…";
-  const html = renderHtml(connectingTemplate, { background, label, accent, track, message });
+  const html = renderHtml(connectingTemplate, { background, foreground, message, version });
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
@@ -1439,7 +1439,7 @@ export const make = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return;
     const splash = yield* electronWindow.create({
       width: 360,
-      height: 220,
+      height: 320,
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -1467,7 +1467,11 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (splash.isDestroyed() || (yield* Ref.get(desktopState.quitting))) return;
         const progress = yield* Ref.get(desktopState.databaseMigrationProgress);
-        const url = buildConnectingSplashDataUrl(shouldUseDarkColors, progress);
+        const url = buildConnectingSplashDataUrl(
+          shouldUseDarkColors,
+          progress,
+          environment.appVersion,
+        );
         if (url === renderedUrl) return;
         const loaded = yield* Effect.promise(() =>
           splash.loadURL(url).then(

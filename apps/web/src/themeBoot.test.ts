@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../index.html?raw";
 import {
@@ -221,5 +221,41 @@ describe("index.html boot script", () => {
         expect(boot.metaContent).toBe(colors!.chrome);
       }
     }
+  });
+});
+
+const versionScript = (() => {
+  const match = indexHtml.match(/<script id="boot-shell-version-script">([\s\S]*?)<\/script>/);
+  if (!match?.[1]) throw new Error("Could not find the version script in index.html");
+  return match[1];
+})();
+
+function bootVersionLine(version: string, systemLocale: string, timeZone: string) {
+  vi.stubEnv("TZ", timeZone);
+  const line = { dataset: { version }, textContent: "" };
+  new Function("window", "document", versionScript)(
+    { desktopBridge: { getSystemLocale: () => systemLocale } },
+    { getElementById: () => line },
+  );
+  return line.textContent;
+}
+
+describe("boot page version line", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["0.1.18-r202701020638", "en-LT", "Europe/Vilnius", "Version 0.1.18 · 2 January, 08:38"],
+    ["0.1.18-r202701012330", "en-LT", "Europe/Vilnius", "Version 0.1.18 · 2 January, 01:30"],
+    ["0.1.18-r202701020638", "lt-LT", "UTC", "Version 0.1.18 · sausio 2 d., 06:38"],
+    ["0.1.18", "en-LT", "UTC", "Version 0.1.18"],
+    ["0.1.3-nightly.20261026.3707", "en-LT", "UTC", "Version 0.1.3-nightly.20261026.3707"],
+    ["0.1.18-r202713990638", "en-LT", "UTC", "Version 0.1.18"],
+    ["0.1.18-r202701020638", "not a locale", "UTC", "Version 0.1.18"],
+    ["%APP_VERSION%", "en-LT", "UTC", ""],
+    ["", "en-LT", "UTC", ""],
+  ])("shows %s for %s in %s", (version, locale, timeZone, expected) => {
+    expect(bootVersionLine(version, locale, timeZone)).toBe(expected);
   });
 });
