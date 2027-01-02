@@ -1,14 +1,18 @@
 // Programs that print a password, a key or a sign-in, and the files that hold them: no chat reads
 // these, and nobody is asked. What a program reads for its own work is not looked at.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- looks at names and at `.gitignore` in one folder, as the rest of the gate does.
+import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a command's text; no IO.
 import * as NodePath from "node:path";
 
-import { optionsOf, within } from "./shellText.ts";
+import { braces, optionsOf, within } from "./shellText.ts";
 
 export const HANDS_OUT =
   "Passwords, keys and sign-ins are not for a chat to read. Use what your session already has, such as its variables, or tell the owner what is missing.";
 const HOLDS_SETTINGS =
   "That file holds passwords, so it is not printed. To see a setting that is none, ask for it by its full name: grep '^APP_ENV=' .env";
+const SEARCHES_SETTINGS =
+  "This search would show a file that holds passwords. Leave it out with glob: !.env*, or name the files you look for, such as *.ts.";
 const KEEPS_NAME =
   "That file holds passwords, so a copy of it keeps a name that says so, such as .env or .env.local.";
 
@@ -97,29 +101,45 @@ export function isSignInStore(path: string, home: string): boolean {
   const name = NodePath.relative(home.toLowerCase(), path.toLowerCase());
   return STORES.some((store) => within(name, store)) && !PUBLIC_IN_SSH.test(name);
 }
-/** They only look at names, change the file, which is judged on its own, or use it and show nothing. */
+/**
+ * What a guarded file may be given to: these look at names, change the file, load it, or say how long
+ * it is. Any other program could show it, and is refused.
+ */
 const SHOWS_NOTHING = new Set(
-  "[ basename cd chmod chown dirname du echo find git ls mkdir printf readlink realpath rm rsync scp sftp ssh ssh-add ssh-copy-id ssh-keygen stat tee test touch trash".split(
+  ". [ alias basename case cd chmod chown command dirname du echo export file for ls mkdir printf read readlink realpath rm rmdir scp security select sftp shred source ssh ssh-add ssh-copy-id ssh-keygen stat tee test touch trash truncate type unlink wc which".split(
     " ",
   ),
 );
+/** Commands of git that print nothing of a file's content. */
+const GIT_SHOWS_NOTHING =
+  /^(?:add|check-ignore|checkout|clean|commit|ls-files|mv|reset|restore|rm|stash|status|update-index)$/;
+/** An option that hands a program a file for its own work: `--env-file .env`, `--key server.key`. */
+const USES =
+  /^(?:-i|--?(?:[\w-]+-)?(?:env-?file|key|key-?file|cert|cert-?file|identity(?:-file)?))$/i;
 
 const SETTINGS_FILE = /^\.env(?!\.(?:example|sample|dist|template|tpl)$)(?:\.[\w.-]+)?$/i;
 const KEY_FILE =
   /^id_(?:rsa|dsa|ecdsa|ed25519)$|\.(?:key|p12|pfx)$|^(?!.*(?:cert|chain|ca)).*\.pem$/i;
-const PRINTS =
-  /^(?:cat|tac|head|tail|less|more|bat|nl|strings|sed|awk|gawk|mawk|sort|uniq|cut|paste|fold|rev|od|xxd|hexdump|base64|base32|column|dd|diff|jq|yq|pbcopy|open)$/;
 const SEARCHES = /^(?:[ef]?grep|rg|ag|ugrep)$/;
-/** `.env*`, `.e?v` */
-const MAY_BE_SETTINGS = /^\.(?:e(?:n(?:v\.?)?)?)?[*?[]/;
 const TAKES_PATTERN = /^(?:[ef]?grep|rg|ag|ugrep|sed|awk|gawk|mawk|jq|yq)$/;
 /** What they name is left out, or only narrows what is looked at. */
-const LEAVES_OUT = /^--(?:exclude|include)(?:-dir)?$/;
+const LEAVES_OUT = /^--(?:exclude|include|ignore)(?:-[\w-]+)?$/;
 /** The words that can be files: what a search looks for is none. */
 export function namesFiles(tool: string, args: ReadonlyArray<string>): ReadonlyArray<string> {
-  const words = args.filter(
-    (arg, at) => !arg.startsWith("-") && !LEAVES_OUT.test(args[at - 1] ?? ""),
-  );
+  const isLeftOut = (before: string) =>
+    LEAVES_OUT.test(before) || (tool === "zip" && before === "-x");
+  const words = args.flatMap((given, at) => {
+    // `HEAD:.env` is the file in a commit
+    const arg = tool === "git" ? given.replace(/^[\w./^~@{}-]*:(?=.)/, "") : given;
+    const before = args[at - 1] ?? "";
+    // `--file=x`, `if=x`
+    const [, option, value] = /^(--?[\w-]+|if)=(.+)$/s.exec(arg) ?? [];
+    if (option !== undefined)
+      return isLeftOut(option) || (USES.test(option) && tool !== "openssl") ? [] : [value!];
+    return arg.startsWith("-") || isLeftOut(before) || (USES.test(before) && tool !== "openssl")
+      ? []
+      : [arg];
+  });
   if (
     !TAKES_PATTERN.test(tool) ||
     args.some((arg) => /^-[a-zA-Z]*[ef]|^--(?:regexp|file)/.test(arg))
@@ -160,14 +180,15 @@ function namesSettings(pattern: string): boolean {
   );
 }
 
-/** A search for settings by their names, or one that prints none of what it finds. Any other option can show more. */
+/**
+ * A search for settings by their full names. Also one that only counts: what it finds says whether a
+ * guess was right. Any option that is not known can show more.
+ */
 function asksByName(tool: string, args: ReadonlyArray<string>): boolean {
   const isGrep = /grep$/.test(tool) && tool !== "ugrep";
   const given = optionsOf(args, isGrep ? "efmABCdD" : "efmABCEgGrtTjM", (long) =>
     /^--(?:regexp|(?:exclude|include)(?:-dir)?)$/.test(long),
   );
-  const has = (letters: RegExp, ...longs: ReadonlyArray<string>) =>
-    given.some(({ option }) => letters.test(option) || longs.includes(option));
   const isKnown = given.every(
     ({ option }) =>
       option === "" ||
@@ -177,17 +198,6 @@ function asksByName(tool: string, args: ReadonlyArray<string>): boolean {
       ),
   );
   if (!isKnown) return false;
-  if (
-    has(
-      isGrep ? /^-[qclL]$/ : /^-[qcl]$/,
-      "--quiet",
-      "--silent",
-      "--count",
-      "--files-with-matches",
-      "--files-without-match",
-    )
-  )
-    return true;
   const patterns = given.flatMap(({ option, value }) =>
     option === "-e" || option === "--regexp" ? [value] : [],
   );
@@ -213,22 +223,117 @@ export function readsSecretFile(
   home: string,
   copy?: CopiedTo,
 ): string | undefined {
+  const isShown = !(
+    SHOWS_NOTHING.has(tool) ||
+    (tool === "git" && GIT_SHOWS_NOTHING.test(gitCommand(args))) ||
+    // what it starts for each file is judged with what it is told to find
+    tool === "find"
+  );
+  if (!isShown) return undefined;
   const named = paths.filter((path) => path !== undefined);
-  if (!SHOWS_NOTHING.has(tool) && named.some((path) => isSignInStore(path, home))) return HANDS_OUT;
+  if (named.some((path) => isSignInStore(path, home))) return HANDS_OUT;
   const names = named.map((path) => NodePath.basename(path));
-  const prints = PRINTS.test(tool) || SEARCHES.test(tool);
-  if (prints && names.some((name) => KEY_FILE.test(name))) return HANDS_OUT;
-  // under another name nothing would tell what is in it
-  if (
-    copy !== undefined &&
-    !copy.isFolder &&
-    names.some((name) => isGuarded(name) || MAY_BE_SETTINGS.test(name)) &&
-    !isGuarded(NodePath.basename(copy.to ?? ""))
+  const isSettings = names.some((name) => SETTINGS_FILE.test(name) || maybeSettings(name));
+  if (!isSettings && !names.some((name) => KEY_FILE.test(name))) return undefined;
+  if (copy !== undefined)
+    // under another name nothing would tell what is in it
+    return copy.isFolder || isGuarded(NodePath.basename(copy.to ?? "")) ? undefined : KEEPS_NAME;
+  // one that only takes another's place, as `ln -s ../.env`
+  if (COPIES.test(tool) && names.length < 2) return undefined;
+  if (!isSettings) return HANDS_OUT;
+  return SEARCHES.test(tool) && asksByName(tool, args) ? undefined : HOLDS_SETTINGS;
+}
+const gitCommand = (args: ReadonlyArray<string>) =>
+  args.find((arg, at) => !arg.startsWith("-") && !/^-[cC]$/.test(args[at - 1] ?? "")) ?? "";
+
+/** What `find` is told to find, when that is a guarded file by its name. */
+export const findsSecret = (args: ReadonlyArray<string>): string | undefined =>
+  args.some(
+    (arg, at) =>
+      /^-i?(?:name|path|wholename)$/.test(args[at - 1] ?? "") && canName(NodePath.basename(arg)),
   )
-    return KEEPS_NAME;
-  return names.some((name) => SETTINGS_FILE.test(name) || MAY_BE_SETTINGS.test(name)) &&
-    (PRINTS.test(tool) || (SEARCHES.test(tool) && !asksByName(tool, args)))
     ? HOLDS_SETTINGS
+    : undefined;
+
+/** Names of guarded files, to try a pattern on. */
+const SAMPLES = [".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "server.key"];
+/** Whether a pattern of file names can stand for a guarded one. */
+function canName(pattern: string): boolean {
+  const source = pattern
+    .replace(/[.+^$()|\\]/g, "\\$&")
+    .replace(/\*+/g, ".*")
+    .replaceAll("?", ".")
+    .replaceAll("[!", "[^");
+  try {
+    const isName = new RegExp(`^${source}$`, "i");
+    return isGuarded(pattern) || SAMPLES.some((name) => isName.test(name));
+  } catch {
+    return true;
+  }
+}
+
+/** `.env*`, `.e?v`: the shell fills in names that start with a dot only for a pattern that does. */
+const maybeSettings = (name: string) => /^\.[^[*?]*[[*?]/.test(name) && canName(name);
+
+/** Inline code that opens a guarded file to read it; `code` has its variables filled in. */
+export function codeReadsSecret(code: string): string | undefined {
+  const isGuardedText = (text: string) =>
+    [...text.matchAll(/(['"`])([^'"`\n]+)\1/g)].some(([, , held]) =>
+      isGuarded(NodePath.basename(held!)),
+    );
+  const reads = [
+    ...code.matchAll(
+      /(?<![\w])(?:open|fopen|file|file_get_contents|readfile|parse_ini_file|readFile(?:Sync)?|createReadStream|(?:File|IO)\.(?:read|open|readlines|foreach))\s*\(((?:[^()]|\([^()]*\))*)\)/g,
+    ),
+  ].some(([, told]) => isGuardedText(told!) && !/,\s*(?:mode\s*=\s*)?['"][wax]b?['"]/.test(told!));
+  const asked = [...code.matchAll(/(['"`][^'"`\n]+['"`])\)*\.(?:read_text|read_bytes|open)\(/g)];
+  return reads || asked.some(([, path]) => isGuardedText(path!)) ? HOLDS_SETTINGS : undefined;
+}
+
+export interface Searched {
+  readonly glob?: unknown;
+  readonly output_mode?: unknown;
+}
+/** What keeps a folder's own guarded files out of a search: lines of `.gitignore` up to its repository. */
+function isIgnored(folder: string, name: string): boolean {
+  for (let at = folder; ; at = NodePath.dirname(at)) {
+    try {
+      const lines = NodeFS.readFileSync(NodePath.join(at, ".gitignore"), "utf8").split("\n");
+      if (lines.some((line) => matches(line.trim().replace(/^\/|\/$/g, ""), name))) return true;
+    } catch {
+      // none here
+    }
+    if (NodeFS.existsSync(NodePath.join(at, ".git")) || NodePath.dirname(at) === at) return false;
+  }
+}
+const matches = (pattern: string, name: string) =>
+  pattern !== "" &&
+  !pattern.startsWith("#") &&
+  NodePath.matchesGlob(name.replace(/^\./, "_"), pattern.replace(/^\./, "_"));
+
+/** Why the chat's own search is refused: its `glob` can name a guarded file, or the folder holds one it would show. */
+export function secretToSearch(
+  folder: string,
+  { glob, output_mode }: Searched,
+): string | undefined {
+  const globs = typeof glob === "string" ? glob.split(/[\s,]+(?![^{]*\})/).flatMap(braces) : [];
+  const wanted = globs.filter((one) => one !== "" && !one.startsWith("!"));
+  if (wanted.some((one) => canName(NodePath.basename(one)))) return SEARCHES_SETTINGS;
+  if (wanted.length > 0 || output_mode !== "content") return undefined;
+  const left = globs.map((one) => one.slice(1));
+  let names: ReadonlyArray<string>;
+  try {
+    names = NodeFS.readdirSync(folder);
+  } catch {
+    return undefined;
+  }
+  return names.some(
+    (name) =>
+      isGuarded(name) &&
+      !left.some((one) => matches(NodePath.basename(one), name)) &&
+      !isIgnored(folder, name),
+  )
+    ? SEARCHES_SETTINGS
     : undefined;
 }
 

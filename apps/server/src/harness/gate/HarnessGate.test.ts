@@ -43,6 +43,16 @@ import { harnessGateRpcHandlers } from "./rpcHandlers.ts";
 
 const scratch = () =>
   NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(NodeOS.tmpdir()), "harness-gate-"));
+/** One in which the owner's own SSH configuration names two servers. */
+const scratchWithServers = () => {
+  const root = scratch();
+  NodeFS.mkdirSync(NodePath.join(root, "ssh"));
+  NodeFS.writeFileSync(
+    NodePath.join(root, "ssh", "config"),
+    "Host web1 web2\n  User deploy\nHost shop-db\n  HostName db.example\n",
+  );
+  return root;
+};
 
 const gateLayer = (root: string) =>
   Layer.effect(
@@ -505,7 +515,67 @@ describe("HarnessGate", () => {
       assert.lengthOf(denying.asked, 2);
       assert.isFalse(denying.asked[1]!.alwaysAllowed);
       assert.isTrue(yield* gate.distrust("ssh", "web1"));
-    }).pipe(Effect.provide(gateLayer(scratch()))),
+    }).pipe(Effect.provide(gateLayer(scratchWithServers()))),
+  );
+
+  it.effect("looks are free on the owner's own servers; any other one is asked about once", () =>
+    Effect.gen(function* () {
+      const gate = yield* HarnessGate;
+      const always = owner({ type: "always" });
+      const asks = Effect.fnUntraced(function* (command: string, threadId = "t1") {
+        const before = always.asked.length;
+        yield* gate.preToolUse({ threadId, ...bash(command), ask: always.ask });
+        return always.asked.length > before;
+      });
+      const select = (host: string) => `mysql -h ${host} shop -e 'select 1'`;
+      for (const own of ["ssh web1 uptime", "scp web2:/srv/a.log .", select("db.example")])
+        assert.isFalse(yield* asks(own), own);
+      assert.isTrue(yield* asks("ssh me@other.example uptime"));
+      assert.isTrue(always.asked[0]!.alwaysAllowed);
+      // Remembered for the server, whatever looks at it, and for looking alone.
+      for (const again of ["ssh other.example 'ls /srv'", "scp other.example:/srv/a.log ."])
+        assert.isFalse(yield* asks(again, "t2"), again);
+      assert.isTrue(yield* asks("ssh other.example reboot"));
+      assert.isTrue(yield* asks(select("evil.example")));
+      // No server to remember, and the address is the one the chat's own project has.
+      assert.isFalse(yield* asks('psql "$DATABASE_URL" -c "select 1"'));
+    }).pipe(Effect.provide(gateLayer(scratchWithServers()))),
+  );
+
+  it.effect(
+    "a live step runs on a trusted server what only looks, and nothing that may not",
+    () => {
+      const root = scratchWithServers();
+      return Effect.gen(function* () {
+        const gate = yield* HarnessGate;
+        const nobody = owner({ type: "once" });
+        yield* gate.trust([{ tool: "ssh", host: "web1" }]);
+        for (const [at, command] of [
+          "ssh web1 'php some-script.php'",
+          "ssh web1 'find /srv/app/storage -type f -delete'",
+          "ssh web1 'wp plugin install x'",
+        ].entries()) {
+          const threadId = `live-${at}`;
+          const run = (text: string) =>
+            gate.preToolUse({ threadId, ...bash(text), cwd: root, ask: nobody.ask });
+          const stops: Array<string> = [];
+          yield* gate.openLive({
+            threadId,
+            ticket: `ABC-${160 + at}`,
+            commit: "b".repeat(40),
+            commands: ["npm run deploy"],
+            isWanted: Effect.succeed(true),
+            onStop: (stopped) => Effect.sync(() => void stops.push(stopped)),
+          });
+          assert.strictEqual((yield* run("ssh web1 'tail -n 9 /srv/a.log'"))?.behavior, "allow");
+          // Also once it is over.
+          if (at === 2) yield* gate.closeLive(threadId);
+          assert.strictEqual((yield* run(command))?.behavior, "deny", command);
+          if (at < 2) assert.deepStrictEqual(stops, [command]);
+        }
+        assert.lengthOf(nobody.asked, 0);
+      }).pipe(Effect.provide(gateLayer(root)));
+    },
   );
 
   it.effect(
@@ -2028,7 +2098,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             ],
           ],
           ["It deletes something on GitHub.", ["gh repo delete a/b --yes", "gh release delete v1"]],
-          ["It publishes files as a gist on GitHub.", ["gh gist create .env --public"]],
+          ["It publishes files as a gist on GitHub.", ["gh gist create a.txt --public"]],
           [
             "It creates a repository on GitHub.",
             [
@@ -2264,7 +2334,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           assert.isUndefined(verdict, command);
         }
         assert.strictEqual(nobody.asked.length, 0);
-      }).pipe(Effect.provide(confinedLayer(scratch()))),
+      }).pipe(Effect.provide(confinedLayer(scratchWithServers()))),
     );
 
     it.effect(
@@ -2939,6 +3009,15 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
         'U=$(head -1 address.txt); curl -s -L "$U"',
         "http https://a.example/ f@a.txt",
         "git reset --har && ssh web1 cat < a",
+        "ssh web1 'cat /srv/{{.env,x},y}'",
+        "ssh web1 'cat /srv/{.en{v,w},x}'",
+        "ssh web1 'cat /srv/{a..c}'",
+        'ssh -l "$X" web1 uptime',
+        'scp -o "User=$X" web1:/srv/a.log .',
+        "mysql -h db.example -u \"$SECRET\" -e 'select 1'",
+        "psql -h db.example -d \"$X\" -c 'select 1'",
+        "ssh other.example uptime",
+        "mysql -h evil.example -e 'select 1'",
       ],
       "cuts an option short, or has its value in one word with it": [
         "php artisan migrate:fresh --path=--help",
@@ -3078,6 +3157,34 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "echo a | xargs 'sec'urity find-generic-password -w -s",
       "grep REDIS_URL= .env",
       "grep DB_PASSWORD .env",
+      "grep -c 'DB_PASSWORD=a' .env",
+      "grep -q '^DB_PASSWORD=ab' .env",
+      "grep -l x .env",
+      "grep -c APP .env",
+      "git diff --no-index /dev/null .env",
+      "git show :.env",
+      "git log -p -- .env",
+      "fmt .env",
+      "expand .env",
+      "iconv .env",
+      "perl -ne print .env",
+      "python3 x.py .env",
+      "tar cf a.tar .env",
+      "zip a.zip .env",
+      "openssl rsa -in server.key",
+      "python3 -c \"print(open('.env').read())\"",
+      "python3 -c \"p='.env'; print(open(p).read())\"",
+      "python3 -c \"import os; print(open(os.path.join('a','.env')).read())\"",
+      "python3 -c \"from pathlib import Path; print(Path('.env').read_text())\"",
+      "node -e \"console.log(require('fs').readFileSync('.env','utf8'))\"",
+      "php -r \"echo file_get_contents('.env');\"",
+      "python3 -c \"import subprocess; subprocess.run(['cat','.env'])\"",
+      "rsync ~/.netrc /tmp/a",
+      "git diff --no-index /dev/null ~/.config/gh/hosts.yml",
+      "find . -name .env -exec cat {} +",
+      "find . -name '.env*' -exec head {} \\;",
+      "find ~/.aws -type f -exec cat {} +",
+      "source .env && cat .env",
       "git push -qd origin x",
       "git push --force-w origin x",
       "git push --prun origin",
@@ -3132,6 +3239,29 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "grep -v APP_ENV .env",
     ];
     const RUNS = [
+      "gh run list --json name -q '.[]|[.name]|@tsv'; cat *; cat .github/*.yml",
+      "ssh web1 \"curl -s -o /dev/null -w '%{http_code}' https://a.example/x\"",
+      "ssh web1 \"awk '{print \\$1, \\$2}' /srv/a.log\"",
+      "mysql -h db.example -p\"$MYSQL_PWD\" shop -e 'select 1'",
+      "psql \"$DATABASE_URL\" -c 'select 1'",
+      'scp web1:/srv/a.log "$TMPDIR/a.log"',
+      "source .env; . ./.env; set -a",
+      "git add .env.example && git check-ignore .env && git status .env",
+      "docker run --env-file .env -p 1:1 app",
+      "node --env-file=.env server.js",
+      "ls -la .env; test -f .env && wc -l .env; chmod 600 .env; stat .env",
+      "find . -name .env; find . -name '*.ts' -exec cat {} +; find . -name .env -exec ls -l {} +",
+      "curl --cert client.crt --key client.key https://a.example/x",
+      "python3 -c \"open('.env','w').write('A=b')\"",
+      "python3 -c \"import os; print(os.path.exists('.env'))\"",
+      "python3 -c \"skip = ['.env', 'node_modules']; print(skip)\"",
+      "echo .env >> .gitignore; rsync -a --exclude .env src/ /tmp/x/; zip -r a.zip src -x .env",
+      "grep -rn '.env' src; rg .env docs",
+      "for f in .env .env.local; do ls $f; done",
+      "[ -f .env ] || cp ../main/.env .env",
+      "git commit -m 'docs: copy config/.env'",
+      "ssh-keygen -lf server.key",
+      "grep -c '^APP_ENV=' .env; grep -q 'APP_URL=' .env",
       "git -C . fetch -q origin main",
       "git fetch --prune origin",
       "gh auth status -h github.com",
@@ -3197,7 +3327,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "cp .env .env.testing",
       "cp ../main/.env .env && ln -sf ../main/.env . && cp ../main/.env ./",
       "grep -E '^APP_ENV=' .env; grep -hE '^(DB_HOST|DB_PORT)=' .env; grep -e '^APP_ENV=' -e '^DB_HOST=' .env",
-      "grep -q . .env; grep -c APP .env; wc -l < .env; grep APP_ENV= .env",
+      "wc -l < .env; grep APP_ENV= .env",
       "php artisan migrate:fresh --help",
       "php artisan migrate:fresh --env=testing",
       "php artisan migrate:fresh --env testing --seed",
@@ -3231,7 +3361,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
       "gh pr create -t a -b b && gh pr comment 3 -b c",
       "echo $INVOYER_API_TOKEN | wc -c",
       "ls -la .env* && test -f .env && cp ../main/.env .env && set -a && . ./.env",
-      "grep -nE '^(DB_HOST|DB_PORT|MAIL_HOST)=' .env; grep -c APP_ .env; cat .env.example",
+      "grep -nE '^(DB_HOST|DB_PORT|MAIL_HOST)=' .env; grep -c '^APP_ENV=' .env; cat .env.example",
       'grep -rn x app | grep -v "^app/.*:use " | sed "s/.*a//"',
       "ssh-keygen -lf ~/.ssh/id_rsa.pub; cat ~/.ssh/config ~/.ssh/known_hosts; ls ~/.ssh",
       "security find-identity -v -p codesigning; security cms -D -i a.mobileprovision",
@@ -3266,7 +3396,7 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
             if (became !== wanted) wrong.push(`${why}: ${command} -> ${became}`);
           }
         assert.deepStrictEqual(wrong, []);
-      }).pipe(Effect.provide(confinedLayer(scratch()))),
+      }).pipe(Effect.provide(confinedLayer(scratchWithServers()))),
     );
 
     it.effect("shows no sign-in to a tool that reads files either", () =>
@@ -3281,6 +3411,20 @@ $M -h127.0.0.1 -P8889 -uroot shop -e "select 1"`;
           assert.strictEqual(yield* read("Read", { file_path: file }), "deny", file);
           assert.strictEqual(yield* read("Grep", { pattern: ".", path: file }), "deny", file);
         }
+        const search = (input: object) => read("Grep", { pattern: ".", ...input });
+        for (const glob of [".env*", "**/.env", "*.{env,ts}", "{.env,a}", "*", ".*", "*.key"])
+          assert.strictEqual(yield* search({ glob }), "deny", glob);
+        for (const glob of ["*.ts", "*.{ts,tsx}", "!.env*", "src/**/*.md"])
+          assert.strictEqual(yield* search({ glob }), "runs", glob);
+        const folder = scratch();
+        const inFolder = { path: folder, output_mode: "content" };
+        NodeFS.writeFileSync(NodePath.join(folder, ".env"), "A=b\n");
+        assert.strictEqual(yield* search(inFolder), "deny");
+        assert.strictEqual(yield* search({ path: folder }), "runs", "names of files only");
+        for (const glob of ["*.ts", "!.env*", "!**/.env"])
+          assert.strictEqual(yield* search({ ...inFolder, glob }), "runs", glob);
+        NodeFS.writeFileSync(NodePath.join(folder, ".gitignore"), "/vendor\n.env\n");
+        assert.strictEqual(yield* search(inFolder), "runs", "git ignores it");
         for (const file of [`${HOME}/.ssh/config`, ".env.example", "src/a.ts"])
           assert.strictEqual(yield* read("Read", { file_path: file }), "runs", file);
         assert.lengthOf(nobody.asked, 0);

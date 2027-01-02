@@ -59,7 +59,7 @@ import {
   makeLiveCommands,
 } from "./liveCommands.ts";
 import { destructive, gateHits, makesWorktree, readsGitOnly, type GateHit } from "./matcher.ts";
-import { secretToRead } from "./handsOut.ts";
+import { type Searched, secretToRead, secretToSearch } from "./handsOut.ts";
 import {
   OWNER_SECRET,
   secretCommandRefusal,
@@ -347,13 +347,10 @@ const onceOnly = (hits: ReadonlyArray<GateHit>) =>
 /** Why a command is asked about even on a trusted host. */
 const changes = (command: string, hits: ReadonlyArray<GateHit>) =>
   hits.some(({ sends }) => sends) ? "it sends data" : destructive(command);
-/** A trusted host passes only these. */
-const onlyReads = (hits: ReadonlyArray<GateHit>) => hits.every((hit) => hit.reads);
-/** In a live step's chat, where no command is let through that the owner didn't read. */
-const onlyReadsLive = (command: string, hits: ReadonlyArray<GateHit>) =>
-  onlyReads(hits) || changes(command, hits) === undefined;
-/** Nobody is asked about these, on any server: git's own reads, and what plainly only looks. */
-const needsNobody = (hit: GateHit) => hit.free === true || readsGitOnly([hit]);
+/** A trusted host passes only these: reads, and what plainly only looks. */
+const onlyReads = (hits: ReadonlyArray<GateHit>) => hits.every((hit) => hit.reads || hit.free);
+/** Looks at a server, which is free only on the owner's own. A clone and the ticket itself are free anywhere. */
+const looksAtServer = (hit: GateHit) => hit.free === true && !["git", "curl"].includes(hit.tool);
 const pairsOf = (hits: ReadonlyArray<GateHit>) => [
   ...new Set(hits.flatMap((hit) => (hit.host === null ? [] : [pairKey(hit.tool, hit.host)]))),
 ];
@@ -451,11 +448,31 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     );
   });
 
+  /** Whether a server is the owner's: they trusted it, or their own SSH configuration names it. */
+  const ownersServers = Effect.fn("HarnessGate.ownersServers")(function* (
+    hits: ReadonlyArray<GateHit>,
+  ) {
+    const hosts = hostsOf(hits.filter(looksAtServer));
+    const own = new Set(hosts.filter((host) => SshConfig.names(input.sshUser, host)));
+    // the ledger is asked only for what that leaves open
+    if (own.size < hosts.length)
+      for (const pair of yield* trustedPairs()) own.add(pair.slice(pair.indexOf("|") + 1));
+    return own as ReadonlySet<string>;
+  });
+
   const strangersIn = Effect.fn("HarnessGate.strangersIn")(function* (
     hits: ReadonlyArray<GateHit>,
   ) {
     const trusted = yield* trustedPairs();
-    return hits.filter(({ tool, host }) => host === null || !trusted.has(pairKey(tool, host)));
+    const own = yield* ownersServers(hits);
+    return hits.filter(
+      (hit) =>
+        hit.host === null ||
+        !(
+          trusted.has(pairKey(hit.tool, hit.host)) ||
+          (looksAtServer(hit) && own.has(hit.host.toLowerCase()))
+        ),
+    );
   });
 
   const covered = (threadId: string, pairs: ReadonlyArray<string>) => {
@@ -600,8 +617,16 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
     folder: string | undefined,
     roots: WorkRoots | undefined,
     own: ReadonlyArray<string>,
+    reached: ReadonlyArray<GateHit>,
+    servers: ReadonlySet<string>,
   ) => {
-    const reached = gateHits(command, undefined, own);
+    /** Nobody is asked about these: git's own reads, and what only looks where the owner is at home. */
+    const needsNobody = (hit: GateHit) =>
+      readsGitOnly([hit]) ||
+      (hit.free === true &&
+        // Decided, not missed: a whole `$DATABASE_URL` stays free to read. No card could remember a
+        // server without a name, and a chat can connect anywhere with a script it runs from a file.
+        (!looksAtServer(hit) || hit.host === null || servers.has(hit.host.toLowerCase())));
     const repository = repositoryIn(reached, command, folder, roots);
     const free =
       folder !== undefined &&
@@ -619,7 +644,7 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       named: ledTo(command, repository, roots),
       outside,
       // what a fetch writes here is judged as outside
-      reads: isLive ? onlyReadsLive(command, hits) : onlyReads(hits),
+      reads: onlyReads(hits),
     };
   };
 
@@ -697,9 +722,12 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
       // looked up only where it matters
       ...(/\binvoyer\.cloud\b/.test(command) ? yield* family : []),
     ];
+    const found = yield* orUnread("hits", () => gateHits(command, undefined, own), undefined);
+    if (found === undefined) return yield* askOwner(threadId, command, [], AS_IT_IS, UNREAD, ask);
+    const servers = yield* ownersServers(found);
     const judged = yield* orUnread(
       "command",
-      () => judge(threadId, toolName, command, folder, roots, own),
+      () => judge(threadId, toolName, command, folder, roots, own, found, servers),
       undefined,
     );
     if (judged === undefined) return yield* askOwner(threadId, command, [], AS_IT_IS, UNREAD, ask);
@@ -897,16 +925,15 @@ export const makeGate = Effect.fn("HarnessGate.make")(function* (input: {
             if (secretFilePath(toolName, toolInput, input.home, shellCwd ?? cwd) !== undefined) {
               return OWNER_SECRET;
             }
-            const read = READ_TOOLS.includes(toolName) ? readFile(toolInput) : undefined;
-            return read === undefined
-              ? undefined
-              : secretToRead(
-                  path.resolve(
-                    shellCwd ?? cwd ?? input.home,
-                    read.replace(/^~(?=\/|$)/, input.home),
-                  ),
-                  input.home,
-                );
+            if (!READ_TOOLS.includes(toolName)) return undefined;
+            const from = shellCwd ?? cwd ?? input.home;
+            const read = readFile(toolInput);
+            if (read === undefined && toolName !== "Grep") return undefined;
+            const at = path.resolve(from, (read ?? ".").replace(/^~(?=\/|$)/, input.home));
+            return (
+              secretToRead(at, input.home) ??
+              (toolName === "Grep" ? secretToSearch(at, toolInput as Searched) : undefined)
+            );
           },
           UNREAD_SECRETS,
         );

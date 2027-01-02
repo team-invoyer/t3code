@@ -449,6 +449,22 @@ export const isCut = (arg: string, ...options: ReadonlyArray<string>) => {
   return /^--./.test(name) && options.some((option) => option.startsWith(name));
 };
 
+/** `{a,b}` is several words. */
+export function braces(word: string): ReadonlyArray<string> {
+  let words = [word];
+  for (let round = 0; round < 5 && word.length < 4096; round++) {
+    const next = words.flatMap((one) => {
+      const parts = /^(.*?)(?<![$\u0003])\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
+      return parts === null
+        ? [one]
+        : parts[2]!.split(",").map((part) => `${parts[1]}${part}${parts[3]}`);
+    });
+    if (next.length > 256) break;
+    words = next;
+  }
+  return words;
+}
+
 /** What a simple command sets, and the program it runs with its arguments. */
 export function split(words: ReadonlyArray<string>) {
   const assigned: Array<{ readonly name: string; readonly adds: boolean; readonly value: string }> =

@@ -1,8 +1,9 @@
+import { braces } from "./shellText.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plain path arithmetic on a tool call's input; no IO.
 import * as NodePath from "node:path";
 
 import { SHARED_FOLDERS } from "../accounts/linkedHome.ts";
-import { braces, landing } from "./outside.ts";
+import { landing } from "./outside.ts";
 
 // What only the server and the owner's Chrome may touch: the Keychain items Harness keeps
 // (accounts' tokens, the gate's ledgers) and Claude Code's own, the native host's secret and

@@ -5,7 +5,9 @@ import * as NodePath from "node:path";
 import { branchChange, takesFromHost } from "./branches.ts";
 import { codeDeletesData, deletesData } from "./databases.ts";
 import {
+  codeReadsSecret,
   COPIES,
+  findsSecret,
   HANDS_OUT,
   isSignInStore,
   namesFiles,
@@ -17,6 +19,7 @@ import { canGo, holdsOthersChanges, isNewSince, isOwnBackup } from "./keeps.ts";
 import { readsSql } from "./looking.ts";
 import { isLocal, options, SSH_VALUE_OPTIONS } from "./matcher.ts";
 import {
+  braces,
   deletable,
   filledIn,
   given,
@@ -791,22 +794,6 @@ const first = <A, B>(items: ReadonlyArray<A>, find: (item: A) => B | undefined):
   return undefined;
 };
 
-/** `{a,b}` is several words. */
-export function braces(word: string): ReadonlyArray<string> {
-  let words = [word];
-  for (let round = 0; round < 5 && word.length < 4096; round++) {
-    const next = words.flatMap((one) => {
-      const parts = /^(.*?)(?<![$\u0003])\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
-      return parts === null
-        ? [one]
-        : parts[2]!.split(",").map((part) => `${parts[1]}${part}${parts[3]}`);
-    });
-    if (next.length > 256) break;
-    words = next;
-  }
-  return words;
-}
-
 function judge(
   simple: Simple,
   subs: ReadonlyArray<string>,
@@ -1098,18 +1085,18 @@ function judge(
             NodeFS.statSync(at(to) ?? "", { throwIfNoEntry: false })?.isDirectory() === true,
         }
       : undefined;
-    const read = [
-      ...(isCopy && into === undefined ? words.slice(0, -1) : words),
-      // `--file=x`, `if=x`
-      ...args
-        .flatMap((arg) => /^(?:--?(?!-?(?:ex|in)clude)[\w-]+|if)=(.+)$/s.exec(arg)?.[1] ?? [])
-        .flatMap(braces),
-    ];
+    /** A text that only speaks of a file is none. */
+    const isFile = (word: string) => !/\s/.test(word) || NodeFS.existsSync(at(word) ?? "");
+    const read = (isCopy && into === undefined ? words.slice(0, -1) : words).filter(isFile);
+    // `--cert ~/.ssh/id_rsa`: a sign-in is for no option either
+    const stores = args
+      .map((arg) => arg.replace(/^--?[\w-]+=/, ""))
+      .filter((word) => isSignInStore(at(word) ?? "/", state.where.home));
     const input = redirects.flatMap(({ op, target }) => (/^<>?$/.test(op) ? [at(target)] : []));
     const { home } = state.where;
     const why = printsSecret(tool, told)
       ? HANDS_OUT
-      : (readsSecretFile(tool, told, [...read.map(at), ...input], home, copy) ??
+      : (readsSecretFile(tool, told, [...[...read, ...stores].map(at), ...input], home, copy) ??
         // what it does with what it reads is not known
         (/^(?:[ef]?grep|wc|ssh)$/.test(tool)
           ? undefined
@@ -1351,6 +1338,12 @@ function judge(
       (EDITORS.includes(runs) && command.some((arg) => IN_PLACE.test(arg)));
     const deletes = DELETERS.includes(runs);
     const found = changesFound ? first(searched, deletes ? emptied : changed) : undefined;
+    const shown =
+      state.only === "refused"
+        ? (readsSecretFile(runs, [], searched.map(at), state.where.home) ??
+          (readsSecretFile(runs, [], ["/.env"], state.where.home) && findsSecret(args.map(plain))))
+        : undefined;
+    if (shown !== undefined) return { path: undefined, deletes: false, never: shown };
     // `{}` is what was found
     const others = command.map((arg) => arg.replaceAll("{}", `${searched[0]}/{}`));
     return (
@@ -1524,6 +1517,8 @@ function codeChanges(
     )
   )
     return { path: undefined, deletes: false, never: HANDS_OUT };
+  const secret = state.only === "refused" ? codeReadsSecret(code) : undefined;
+  if (secret !== undefined) return { path: undefined, deletes: false, never: secret };
   const value = (index: string) => values[Number(index)]!;
   const shellWords = (words: string) =>
     words

@@ -834,9 +834,11 @@ function run(
       readsDatabase(tool, args, inputs) &&
       // the address may come from a variable, in quotes; an address is one word without them too
       !rawArgs.some((arg) => {
-        const name =
-          /^(?:-[hPpuUdD])?\$\{?(\w+)\}?$/.exec(arg)?.[1] ??
-          /^\u0003\{?(\w*(?:URL|URI|DSN))\}?$/.exec(arg)?.[1];
+        // any other one could be a secret that goes out as a name
+        const name = /^(?:-p\$\{?(\w+)|[$\u0003]\{?(\w*(?:URL|URI|DSN)))\}?$/
+          .exec(arg)
+          ?.slice(1)
+          .find((one) => one !== undefined);
         return isOpen(arg) && (name === undefined || reading.asked.has(name));
       }) &&
       !rawArgs.some(
@@ -899,6 +901,8 @@ function onlyReadsThere(
   valueFlags: string,
 ): boolean {
   const [[host = "", ...rest]] = options(raw, valueFlags);
+  // `-l "$X"` goes out as the name it signs in with
+  if (raw.slice(0, tool === "scp" ? -1 : raw.indexOf(host)).some(isOpen)) return false;
   if (tool === "scp") {
     const from = [host, ...rest.slice(0, -1)];
     return (

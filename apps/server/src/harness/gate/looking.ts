@@ -486,7 +486,7 @@ function looksSimple(
         ) ||
         namesSecret(plain(way)) ||
         // `{.en,x}v` is several names
-        /^[^\s{]*\{[^\s{}]*,[^\s{}]*\}\S*$/.test(way)
+        /(?<![%$\u0003])\{\S*(?:,|\.\.)/.test(way)
       )
         return false;
   for (const { name, adds, value } of assigned) {
