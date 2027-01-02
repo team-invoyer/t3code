@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isPageOf, isSignInPageOf } from "./url.ts";
+import { invoyerLink, isPageOf, isSignInPageOf } from "./url.ts";
 
 describe("isPageOf", () => {
   it.each([
@@ -33,4 +33,23 @@ describe("isPageOf", () => {
     expect(opened("claudeAgent")).toEqual([false, true, false]);
     expect(opened("cursor")).toEqual([true, true, true]);
   });
+});
+
+it("calls only an address at Invoyer itself a ticket's page", () => {
+  for (const address of ["https://invoyer.cloud/projects/a?ticket=b", "https://invoyer.cloud/"])
+    expect(invoyerLink(address)).toBe(address);
+  for (const address of [
+    undefined,
+    "",
+    "http://invoyer.cloud/",
+    "https://invoyer.cloud.evil.example/login",
+    "https://invoyer.cloud@evil.example/",
+    "https://invoyer.cloud:443@evil.example/",
+    "https://invoyer.cloud\\@evil.example/",
+    "https://evil.example/https://invoyer.cloud/",
+    "https://a.invoyer.cloud/",
+    " https://invoyer.cloud/",
+    "javascript:alert(1)//https://invoyer.cloud/",
+  ])
+    expect(invoyerLink(address), address).toBeUndefined();
 });

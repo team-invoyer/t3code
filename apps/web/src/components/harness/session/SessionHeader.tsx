@@ -1,3 +1,4 @@
+import { invoyerLink } from "@t3tools/shared/url";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, PanelRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -60,7 +61,7 @@ export function SessionHeader({
   onToggleRail,
   panel,
   archive,
-  invoyerUrl,
+  invoyerUrl: ticketUrl,
 }: {
   readonly session: HarnessSessionInfo;
   /** Null while the ticket loads or when it is blocked. */
@@ -80,6 +81,7 @@ export function SessionHeader({
   readonly invoyerUrl?: string | undefined;
 }) {
   const gt = useGT();
+  const invoyerUrl = invoyerLink(ticketUrl);
   const tabs: ReadonlyArray<{ readonly id: SessionTab; readonly label: string }> = [
     { id: "chat", label: gt`Chat` },
     { id: "interview", label: gt`Interview` },

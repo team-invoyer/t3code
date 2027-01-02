@@ -429,6 +429,10 @@ describe("Session frame", () => {
     expect(links()).toEqual([url, url]);
     await screen.rerender(frame());
     expect(links()).toEqual(["https://invoyer.cloud/"]);
+    // Another computer says what it likes.
+    const elsewhere = "https://invoyer.cloud.evil.example/login";
+    await screen.rerender(frame({ ticket: { ...loaded, ticket: { ...ticket, url: elsewhere } } }));
+    expect(links()).toEqual(["https://invoyer.cloud/"]);
   });
 
   it("shows no panel controls over the answer box on Interview, where the panel is hidden", async () => {

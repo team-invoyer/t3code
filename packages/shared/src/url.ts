@@ -35,3 +35,10 @@ export const isSignInPageOf = (driver: string, address: string): boolean =>
     : driver === "claudeAgent"
       ? isPageOf("claude", address)
       : true;
+
+export const INVOYER_URL = "https://invoyer.cloud/";
+/** A ticket's page as its computer sent it: only an address at Invoyer itself may be called that. */
+export const invoyerLink = (address: string | undefined): string | undefined =>
+  address !== undefined && /^https:\/\/invoyer\.cloud(?:[/?#]|$)/iu.test(address)
+    ? address
+    : undefined;

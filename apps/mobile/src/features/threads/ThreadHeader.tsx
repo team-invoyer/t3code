@@ -17,6 +17,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { goesOnAlone } from "@t3tools/contracts/harnessSessions";
 import type { TicketDetail } from "@t3tools/contracts/tickets";
+import { invoyerLink } from "@t3tools/shared/url";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -92,7 +93,7 @@ export function ThreadHeader(props: {
       ? NO_TICKET
       : harnessQueries.ticket({ environmentId, input: { code: ticketCode } }),
   );
-  const invoyerUrl = Option.getOrNull(lastAnswer(ticket))?.url;
+  const invoyerUrl = invoyerLink(Option.getOrNull(lastAnswer(ticket))?.url);
   const step = useAtomValue(
     chatStepAtom(thread ? threadKey({ environmentId, threadId: thread.id }) : ""),
   )?.step;

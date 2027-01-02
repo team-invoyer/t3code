@@ -2,6 +2,7 @@ import { useAtom } from "@effect/atom-react";
 import { handoffField } from "@t3tools/client-runtime/harness/ticket-detail";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TicketComment, TicketDetail } from "@t3tools/contracts/tickets";
+import { INVOYER_URL, invoyerLink } from "@t3tools/shared/url";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -15,7 +16,6 @@ import { StatusDot, ticketAlert } from "./StatusDot";
 import { commentText, htmlToBlocks } from "./ticketDetail.logic";
 
 /** Where Invoyer did not say where the ticket is. */
-const INVOYER_URL = "https://invoyer.cloud/";
 
 export type PostOutcome =
   | { readonly kind: "confirmed" }
@@ -107,7 +107,7 @@ function Description(props: { readonly ticket: TicketDetail }) {
           {blocks.length === 0 ? gt`No description` : gt`Description`}
         </h3>
         <a
-          href={props.ticket.url ?? INVOYER_URL}
+          href={invoyerLink(props.ticket.url) ?? INVOYER_URL}
           target="_blank"
           rel="noreferrer"
           className="text-xs text-accent-text underline decoration-1"
