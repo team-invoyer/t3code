@@ -8,6 +8,7 @@ import {
   type HarnessTestRecord,
   waitsForComputer,
 } from "@t3tools/contracts/harnessTests";
+import { splitLiveCommands } from "@t3tools/shared/ownerText";
 import * as Effect from "effect/Effect";
 
 import { listAskedQuestions } from "../questions/askedQuestions.ts";
@@ -132,7 +133,7 @@ export function ownersWord(
   if (last === null || label === undefined) return null;
   // Said with a button of its own, which is no answer to a question.
   if (takenBackIn(steps, last) !== undefined) return "parked";
-  const hasSecond = record.risky || hasCommands({ commands: [] }, record);
+  const hasSecond = record.risky || hasCommands(splitLiveCommands(last.question.question), record);
   if (answerPutsLive(last.token.kind, label, hasSecond)) return "goesLive";
   if (label === HARNESS_TEST_ANSWERS.notYet || label === HARNESS_TEST_ANSWERS.notLiveYet) {
     return "parked";

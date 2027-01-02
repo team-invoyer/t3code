@@ -138,7 +138,6 @@ const names = [
     ...EVERY.map(bare),
     "t3_background_wait",
     "get_ticket",
-    "create_issue",
     "t3_project_read",
     "t3_thread_read",
     "t3_thread_import",
@@ -261,7 +260,11 @@ describe("the tools a chat does not get", () => {
       assert.include(yield* call("t3_background_wait", UNIT, forOwner), "Park it");
       assert.strictEqual(yield* call("t3_background_wait", UNIT), "ran");
       assert.strictEqual(yield* call("t3_background_wait", MAIN, forOwner), "ran");
-      assert.include(yield* call("pull_request_create", MAIN), "Use git and gh");
+      for (const name of ["create", "update", "review", "respond"])
+        assert.include(yield* call(`pull_request_${name}`, MAIN), "Use git and gh", name);
+      for (const name of ["create_issue", "comment_on_issue", "set_issue_state"])
+        for (const caller of [MAIN, UNIT, null])
+          assert.include(yield* call(name, caller), "Use gh for an issue", name);
       assert.include(yield* call("preview_open", MAIN), "headless Playwright");
       assert.include(yield* call("notify_user", "thread:gone"), "could not read this chat");
     }).pipe(Effect.provide(HarnessSessionRule.layer)),
@@ -290,7 +293,7 @@ describe("the tools a chat does not get", () => {
       const foreign = { projectId: "project:made" };
       const REFUSED = "A chat in Resolver starts work in its own project only.";
       for (const caller of [MAIN, UNIT]) {
-        for (const name of ["t3_thread_launch", "schedule_task", "create_issue"]) {
+        for (const name of ["t3_thread_launch", "schedule_task"]) {
           assert.strictEqual(yield* call(name, caller, foreign), REFUSED, name);
           assert.strictEqual(yield* call(name, caller, own), "ran", name);
           assert.strictEqual(yield* call(name, caller), "ran", name);
