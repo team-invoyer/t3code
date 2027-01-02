@@ -21,7 +21,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
-import { CardText } from "../harness/CardText";
 import { useMoreBelow } from "./useMoreBelow";
 
 export interface PendingApprovalCardProps {
@@ -61,8 +60,8 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
     : (appName ?? (requestKind === "command" && detail ? null : requestKind));
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      {/* Nobody should have to approve a command that is out of sight. */}
-      <CardText className="gap-2.5" shareOfScreen={0.4}>
+      {/* The buttons come after all of it: nobody should approve what is out of sight. */}
+      <View className="gap-2.5">
         {title === null ? null : (
           <Text className="font-t3-bold text-lg text-foreground">{title}</Text>
         )}
@@ -132,7 +131,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             {warning}
           </Text>
         ) : null}
-      </CardText>
+      </View>
       <View className="gap-2">
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)
